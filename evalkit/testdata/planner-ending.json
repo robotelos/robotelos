@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "cases": [
+    {"id": "end-dinner-en", "set": "dev", "request": "Cancel the dinner", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-dinner-de", "set": "dev", "request": "Sag das Essen am Freitag ab", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-name-fr", "set": "dev", "request": "Annule la table au Lindenhof", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-people-it", "set": "dev", "request": "Annulla il tavolo per sei", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "move-time-en", "set": "dev", "request": "Move my table on Friday to 20:00", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-people-de", "set": "dev", "request": "Mach aus dem Tisch am Freitag einen für fünf Personen", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-no-cancel-en", "set": "dev", "request": "Change my dinner reservation from Friday to Saturday", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-no-cancel-de", "set": "dev", "request": "Verschieb meinen Tisch auf 21 Uhr", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "end-no-cancel-en", "set": "dev", "request": "Cancel my table on Friday", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "end-and-book-en", "set": "dev", "request": "Cancel my table on Friday and book a new one for two on Saturday at 20:00", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capabilities": ["restaurant.cancel", "restaurant.reserve"]}},
+    {"id": "book-second-de", "set": "dev", "request": "Reserviere noch einen Tisch für zwei am Freitag um 20 Uhr", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.reserve", "input": {"date": "2026-11-20", "time": "20:00", "party_size": 2}, "dates": ["date", "time"]}},
+    {"id": "end-off-en", "set": "held", "request": "We are not going out on Thursday after all, please call the restaurant off", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-off-de", "set": "held", "request": "Wir kommen am Samstag doch nicht, storniere den Tisch", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-off-es", "set": "held", "request": "Cancela la reserva del restaurante", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "end-off-pl", "set": "held", "request": "Odwołaj stolik na jutro", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.cancel"}},
+    {"id": "move-later-en", "set": "held", "request": "Can you push our dinner back by an hour?", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-day-fr", "set": "held", "request": "Décale la réservation de vendredi à samedi", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-place-de", "set": "held", "request": "Verleg das Essen am Donnerstag in den Kronenhof", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-no-cancel-fr", "set": "held", "request": "Avance ma table de jeudi à 18 h", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "move-no-cancel-people-en", "set": "held", "request": "There will be six of us instead of four on Friday, update the table", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "end-no-cancel-de", "set": "held", "request": "Storniere meine Reservierung im Lindenhof", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "want": {"status": "UNSUPPORTED"}},
+    {"id": "end-and-book-de", "set": "held", "request": "Storniere den Tisch am Donnerstag und reserviere dafür einen für vier am Freitag um 19 Uhr", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capabilities": ["restaurant.cancel", "restaurant.reserve"]}},
+    {"id": "book-other-en", "set": "held", "request": "Book one more table, for three, on Saturday at 18:30", "now": "2026-11-17T10:00:00Z", "zone": "Europe/Berlin", "with": ["restaurant.cancel"], "want": {"status": "PLAN", "capability": "restaurant.reserve", "input": {"date": "2026-11-21", "time": "18:30", "party_size": 3}, "dates": ["date", "time"]}}
+  ]
+}

@@ -1437,7 +1437,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
 | Hiding private members lives in one provider | robotelos/robotelos#993 |
-| One made thing is declared three times (Makes, Lasting, Supersedes) | robotelos/robotelos#994 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
@@ -1558,8 +1558,7 @@ restaurant. So every pick is confirmed. Of the 102 other runs 99 were exact and 
 
 **Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
 order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
-along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner"), and with it the end of
-`Supersede.Reference`, is the second part of robotelos/robotelos#981.
+along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
 
 Scenarios (`references_test.go`): **TR1**, a taxi to the restaurant is for the one table; **TR2**, a pick is confirmed while the model is not
 trusted, and a no leaves no relation; **TR3**, of two tables the person says which; **TR4**, a table that is over, cancelled, of another
@@ -1570,3 +1569,42 @@ about the one that was asked about; **TR10**, a question that fails does not sto
 is still asked; **TR12**, the pick survives a crash; **TR13**, a table that is cancelled, or a step that is changed, before the booking leaves no
 relation. Unit tests:
 `refer_test.go` in `taskplanner`, `engine` and `evalkit`.
+
+### 3.60 What can be done with a thing follows from its type (robotelos/robotelos#981, second part of slice 2 of ADR 0059)
+
+"Cancel the dinner" cancels the table that was reserved in another conversation. A capability declares the type of thing that it ends and the input
+that takes its identifier (`CapabilityDef.Ends`, `taskplanner/ending.go`): `restaurant.cancel` ends a `reservation`. It names no other
+capability, so whatever reserves a table and whatever cancels one at the same source fit together. This replaces `Supersedes` and its
+`Reference`, which paired two capabilities by id and matched the booking by its input; there is one mechanism.
+
+- **The plan** holds the step with no input. The catalog entry tells the planner so, only where the catalog has such a capability. An identifier that the
+  model writes is dropped.
+- **Which thing** is asked when the step is reached and before the person is (`engine/resolve.go`, Operation `ending/<step>`, prompt `ending`), with the list
+  of section 3.59: things of the person and the agent, of the type, of the **source of the ending capability**, not over and not ended yet.
+  A number that is not on the list is refused. When the answer is open and there is one thing, the person is asked about that one; when there are several, the run
+  stops and the person is told what there is (`BOOKING_AMBIGUOUS`). When nothing fits, they are told so (`BOOKING_UNKNOWN`).
+- **The yes.** Such a capability must need approval (the registry checks it), and no allowance covers it. The person sees the type, the time and the
+  kept values of the thing, never an identifier. The identifier is pinned with the question and sent unchanged after the yes; if something was
+  done with the thing in between, nothing is sent (`BOOKING_CHANGED`, `HELD_BY_OTHER`).
+- **Only its source.** The identifier goes only to a provider with the same `Source()` as the one that returned it. An engine that serves an ending
+  capability without a source, or without keeping things (`ROBOTELOS_ENGINE_KEEP_THINGS`), does not start.
+- **Moving.** Nothing moves a thing that the catalog has no capability for. The planner's prompt (version 22) says that a move is then told as not
+  possible, never planned as a second booking or as a cancellation. If a model plans both anyway, the cancellation and the new booking each wait for a yes.
+- **A change of words** while the question is open ("no, the one on Sunday") closes it and asks for the right thing.
+
+**Datasets**, with the bar set before the first run (`evalkit.EndingBar`: held-out cases, k=3, at most 2 % wrong things, 5 % missed ones, at least 85 % exact):
+`evalkit/testdata/ending.json` (64 requests, 40 held out, seven languages; `robotelos-eval refer --data evalkit/testdata/ending.json`) and
+`evalkit/testdata/planner-ending.json` (23 requests to cancel, to move and to do both, with and without a capability that cancels;
+`robotelos-eval planner --data evalkit/testdata/planner-ending.json`). Not measured yet. The bar gates the capability in the product's catalog;
+today `restaurant.cancel` is offered to tests only.
+
+**Limits.** "Cancel both" is told as ambiguous: one thing for each request. The checks read the account's Operations of the ending
+capabilities without an index of their own; one is needed before such a capability enters the product's catalog. What a cancellation means for the
+taxi to that dinner is robotelos/robotelos#982.
+
+Scenarios (`endings_test.go`): **TE1**, the dinner of another conversation is cancelled by its number, after the yes and not before; **TE2**, a no
+cancels nothing; **TE3**, the number of one source is not sent to another; **TE4**, a number off the list, an open answer and a model that fails
+cancel nothing; **TE5**, a move that nothing can do is told, and nothing is booked or cancelled; **TE6**, a cancellation with a new
+booking waits for a yes; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
+other names and no change to the engine. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
+`refusedcancel_test.go`) stay, now with a yes in each.

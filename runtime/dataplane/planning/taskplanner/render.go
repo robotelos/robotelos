@@ -144,6 +144,9 @@ func renderCatalog(defs []CapabilityDef) string {
 		if len(d.Serves) > 0 {
 			b.WriteString(" (serves: " + strings.Join(d.Serves, ", ") + ")")
 		}
+		if d.Ends != nil {
+			fmt.Fprintf(&b, endsNote, d.Ends.Type)
+		}
 		if d.Handoff != nil {
 			b.WriteString(handoffNote)
 		}
@@ -162,6 +165,12 @@ func renderCatalog(defs []CapabilityDef) string {
 	}
 	return b.String()
 }
+
+// endsNote is what the model is told of a capability with an Ending. It is in the entry and not in the prompt, so that a catalog without
+// one costs nothing.
+const endsNote = " (cancels one %s that the user already has: when the user wants it gone, plan this step with the input {}, also when they " +
+	"do not say which one or say nothing that identifies it; the system finds it and asks the user before anything is cancelled. Never ask " +
+	"which one, and never use this to change or to move something)"
 
 // handoffNote is what the model is told of a capability with a Handoff. It is in the entry and not in the prompt, so that a catalog
 // without one costs nothing.

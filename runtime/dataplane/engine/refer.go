@@ -40,8 +40,8 @@ type referCall struct {
 	Kind          string                 `json:"kind"`
 	PromptVersion string                 `json:"promptVersion"`
 	Input         taskplanner.ReferInput `json:"input"`
-	Relation      string                 `json:"relation"`
-	ThingIDs      []string               `json:"thingIds"` // of Input.Things, in its order
+	Relation      string                 `json:"relation,omitempty"` // none for a step that ends a thing (resolve.go)
+	ThingIDs      []string               `json:"thingIds"`           // of Input.Things, in its order
 	Trust         bool                   `json:"trust,omitempty"`
 	// Later are the fields of the step that had no value yet when the question was asked.
 	Later []string `json:"later,omitempty"`
@@ -203,23 +203,16 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		if call.Settled = len(before) > 0; call.Settled && !call.Trust {
 			return call, false, nil
 		}
-		things, err := currentThings(ctx, e.cfg.DB, by, r.Types, nil, in.Now, taskplanner.MaxListedThings+1)
+		things, err := e.currentThings(ctx, e.cfg.DB, by, r.Types, nil, nil, in.Now, taskplanner.MaxListedThings+1)
 		if err != nil {
 			return call, false, err
 		}
-		if len(things) > taskplanner.MaxListedThings {
-			things, call.Input.More = things[:taskplanner.MaxListedThings], true
-		}
-		// The newest are offered, and they are numbered in the order in which they take place, as people say "the first".
-		slices.SortStableFunc(things, func(a, b KeptThing) int { return a.Starts.Compare(b.Starts) })
-		for _, t := range things {
-			call.add(t, in.Zone)
-		}
+		call.addNewest(things, in.Zone)
 		return call, len(things) > 0, nil
 	}
 	// The answer is read against the list that the question was asked from, without what is over or was cancelled in the meantime. When that
 	// is something the person was offered, "the first" may be another one now, and no relation is better than a wrong one.
-	things, err := currentThings(ctx, e.cfg.DB, by, r.Types, earlier.ThingIDs, in.Now, taskplanner.MaxListedThings)
+	things, err := e.currentThings(ctx, e.cfg.DB, by, r.Types, nil, earlier.ThingIDs, in.Now, taskplanner.MaxListedThings)
 	if err != nil {
 		return call, false, err
 	}
@@ -238,6 +231,18 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		}
 	}
 	return call, len(call.Input.Offered) > 0, nil
+}
+
+// addNewest lists the things, the newest of them when they are too many. They are numbered in the order in which they take place, as people say
+// "the first".
+func (c *referCall) addNewest(things []KeptThing, zone string) {
+	if len(things) > taskplanner.MaxListedThings {
+		things, c.Input.More = things[:taskplanner.MaxListedThings], true
+	}
+	slices.SortStableFunc(things, func(a, b KeptThing) int { return a.Starts.Compare(b.Starts) })
+	for _, t := range things {
+		c.add(t, zone)
+	}
 }
 
 func (c *referCall) add(t KeptThing, zone string) {

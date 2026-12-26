@@ -78,10 +78,10 @@ type CapabilityDef struct {
 	// effect that makes that fact true. The planner derives the producer (ExpandAnswer); the model does not.
 	InputTypes  map[string]PortType `json:"inputTypes,omitempty"`
 	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
-	// Supersedes says which capabilities this one puts an end to: restaurant.cancel supersedes restaurant.reserve. The declaration comes from the
-	// owner of the capability. It lets the engine tell that a step that books the same thing again after a cancel is a new booking and not a
-	// repeat (docs/architecture/design-superseding-capabilities.md). It is no part of the capability's protocol shape (ADR 0019).
-	Supersedes []Supersede `json:"supersedes,omitempty"`
+	// Ends says that the capability puts an end to a thing of a type (ending.go): restaurant.cancel ends a reservation. The owner of the
+	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
+	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
+	Ends *Ending `json:"ends,omitempty"`
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
@@ -297,6 +297,9 @@ type Step struct {
 	// Watch makes the step an observation over time: the engine calls the capability every period until the condition holds or the
 	// horizon passes, and the behavior tree holds the step as one leaf for all of it (see Watch).
 	Watch *Watch `json:"watch,omitempty"`
+	// Said is what the person said when they changed the plan, for a step that ends a thing (WithEndings). The words may name another
+	// thing, so they are part of what the step is.
+	Said string `json:"said,omitempty"`
 	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
 	// person is asked when it is reached (handoff.go).
 	Handoff *Handoff `json:"handoff,omitempty"`
@@ -501,17 +504,4 @@ func compact(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return out
-}
-
-// Supersede says that a capability puts an end to what another capability made. Field is the input of the superseding capability that carries
-// the identifier the superseded capability returned in the output of the same name (reservation_id): the cancel names the booking it cancels.
-//
-// Reference, when set, says that the superseding step names the resource by these inputs and not by the identifier (a cancel names the booking
-// by restaurant, day, time and party size): Field is then no input the model can write, and the engine binds it from the ledger, from the one
-// earlier SUCCEEDED step of Capability whose input has the values the step gives for the reference fields (design-cancel-with-approval.md,
-// 3.3). Each name is an input of both capabilities.
-type Supersede struct {
-	Capability string   `json:"capability"`
-	Field      string   `json:"field"`
-	Reference  []string `json:"reference,omitempty"`
 }

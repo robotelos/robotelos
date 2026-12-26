@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -28,7 +29,7 @@ import (
 // world before the engine starts.
 func askedToCancel(t *testing.T, name string, configure ...func(*world)) (*world, *talk, *providerstub.Server, string) {
 	t.Helper()
-	w, stub := supersedeWorldWith(t, realCancel(t), true, true)
+	w, stub := supersedeWorld(t, realCancel(t), true)
 	for _, f := range configure {
 		f(w)
 	}
@@ -84,6 +85,11 @@ func (w *world) landAs(ctx context.Context, account, capability, input, state, r
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID, capability, input, state, result); err != nil {
 		return fmt.Errorf("land: insert the step: %w", err)
 	}
+	if capability == capabilities.RestaurantReserve && state == "SUCCEEDED" {
+		if err := w.keepLanded(ctx, tx, runID, input, result); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("land: commit: %w", err)
 	}
@@ -118,8 +124,9 @@ func TestACancelApprovalShowsTheBookingsFactsAndNoID(t *testing.T) {
 	w, _, _, id := askedToCancel(t, "engine-pin-facts")
 	facts := w.approvalFacts()
 	details, _ := facts["details"].(map[string]any)
-	if details["time"] != "19:00" || details["date"] != "2030-06-15" || details["party_size"] != float64(2) {
-		t.Errorf("the approval details are %v, want the booking's date, time and party size", facts["details"])
+	values, _ := details["values"].(map[string]any)
+	if details["starts"] != "2030-06-15T19:00" || details["type"] != "reservation" || values["party_size"] != float64(2) {
+		t.Errorf("the approval details are %v, want the booking's day, time and party size", facts["details"])
 	}
 	seen := map[string]string{}
 	b, _ := json.Marshal(facts)
@@ -262,7 +269,7 @@ func (w *world) exec(q string, args ...any) {
 // and not Approval, and a second engine, whose catalog asks no yes for a cancel, goes on.
 func confirmAsked(t *testing.T, name string) (*world, *providerstub.Server, string) {
 	t.Helper()
-	w, stub := supersedeWorldWith(t, realCancel(t), true, true)
+	w, stub := supersedeWorld(t, realCancel(t), true)
 	var crashed sync.Once
 	first := w.start(w.engine(name+"-a", engine.Hooks{AfterIntent: func(key string) error {
 		var crash error
@@ -397,11 +404,11 @@ func TestAChangeThatDropsTheConfirmOfAnAskedCancelSendsNothing(t *testing.T) {
 // An approval whose details are empty shows the person nothing: it is not opened, and a question whose details were emptied does not bind.
 func TestAnApprovalThatShowsNothingIsNeitherOpenedNorBound(t *testing.T) {
 	t.Run("at the open", func(t *testing.T) {
-		w, stub := supersedeWorldWith(t, realCancel(t), true, true)
+		w, stub := supersedeWorld(t, realCancel(t), true)
 		w.start(w.engine("engine-pin-empty-open", engine.Hooks{}))
 		c := w.converse()
 		c.say("Book a table for two at 19:00", "Done:")
-		w.exec(`UPDATE robotelos_engine_operations SET input = '{"note": "window seat"}'::json WHERE capability = 'restaurant.reserve'`)
+		w.forgetTheTable()
 		w.appendAnswers(cancelProposal(`{}`))
 		if err := c.conv.Send(w.ctx, cancelTable); err != nil {
 			t.Fatal(err)
@@ -422,7 +429,7 @@ func TestAnApprovalThatShowsNothingIsNeitherOpenedNorBound(t *testing.T) {
 	})
 	t.Run("at the bind", func(t *testing.T) {
 		w, _, stub, _ := askedToCancel(t, "engine-pin-empty-bind")
-		w.exec(`UPDATE robotelos_engine_operations SET input = '{"note": "window seat"}'::json WHERE capability = 'restaurant.reserve'`)
+		w.forgetTheTable()
 		w.exec(`UPDATE robotelos_engine_operations SET input = jsonb_set(input::jsonb, '{facts}', (
 			SELECT jsonb_agg(CASE WHEN f->>'kind' = 'approval.requested' THEN jsonb_set(f, '{data,details}', '{}'::jsonb) ELSE f END)
 			FROM jsonb_array_elements(input::jsonb->'facts') f))::json WHERE op_key = $1`, cancelQuestion)
@@ -452,7 +459,7 @@ func TestAReAskedCancelBindsAgainstTheNewQuestion(t *testing.T) {
 	}
 	// The first question is made to show another booking: a bind that read it would refuse.
 	w.exec(`UPDATE robotelos_engine_operations SET input = jsonb_set(input::jsonb, '{facts}', (
-		SELECT jsonb_agg(CASE WHEN f->>'kind' = 'approval.requested' THEN jsonb_set(f, '{data,details}', '{"time": "23:00"}'::jsonb) ELSE f END)
+		SELECT jsonb_agg(CASE WHEN f->>'kind' = 'approval.requested' THEN jsonb_set(f, '{data,details}', '{"starts": "2030-06-15T23:00"}'::jsonb) ELSE f END)
 		FROM jsonb_array_elements(input::jsonb->'facts') f))::json WHERE op_key = $1`, cancelQuestion)
 	if err := w.decide("APPROVE", "evt_yes_cancel"); err != nil {
 		t.Fatal(err)
@@ -478,6 +485,13 @@ func TestAnExpiredCancelQuestionBindsNothing(t *testing.T) {
 	if n := w.cancelsOfTheRun(); n != 0 || len(effectsOf(stub, "restaurant.cancel")) != 0 {
 		t.Errorf("%d cancel operations, want none", n)
 	}
+}
+
+// forgetTheTable takes from the kept table what a person would recognise it by.
+func (w *world) forgetTheTable() {
+	w.t.Helper()
+	w.exec(`UPDATE robotelos_things SET starts_at = NULL, ends_at = NULL`)
+	w.exec(`DELETE FROM robotelos_facts WHERE scope_kind = 'resource'`)
 }
 
 func mustJSONOf(t *testing.T, v any) []byte {

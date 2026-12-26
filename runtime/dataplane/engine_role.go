@@ -750,9 +750,9 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		{capabilities.RestaurantReserve, cfg.RestaurantURL, "restaurant reservation"},
 		{capabilities.TaxiBook, cfg.TaxiURL, "taxi"},
 	}
-	if cfg.TestCapabilities {
-		// The cancel is served by the same restaurant as the booking it supersedes, and exists for tests only: the product catalog does not
-		// offer it until a design with the person's approval exists.
+	if cfg.TestCapabilities && cfg.KeepThings {
+		// The cancel is served by the same restaurant as the table it ends, which it can find only when the engine keeps things. It exists
+		// for tests only: the product catalog does not offer it.
 		remotes = append(remotes, struct{ capability, url, what string }{capabilities.RestaurantCancel, cfg.RestaurantURL, "restaurant cancel"})
 	}
 	for _, remote := range remotes {

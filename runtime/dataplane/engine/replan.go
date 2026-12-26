@@ -369,7 +369,14 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			}
 			return true, e.refuseReplan(ctx, st, "NOT_ALLOWED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 		}
-		return true, e.applyReplan(ctx, st, goal, plan, d.Revision, d.Dropped)
+		said := cmd.Words
+		if cmd.factChanged() {
+			said = "" // code wrote the words of a changed fact
+		}
+		if plan, err = plan.WithEndings(e.cfg.Catalog, st.Plan, keptSteps(st), said); err != nil {
+			return false, fmt.Errorf("engine: %w", err)
+		}
+		return true, e.applyReplan(ctx, st, goal, plan, withRestated(st, plan, d.Revision), d.Dropped)
 	case taskplanner.DecideUnsupported:
 		return true, e.refuseReplan(ctx, st, "UNSUPPORTED", "plan.unsupported", map[string]any{"reason": d.Reason})
 	}
@@ -425,6 +432,17 @@ func (e *Engine) dismissChange(ctx context.Context, st *runState, outcome string
 		event(ctx, "robotelos.command.applied", obs.KeyKind.String(st.Replan.kindLabel()), obs.KeyOutcome.String("dismissed"))
 	}
 	return err
+}
+
+// withRestated is the revision with the steps that stay by name and end another thing now, or may (taskplanner.Step.Said), among those that
+// are cancelled: what was asked or planned for them is not for the step any more.
+func withRestated(st *runState, plan taskplanner.Plan, rev taskplanner.Revision) taskplanner.Revision {
+	for _, s := range plan.Steps {
+		if before, ok := planStep(st.Plan, s.Key); ok && before.Said != s.Said && !slices.Contains(rev.Cancelled, s.Key) {
+			rev.Cancelled = append(slices.Clone(rev.Cancelled), s.Key)
+		}
+	}
+	return rev
 }
 
 // carryOpKeys keeps the Operations of the steps that stay as they were although the revision pinned their capability anew, which would

@@ -539,8 +539,8 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			if isProgress(o.Key) {
 				continue // a progress line is never worth stopping the work for
 			}
-			if strings.HasPrefix(o.Key, referPrefix) {
-				continue // nor is the question what a step is for: it goes on without a relation (refer.go)
+			if strings.HasPrefix(o.Key, referPrefix) || strings.HasPrefix(o.Key, endingPrefix) {
+				continue // nor is the question which thing is meant: what goes on without an answer is in refer.go and resolve.go
 			}
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
@@ -664,8 +664,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		if def, ok := e.byReference(in.Capability); ok {
-			// A step that names a booking by reference: the engine binds the id (resolve.go).
+		if def, ok := e.ends(in.Capability); ok {
+			// A step that ends a thing: the engine puts the identifier in (resolve.go).
 			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
 				return done, err
 			}
@@ -1278,7 +1278,7 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		case rhythmKey:
 			kind = "rhythm"
 		default:
-			if strings.HasPrefix(o.Key, referPrefix) {
+			if strings.HasPrefix(o.Key, referPrefix) || strings.HasPrefix(o.Key, endingPrefix) {
 				kind = "refer"
 			}
 		}

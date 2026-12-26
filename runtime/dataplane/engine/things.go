@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -36,13 +37,18 @@ func (e *Engine) sourceOf(capability string) string {
 	return "capability/" + capability
 }
 
-// checkSources refuses a provider that makes things and names no usable source: found at start, and not at the first booking.
+// checkSources refuses a provider that makes or ends things and names no usable source, and one that ends things when none are kept: found
+// at start, and not at the first booking.
 func (e *Engine) checkSources() error {
-	if !e.cfg.KeepThings {
-		return nil
-	}
-	for _, d := range e.cfg.Catalog.List() {
-		if _, served := e.cfg.Providers[d.ID]; !served || d.Makes == nil {
+	for _, id := range slices.Sorted(maps.Keys(e.cfg.Providers)) {
+		d, ok := e.cfg.Catalog.Lookup(id)
+		if !ok || (d.Makes == nil && d.Ends == nil) {
+			continue
+		}
+		if !e.cfg.KeepThings {
+			if d.Ends != nil {
+				return fmt.Errorf("engine: %s ends things, and none are kept (KeepThings)", d.ID)
+			}
 			continue
 		}
 		if !thingText(e.sourceOf(d.ID)) {
@@ -106,11 +112,7 @@ func (e *Engine) keepThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 	if !ok {
 		return nil
 	}
-	zone := e.cfg.Zone
-	if zone == "" {
-		zone = "UTC"
-	}
-	starts, ends := made.def.When(o.Input, result, zone)
+	starts, ends := made.def.When(o.Input, result, e.zone())
 	kept := made.def.Kept(o.Input, result)
 	keys, values := make([]string, 0, len(kept)), make([]string, 0, len(kept))
 	for k := range kept {
@@ -162,13 +164,29 @@ func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptT
 	return readThings(ctx, db, by, limit, `true`)
 }
 
-// currentThings is Things for those of the types that are not over at now and were not undone; with ids that are not nil, for those only.
-func currentThings(ctx context.Context, db *sql.DB, by ThingReader, types, ids []string, now time.Time, limit int) ([]KeptThing, error) {
-	return readThings(ctx, db, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.thing_id = ANY($6::text[]))
-		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $7 AND `+notUndone, types, ids, now)
+// currentThings is Things for those of the types that are not over at now, were not undone and were not ended by a step that succeeded.
+// With sources or ids that are not nil, for those only.
+func (e *Engine) currentThings(ctx context.Context, q querier, by ThingReader, types, sources, ids []string, now time.Time, limit int) ([]KeptThing, error) {
+	// The capabilities that end things of the types, each with its input, its type and its source.
+	var capabilities, inputs, ends, from []string
+	for _, t := range types {
+		for _, d := range taskplanner.Enders(e.cfg.Catalog, t) {
+			capabilities, inputs = append(capabilities, d.ID), append(inputs, d.Ends.Input)
+			ends, from = append(ends, t), append(from, e.sourceOf(d.ID))
+		}
+	}
+	return readThings(ctx, q, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.source = ANY($6::text[]))
+		   AND ($7::text[] IS NULL OR t.thing_id = ANY($7::text[]))
+		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $8 AND `+notUndone+`
+		   AND NOT EXISTS (
+		       SELECT 1 FROM robotelos_engine_operations o
+		         JOIN unnest($9::text[], $10::text[], $11::text[], $12::text[]) AS d (capability, input, type, source) ON d.capability = o.capability
+		        WHERE o.account_id = t.account_id AND o.kind = 'capability' AND o.state = 'SUCCEEDED'
+		          AND d.type = t.type AND d.source = t.source AND o.input ->> d.input = t.external_id)`,
+		types, sources, ids, now, capabilities, inputs, ends, from)
 }
 
-func readThings(ctx context.Context, db *sql.DB, by ThingReader, limit int, where string, args ...any) ([]KeptThing, error) {
+func readThings(ctx context.Context, db querier, by ThingReader, limit int, where string, args ...any) ([]KeptThing, error) {
 	if by.Account == "" || by.Owner == "" {
 		return nil, nil
 	}

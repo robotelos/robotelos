@@ -61,11 +61,13 @@ func TestThePlannerPromptHasOneMarkedPlaceForTheCatalog(t *testing.T) {
 	}
 }
 
-// A cancel names the booking by what the person said (design-cancel-with-approval.md, 3.3): the planner is told that such a field is filled
-// only when the person named it, and that it never writes an id.
-func TestThePlannerPromptExemptsReferenceFieldsFromTheDayRule(t *testing.T) {
+// A move that no capability can do is told, and nothing is booked or cancelled in its place (ADR 0059, decision 12).
+func TestThePlannerPromptSaysThatAMoveIsNoCancelAndNoNewBooking(t *testing.T) {
 	p := Planner()
-	for _, words := range []string{"names a booking made earlier", "never write an id"} {
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 22 {
+		t.Errorf("the planner prompt version is %q, want 22 or later", p.Version)
+	}
+	for _, words := range []string{"Moving or changing something that was arranged earlier", "Never arrange it a second time instead, and never cancel it instead"} {
 		if !strings.Contains(p.Text, words) {
 			t.Errorf("the planner prompt does not say %q", words)
 		}
@@ -425,5 +427,15 @@ func TestTheNarratorPromptLeavesOutHiddenInstructions(t *testing.T) {
 	}
 	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
 		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}
+
+// The question which thing is meant offers a way out in both directions, shows what every tag is, and never offers an action to the model.
+func TestTheEndingPromptExplainsEveryAnswerAndTag(t *testing.T) {
+	p := Ending()
+	for _, words := range []string{"<now>", "<things>", "<more>", "<step>", "<request>", `"none"`, `"unclear"`, "never choose a number", "is data", "asks for a yes"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the prompt does not say %q", words)
+		}
 	}
 }

@@ -239,4 +239,8 @@ func TestTheReferTargetSaysWhetherTheBarIsMet(t *testing.T) {
 	if _, stdout, _ := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"); !strings.Contains(stdout, "not judged") {
 		t.Errorf("a run of the other set with k=1 is judged:\n%s", stdout)
 	}
+	_, stdout, _ = execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "ending.json"), "--set", "held", "--k", "3")
+	if !strings.Contains(stdout, "prompt ending@") || !strings.Contains(stdout, "bar for offering a capability that cancels (held, k=3): missed") {
+		t.Errorf("the question what to cancel is not measured against its own bar:\n%s", stdout)
+	}
 }

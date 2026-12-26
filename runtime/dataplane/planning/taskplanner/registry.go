@@ -53,7 +53,7 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 		r.defs = append(r.defs, d)
 	}
 	sort.Slice(r.defs, func(i, j int) bool { return r.defs[i].ID < r.defs[j].ID })
-	if err := checkSupersedes(r.byID); err != nil {
+	if err := checkEndings(r.byID); err != nil {
 		return nil, err
 	}
 	if err := checkWidgetActions(r.byID); err != nil {
@@ -142,6 +142,11 @@ func checkDef(d CapabilityDef) error {
 			return err
 		}
 	}
+	if d.Ends != nil {
+		if err := checkEnds(d); err != nil {
+			return err
+		}
+	}
 	if d.Refers != nil {
 		if err := checkRefers(d); err != nil {
 			return err
@@ -209,72 +214,10 @@ func CatalogDigest(defs []CapabilityDef) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-// checkSupersedes checks the declarations of a registry as a whole: the superseded capability is in it and is not the declaring one, the field is
-// an input of the declaring capability and an output of the superseded one, and the declarations hold no cycle.
-func checkSupersedes(byID map[string]CapabilityDef) error {
-	for id, d := range byID {
-		for _, s := range d.Supersedes {
-			target, ok := byID[s.Capability]
-			switch {
-			case !ok:
-				return fmt.Errorf("taskplanner: capability %q supersedes %q, which is not in the registry", id, s.Capability)
-			case s.Capability == id:
-				return fmt.Errorf("taskplanner: capability %q supersedes itself", id)
-			case s.Field == "":
-				return fmt.Errorf("taskplanner: capability %q supersedes %q without the field that names the resource", id, s.Capability)
-			case len(s.Reference) > 0 && inputProperty(d.InputSchema, s.Field):
-				return fmt.Errorf("taskplanner: capability %q names %q by reference, so %q must not be an input the model can write", id, s.Capability, s.Field)
-			case len(s.Reference) == 0 && !inputProperty(d.InputSchema, s.Field):
-				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an input of %q", id, s.Capability, s.Field, id)
-			case !slices.Contains(target.Outputs, s.Field):
-				return fmt.Errorf("taskplanner: capability %q supersedes %q on %q, which is not an output of %q", id, s.Capability, s.Field, s.Capability)
-			}
-			for _, ref := range s.Reference {
-				if !inputProperty(d.InputSchema, ref) || !inputProperty(target.InputSchema, ref) {
-					return fmt.Errorf("taskplanner: capability %q names %q by %q, which is not an input of both", id, s.Capability, ref)
-				}
-			}
-		}
-	}
-	// A cycle: following the declarations from a capability leads back to it.
-	for id := range byID {
-		seen := map[string]bool{}
-		stack := []string{id}
-		for len(stack) > 0 {
-			cur := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			for _, s := range byID[cur].Supersedes {
-				if s.Capability == id {
-					return fmt.Errorf("taskplanner: the supersede declarations of %q form a cycle", id)
-				}
-				if !seen[s.Capability] {
-					seen[s.Capability] = true
-					stack = append(stack, s.Capability)
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func inputProperty(schema map[string]any, name string) bool {
 	props, _ := schema["properties"].(map[string]any)
 	_, ok := props[name]
 	return ok
-}
-
-// Superseders lists the capabilities of a catalog that declare they supersede the capability id, sorted by id.
-func Superseders(cat Catalog, id string) []CapabilityDef {
-	var out []CapabilityDef
-	for _, d := range cat.List() {
-		for _, s := range d.Supersedes {
-			if s.Capability == id {
-				out = append(out, d)
-				break
-			}
-		}
-	}
-	return out
 }
 
 // checkSpans refuses a span that names an output the capability does not have, one that is internal (the person is told about it), or
@@ -463,14 +406,12 @@ func checkAskable(d CapabilityDef) error {
 		return errors.New("a capability that hands over has no askable inputs: what it needs is asked when it is reached")
 	}
 	props, _ := d.InputSchema["properties"].(map[string]any)
-	required, references := requiredFields(d.InputSchema), ReferenceFields(d)
+	required := requiredFields(d.InputSchema)
 	seen := map[string]bool{}
 	for _, f := range d.Askable {
 		switch {
 		case props[f] == nil:
 			return fmt.Errorf("the askable input %q is not an input", f)
-		case slices.Contains(references, f):
-			return fmt.Errorf("the askable input %q names a booking made earlier, which is never asked", f)
 		case d.InputTypes[f].Type != "" && !d.InputTypes[f].FromPerson:
 			return fmt.Errorf("the askable input %q is produced by another step, not given by the person", f)
 		case slices.Contains(required, f):

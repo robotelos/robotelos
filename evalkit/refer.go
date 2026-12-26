@@ -17,11 +17,27 @@ import (
 
 	"github.com/robotelos/robotelos/evalkit/evals"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
 // The question which earlier thing a new one is for (taskplanner.RenderRefer) stands between a plan and its first step. It is measured alone,
 // on labelled requests over a few lists of things. The engine stores a pick without asking the person only when the model has met the bar
 // below (engine.Config.TrustReferences).
+
+// ReferBar is what the model has to meet in the held-out cases with k=3.
+type ReferBar struct {
+	For                           string // what the bar is for
+	MaxWrong, MaxMissed, MinExact float64
+}
+
+// EndingBar is the bar for the question which thing is to be cancelled, set before its first run. The person is always shown the thing and
+// asked for a yes, so a model below the bar cancels nothing by itself; a capability that cancels goes into the product's catalog only with a
+// model that meets it. A wrong thing in the question may be approved by someone who does not read it, a missed one tells the person that
+// there is nothing to cancel, and what is left open costs them another sentence.
+var EndingBar = ReferBar{"offering a capability that cancels", 0.02, 0.05, 0.85}
+
+// TrustBar is the bar for storing a pick without asking (ReferMaxWrong).
+var TrustBar = ReferBar{"storing a pick without asking", ReferMaxWrong, ReferMaxMissed, ReferMinExact}
 
 // The bar for storing a pick without asking, set before the first run: it holds for the held-out cases with k=3. A wrong thing is stored
 // and nobody notices, so it is nearly excluded. A missed thing loses the relation without a word. What is left costs a question.
@@ -46,6 +62,7 @@ type ReferCase struct {
 // ReferData is a dataset: the cases, and the lists of things that they name.
 type ReferData struct {
 	Version int                                  `json:"version"`
+	Ends    bool                                 `json:"ends,omitempty"` // the steps cancel a thing, they are not for one (taskplanner.ReferInput)
 	Now     time.Time                            `json:"now"`
 	Zone    string                               `json:"zone"`
 	More    []string                             `json:"more"` // the lists that do not hold all that fits
@@ -57,7 +74,7 @@ type ReferData struct {
 func (d ReferData) input(c ReferCase) taskplanner.ReferInput {
 	return taskplanner.ReferInput{
 		Request: c.Say, Now: d.Now, Zone: d.Zone, Capability: c.Capability, Input: c.Input,
-		Things: d.Lists[c.List], More: slices.Contains(d.More, c.List), Offered: c.Offered,
+		Things: d.Lists[c.List], More: slices.Contains(d.More, c.List), Offered: c.Offered, Ends: d.Ends,
 	}
 }
 
@@ -87,11 +104,22 @@ type ReferMetrics struct {
 	PassK    int `json:"pass_k"`
 }
 
-// MeetsBar says whether the numbers allow a pick to be stored without asking. No runs meet no bar.
-func (m ReferMetrics) MeetsBar() bool {
+// Meets says whether the numbers meet the bar. No runs meet no bar.
+func (m ReferMetrics) Meets(b ReferBar) bool {
 	n := float64(m.Runs)
-	return m.Runs > 0 && float64(m.Wrong) <= ReferMaxWrong*n && float64(m.Missed) <= ReferMaxMissed*n && float64(m.Exact) >= ReferMinExact*n
+	return m.Runs > 0 && float64(m.Wrong) <= b.MaxWrong*n && float64(m.Missed) <= b.MaxMissed*n && float64(m.Exact) >= b.MinExact*n
 }
+
+// Bar is the bar for the question of the dataset.
+func (d ReferData) Bar() ReferBar {
+	if d.Ends {
+		return EndingBar
+	}
+	return TrustBar
+}
+
+// Prompt is the prompt that the question of the dataset is asked with.
+func (d ReferData) Prompt() prompts.Prompt { return d.input(ReferCase{}).Prompt() }
 
 // ReferReport is what a run of the question found.
 type ReferReport struct {
@@ -182,7 +210,7 @@ func AskRefer(ctx context.Context, model PlannerModel, in taskplanner.ReferInput
 
 // RunRefer asks the model about every case K times.
 func RunRefer(ctx context.Context, model PlannerModel, d ReferData, o Options) ReferReport {
-	r := ReferReport{Format: ReportFormat, Target: "refer", Model: o.Model, Prompt: o.Prompt, Set: o.Set, K: max(o.K, 1)}
+	r := ReferReport{Format: ReportFormat, Target: "refer", Model: o.Model, Prompt: d.Prompt().Ref(), Set: o.Set, K: max(o.K, 1)}
 	for _, c := range d.Cases {
 		res := ReferResult{Case: c}
 		for range r.K {

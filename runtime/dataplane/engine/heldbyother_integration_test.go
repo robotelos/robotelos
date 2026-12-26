@@ -6,39 +6,36 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Gap (a) of design-cancel-with-approval.md, 3.7: while the person's question about a superseding step is open, another run of the lineage
 // makes the same thing again under the stored key of the pinned resource. The provider answers that key with the pinned resource, so the
 // superseding step must not be created at the yes. The check sits where the superseding Operation is created, under the supersede lock.
 
-// pair names a superseded capability, the capability that supersedes it, the field that names the resource and the reference fields. The
-// engine logic under test reads only these declarations; the second pair is invented to show that nothing depends on the first's names.
+// pair names a capability that makes a thing of a type, the capability that ends one, and the output and the input that hold its identifier.
+// The engine logic under test reads only these declarations; the second pair is invented to show that nothing depends on the first's names.
 type pair struct {
-	made, ender, field string
-	reference          []string
-	input              string // the input the resource is made with
-	other              string // another input: another stored key
+	made, ender, thing, output, field string
+	keeps                             []string
+	input                             string // the input the resource is made with
+	other                             string // another input: another stored key
 }
 
 var (
 	tablePair = pair{
-		made: "table.book", ender: "table.cancel", field: "reservation_id", reference: []string{"date", "party_size", "time"},
+		made: "table.book", ender: "table.cancel", thing: "reservation", output: "reservation_id", field: "reservation_id", keeps: []string{"date", "party_size", "time"},
 		input: `{"date":"2026-12-11","party_size":2,"time":"19:00"}`, other: `{"date":"2026-12-12","party_size":4,"time":"20:00"}`,
 	}
 	slotPair = pair{
-		made: "slot.hold", ender: "slot.release", field: "hold_ref", reference: []string{"venue", "day"},
+		made: "slot.hold", ender: "slot.release", thing: "slot", output: "hold_ref", field: "slot", keeps: []string{"venue", "day"},
 		input: `{"day":"monday","venue":"hall"}`, other: `{"day":"tuesday","venue":"yard"}`,
 	}
 )
@@ -46,20 +43,20 @@ var (
 // madeKey is the step key of every step that makes the resource: the same step with the same input gets the same stored key.
 const madeKey = "c/aaaaaaaa/made"
 
-func (p pair) catalog(approval bool) staleCatalog {
+func (p pair) catalog() staleCatalog {
 	props := map[string]any{}
-	for _, f := range p.reference {
+	for _, f := range p.keeps {
 		props[f] = map[string]any{"type": "string"}
 	}
-	props["party_size"] = map[string]any{"type": "integer"}
 	made := taskplanner.CapabilityDef{
-		ID: p.made, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true,
-		InputSchema: map[string]any{"type": "object", "properties": props}, Outputs: []string{"status", p.field},
+		ID: p.made, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, Outcome: confirmedOutcome,
+		InputSchema: map[string]any{"type": "object", "properties": props}, Outputs: []string{"status", p.output},
+		Makes: &taskplanner.Thing{Type: p.thing, ID: p.output, Keeps: p.keeps},
 	}
 	ender := taskplanner.CapabilityDef{
-		ID: p.ender, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: approval,
-		InputSchema: map[string]any{"type": "object", "properties": props}, Outputs: []string{"status"},
-		Supersedes: []taskplanner.Supersede{{Capability: p.made, Field: p.field, Reference: p.reference}},
+		ID: p.ender, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: true,
+		InputSchema: map[string]any{"type": "object"}, Outputs: []string{"status"},
+		Ends: &taskplanner.Ending{Type: p.thing, Input: p.field},
 	}
 	return staleCatalog{p.made: made, p.ender: ender}
 }
@@ -69,26 +66,16 @@ type heldWorld struct {
 	p pair
 }
 
-func newHeldWorld(t *testing.T, p pair, approval bool) *heldWorld {
+func newHeldWorld(t *testing.T, p pair) *heldWorld {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	t.Cleanup(cancel)
-	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
-	e, err := New(Config{
-		DB: pgtest.OpenDB(t, sch.Engine, 4), Owner: "engine-H", Model: staleModel{}, Policy: staleAllow{},
-		Catalog: p.catalog(approval), Providers: map[string]Provider{}, Progress: ProgressPolicy{Off: true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &heldWorld{supersedeWorld: &supersedeWorld{t: t, ctx: ctx, e: e, admin: pgtest.OpenDB(t, sch.Admin, 2), app: pgtest.OpenDB(t, sch.App, 2)}, p: p}
+	return &heldWorld{supersedeWorld: worldOf(t, p.catalog(), nil), p: p}
 }
 
 // land is a step that makes the resource with the input, in a new finished run of the account, in the state. A SUCCEEDED step names id.
 func (w *heldWorld) land(account, input, state, id string) {
 	w.t.Helper()
 	st := w.run(account)
-	result := fmt.Sprintf(`{"status":"confirmed",%q:%q}`, w.p.field, id)
+	result := fmt.Sprintf(`{"status":"confirmed",%q:%q}`, w.p.output, id)
 	if err := w.step(st, madeKey, w.p.made, input, state, result); err != nil {
 		w.t.Fatal(err)
 	}
@@ -117,7 +104,12 @@ func (w *heldWorld) asker() *runState {
 // ask opens the question of the asker's step.
 func (w *heldWorld) ask(st *runState) error {
 	w.t.Helper()
-	return w.e.openApproval(w.ctx, st, behavior.AwaitRequest{NodeKey: "await:end"})
+	return w.e.openApproval(w.ctx, st, behavior.AwaitRequest{NodeKey: "await:end"}, w.thing("R1"))
+}
+
+// thing is the id of alice's thing that the source calls so.
+func (w *heldWorld) thing(id string) string {
+	return thingID("acct_1", "alice", "bistro.example", w.p.thing, id)
 }
 
 // yes approves the open question by hand and reads the run again.
@@ -182,7 +174,7 @@ func (w *heldWorld) requireCreated(err error) {
 func TestASameKeyStepInFlightAtTheYesIsRefusedAndTheRunEndsOnce(t *testing.T) {
 	for _, p := range []pair{tablePair, slotPair} {
 		t.Run(p.ender, func(t *testing.T) {
-			w := newHeldWorld(t, p, true)
+			w := newHeldWorld(t, p)
 			st := w.asked()
 			w.land("acct_1", p.input, "AUTHORIZED", "")
 			st = w.yes(st)
@@ -231,7 +223,7 @@ func TestTheStateOfASameKeyStepDuringTheQuestionDecides(t *testing.T) {
 		{"CANCELLED_UNSENT", false},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
-			w := newHeldWorld(t, tablePair, true)
+			w := newHeldWorld(t, tablePair)
 			st := w.asked()
 			w.land("acct_1", tablePair.input, tc.state, "R1")
 			err := w.create(w.yes(st))
@@ -249,7 +241,7 @@ func TestTheStateOfASameKeyStepDuringTheQuestionDecides(t *testing.T) {
 func TestASameKeyStepThatHoldsAtTheOpenRefusesTheQuestion(t *testing.T) {
 	for _, state := range []string{"AUTHORIZED", "DISPATCHING", "UNKNOWN"} {
 		t.Run(state, func(t *testing.T) {
-			w := newHeldWorld(t, tablePair, true)
+			w := newHeldWorld(t, tablePair)
 			w.land("acct_1", tablePair.input, "SUCCEEDED", "R1")
 			w.land("acct_1", tablePair.input, state, "R1")
 			st := w.asker()
@@ -266,7 +258,7 @@ func TestASameKeyStepThatHoldsAtTheOpenRefusesTheQuestion(t *testing.T) {
 // The steps of the pinned set do not hold the superseding step back: every step under the key that had ended before the question is part
 // of it, a replay that succeeded as well as one that failed or was cancelled.
 func TestTheRowsOfThePinnedSetDoNotBlock(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	w.land("acct_1", tablePair.input, "SUCCEEDED", "R1")
 	w.land("acct_1", tablePair.input, "SUCCEEDED", "R1") // replayed under the same key
 	w.land("acct_1", tablePair.input, "FAILED", "")
@@ -287,7 +279,7 @@ func TestTheRowsOfThePinnedSetDoNotBlock(t *testing.T) {
 func TestAFailedAttemptThenASuccessfulRetryDoesNotHoldTheSupersedingStepBack(t *testing.T) {
 	for _, p := range []pair{tablePair, slotPair} {
 		t.Run(p.ender, func(t *testing.T) {
-			w := newHeldWorld(t, p, true)
+			w := newHeldWorld(t, p)
 			w.land("acct_1", p.input, "FAILED", "")
 			w.land("acct_1", p.input, "SUCCEEDED", "R1")
 			st := w.asker()
@@ -302,7 +294,7 @@ func TestAFailedAttemptThenASuccessfulRetryDoesNotHoldTheSupersedingStepBack(t *
 // A step under the key that fails while the question is open is outside the pinned set and still holds the superseding step back at the
 // yes. The next question pins it, as it had ended by then, and its yes creates the superseding step.
 func TestAFailedStepDuringTheQuestionRefusesAndTheNextQuestionGoesThrough(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	st := w.asked()
 	w.land("acct_1", tablePair.input, "FAILED", "")
 	w.requireHeld(w.create(w.yes(st)))
@@ -328,7 +320,7 @@ func (w *heldWorld) pinnedSetSize() int {
 func TestADifferentKeyStepDoesNotBlock(t *testing.T) {
 	for _, state := range []string{"AUTHORIZED", "UNKNOWN"} {
 		t.Run(state, func(t *testing.T) {
-			w := newHeldWorld(t, tablePair, true)
+			w := newHeldWorld(t, tablePair)
 			st := w.asked()
 			w.land("acct_1", tablePair.other, state, "")
 			w.requireCreated(w.create(w.yes(st)))
@@ -338,7 +330,7 @@ func TestADifferentKeyStepDoesNotBlock(t *testing.T) {
 
 // Another account's steps are never read: its same-key step, with the same key text, does not hold this account's step back.
 func TestAnotherAccountsSameKeyStepIsNeverRead(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	st := w.asked()
 	w.land("acct_2", tablePair.input, "AUTHORIZED", "")
 	w.land("acct_2", tablePair.input, "SUCCEEDED", "R1")
@@ -347,7 +339,7 @@ func TestAnotherAccountsSameKeyStepIsNeverRead(t *testing.T) {
 
 // A resource whose succeeded steps carry two stored keys is refused at the open: the engine does not pick one.
 func TestAResourceWithTwoStoredKeysIsRefusedAtTheOpen(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	w.land("acct_1", tablePair.input, "SUCCEEDED", "R1")
 	st := w.run("acct_1")
 	if err := w.step(st, "c/dddddddd/made", tablePair.made, tablePair.input, "SUCCEEDED", `{"status":"confirmed","reservation_id":"R1"}`); err != nil {
@@ -361,7 +353,7 @@ func TestAResourceWithTwoStoredKeysIsRefusedAtTheOpen(t *testing.T) {
 
 // A question opened without the pinned set (an older binary, or a payload that was changed) binds nothing.
 func TestAPinWithoutTheSetFailsClosed(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	st := w.asked()
 	w.exec(`UPDATE robotelos_engine_waits SET payload = (payload::jsonb - '` + pinnedRowsKey + `')::json WHERE kind = 'APPROVAL'`)
 	err := w.create(w.yes(st))
@@ -376,7 +368,7 @@ func TestAPinWithoutTheSetFailsClosed(t *testing.T) {
 // Once the superseding Operation exists, a later same-key step is held by the release rule (supersede.go), and a retry of the creation, after
 // a crash, is not refused by a step that came after it.
 func TestOnceCreatedALaterStepIsHeldAndARetryIsNotRefused(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	st := w.yes(w.asked())
 	w.requireCreated(w.create(st))
 	later := w.run("acct_1")
@@ -399,36 +391,9 @@ func TestOnceCreatedALaterStepIsHeldAndARetryIsNotRefused(t *testing.T) {
 	}
 }
 
-// Without a question (the unpinned path), the rule applies at the bind, in the same transaction: a same-key step that is open or of unknown
-// outcome holds it back; a step that ended (succeeded, failed or cancelled, sent or not) is part of what is known and does not.
-func TestWithoutAQuestionASameKeyStepInFlightRefuses(t *testing.T) {
-	for _, tc := range []struct {
-		state string
-		held  bool
-	}{
-		{"AUTHORIZED", true}, {"DISPATCHING", true}, {"UNKNOWN", true},
-		{"FAILED", false}, {"CANCELLED", false}, {"SUCCEEDED", false}, {"CANCELLED_UNSENT", false},
-	} {
-		t.Run(tc.state, func(t *testing.T) {
-			w := newHeldWorld(t, tablePair, false)
-			w.land("acct_1", tablePair.input, "SUCCEEDED", "R1")
-			w.land("acct_1", tablePair.input, tc.state, "R1")
-			w.land("acct_2", tablePair.input, "AUTHORIZED", "")
-			st := w.run("acct_1")
-			def, _ := w.e.cfg.Catalog.Lookup(tablePair.ender)
-			err := w.e.createBoundOp(w.ctx, st, op{Key: "c/cccccccc/end", Kind: "capability", Capability: tablePair.ender, Input: json.RawMessage(`{}`)}, def, "end")
-			if tc.held {
-				w.requireHeld(err)
-				return
-			}
-			w.requireCreated(err)
-		})
-	}
-}
-
 // The pinned set is the engine's: OpenApprovals does not show it, nor the pinned resource.
 func TestOpenApprovalsShowNeitherThePinNorTheSet(t *testing.T) {
-	w := newHeldWorld(t, tablePair, true)
+	w := newHeldWorld(t, tablePair)
 	w.asked()
 	all, err := OpenApprovals(w.ctx, w.app, "acct_1", supersedeConv)
 	if err != nil || len(all) != 1 {

@@ -19,7 +19,8 @@ import (
 // What a new thing is for (ADR 0059 decisions 4, 5 and 9, robotelos/robotelos#981). A taxi "to the dinner" is for a table that an earlier goal
 // reserved. After the plan is made, code lists the person's current things of the types that the step's capability accepts, and a small
 // question of its own asks the model which one is meant: a number of the list, none, or unclear. The model never sees or writes an
-// identifier, and the planner's prompt does not change.
+// identifier, and the planner's prompt does not change. A step that ends a thing (ending.go) is asked about in the same way, with a prompt
+// of its own (ReferInput.Ends).
 
 // RelationFor says that a thing exists because of another: the ride is for the reservation.
 const RelationFor = "for"
@@ -74,6 +75,16 @@ type ReferInput struct {
 	More bool `json:"more,omitempty"`
 	// Offered are the numbers of the things that the person was asked about, when the request holds the answer to that question.
 	Offered []int `json:"offered,omitempty"`
+	// Ends says that the step ends one of the things and makes none: the question is which one the person wants to be rid of.
+	Ends bool `json:"ends,omitempty"`
+}
+
+// Prompt is the prompt that the question is asked with.
+func (in ReferInput) Prompt() prompts.Prompt {
+	if in.Ends {
+		return prompts.Ending()
+	}
+	return prompts.Refer()
 }
 
 // The answers that are no number of the list.
@@ -118,8 +129,13 @@ func RenderRefer(in ReferInput) (system, user string, err error) {
 	if len(input) == 0 {
 		input = json.RawMessage(`{}`)
 	}
-	fmt.Fprintf(&b, "<new_step>%s %s</new_step>\n<request>%s</request>\n", escape(in.Capability), readable(input), escape(in.Request))
-	return prompts.Refer().Text, b.String(), nil
+	if in.Ends {
+		fmt.Fprintf(&b, "<step>%s</step>\n", escape(in.Capability))
+	} else {
+		fmt.Fprintf(&b, "<new_step>%s %s</new_step>\n", escape(in.Capability), readable(input))
+	}
+	fmt.Fprintf(&b, "<request>%s</request>\n", escape(in.Request))
+	return in.Prompt().Text, b.String(), nil
 }
 
 // readable is JSON as the model reads it: the signs that json.Marshal wrote as code points are signs again, and none of them opens a tag.

@@ -248,10 +248,21 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 // it in advance (coverByAllowance).
 func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
 	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
-	if err != nil || !st.Request.unattended() {
+	if err != nil {
 		return plan, err
 	}
-	return plan.Unattended(e.cfg.Catalog)
+	if st.Request.unattended() {
+		if plan, err = plan.Unattended(e.cfg.Catalog); err != nil {
+			return plan, fmt.Errorf("engine: %w", err)
+		}
+	}
+	if st.Replan != nil {
+		return plan, nil // marked with what the change keeps (replanning)
+	}
+	if plan, err = plan.WithEndings(e.cfg.Catalog, nil, nil, ""); err != nil {
+		return plan, fmt.Errorf("engine: %w", err)
+	}
+	return plan, nil
 }
 
 // planningCallFor is the planning call over the given capabilities.
@@ -260,17 +271,9 @@ func (e *Engine) planningCallFor(_ context.Context, st *runState, allowed []task
 	if err != nil {
 		return planCall{}, fmt.Errorf("engine: %w", err)
 	}
-	now := time.Now
-	if e.cfg.Now != nil {
-		now = e.cfg.Now
-	}
-	zone := e.cfg.Zone
-	if zone == "" {
-		zone = "UTC"
-	}
 	return planCall{
 		Kind: "plan", PromptVersion: prompts.Planner().Ref(), CatalogDigest: digest,
-		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
+		Input: taskplanner.PlanningInput{Catalog: allowed, Now: e.now().UTC(), Zone: e.zone(), Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
 	}, nil
 }
 

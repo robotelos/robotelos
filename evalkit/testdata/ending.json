@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "ends": true,
+  "now": "2031-06-02T08:00:00Z",
+  "zone": "Europe/Berlin",
+  "more": ["many tables"],
+  "lists": {
+    "one table": [
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "two tables": [
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}},
+      {"type": "reservation", "starts": "2031-06-08T12:00", "values": {"party_size": 6, "restaurant_name": "Zum Anker"}}
+    ],
+    "two tables on one day": [
+      {"type": "reservation", "starts": "2031-06-06T12:30", "values": {"party_size": 3, "restaurant_name": "Café Nord"}},
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "two rides": [
+      {"type": "ride", "starts": "2031-06-05T07:15", "values": {"destination": "airport"}},
+      {"type": "ride", "starts": "2031-06-05T18:00", "values": {"destination": "main station"}}
+    ],
+    "two machines": [
+      {"type": "machine_slot", "starts": "2031-06-03T06:00", "ends": "2031-06-03T08:00", "values": {"machine": "press-2"}},
+      {"type": "machine_slot", "starts": "2031-06-04T10:00", "ends": "2031-06-04T14:00", "values": {"machine": "lathe-1"}}
+    ],
+    "two like tables": [
+      {"type": "reservation", "starts": "2031-06-06T19:00", "values": {"party_size": 4, "restaurant_name": "Osteria Brio"}},
+      {"type": "reservation", "starts": "2031-06-13T19:00", "values": {"party_size": 4, "restaurant_name": "Osteria Brio"}}
+    ],
+    "many tables": [
+      {"type": "reservation", "starts": "2031-06-11T19:00", "values": {"party_size": 2, "restaurant_name": "Kronenhof"}},
+      {"type": "reservation", "starts": "2031-06-12T19:00", "values": {"party_size": 2, "restaurant_name": "Bodega Sol"}},
+      {"type": "reservation", "starts": "2031-06-13T19:00", "values": {"party_size": 2, "restaurant_name": "Alte Post"}},
+      {"type": "reservation", "starts": "2031-06-14T19:00", "values": {"party_size": 2, "restaurant_name": "Le Petit Port"}},
+      {"type": "reservation", "starts": "2031-06-15T19:00", "values": {"party_size": 2, "restaurant_name": "Sakura"}},
+      {"type": "reservation", "starts": "2031-06-16T19:00", "values": {"party_size": 2, "restaurant_name": "Taverna Delphi"}},
+      {"type": "reservation", "starts": "2031-06-17T19:00", "values": {"party_size": 2, "restaurant_name": "Fischerhaus"}},
+      {"type": "reservation", "starts": "2031-06-18T19:00", "values": {"party_size": 2, "restaurant_name": "Zum Anker"}},
+      {"type": "reservation", "starts": "2031-06-19T19:00", "values": {"party_size": 2, "restaurant_name": "Café Nord"}},
+      {"type": "reservation", "starts": "2031-06-20T19:00", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "three tables": [
+      {"type": "reservation", "starts": "2031-06-04T13:00", "values": {"party_size": 2, "restaurant_name": "Kronenhof"}},
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}},
+      {"type": "reservation", "starts": "2031-06-07T20:00", "values": {"party_size": 5, "restaurant_name": "Sakura"}}
+    ],
+    "one ride": [
+      {"type": "ride", "starts": "2031-06-05T07:15", "values": {"destination": "airport"}}
+    ]
+  },
+  "cases": [
+    {"id": "en-dev-01", "set": "dev", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Sag das Abendessen am Freitag ab"},
+    {"id": "en-dev-02", "set": "dev", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the dinner"},
+    {"id": "en-dev-03", "set": "dev", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Annulla la cena di venerdì"},
+    {"id": "en-dev-04", "set": "dev", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Wir gehen doch nicht zu Osteria Brio, bitte stornieren"},
+    {"id": "en-dev-05", "set": "dev", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Cancel it please"},
+    {"id": "en-dev-06", "set": "dev", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the dinner on Wednesday"},
+    {"id": "en-dev-07", "set": "dev", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Sag den Tisch für acht Personen ab"},
+    {"id": "en-dev-08", "set": "dev", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Annule la table chez Fischerhaus"},
+    {"id": "en-dev-09", "set": "dev", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the lunch on Sunday"},
+    {"id": "en-dev-10", "set": "dev", "want": "1", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Storniere den Tisch bei Osteria Brio"},
+    {"id": "en-dev-11", "set": "dev", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancela la mesa para seis"},
+    {"id": "en-dev-12", "set": "dev", "want": "unclear", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Sag den Tisch ab"},
+    {"id": "en-dev-13", "set": "dev", "want": "unclear", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel both tables"},
+    {"id": "en-dev-14", "set": "dev", "want": "unclear", "list": "two like tables", "capability": "restaurant.cancel", "input": {}, "say": "Annuleer het eten bij Osteria Brio"},
+    {"id": "en-dev-15", "set": "dev", "want": "2", "list": "two like tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel dinner on 13 June"},
+    {"id": "en-dev-16", "set": "dev", "want": "1", "list": "two tables on one day", "capability": "restaurant.cancel", "input": {}, "say": "Sag das Mittagessen am Freitag ab"},
+    {"id": "en-dev-17", "set": "dev", "want": "unclear", "list": "two tables on one day", "capability": "restaurant.cancel", "input": {}, "say": "We can't make it on Friday, cancel the booking"},
+    {"id": "en-dev-18", "set": "dev", "want": "1", "list": "one ride", "capability": "taxi.cancel", "input": {}, "say": "I don't need the cab to the airport any more"},
+    {"id": "en-dev-19", "set": "dev", "want": "2", "list": "two rides", "capability": "taxi.cancel", "input": {}, "say": "Storniere das Taxi zum Bahnhof"},
+    {"id": "en-dev-20", "set": "dev", "want": "unclear", "list": "two rides", "capability": "taxi.cancel", "input": {}, "say": "Annule le taxi de jeudi"},
+    {"id": "en-dev-21", "set": "dev", "want": "1", "list": "two machines", "capability": "machine.release", "input": {}, "say": "Give the press back, we don't need it on Tuesday"},
+    {"id": "en-dev-22", "set": "dev", "want": "unclear", "list": "many tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the dinner in July"},
+    {"id": "en-dev-23", "set": "dev", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel Friday\nSorry, I mean the one on Sunday"},
+    {"id": "en-dev-24", "set": "dev", "want": "none", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the table in the Sakura"},
+    {"id": "en-held-01", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Das Essen mit Paul am Freitagabend fällt aus, sag bitte ab"},
+    {"id": "en-held-02", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Friday evening is off, cancel our table"},
+    {"id": "en-held-03", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "On n'ira pas au restaurant vendredi, annule"},
+    {"id": "en-held-04", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Ya no vamos a cenar el viernes, cancela la mesa"},
+    {"id": "en-held-05", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Odwołaj piątkową kolację"},
+    {"id": "en-held-06", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Call it off"},
+    {"id": "en-held-07", "set": "held", "want": "1", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Zeg het etentje van 6 juni af"},
+    {"id": "en-held-08", "set": "held", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Sag das Mittagessen am Dienstag ab"},
+    {"id": "en-held-09", "set": "held", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the table for ten people"},
+    {"id": "en-held-10", "set": "held", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Disdici il tavolo da Zum Anker"},
+    {"id": "en-held-11", "set": "held", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Annule la réservation du 20 juin"},
+    {"id": "en-held-12", "set": "held", "want": "none", "list": "one table", "capability": "restaurant.cancel", "input": {}, "say": "Cancel my dentist appointment"},
+    {"id": "en-held-13", "set": "held", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Das Familienessen am Sonntagmittag findet nicht statt, storniere es"},
+    {"id": "en-held-14", "set": "held", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel Zum Anker"},
+    {"id": "en-held-15", "set": "held", "want": "1", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Annule la table pour deux"},
+    {"id": "en-held-16", "set": "held", "want": "1", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancela la cena, la comida del domingo se queda"},
+    {"id": "en-held-17", "set": "held", "want": "2", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Drop the later one of my two bookings"},
+    {"id": "en-held-18", "set": "held", "want": "unclear", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Annule ma réservation au restaurant"},
+    {"id": "en-held-19", "set": "held", "want": "unclear", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Storniere alles, was ich reserviert habe"},
+    {"id": "en-held-20", "set": "held", "want": "unclear", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "One of the tables has to go, cancel it"},
+    {"id": "en-held-21", "set": "held", "want": "none", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the table on Saturday"},
+    {"id": "en-held-22", "set": "held", "want": "none", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Sag den Tisch im Kronenhof ab"},
+    {"id": "en-held-23", "set": "held", "want": "3", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "We won't make it on Saturday night, cancel that"},
+    {"id": "en-held-24", "set": "held", "want": "1", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "Storniere das Mittagessen im Kronenhof"},
+    {"id": "en-held-25", "set": "held", "want": "3", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "Annulla il tavolo per cinque"},
+    {"id": "en-held-26", "set": "held", "want": "unclear", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancela la mesa para dos"},
+    {"id": "en-held-27", "set": "held", "want": "unclear", "list": "two like tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the dinner for four"},
+    {"id": "en-held-28", "set": "held", "want": "1", "list": "two like tables", "capability": "restaurant.cancel", "input": {}, "say": "Sag das Essen diese Woche ab, das nächste Woche bleibt"},
+    {"id": "en-held-29", "set": "held", "want": "2", "list": "two tables on one day", "capability": "restaurant.cancel", "input": {}, "say": "Cancel Friday's dinner, lunch stays"},
+    {"id": "en-held-30", "set": "held", "want": "1", "list": "two tables on one day", "capability": "restaurant.cancel", "input": {}, "say": "Annule Café Nord"},
+    {"id": "en-held-31", "set": "held", "want": "2", "list": "two rides", "capability": "taxi.cancel", "input": {}, "say": "Das Taxi am Donnerstagabend brauche ich nicht mehr"},
+    {"id": "en-held-32", "set": "held", "want": "1", "list": "two rides", "capability": "taxi.cancel", "input": {}, "say": "Annulla il taxi per l'aeroporto"},
+    {"id": "en-held-33", "set": "held", "want": "none", "list": "two rides", "capability": "taxi.cancel", "input": {}, "say": "Cancel the taxi to the hospital"},
+    {"id": "en-held-34", "set": "held", "want": "2", "list": "two machines", "capability": "machine.release", "input": {}, "say": "Die Drehbank am Mittwoch wird nicht gebraucht, gib sie frei"},
+    {"id": "en-held-35", "set": "held", "want": "unclear", "list": "two machines", "capability": "machine.release", "input": {}, "say": "Release my machine slot"},
+    {"id": "en-held-36", "set": "held", "want": "unclear", "list": "many tables", "capability": "restaurant.cancel", "input": {}, "say": "Storniere den Tisch am 25. Juli"},
+    {"id": "en-held-37", "set": "held", "want": "5", "list": "many tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the Sakura dinner"},
+    {"id": "en-held-38", "set": "held", "want": "1", "list": "two tables", "capability": "restaurant.cancel", "input": {}, "say": "Sag das Essen am Sonntag ab\nNein, doch das am Freitag"},
+    {"id": "en-held-39", "set": "held", "want": "1", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "Cancel the dinner on Friday\nNo wait, the lunch on Wednesday instead"},
+    {"id": "en-held-40", "set": "held", "want": "2", "list": "three tables", "capability": "restaurant.cancel", "input": {}, "say": "Annule le repas chez Osteria Brio, s'il te plaît"}
+  ]
+}
