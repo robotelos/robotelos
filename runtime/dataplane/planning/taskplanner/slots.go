@@ -125,6 +125,7 @@ const (
 	AskMissing = "MISSING" // nothing usable was given
 	AskConfirm = "CONFIRM" // a guess is on offer; ask whether it is right
 	AskInvalid = "INVALID" // a value is outside the capability's contract; ask for a valid one
+	AskWhich   = "WHICH"   // the options are things the person has; ask which of them the step is for, or whether it is for none
 )
 
 // Ask is one thing the person is to be asked, as data. The words are written later, in the

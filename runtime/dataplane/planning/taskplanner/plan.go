@@ -88,6 +88,9 @@ type CapabilityDef struct {
 	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
 	// it is no part of what the model is shown.
 	Makes *Thing `json:"makes,omitempty"`
+	// Refers says that the thing the capability makes can be for an earlier one (refer.go): a ride for a reservation. The owner of the
+	// capability declares it; it is no input and no part of what the planner's model is shown.
+	Refers *Reference `json:"refers,omitempty"`
 	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
 	// of the capability declares it.
 	Handoff *Handoff `json:"handoff,omitempty"`

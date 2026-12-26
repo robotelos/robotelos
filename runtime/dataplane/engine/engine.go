@@ -539,6 +539,9 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			if isProgress(o.Key) {
 				continue // a progress line is never worth stopping the work for
 			}
+			if strings.HasPrefix(o.Key, referPrefix) {
+				continue // nor is the question what a step is for: it goes on without a relation (refer.go)
+			}
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
 			}
@@ -1274,6 +1277,10 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			kind = "select"
 		case rhythmKey:
 			kind = "rhythm"
+		default:
+			if strings.HasPrefix(o.Key, referPrefix) {
+				kind = "refer"
+			}
 		}
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}

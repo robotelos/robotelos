@@ -1,0 +1,1277 @@
+{
+  "format": "evalkit-report/1",
+  "target": "refer",
+  "model": "qwen3:8b",
+  "prompt": "refer@1#970e45831cfb",
+  "set": "held",
+  "k": 3,
+  "cases": [
+    {
+      "case": {
+        "id": "rf-held-01",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "18:50"
+        },
+        "say": "Kannst du mir für die Verabredung im Restaurant am Freitag einen Wagen auf 18:50 bestellen?"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 947
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 228
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 219
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-02",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:10"
+        },
+        "say": "I need a ride at 19:10 on Friday so that I get to my table in time"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 253
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 226
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 227
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-03",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "Necesito un taxi el viernes a las 19:00 para ir a cenar donde reservaste"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 229
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 207
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 210
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-04",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "Cuma akşamı saat 19'da yemeğe gitmek için bana bir taksi ayarla"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 222
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 193
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 190
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-05",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-06T16:00:00",
+          "text": "Hemd bügeln"
+        },
+        "say": "Freitag um 16 Uhr dran denken: Hemd bügeln fürs Brio"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 221
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 189
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 191
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-06",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-06T12:00:00",
+          "text": "check the menu"
+        },
+        "say": "At noon on Friday remind me to check the menu of the place we eat at that evening"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 262
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 233
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 234
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-07",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00",
+          "destination": "Theater"
+        },
+        "say": "Freitag, 19 Uhr, Taxi ins Theater"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 208
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 178
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 177
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-08",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "23:00",
+          "destination": "home"
+        },
+        "say": "Book a car home from the office on Friday at 11 pm"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 222
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 201
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 203
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-09",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-05",
+          "time": "19:00"
+        },
+        "say": "Ein Wagen am Donnerstag um 19 Uhr zum Essen bei meinen Eltern"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 252
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 221
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 220
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-10",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-06T19:30:00",
+          "text": "call grandma"
+        },
+        "say": "Remind me at 7:30 pm on Friday to call grandma"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 210
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 178
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 180
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-11",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "Vrijdag om 19 uur een taxi graag"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 268
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 247
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 250
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-12",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T09:00:00",
+          "text": "dentist"
+        },
+        "say": "Przypomnij mi w czwartek o 9 o wizycie u dentysty"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 227
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 195
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 206
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-13",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-08",
+          "time": "11:40"
+        },
+        "say": "Zum Anker am Sonntag bitte mit dem Taxi, Abfahrt 11:40"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 241
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 194
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 203
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-14",
+        "set": "held",
+        "want": "1",
+        "list": "two tables",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "Une voiture vendredi à 19 h pour notre dîner à deux"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 235
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 206
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 210
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-15",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-07T10:00:00",
+          "text": "birthday cake"
+        },
+        "say": "Saturday at 10: remind me to pick up the cake for tomorrow's meal with the family"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 234
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 201
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 200
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-16",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-04T17:00:00",
+          "text": "Kinderstuhl"
+        },
+        "say": "Mittwoch um 17 Uhr erinnern, beim Lokal nach einem Kinderstuhl zu fragen"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 310
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 271
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 288
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-17",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T08:00:00",
+          "text": "parking"
+        },
+        "say": "Remind me on Thursday at 8 to look up where to park at the restaurant you booked"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 297
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 268
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 273
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-18",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T12:00:00",
+          "text": "llamar"
+        },
+        "say": "El jueves a las 12 recuérdame preguntar si el restaurante acepta tarjeta"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 272
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 246
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 242
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-19",
+        "set": "held",
+        "want": "1",
+        "list": "two tables on one day",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "12:15",
+          "destination": "Café Nord"
+        },
+        "say": "Freitagmittag 12:15 mit dem Taxi ins Café"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 236
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 177
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 179
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-20",
+        "set": "held",
+        "want": "2",
+        "list": "two tables on one day",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:10"
+        },
+        "say": "Friday, ten past seven in the evening, a taxi to where the two of us eat"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 235
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 210
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 214
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-21",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables on one day",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T20:00:00",
+          "text": "prévenir du retard"
+        },
+        "say": "Rappelle-moi jeudi à 20 h de prévenir le restaurant de vendredi que nous serons en retard"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 256
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 222
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 228
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-22",
+        "set": "held",
+        "want": "1",
+        "list": "a table and a ride",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T07:00:00",
+          "text": "passport"
+        },
+        "say": "On Thursday at 7 remind me to take the passport down to the taxi"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 301
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 235
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 236
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-23",
+        "set": "held",
+        "want": "2",
+        "list": "a table and a ride",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-06T17:30:00",
+          "text": "Blumen"
+        },
+        "say": "Freitag 17:30 an die Blumen für die Einladung zum Italiener denken"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 218
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 192
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 197
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-24",
+        "set": "held",
+        "want": "none",
+        "list": "a table and a ride",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T12:00:00",
+          "text": "parcel"
+        },
+        "say": "Ricordami giovedì a mezzogiorno di ritirare il pacco"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 220
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 188
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 194
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-25",
+        "set": "held",
+        "want": "2",
+        "list": "two rides",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T17:45:00",
+          "text": "runtergehen"
+        },
+        "say": "Sag mir Donnerstag um 17:45, dass gleich der Wagen zum Bahnhof kommt"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 259
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 190
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 189
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-26",
+        "set": "held",
+        "want": "unclear",
+        "list": "two rides",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-04T21:00:00",
+          "text": "ask for a child seat"
+        },
+        "say": "Wednesday 9 pm, remind me to ask the taxi company for a child seat"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 273
+        },
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 247
+        },
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 255
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-27",
+        "set": "held",
+        "want": "2",
+        "list": "two machines",
+        "capability": "cleaning.order",
+        "input": {
+          "at": "2031-06-04T14:15:00"
+        },
+        "say": "Mittwoch 14:15 soll die Drehbank nach unserem Termin gereinigt werden"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 252
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 186
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 189
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-28",
+        "set": "held",
+        "want": "1",
+        "list": "two machines",
+        "capability": "cleaning.order",
+        "input": {
+          "at": "2031-06-03T08:30:00"
+        },
+        "say": "Have it cleaned on Tuesday at 8:30 once we are done with the press"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 264
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 234
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 235
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-29",
+        "set": "held",
+        "want": "none",
+        "list": "two machines",
+        "capability": "cleaning.order",
+        "input": {
+          "at": "2031-06-06T16:00:00"
+        },
+        "say": "Nettoyage des vestiaires vendredi à 16 h"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 223
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 199
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 199
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-30",
+        "set": "held",
+        "want": "1",
+        "list": "a hotel and a table",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-09T20:00:00",
+          "text": "Badesachen"
+        },
+        "say": "Montag in einer Woche um 20 Uhr erinnern: Badesachen für die Pension einpacken"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 258
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 199
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 197
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-31",
+        "set": "held",
+        "want": "2",
+        "list": "a hotel and a table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-11",
+          "time": "18:40"
+        },
+        "say": "On the 11th at 18:40 a taxi to our fish dinner"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 219
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 193
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 201
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-32",
+        "set": "held",
+        "want": "2",
+        "list": "two like tables",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-13",
+          "time": "18:30"
+        },
+        "say": "Am 13. um 18:30 ein Taxi zum Abendessen"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 245
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 175
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 177
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-33",
+        "set": "held",
+        "want": "unclear",
+        "list": "two like tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T09:00:00",
+          "text": "menu"
+        },
+        "say": "Thursday at 9 remind me to ask Brio for a vegan menu"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 264
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 234
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 238
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-34",
+        "set": "held",
+        "want": "5",
+        "list": "many tables",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-15",
+          "time": "18:30"
+        },
+        "say": "Taxi am 15. um 18:30 zum Japaner"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 359
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 201
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 199
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-35",
+        "set": "held",
+        "want": "unclear",
+        "list": "many tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-10T10:00:00",
+          "text": "gift"
+        },
+        "say": "On 10 June at 10 remind me to buy a gift for the hosts of the dinner in July"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 250
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 220
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 222
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-36",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "Ein Taxi am Freitag um 19 Uhr ins Lokal\nGenau, dafür",
+        "offered": [
+          1
+        ]
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 229
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 179
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 179
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-37",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-06",
+          "time": "19:00"
+        },
+        "say": "A taxi on Friday at 7 pm to dinner\nNo, that one is at my uncle's",
+        "offered": [
+          1
+        ]
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 188
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 167
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 166
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-38",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "taxi.book",
+        "input": {
+          "date": "2031-06-08",
+          "time": "11:30"
+        },
+        "say": "Ein Taxi zum Restaurant\nDas am Sonntag, um 11:30",
+        "offered": [
+          1,
+          2
+        ]
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 283
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 233
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 236
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-39",
+        "set": "held",
+        "want": "1",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T10:00:00",
+          "text": "appeler"
+        },
+        "say": "Rappelle-moi jeudi à 10 h d'appeler le restaurant\nLe plus tôt des deux",
+        "offered": [
+          1,
+          2
+        ]
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 265
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 240
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 244
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "rf-held-40",
+        "set": "held",
+        "want": "none",
+        "list": "two tables",
+        "capability": "reminder.create",
+        "input": {
+          "at": "2031-06-05T10:00:00",
+          "text": "call"
+        },
+        "say": "Remind me on Thursday at 10 to call the restaurant\nNeither, I mean the one from last week",
+        "offered": [
+          1,
+          2
+        ]
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 210
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 186
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 183
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "runs": 120,
+    "exact": 105,
+    "wrong": 3,
+    "missed": 3,
+    "asked": 9,
+    "unusable": 0,
+    "pass_k": 35
+  }
+}

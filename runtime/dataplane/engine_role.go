@@ -80,6 +80,9 @@ const (
 	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). How long things are kept and how they are
 	// erased is not decided, so it is for simulated data, in local and dev only.
 	envEngineKeepThings = "ROBOTELOS_ENGINE_KEEP_THINGS"
+	// envEngineTrustReferences stores the earlier thing that the model picks for a new one without asking the person. It is off until the
+	// model has met the bar of the measurement (robotelos-eval refer).
+	envEngineTrustReferences = "ROBOTELOS_ENGINE_TRUST_REFERENCES"
 	// envEngineDiagAddr is a loopback address for the Go profiler (pprof); empty switches it off.
 	envEngineDiagAddr = "ROBOTELOS_ENGINE_DIAG_ADDR"
 	// envEngineHTTPAddr is the address of the probes /healthz and /readyz; empty switches them off.
@@ -141,6 +144,8 @@ type EngineConfig struct {
 	TestCapabilities bool
 	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); local and dev only.
 	KeepThings bool
+	// TrustReferences stores the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
+	TrustReferences bool
 	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
 	NotifyChannels map[string]string
 	// NotifyInterval is how often the notifier takes the notifications that are due.
@@ -232,6 +237,16 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineKeepThings+" is for simulated data until retention and erasure of things are decided (ADR 0059): it needs "+envEngineEnvironment+" local or dev")
 		}
 		cfg.KeepThings = b
+	}
+	if v := strings.TrimSpace(getenv(envEngineTrustReferences)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, envEngineTrustReferences+" must be true or false")
+		}
+		if b && !cfg.KeepThings {
+			problems = append(problems, envEngineTrustReferences+" needs "+envEngineKeepThings)
+		}
+		cfg.TrustReferences = b
 	}
 	cfg.ControlAPIAddr = strings.TrimSpace(getenv(envEngineControlAPIAddr))
 	keyFile := strings.TrimSpace(getenv(envEngineDelegationKeyFile))
@@ -617,7 +632,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
-		KeepThings:  cfg.KeepThings,
+		KeepThings: cfg.KeepThings, TrustReferences: cfg.TrustReferences,
 		WatchJitter: engine.DefaultWatchJitter, // watches that began together must not read together (epic #592, R1)
 	})
 	if err != nil {
