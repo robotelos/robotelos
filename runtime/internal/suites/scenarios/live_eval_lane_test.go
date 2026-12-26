@@ -123,4 +123,47 @@ func TestALiveRunIsRecordedAndNeverFails(t *testing.T) {
 	if !strings.Contains(strings.Join(r.Failed, "\n"), "booked") {
 		t.Errorf("the failed criteria are not named: %v", r.Failed)
 	}
+	if r.Lane != evals.ProfileLive || r.Measures == nil {
+		t.Errorf("lane %q, measures %+v", r.Lane, r.Measures)
+	}
+}
+
+// The scripted lane records its runs with their success measures when a record is named, the baselines of robotelos/robotelos#975: the
+// questions the person was asked, a message seen twice, a return after leaving, and whether the goal held.
+func TestAScriptedRunIsRecordedWithItsMeasures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scripted.jsonl")
+	t.Setenv("ROBOTELOS_EVAL_MODE", "")
+	t.Setenv("ROBOTELOS_EVAL_REPORT", path)
+	spec := evals.Spec{
+		ID: "a-journey", Start: evals.Utterance{Say: "find me something"},
+		Branches: []evals.Branch{{ID: "back", Then: evals.Utterance{Rejoin: true}}},
+		Success:  []evals.Criterion{{Kind: evals.CritStateEquals, Key: "goal_status", Value: "ACHIEVED"}},
+	}
+	now := time.Now()
+	res := evals.Result{Spec: spec, State: map[string]string{"goal_status": "ACHIEVED"}, Transcript: evals.Transcript{
+		{Seq: 1, Role: "user", Text: "find me something", At: now},
+		{Seq: 2, Role: "agent", Text: "Which day?", At: now},
+		{Seq: 3, Role: "event", Text: "back again", At: now, Branch: "back"},
+		{Seq: 4, Role: "agent", Text: "Which day?", At: now},
+	}}
+	n := NewScriptedNarrator()
+	_, _ = n.Generate(context.Background(), narrator.Request{Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindPlanNeedsInput}}})
+	w := &world{model: NewScriptedModel("{}"), narr: n, interp: NewScriptedInterpreter(), chooser: NewScriptedChooser()}
+	grade(t, w, spec, res)
+	if t.Failed() {
+		t.Fatal("a run whose criteria held failed")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	runs, err := evalkit.ReadJourneyRuns(f)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("%d runs: %v", len(runs), err)
+	}
+	m := runs[0].Measures
+	if runs[0].Lane != evals.ProfileScripted || m == nil || !m.GoalHeld || m.Questions != 1 || m.Duplicates != 1 || !m.Rejoined || !runs[0].Passed() {
+		t.Errorf("recorded %+v with measures %+v", runs[0], m)
+	}
 }

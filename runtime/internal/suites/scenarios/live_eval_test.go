@@ -21,6 +21,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
+	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
@@ -163,25 +165,17 @@ func (w *world) goLive(m *models.Models) {
 	w.chooser.mu.Unlock()
 }
 
-// grade judges a finished run. In the scripted lane every failed criterion fails the test. In the live lane only the criteria of the live
-// profile count, the judge answers the rubrics, and the run is appended to the record: nothing fails.
+// grade judges a finished run and measures it. In the scripted lane every failed criterion fails the test. In the live lane only the
+// criteria of the live profile count, the judge answers the rubrics, and nothing fails. Each lane appends the run to the record named by
+// ROBOTELOS_EVAL_REPORT, if one is named.
 func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 	t.Helper()
-	if !liveEval() {
-		for _, f := range evals.Evaluate(spec, res) {
-			if !f.Pass {
-				t.Errorf("%s %s %s: %s", f.Criterion.Kind, f.Criterion.Value, f.Criterion.Key, f.Detail)
-			}
-		}
-		if t.Failed() {
-			logTranscript(t, res)
-			t.Logf("state: %v", res.State)
-		}
-		return
-	}
 	w.graded = true
-	run := evalkit.JourneyRun{Spec: spec.ID, Model: liveName, Prompts: promptVersions(), Seconds: res.Duration.Seconds(), Calls: w.liveCalls()}
+	run := evalkit.JourneyRun{Spec: spec.ID, Lane: evals.ProfileLive, Model: liveName, Prompts: promptVersions(), Seconds: res.Duration.Seconds(), Calls: w.liveCalls()}
 	findings := evals.EvaluateFor(spec, res, evals.ProfileLive)
+	if !liveEval() {
+		run.Lane, run.Model, findings = evals.ProfileScripted, "", evals.Evaluate(spec, res)
+	}
 	run.Criteria = len(findings)
 	for _, f := range findings {
 		if !f.Pass {
@@ -196,6 +190,19 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 			run.Replies++
 		}
 	}
+	run.Measures = w.measures(spec, res)
+	if !liveEval() {
+		// The scripted lane: every failed criterion fails the test; the run is recorded only when a record is named (the baselines).
+		for _, f := range run.Failed {
+			t.Error(f)
+		}
+		if t.Failed() {
+			logTranscript(t, res)
+			t.Logf("state: %v", res.State)
+		}
+		appendRun(t, run)
+		return
+	}
 	if liveJudge != nil {
 		run.JudgeModel = liveJudge.Name
 		effects := w.capabilityEffects()
@@ -208,6 +215,76 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 	logTranscript(t, res)
 	t.Logf("live: %d of %d criteria held; failed: %v; judged: %+v", run.Criteria-len(run.Failed), run.Criteria, run.Failed, run.Judged)
 	appendRun(t, run)
+}
+
+// measures are the success measures of a finished run (robotelos/robotelos#975), read from the ledger and what the person saw; they name
+// no journey.
+func (w *world) measures(spec evals.Spec, res evals.Result) *evalkit.JourneyMeasures {
+	m := &evalkit.JourneyMeasures{GoalHeld: len(spec.GoalCriteria()) > 0}
+	for _, c := range spec.GoalCriteria() {
+		if res.State[c.Key] != c.Value {
+			m.GoalHeld = false
+		}
+	}
+	for _, r := range w.narr.Requests() {
+		for _, f := range r.Facts {
+			switch f.Kind {
+			case narrator.KindPlanNeedsInput:
+				m.Questions++
+			case narrator.KindApprovalRequested:
+				m.Approvals++
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, e := range res.Transcript {
+		if e.Role != "agent" {
+			continue
+		}
+		if seen[e.Text] {
+			m.Duplicates++
+		}
+		seen[e.Text] = true
+	}
+	rejoin := map[string]bool{}
+	for _, b := range spec.Branches {
+		rejoin[b.ID] = b.Then.Rejoin
+	}
+	for _, e := range res.Transcript {
+		m.Rejoined = m.Rejoined || (e.Branch != "" && rejoin[e.Branch])
+	}
+	if w.admin == nil {
+		return m
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	count := func(q string, args ...any) int {
+		var n int
+		if err := w.admin.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+			w.t.Logf("measure: %s: %v", q, err)
+		}
+		return n
+	}
+	m.Notified = count(`SELECT count(*) FROM robotelos_notifications WHERE state = 'SENT'`)
+	m.Suppressed = count(`SELECT count(*) FROM robotelos_notifications WHERE state = 'SUPPRESSED'`)
+	rows, err := w.admin.QueryContext(ctx, `SELECT capability, count(*) FROM robotelos_engine_operations
+		WHERE kind = 'capability' AND state = 'SUCCEEDED' GROUP BY capability`)
+	if err != nil {
+		w.t.Logf("measure the reads: %v", err)
+		return m
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		var n int
+		if rows.Scan(&id, &n) != nil {
+			continue
+		}
+		if def, ok := w.catalog.Lookup(id); ok && def.Kind == taskplanner.KindQuery {
+			m.Reads += n
+		}
+	}
+	return m
 }
 
 // logTranscript logs what was said, each entry with its time after the first.

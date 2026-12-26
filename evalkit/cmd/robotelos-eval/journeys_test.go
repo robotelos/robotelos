@@ -30,6 +30,10 @@ func TestJourneysReportsTheRecordOfTheLiveLane(t *testing.T) {
 	if raw, err := os.ReadFile(out); err != nil || !strings.Contains(string(raw), "Prompts: planner@21") {
 		t.Errorf("%v: %s", err, raw)
 	}
+	code, stdout, _ = execEnv(t, nil, "journeys", "--in", in, "--baselines")
+	if code != 0 || !strings.Contains(stdout, "| measure |") {
+		t.Errorf("baselines: exit %d:\n%s", code, stdout)
+	}
 	if code, _, stderr := execEnv(t, nil, "journeys"); code != clikit.ExitUsage || !strings.Contains(stderr, "--in names the record") {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
