@@ -74,7 +74,14 @@ func (s *Service) checkSpec(ctx context.Context, tx pgx.Tx, scope string, prev [
 	if err := checkVoices(ctx, tx, spec); err != nil {
 		return nil, err
 	}
-	return resolvePins(ctx, tx, prev, spec)
+	pins, err := resolvePins(ctx, tx, prev, spec)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := resolveCapabilities(ctx, tx, spec.Capabilities, pins.pins()); err != nil {
+		return nil, err
+	}
+	return pins, nil
 }
 
 // checkVoices refuses voice settings whose effective model and voice of a language the platform does not allow: a voice
