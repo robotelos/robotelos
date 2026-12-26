@@ -44,6 +44,7 @@
 3. **Safety advice comes first and is general.** When the request names a hazard (water near electricity, gas, smoke, a burn), the first reply gives general safety steps (switch off the appliance at the fuse, close the water tap) before any research, and says to call the emergency number when someone is in danger. It is a rule of the narrator prompt with the hazards listed; it states no diagnosis.
    - *Recommended*, because the advice must come before anything else and is not a fact a source returns.
    - *Alternative:* (a) a capability `safety.advice` with a vetted source. Better wording control, but no such source exists.
+   - *Later* (robotelos/robotelos#973): the prompt names the steps by kind of danger, no longer the household steps above.
 
 4. **Service providers are compared with `offers.compare`.** The subject is the repair (for example "dishwasher repair, Bosch"), the place is the postal code the owner gives, and an offer's costs are a call-out fee (one-time) and an hourly rate (per unit, with the hours the source names). Whether a provider serves the brand is a condition with evidence. Providers without evidence are left out with a reason.
    - *Recommended*, because no new capability is needed and the comparison stays generic.

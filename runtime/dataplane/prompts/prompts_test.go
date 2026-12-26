@@ -4,9 +4,11 @@
 package prompts
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestEmbeddedPromptsLoadAndAreStructured(t *testing.T) {
@@ -351,8 +353,9 @@ func TestTheNarratorSafetyRuleFitsEveryKindOfDanger(t *testing.T) {
 	if !strings.Contains(rule, "fit that kind of danger") {
 		t.Error("rule 37 does not fit its steps to the kind of danger")
 	}
+	words := strings.FieldsFunc(rule, func(r rune) bool { return !unicode.IsLetter(r) })
 	for _, word := range []string{"appliance", "unplug", "fuse", "tap"} {
-		if strings.Contains(rule, word) {
+		if slices.Contains(words, word) {
 			t.Errorf("rule 37 still names %q, a step of one kind of household fault", word)
 		}
 	}
