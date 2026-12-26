@@ -64,6 +64,15 @@ if bash "$check_script" "$nested_html" "$inventory" >/dev/null 2>&1; then
 	exit 1
 fi
 
+alternate_html="$fixture_root/alternate-html-suffixes"
+cp -a "$allowed" "$alternate_html"
+printf 'unreviewed page' > "$alternate_html/page/goals/GOAL-999-unreviewed.HTML"
+printf 'unreviewed page' > "$alternate_html/functional-requirements/FR-999-unreviewed.htm"
+if bash "$check_script" "$alternate_html" "$inventory" >/dev/null 2>&1; then
+	printf 'publication check accepted unreviewed alternate HTML suffixes\n' >&2
+	exit 1
+fi
+
 missing_reviewed_route="$fixture_root/missing-reviewed-route"
 cp -a "$allowed" "$missing_reviewed_route"
 rm -rf "$missing_reviewed_route/functional-requirements/fr-example"

@@ -57,7 +57,7 @@ function routesOnDisk(type) {
   walk(path.join(root, prefix));
   return result;
 }
-function htmlArtifactsOnDisk(type) {
+function artifactsOnDisk(type) {
   const prefix = type === 'goal' ? 'page/goals' : 'functional-requirements';
   const result = new Set();
   const walk = (directory) => {
@@ -65,7 +65,7 @@ function htmlArtifactsOnDisk(type) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name);
       if (entry.isDirectory()) walk(file);
-      else if (entry.isFile() && entry.name.endsWith('.html')) result.add(path.relative(root, file).split(path.sep).join('/'));
+      else if (entry.isFile()) result.add(path.relative(root, file).split(path.sep).join('/'));
     }
   };
   walk(path.join(root, prefix));
@@ -79,13 +79,13 @@ for (const type of expected.keys()) {
   if (missing.length || extra.length || actual.size !== routes.size) {
     throw new Error(`${type} route set differs from reviewed inventory: ${missing.length} missing, ${extra.length} unreviewed, ${actual.size}/${routes.size} present`);
   }
-  const expectedHTML = new Set([...routes.values()]);
-  if (type === 'functional-requirement' && fs.existsSync(path.join(root, 'functional-requirements/index.html'))) expectedHTML.add('functional-requirements/index.html');
-  const actualHTML = htmlArtifactsOnDisk(type);
-  const unreviewedHTML = [...actualHTML].filter((artifact) => !expectedHTML.has(artifact));
-  const missingHTML = [...expectedHTML].filter((artifact) => !actualHTML.has(artifact));
-  if (unreviewedHTML.length || missingHTML.length) {
-    throw new Error(`${type} HTML artifacts differ from reviewed inventory: ${missingHTML.length} missing, ${unreviewedHTML.length} unreviewed`);
+  const expectedArtifacts = new Set([...routes.values()]);
+  if (type === 'functional-requirement' && fs.existsSync(path.join(root, 'functional-requirements/index.html'))) expectedArtifacts.add('functional-requirements/index.html');
+  const actualArtifacts = artifactsOnDisk(type);
+  const unreviewedArtifacts = [...actualArtifacts].filter((artifact) => !expectedArtifacts.has(artifact));
+  const missingArtifacts = [...expectedArtifacts].filter((artifact) => !actualArtifacts.has(artifact));
+  if (unreviewedArtifacts.length || missingArtifacts.length) {
+    throw new Error(`${type} artifacts differ from reviewed inventory: ${missingArtifacts.length} missing, ${unreviewedArtifacts.length} unreviewed`);
   }
 }
 NODE

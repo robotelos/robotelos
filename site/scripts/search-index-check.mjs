@@ -23,21 +23,30 @@ if (!existsSync(inventoryPath)) {
 }
 const basePath = inferBasePath(readFileSync(join(root, "index.html"), "utf8"));
 const normalizePublicPath = (pathname) => {
+  if (!pathname.startsWith("/")) throw new Error(`route is not site-absolute: ${pathname}`);
+  if (pathname.includes("\\") || pathname.includes("%")) throw new Error(`route has an ambiguous encoded separator: ${pathname}`);
+  if (pathname.split("/").some((segment) => segment === "." || segment === "..")) throw new Error(`route contains a dot segment: ${pathname}`);
+  const normalized = posix.normalize(pathname);
+  return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
+};
+const decodePublicPath = (pathname) => {
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
     throw new Error(`invalid percent-encoding in route: ${pathname}`);
   }
-  if (!decoded.startsWith("/")) throw new Error(`route is not site-absolute: ${pathname}`);
-  const normalized = posix.normalize(decoded);
-  return normalized === "/" ? "/" : normalized.replace(/\/+$/, "");
+  if (decoded.includes("%") || decoded.includes("\\") || decoded.split("/").some((segment) => segment === "." || segment === "..")) {
+    throw new Error(`route contains an encoded separator or traversal segment: ${pathname}`);
+  }
+  return decoded;
 };
 const requireBasePath = (pathname, basePath) => {
-  if (basePath && pathname !== basePath && pathname !== `${basePath}/` && !pathname.startsWith(`${basePath}/`)) {
+  const normalized = normalizePublicPath(decodePublicPath(pathname));
+  if (basePath && normalized !== basePath && !normalized.startsWith(`${basePath}/`)) {
     throw new Error(`route is outside the configured site mount ${basePath}: ${pathname}`);
   }
-  return stripBasePath(pathname, basePath);
+  return stripBasePath(normalized, basePath);
 };
 const [inventoryHeader, ...inventoryRows] = readFileSync(inventoryPath, "utf8").trimEnd().split(/\r?\n/);
 const inventoryColumns = inventoryHeader.split("\t");
