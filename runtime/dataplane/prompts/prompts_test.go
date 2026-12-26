@@ -342,6 +342,25 @@ func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
 	}
 }
 
+// The safety steps fit the kind of danger the person names, not one trade: rule 37 names no appliance and no tap
+// (robotelos/robotelos#973).
+func TestTheNarratorSafetyRuleFitsEveryKindOfDanger(t *testing.T) {
+	p := Narrator()
+	_, rule, _ := strings.Cut(p.Text, "37. When the user's words name a danger")
+	rule, _, _ = strings.Cut(rule, "\n")
+	if !strings.Contains(rule, "fit that kind of danger") {
+		t.Error("rule 37 does not fit its steps to the kind of danger")
+	}
+	for _, word := range []string{"appliance", "unplug", "fuse", "tap"} {
+		if strings.Contains(rule, word) {
+			t.Errorf("rule 37 still names %q, a step of one kind of household fault", word)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 51 {
+		t.Errorf("the narrator prompt version is %q, want 51 or later", p.Version)
+	}
+}
+
 // A service priced at the hours its seller states says so, since another seller may state other hours (ADR 0057 decision 4).
 func TestTheNarratorPromptTellsTheHoursAServiceIsPricedAt(t *testing.T) {
 	p := Narrator()
