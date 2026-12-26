@@ -58,8 +58,13 @@ type behavior struct {
 	inviteStatus string // the final answer to the INVITE; empty: none
 	lateAnswer   bool   // answers the INVITE only after a CANCEL
 	byeLost      int    // so many BYE get no answer
+	audio        string // the audio formats of the answer, in its order ("8", "8 0"); empty: "0"
 	events       string // the payload type of telephone-event in the answer; empty: none
+	sections     string // further lines of the SDP of the answer, after its audio section
 	fork         bool   // a second endpoint answers the INVITE too, right after the first, with its own tag and Contact
+	rtcp         string // the RTCP lines of the audio section of the answer; empty: a=rtcp-mux, so that no RTCP goes to a port of another test
+	noRTCP       bool   // the answer has no RTCP line at all
+	port         int    // the audio port of the answer when it is not the one of media
 }
 
 // forkEnd is the Contact of the second endpoint, which answers with the tag "fork".
@@ -83,7 +88,13 @@ var testRoute = []string{"<sip:orig@172.22.0.20:6060;lr>", "<sip:second@x;lr>"}
 
 func newSIPPeer(t *testing.T) *sipPeer {
 	t.Helper()
-	p := &sipPeer{t: t, sip: loopback(t), media: loopback(t), behavior: behavior{inviteStatus: "200 OK"}}
+	return newSIPPeerOn(t, loopback(t))
+}
+
+// newSIPPeerOn is a far end whose audio is on media.
+func newSIPPeerOn(t *testing.T, media *net.UDPConn) *sipPeer {
+	t.Helper()
+	p := &sipPeer{t: t, sip: loopback(t), media: media, behavior: behavior{inviteStatus: "200 OK"}}
 	go p.serve()
 	return p
 }
@@ -189,16 +200,34 @@ func (p *sipPeer) answerAs(m message, status, tag, contact string) {
 	fmt.Fprintf(&b, "To: %s\r\n", to)
 	body := ""
 	if m.method == "INVITE" && strings.HasPrefix(status, "200") {
-		port := p.media.LocalAddr().(*net.UDPAddr).Port
 		p.mu.Lock()
-		events := p.behavior.events
+		now := p.behavior
 		p.mu.Unlock()
-		formats, eventLines := "0", ""
+		port, audio, events, control := now.port, now.audio, now.events, now.rtcp
+		if port == 0 {
+			port = p.media.LocalAddr().(*net.UDPAddr).Port
+		}
+		if audio == "" {
+			audio = "0"
+		}
+		if control == "" && !now.noRTCP {
+			control = "a=rtcp-mux\r\n"
+		}
+		formats, eventLines := audio, ""
+		var maps strings.Builder
+		for f := range strings.FieldsSeq(audio) {
+			switch f {
+			case "0":
+				maps.WriteString("a=rtpmap:0 PCMU/8000\r\n")
+			case "8":
+				maps.WriteString("a=rtpmap:8 PCMA/8000\r\n")
+			}
+		}
 		if events != "" {
 			formats += " " + events
 			eventLines = fmt.Sprintf("a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-16\r\n", events, events)
 		}
-		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\na=rtpmap:0 PCMU/8000\r\n%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, eventLines)
+		body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=Asterisk\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s\r\n%s%sa=ptime:20\r\na=maxptime:140\r\na=sendrecv\r\n", port, formats, maps.String(), eventLines) + control + now.sections
 		for _, route := range recorded {
 			fmt.Fprintf(&b, "Record-Route: %s\r\n", route)
 		}
@@ -357,7 +386,7 @@ func TestAPhoneCallsThroughTheProxyAndKeepsTheRouteOfTheAnswer(t *testing.T) {
 		invite.get("P-Preferred-Identity") != "<sip:alice@ims.example>" || !strings.HasPrefix(invite.get("Contact"), "<sip:lab@127.0.0.1:") {
 		t.Errorf("INVITE %s %v", invite.uri, invite.headers)
 	}
-	if !strings.Contains(invite.body, "RTP/AVP 0 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
+	if !strings.Contains(invite.body, "RTP/AVP 0 8 101\r\n") || !strings.Contains(invite.body, "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\n") || invite.get("Content-Length") != strconv.Itoa(len(invite.body)) {
 		t.Errorf("offer %q, Content-Length %s", invite.body, invite.get("Content-Length"))
 	}
 	checkDialog := func(m message, cseq string) {
@@ -696,11 +725,11 @@ func TestAnAnswerWithoutAnAudioAddressIsRefused(t *testing.T) {
 		"no address":    "m=audio 4000 RTP/AVP 0\r\n",
 		"no audio":      "c=IN IP4 127.0.0.1\r\n",
 		"a closed line": "c=IN IP4 127.0.0.1\r\nm=audio 0 RTP/AVP 0\r\n",
-		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 8\r\n",
+		"another codec": "c=IN IP4 127.0.0.1\r\nm=audio 4000 RTP/AVP 18\r\n",
 		"any address":   "c=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n",
 	} {
-		if peer, _, err := sdpPeer(sdp); err == nil {
-			t.Errorf("%s: audio goes to %v", name, peer)
+		if answer, err := sdpPeer(sdp); err == nil {
+			t.Errorf("%s: audio goes to %v", name, answer.peer)
 		}
 	}
 }

@@ -98,7 +98,11 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}, nil
+	e := &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}
+	if err := e.checkSources(); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash.
@@ -1464,6 +1468,11 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 			DO UPDATE SET value = EXCLUDED.value, source = EXCLUDED.source, recorded_at = now()`,
 			st.Account, st.GoalID, name, string(v), st.ID+"/"+o.Key); err != nil {
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
+		}
+	}
+	if state == steps.StateSucceeded {
+		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
+			return err
 		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).

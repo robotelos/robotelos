@@ -68,6 +68,9 @@ type Offer struct {
 	// PerUnit is the price of one unit of the yearly usage, and Unit names it as the request does.
 	PerUnit *string `json:"per_unit"`
 	Unit    string  `json:"unit"`
+	// StatedUsage is the amount of units that the seller states for this offer, such as the hours a repair takes. Only when the request
+	// names no usage is the offer priced at it, and it says so (Ranked.UsageStated): what one seller states, another may not.
+	StatedUsage *string `json:"stated_usage"`
 	// PromoMonths and PromoMonthly are a lower monthly price of the first months.
 	PromoMonths  int     `json:"promo_months"`
 	PromoMonthly *string `json:"promo_monthly"`

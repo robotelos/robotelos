@@ -62,6 +62,7 @@ type world struct {
 	zone string
 	// live holds real models when the scenario runs against one; nil means the scripted ones.
 	live   *compose.Models
+	graded bool // the live lane graded the run (live_eval_test.go)
 	srv    *server.Server
 	agents engine.AgentAdmitter
 	agent  *goalagent.Agent
@@ -73,6 +74,8 @@ type world struct {
 	outside func() map[string]string
 	// maxCrashes is the quarantine bound of the engines (engine.Config.MaxCrashes); zero is the default.
 	maxCrashes int
+	// noThings leaves out what the engines keep of the things that capabilities make (engine.Config.KeepThings).
+	noThings bool
 }
 
 func newWorld(t *testing.T, modelAnswers ...string) *world {
@@ -98,7 +101,10 @@ func (w *world) modelSet() compose.Models {
 func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models, modelAnswers ...string) *world {
 	t.Helper()
 	limit := 60 * time.Second
-	if live != nil {
+	switch {
+	case liveEval():
+		limit = time.Hour // the specs against a real model, with their stretched limits
+	case live != nil:
 		limit = 5 * time.Minute // a real model takes seconds for each of its calls
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -167,7 +173,7 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		Catalog: w.catalog, Policy: w.policy, Hooks: hooks, Agents: w.agents,
 		Providers: providers,
 		Presence:  w.engPres, Bus: w.engBus, Origin: "engine", ProgressTimeout: 10 * time.Second, Telemetry: w.telemetry, ApprovalTTL: w.approvalTTL, InputTTL: w.inputTTL,
-		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes,
+		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings,
 	})
 	if err != nil {
 		w.t.Fatal(err)

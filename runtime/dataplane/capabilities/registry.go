@@ -29,10 +29,17 @@ const RestaurantSearch = "restaurant.search"
 // TaxiBook is the id of the capability that books a taxi for a time.
 const TaxiBook = "taxi.book"
 
+// The types of the things that the capabilities make (taskplanner.Thing, ADR 0059). They are stored with each thing: a type is never renamed.
+const (
+	ThingReservation = "reservation"
+	ThingRide        = "ride"
+	ThingReminder    = "reminder"
+)
+
 // Registry returns the catalog of the domain capabilities. The entries are fixed in this
 // package, so a malformed one is a build-time defect, covered by a test.
 func Registry() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare(), restaurantSearch(), documentsDates(), documentsCorrect())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare(), restaurantSearch(), documentsDates(), documentsCorrect(), photosRead(), draftsWrite(), quotesRecord(), calendarBusy(), appointmentRecord())
 	if err != nil {
 		panic(err)
 	}
@@ -57,6 +64,7 @@ func restaurantReserve() taskplanner.CapabilityDef {
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		// The restaurant can cancel the table until the time of the booking, and reports it under the booking's key.
 		Lasting: cancelledBefore("booking/{reservation_id}"),
+		Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
 	}
 }
 
@@ -111,6 +119,7 @@ func taxiBook() taskplanner.CapabilityDef {
 		Serves:  []string{"transport"},
 		// The taxi company can drop the ride until its time, and reports it under the ride's key.
 		Lasting: cancelledBefore("taxi/{reservation_id}"),
+		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
 	}
 }
 
@@ -149,6 +158,7 @@ func reminderCreate() taskplanner.CapabilityDef {
 		// A reminder at a wrong time is put right by saying so. No other capability says this.
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}},
 	}
 }
 

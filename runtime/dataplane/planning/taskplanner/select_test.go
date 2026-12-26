@@ -77,6 +77,16 @@ func TestChoosingAWriteBringsTheReadItNeedsAndNothingElse(t *testing.T) {
 	if got := NarrowCatalog([]string{"other.thingaa"}, defs); len(got) != 1 || got[0].ID != "other.thingaa" {
 		t.Errorf("a capability without typed inputs needs nothing else: %+v", got)
 	}
+	// An input bound only within the plan brings no producer: the step does without it when the planner chose none.
+	inPlan := slices.Clone(defs)
+	for i := range inPlan {
+		if inPlan[i].ID == "x.update" {
+			inPlan[i].InputTypes = map[string]PortType{"expectedVersion": {Type: "thing.version", Of: []string{"id"}, InPlan: true}}
+		}
+	}
+	if got := NarrowCatalog([]string{"x.update"}, inPlan); len(got) != 1 || got[0].ID != "x.update" {
+		t.Errorf("an input bound only in the plan brought %+v", got)
+	}
 	// An id that is not in the catalog is ignored here (the decoder refuses it before).
 	if got := NarrowCatalog([]string{"nothing"}, defs); len(got) != 0 {
 		t.Errorf("an unknown id gave %+v", got)

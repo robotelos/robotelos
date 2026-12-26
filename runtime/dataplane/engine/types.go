@@ -117,6 +117,14 @@ type Provider interface {
 	Lookup(ctx context.Context, c Call) (result json.RawMessage, found bool, err error)
 }
 
+// Sourced is a Provider that names the system whose identifiers it returns (ADR 0059 decision 3): two providers may both number a
+// booking R-1, so an identifier names a thing only together with its source. The name is stored with every thing: it is the same after a
+// restart, holds no credential, and is not longer than maxThingText bytes. The things of a provider that does not name its source are
+// told apart by capability.
+type Sourced interface {
+	Source() string
+}
+
 // OutcomeStatus is the provider's qualified conclusion about one admitted call.
 // It is separate from transport success: a transport error can accompany proof
 // that an effect was applied.
@@ -255,4 +263,7 @@ type Config struct {
 	Now    func() time.Time
 	Zone   string
 	Logger *slog.Logger
+	// KeepThings keeps what a capability made as a thing with an identity (things.go, ADR 0059). It is off by default: how long a thing is
+	// kept and how it is erased is not decided, so only an engine that works on simulated data may set it (decision 11).
+	KeepThings bool
 }

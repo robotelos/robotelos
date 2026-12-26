@@ -35,11 +35,13 @@ type Provider struct {
 	capability string
 	baseURL    string
 	client     *http.Client
+	source     string
 }
 
 var (
 	_ engine.Provider        = (*Provider)(nil)
 	_ engine.OutcomeProvider = (*Provider)(nil)
+	_ engine.Sourced         = (*Provider)(nil)
 )
 
 // New creates the reservation provider of the table: NewFor with restaurant.reserve.
@@ -64,8 +66,16 @@ func NewFor(capability, endpoint string, client *http.Client) (*Provider, error)
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &Provider{capability: capability, baseURL: strings.TrimRight(endpoint, "/"), client: client}, nil
+	return &Provider{
+		capability: capability, baseURL: strings.TrimRight(endpoint, "/"), client: client,
+		source: strings.ToLower(parsed.Host) + parsed.EscapedPath(),
+	}, nil
 }
+
+// Source implements engine.Sourced: the host and the path of the remote server, without the scheme and without a login that the address
+// may hold. The capabilities served by one address share it, so a booking and its cancel are of one source. At another address the same
+// provider is another source: its earlier bookings stay things of the old one.
+func (p *Provider) Source() string { return p.source }
 
 type receipt struct {
 	Capability     string          `json:"capability"`

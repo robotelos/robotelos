@@ -4,6 +4,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -32,6 +34,28 @@ func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMes
 			return nil, fmt.Errorf("the input of step %q is not an object: %w", stepKey, err)
 		}
 	}
+	bound, err := boundValues(st, step)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(fields, bound)
+	resolved, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the input of step %q: %w", stepKey, err)
+	}
+	if def, found := e.cfg.Catalog.Lookup(step.Capability); found {
+		if issues := inputschema.Validate(def.InputSchema, resolved); len(issues) > 0 {
+			return nil, fmt.Errorf("step %q: the input with its bound values is not valid: %s %s", stepKey, issues[0].Path, issues[0].Code)
+		}
+	}
+	return resolved, nil
+}
+
+// boundValues are the outputs that the steps a step is bound to have recorded, by the step's input field. A producer that has not
+// succeeded, or an output its result does not have, is an error.
+func boundValues(st *runState, step taskplanner.Step) (map[string]json.RawMessage, error) {
+	stepKey := step.Key
+	fields := map[string]json.RawMessage{}
 	names := make([]string, 0, len(step.Bindings))
 	for field := range step.Bindings {
 		names = append(names, field)
@@ -56,16 +80,26 @@ func (e *Engine) resolveBindings(st *runState, stepKey string, input json.RawMes
 		}
 		fields[field] = value
 	}
-	resolved, err := json.Marshal(fields)
+	return fields, nil
+}
+
+// approvalFingerprint is what a yes to a step is for: the step (taskplanner.ApprovalFingerprint) and, when it takes values from earlier
+// steps, those values as they are recorded now. The person is asked about the bound values (openApproval), so a yes given for one quote's
+// time is no yes for another's: when a revision makes an earlier step record other values, or none yet, the question no longer speaks for
+// the step and is asked again. The identity of the step stays first, so the Operation a yes lets be sent is named as before
+// (approvalRow.authorizedOpKey).
+func approvalFingerprint(st *runState, step taskplanner.Step) string {
+	base := taskplanner.ApprovalFingerprint(*st.Plan, step)
+	if len(step.Bindings) == 0 {
+		return base
+	}
+	bound, err := boundValues(st, step)
 	if err != nil {
-		return nil, fmt.Errorf("resolve the input of step %q: %w", stepKey, err)
+		return base + "+unbound"
 	}
-	if def, found := e.cfg.Catalog.Lookup(step.Capability); found {
-		if issues := inputschema.Validate(def.InputSchema, resolved); len(issues) > 0 {
-			return nil, fmt.Errorf("step %q: the input with its bound values is not valid: %s %s", stepKey, issues[0].Path, issues[0].Code)
-		}
-	}
-	return resolved, nil
+	raw, _ := json.Marshal(bound) // keys sorted
+	sum := sha256.Sum256(raw)
+	return base + "+bound:" + hex.EncodeToString(sum[:8])
 }
 
 // withoutBound is the capability as the person's answer to a step is judged: what the step takes from an earlier step is not required of

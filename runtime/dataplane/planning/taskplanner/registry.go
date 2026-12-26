@@ -137,10 +137,21 @@ func checkDef(d CapabilityDef) error {
 			return err
 		}
 	}
+	if d.Makes != nil {
+		if err := checkMakes(d); err != nil {
+			return err
+		}
+	}
 	if d.Handoff != nil {
 		if err := checkHandoff(d); err != nil {
 			return err
 		}
+	}
+	if err := checkQuoted(d); err != nil {
+		return err
+	}
+	if err := checkInPlan(d); err != nil {
+		return err
 	}
 	if err := checkSpans(d); err != nil {
 		return err

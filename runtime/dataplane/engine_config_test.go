@@ -754,6 +754,7 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set                    map[string]string
 		web, comp, venue, docs bool
+		photos, drafts, cal    bool
 		problem                string
 	}{
 		"nothing":                 {},
@@ -766,6 +767,15 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		"documents":               {set: map[string]string{envEngineDocumentsURL: "https://documents.example.com", envEngineDocumentsKeyFile: key}, docs: true},
 		"a documents key alone":   {set: map[string]string{envEngineDocumentsKeyFile: key}, problem: envEngineDocumentsURL},
 		"an open documents store": {set: map[string]string{envEngineDocumentsURL: "http://documents.example.com"}, problem: envEngineDocumentsURL},
+		"photos":                  {set: map[string]string{envEnginePhotosURL: "https://photos.example.com", envEnginePhotosKeyFile: key}, photos: true},
+		"a photos key alone":      {set: map[string]string{envEnginePhotosKeyFile: key}, problem: envEnginePhotosURL},
+		"an open photo reader":    {set: map[string]string{envEnginePhotosURL: "http://photos.example.com"}, problem: envEnginePhotosURL},
+		"drafts":                  {set: map[string]string{envEngineDraftsURL: "https://drafts.example.com", envEngineDraftsKeyFile: key}, drafts: true},
+		"a drafts key alone":      {set: map[string]string{envEngineDraftsKeyFile: key}, problem: envEngineDraftsURL},
+		"an open draft writer":    {set: map[string]string{envEngineDraftsURL: "http://drafts.example.com"}, problem: envEngineDraftsURL},
+		"a calendar":              {set: map[string]string{envEngineCalendarURL: "https://calendar.example.com", envEngineCalendarKeyFile: key}, cal: true},
+		"a calendar key alone":    {set: map[string]string{envEngineCalendarKeyFile: key}, problem: envEngineCalendarURL},
+		"an open calendar":        {set: map[string]string{envEngineCalendarURL: "http://calendar.example.com"}, problem: envEngineCalendarURL},
 		"a service nobody made":   {set: map[string]string{envEngineWebSearch: "oracle"}, problem: envEngineWebSearch},
 		"no key":                  {set: map[string]string{envEngineWebSearch: "perplexity"}, problem: envEngineWebSearchKeyFile},
 		"no such file":            {set: map[string]string{envEngineWebSearch: "perplexity", envEngineWebSearchKeyFile: dir + "/none"}, problem: envEngineWebSearchKeyFile},
@@ -807,8 +817,49 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 		if _, corrects := reg.Lookup(capabilities.DocumentsCorrect); corrects != docs {
 			t.Errorf("%s: documents.correct %v, documents.dates %v: both come with the same source", name, corrects, docs)
 		}
+		if _, photos := reg.Lookup(capabilities.PhotosRead); photos != tc.photos {
+			t.Errorf("%s: photos.read %v, want %v", name, photos, tc.photos)
+		}
+		if _, drafts := reg.Lookup(capabilities.DraftsWrite); drafts != tc.drafts {
+			t.Errorf("%s: drafts.write %v, want %v", name, drafts, tc.drafts)
+		}
+		_, busy := reg.Lookup(capabilities.CalendarBusy)
+		if _, keeps := reg.Lookup(capabilities.AppointmentRecord); busy != tc.cal || keeps != tc.cal {
+			t.Errorf("%s: calendar.busy %v, appointment.record %v, want both %v: they come with the same calendar", name, busy, keeps, tc.cal)
+		}
+		if _, quotes := reg.Lookup(capabilities.QuotesRecord); !quotes {
+			t.Errorf("%s: quotes.record needs no source and is always offered", name)
+		}
 		if web != tc.web || comp != tc.comp || venue != tc.venue || docs != tc.docs {
 			t.Errorf("%s: web.search %v, offers.compare %v, restaurant.search %v, documents.dates %v, want %v, %v, %v and %v", name, web, comp, venue, docs, tc.web, tc.comp, tc.venue, tc.docs)
+		}
+	}
+}
+
+// Things hold what a person booked, and how they are erased is not decided: they are kept only when asked for, in local and dev.
+func TestThingsAreKeptOnRequestInLocalAndDevOnly(t *testing.T) {
+	for _, c := range []struct {
+		value, environment string
+		keeps              bool
+		problem            string
+	}{
+		{"", "dev", false, ""},
+		{"false", "prod", false, ""},
+		{"true", "dev", true, ""},
+		{"true", "local", true, ""},
+		{"true", "", false, "local or dev"},
+		{"true", "stg", false, "local or dev"},
+		{"true", "prod", false, "local or dev"},
+		{"perhaps", "dev", false, "true or false"},
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_KEEP_THINGS"], m["ROBOTELOS_ENGINE_ENVIRONMENT"] = c.value, c.environment
+		cfg, err := LoadEngineConfig(env(m))
+		if c.problem == "" && (err != nil || cfg.KeepThings != c.keeps) {
+			t.Errorf("%q in %q: %v %v, want %v", c.value, c.environment, cfg.KeepThings, err, c.keeps)
+		}
+		if c.problem != "" && (err == nil || !strings.Contains(err.Error(), c.problem)) {
+			t.Errorf("%q in %q: %v, want %q", c.value, c.environment, err, c.problem)
 		}
 	}
 }

@@ -20,7 +20,10 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -69,6 +72,8 @@ type profile struct {
 	dueWhenAway bool
 	// zone is the person's time zone, for a schedule on a calendar.
 	zone string
+	// photo is a JPEG the person sends with their first message, as a part of it (ADR 0057 decision 1).
+	photo []byte
 	// means are the goals that the person's words are about, by the words: the ref the scripted chooser gives (robotelos/robotelos#855).
 	means map[string]string
 	// replies are what a correct interpreter finds in what the person says in a branch, for words that carry values.
@@ -583,20 +588,8 @@ func TestProactiveSpecs(t *testing.T) {
 			t.Fatalf("%s: spec %s has no profile in proactiveProfiles", file, spec.ID)
 		}
 		t.Run(spec.ID, func(t *testing.T) {
-			res := runProactive(t, spec, p)
-			findings := evals.Evaluate(spec, res)
-			if evals.Passed(findings) {
-				return
-			}
-			for _, f := range findings {
-				if !f.Pass {
-					t.Errorf("%s %s %s: %s", f.Criterion.Kind, f.Criterion.Value, f.Criterion.Key, f.Detail)
-				}
-			}
-			for _, e := range res.Transcript {
-				t.Logf("%s +%s: %s", e.Role, e.At.Sub(res.Transcript[0].At).Round(10*time.Millisecond), e.Text)
-			}
-			t.Logf("state: %v", res.State)
+			res, w := runProactive(t, spec, p)
+			grade(t, w, spec, res)
 		})
 	}
 }
@@ -604,7 +597,7 @@ func TestProactiveSpecs(t *testing.T) {
 // runProactive plays a spec whose person writes and then waits, writes again (say), or leaves and comes back (hangup and rejoin). The
 // run ends when every required state check of the spec holds for a quiet second (so that a second, unwanted message would show), or at
 // the limit of the spec.
-func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
+func runProactive(t *testing.T, spec evals.Spec, p profile) (evals.Result, *world) {
 	t.Helper()
 	var shop *Source
 	if p.shop != nil {
@@ -615,6 +608,9 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 		answers = append(answers, p.answers()...)
 	}
 	w := newWorld(t, answers...)
+	if liveEval() {
+		w.startLive(t, spec)
+	}
 	for words, ref := range p.means {
 		w.chooser.On(words, ref)
 	}
@@ -656,7 +652,7 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 	} else {
 		w.start(w.engine("engine-1", engine.Hooks{}))
 	}
-	ctx, cancel := context.WithTimeout(w.ctx, time.Duration(spec.Stop.MaxSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(w.ctx, specLimit(spec))
 	defer cancel()
 
 	conv, err := w.client.Start(ctx, "concierge", spec.UseCase)
@@ -693,8 +689,13 @@ func runProactive(t *testing.T, spec evals.Spec, p profile) evals.Result {
 			t.Fatal(err)
 		}
 	} else {
-		w.interp.On(spec.Start.Say, interpretationFor(spec.Start))
-		if err := conv.Send(ctx, spec.Start.Say); err != nil {
+		var opts []robotelos.SendOption
+		turn := spec.Start.Say
+		if p.photo != nil {
+			opts, turn = append(opts, robotelos.Photo(protocol.MediaJPEG, p.photo)), turn+" "+goalagent.PhotoNote
+		}
+		w.interp.On(turn, interpretationFor(spec.Start))
+		if err := conv.Send(ctx, spec.Start.Say, opts...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -861,7 +862,7 @@ loop:
 			break loop
 		}
 	}
-	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}
+	return evals.Result{Spec: spec, Transcript: tr, State: w.proactiveState(shop, ch), Duration: time.Since(started)}, w
 }
 
 // proactiveState is the snapshot a spec can check (it is also read while the run starts, when there is no goal yet, so a missing row

@@ -85,6 +85,9 @@ type CapabilityDef struct {
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
+	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
+	// it is no part of what the model is shown.
+	Makes *Thing `json:"makes,omitempty"`
 	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
 	// of the capability declares it.
 	Handoff *Handoff `json:"handoff,omitempty"`
@@ -93,6 +96,10 @@ type CapabilityDef struct {
 	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
 	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
 	Askable []string `json:"askable,omitempty"`
+	// Quoted names optional inputs that hold the person's own words, a text or a list of texts, such as what a message they send must say:
+	// an entry that the request does not write is dropped before the plan is admitted (quoted.go), so that a value the planner took from a
+	// result, a guess or its own idea never stands there. The owner of the capability declares them.
+	Quoted []string `json:"quoted,omitempty"`
 	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
 	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
@@ -184,6 +191,18 @@ type PortType struct {
 	// FromPerson says that the person can give the value when nothing produces it (a quantity, a choice): the input then stays open and is asked
 	// for. Without it a typed input that nothing produces is a fact of the system that the catalog cannot give, a capability gap.
 	FromPerson bool `json:"fromPerson,omitempty"`
+	// InPlan says that the input is bound only to a producer among the steps of the same plan, and no producer is added for it: without one
+	// it stays empty. It is for an optional input that a step can use when an earlier step finds it (the facts read from a photo that a draft
+	// names) and does without otherwise. Whatever the model wrote there is dropped, also with a label of the person, so that a guess it copied
+	// cannot stand in for the fact; the person's words belong in an input of their own. A revision that does not plan the producer again
+	// binds nothing, and once bound, the step runs only after its producer succeeded. An InPlan input is optional and not FromPerson.
+	InPlan bool `json:"inPlan,omitempty"`
+	// Bound says that only a producer fills the input, never the model and never the person's words: whatever the model wrote is dropped,
+	// and the input is bound to a producer of the plan, or to one code can add from the catalog; a plan with neither is refused. All the
+	// Bound inputs of a step are bound to one producer. It is for a value that must be one a step made, such as the time a quote offered that
+	// an appointment is kept at; a yes to the step is for the values bound (engine.approvalFingerprint). A Bound input is not FromPerson and
+	// not InPlan.
+	Bound bool `json:"bound,omitempty"`
 }
 
 // Outcome is a condition on the result of a capability, in the form of a Goal criterion
