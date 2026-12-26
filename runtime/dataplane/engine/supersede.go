@@ -130,7 +130,7 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 // provider any more counts too (endedAt): the old key would bring a cancelled booking back.
 func (e *Engine) enders(thing, source string) map[string]string {
 	out := map[string]string{}
-	for _, d := range taskplanner.Enders(e.cfg.Catalog, thing) {
+	for _, d := range taskplanner.Enders(e.known(), thing) {
 		if at := e.endedAt(d.ID); at == "" || at == source {
 			out[d.ID] = d.Ends.Input
 		}

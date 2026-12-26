@@ -16,6 +16,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // "Cancel the dinner" (ADR 0059 slice 2, robotelos/robotelos#981, plan 3.60). What can be done with a thing follows from its type. The model
@@ -77,14 +78,14 @@ func endingWorld(t *testing.T, tables int, source string, plans ...string) (*wor
 	return w, cancel
 }
 
-// decideOpen answers the approval that is open, in whichever conversation it is.
+// decideOpen answers the approval that was opened last, in whichever conversation it is.
 func (w *world) decideOpen(decision, message string) {
 	w.t.Helper()
 	w.eventually("an approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
 	db := w.appDB()
 	var account, conversation, by string
 	if err := w.admin.QueryRow(`SELECT r.account_id, r.conversation_id, (r.request::jsonb)->'origin'->>'Subject'
-		FROM robotelos_engine_waits x JOIN robotelos_engine_runs r USING (run_id) WHERE x.kind = 'APPROVAL' AND x.status = 'OPEN'`).Scan(&account, &conversation, &by); err != nil {
+		FROM robotelos_engine_waits x JOIN robotelos_engine_runs r USING (run_id) WHERE x.kind = 'APPROVAL' AND x.status = 'OPEN' ORDER BY x.created_at DESC LIMIT 1`).Scan(&account, &conversation, &by); err != nil {
 		w.t.Fatal(err)
 	}
 	open, err := engine.OpenApproval(w.ctx, db, account, conversation)
@@ -206,19 +207,49 @@ func TestTE5_AMoveThatNothingCanDoIsTold(t *testing.T) {
 	}
 }
 
-// A model that plans a move as a cancel and a new booking, against its instructions, gets neither past the person: both wait for a yes.
+// A model that plans a move as a cancel and a new booking, against its instructions, gets neither past the person: both wait for a yes, in
+// either order, and a yes given in advance for bookings does not count. The table that is to go is never the one that takes its place.
 func TestTE6_ACancelWithANewBookingWaitsForAYesToEach(t *testing.T) {
-	w, cancel := endingWorld(t, 1, "bistro.example", cancelAndBook)
-	w.model.Refer("1")
-	w.converse().say(askMoveTable, "yes or no")
-	w.decideOpen("REJECT", "evt_no")
-	w.eventually("the run to end", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
-	})
-	cancel.wantSent(t)
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.reserve'`); n != 1 {
-		t.Errorf("%d bookings, want only the first one", n)
+	bookFirst := strings.Replace(cancelAndBook, `"restaurant.cancel","input":{}`, `"restaurant.cancel","dependsOn":["reserve"],"input":{}`, 1)
+	for _, c := range []struct{ name, plan string }{{"in any order", cancelAndBook}, {"the booking first", bookFirst}} {
+		t.Run(c.name, func(t *testing.T) {
+			w, cancel := endingWorld(t, 1, "bistro.example", c.plan)
+			w.model.Refer(taskplanner.ReferUnclear)
+			db := pgtest.OpenDB(t, w.sch.Engine, 2)
+			if ok, err := engine.Allow(w.ctx, db, allowFor(capabilities.RestaurantReserve, `[{"field":"party_size","op":"lte","value":4}]`)("")); err != nil || !ok {
+				t.Fatalf("the allowance was not given: %v", err)
+			}
+			talk := w.converse()
+			talk.say(askMoveTable, "yes or no")
+			w.decideOpen("APPROVE", "evt_yes_1")
+			w.eventually("the second question", func() bool { return w.approvalWaits() == 2 && w.approvalStatus() == "OPEN/" })
+			made := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.reserve' AND state = 'SUCCEEDED'`)
+			if ended := len(cancel.sent); made+ended != 2 {
+				t.Errorf("after one yes there are %d bookings and %d cancellations, want the first booking and one of the two steps", made, ended)
+			}
+			w.decideOpen("APPROVE", "evt_yes_2")
+			talk.hear("Done:")
+			cancel.wantSent(t, `{"reservation_id":"R-1"}`)
+			if n := w.count(`SELECT count(*) FROM robotelos_allowance_uses`); n != 0 {
+				t.Errorf("the yes in advance was used %d times", n)
+			}
+		})
 	}
+}
+
+// With no table there is nothing to cancel, also when the plan books one first: the new table is not offered in its place.
+func TestTE6_TheNewBookingIsNotOfferedForTheOneThatIsGone(t *testing.T) {
+	w, cancel := endingWorld(t, 1, "bistro.example", strings.Replace(cancelAndBook, `"restaurant.cancel","input":{}`, `"restaurant.cancel","dependsOn":["reserve"],"input":{}`, 1))
+	w.model.Refer(taskplanner.ReferUnclear)
+	w.exec(`UPDATE robotelos_things SET starts_at = '2020-01-01', ends_at = NULL`)
+	talk := w.converse()
+	talk.say(askMoveTable, "yes or no")
+	w.decideOpen("APPROVE", "evt_yes")
+	talk.hear("I had to stop")
+	if got := w.stopReason(); got != "BOOKING_UNKNOWN" {
+		t.Errorf("the stop reason is %q, want BOOKING_UNKNOWN", got)
+	}
+	cancel.wantSent(t)
 }
 
 // The person corrects themselves while they are asked: the question for the first table is closed, and the yes is asked for the other.
@@ -282,4 +313,29 @@ func TestTE8_AMachineIsGivenBackTheSameWay(t *testing.T) {
 	w.decideOpen("APPROVE", "evt_yes")
 	c.hear("Done:")
 	release.wantSent(t, `{"slot_code":"M/77"}`)
+}
+
+// The taxi to the table waits for its yes while the table is cancelled in another conversation: it is for nothing any more.
+func TestTE9_ATaxiIsNotForATableThatWasCancelledMeanwhile(t *testing.T) {
+	w := referWorld(t, 1, taxiPlan, planNoDinner)
+	w.trustReferences = true
+	catalog := RestaurantCatalog()
+	taxi := catalog[capabilities.TaxiBook]
+	taxi.RequiresApproval = true
+	catalog[capabilities.TaxiBook] = taxi
+	w.catalog = catalog
+	cancel := &ender{source: "bistro.example", result: `{"status":"cancelled","reservation_id":"R-1"}`}
+	w.providers[capabilities.RestaurantCancel] = cancel
+	w.interp.On(askNoDinner, InterpretWork).On("go ahead", InterpretApprove)
+	w.model.Refer("1")
+	w.bookTables(1)
+	ride := w.converse()
+	ride.say(askTaxiTable, "yes or no")
+	c := w.converse()
+	c.say(askNoDinner, "yes or no")
+	w.decideOpen("APPROVE", "evt_yes")
+	c.hear("Done:")
+	cancel.wantSent(t, `{"reservation_id":"R-1"}`)
+	ride.say("go ahead", "Done:")
+	w.wantRelations()
 }

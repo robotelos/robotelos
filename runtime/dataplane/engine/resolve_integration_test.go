@@ -114,6 +114,20 @@ func TestAnAnswerThatSettlesNothingIsAmbiguousAmongSeveral(t *testing.T) {
 	}
 }
 
+// The model sees the newest things only. When it finds none of them meant, an older one may be: the person is told that there are more, and
+// not that there is none.
+func TestNoneOfTheNewestThingsIsNotNone(t *testing.T) {
+	w := newSupersedeWorld(t, true)
+	for i := range taskplanner.MaxListedThings + 1 {
+		w.booked("acct_1", fmt.Sprintf(`{"date":"2099-11-%02d","time":"19:00","party_size":"2"}`, i+1), fmt.Sprintf("N%d", i+1))
+	}
+	_, err := w.resolve("none")
+	amb, ok := errors.AsType[*bookingsAmbiguous](err)
+	if !ok || !amb.More || len(amb.Bookings) != taskplanner.MaxListedThings {
+		t.Errorf("err = %v, want the newest things and that there are more", err)
+	}
+}
+
 // Only the person's own things count, whichever conversation made them. Without one, the model is not asked.
 func TestOnlyThePersonsOwnThingsCanBeEnded(t *testing.T) {
 	w := newSupersedeWorld(t, true)

@@ -125,8 +125,12 @@ func TestAPlanIsMarkedForWhatItEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Steps[1].Confirm || got.Steps[2].Confirm || got.Verify() != nil {
+	if !got.Steps[1].Confirm || !got.Steps[1].Instead || got.Steps[2].Confirm || got.Steps[2].Instead || got.Verify() != nil {
 		t.Errorf("the plan is %+v", got.Steps)
+	}
+	// It stays marked when it took effect and the plan is changed after it.
+	if next, err := got.WithEndings(cat, &got, []string{"book"}, ""); err != nil || !next.Steps[1].Instead {
+		t.Errorf("the mark is lost: %+v, %v", next.Steps, err)
 	}
 	// What was made already is not asked about again.
 	if got, _ = plan(cancel, book).WithEndings(cat, nil, []string{"book"}, "the later one"); got.Steps[1].Confirm {

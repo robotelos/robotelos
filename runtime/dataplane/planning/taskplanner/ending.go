@@ -101,9 +101,9 @@ func proposalWithoutNamedThing(p Proposal, cat Catalog) Proposal {
 // kept are its steps that took effect, and change is what the person said now, empty when nobody said anything.
 //
 // A step that ends a thing carries the words that changed the plan (Step.Said), which may name another thing than the request did: with other
-// words it is another step, so a question that was open is asked again. A step that makes a thing of a type that the plan also ends waits
-// for the person's yes. That is what a model may write for "move the table" when no capability can move one, and nothing is booked instead
-// unless the person wants it.
+// words it is another step, so a question that was open is asked again. A step that makes a thing of a type that the plan also ends
+// (Step.Instead) waits for the person's yes. That is what a model may write for "move the table" when no capability can move one, and
+// nothing is booked instead unless the person wants it.
 func (p Plan) WithEndings(cat Catalog, before *Plan, kept []string, change string) (Plan, error) {
 	out := p
 	out.Steps = slices.Clone(p.Steps)
@@ -132,9 +132,14 @@ func (p Plan) WithEndings(cat Catalog, before *Plan, kept []string, change strin
 	}
 	for i, s := range out.Steps {
 		def, ok := cat.Lookup(s.Capability)
-		if ok && def.Makes != nil && ended[def.Makes.Type] && !s.Approval && !slices.Contains(kept, s.Key) {
-			out.Steps[i].Confirm = true
+		if !ok || def.Makes == nil || !ended[def.Makes.Type] {
+			continue
 		}
+		if slices.Contains(kept, s.Key) {
+			out.Steps[i].Instead = before != nil && slices.ContainsFunc(before.Steps, func(b Step) bool { return b.Key == s.Key && b.Instead })
+			continue
+		}
+		out.Steps[i].Instead, out.Steps[i].Confirm = true, s.Confirm || !s.Approval
 	}
 	var err error
 	if out.Digest, err = digest(out); err != nil {

@@ -209,6 +209,9 @@ func TestWhatWasEndedStaysEndedWithoutTheProviderThatEndedIt(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	first := w.book("acct_1", "R1")
 	w.cancel("acct_1", "R1", "SUCCEEDED")
+	offered := supersedeCatalog(true)
+	delete(offered, "table.cancel")
+	w.e.cfg.Known, w.e.cfg.Catalog = w.e.cfg.Catalog, offered
 	delete(w.e.cfg.Providers, "table.cancel")
 	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, ThingReader{Account: "acct_1", Owner: "alice"}, []string{"reservation"}, nil, nil, w.e.now(), 5)
 	if err != nil || len(left) != 0 {

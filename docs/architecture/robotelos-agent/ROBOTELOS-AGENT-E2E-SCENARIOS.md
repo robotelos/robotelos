@@ -1587,9 +1587,12 @@ capability, so whatever reserves a table and whatever cancels one at the same so
   kept values of the thing, never an identifier. The identifier is pinned with the question and sent unchanged after the yes; if something was
   done with the thing in between, nothing is sent (`BOOKING_CHANGED`, `HELD_BY_OTHER`).
 - **Only its source.** The identifier goes only to a provider with the same `Source()` as the one that returned it. An engine that serves an ending
-  capability without a source, or without keeping things (`ROBOTELOS_ENGINE_KEEP_THINGS`), does not start.
+  capability with a provider that names no source, or without keeping things (`ROBOTELOS_ENGINE_KEEP_THINGS`), does not start.
 - **Moving.** Nothing moves a thing that the catalog has no capability for. The planner's prompt (version 22) says that a move is then told as not
-  possible, never planned as a second booking or as a cancellation. If a model plans both anyway, the cancellation and the new booking each wait for a yes.
+  possible, never planned as a second booking or as a cancellation. If a model plans both anyway, the cancellation and the new booking each wait for a yes of
+  its own, which no allowance replaces, and the new table is never offered as the one to cancel (`Step.Instead`).
+- **What was cancelled stays cancelled** when the operator takes the cancellation out of service (`engine.Config.Known`): the key of a new booking and the
+  list of things still count it.
 - **A change of words** while the question is open ("no, the one on Sunday") closes it and asks for the right thing.
 
 **Datasets**, with the bar set before the first run (`evalkit.EndingBar`: held-out cases, k=3, at most 2 % wrong things, 5 % missed ones, at least 85 % exact):
@@ -1598,13 +1601,15 @@ capability, so whatever reserves a table and whatever cancels one at the same so
 `robotelos-eval planner --data evalkit/testdata/planner-ending.json`). Not measured yet. The bar gates the capability in the product's catalog;
 today `restaurant.cancel` is offered to tests only.
 
-**Limits.** "Cancel both" is told as ambiguous: one thing for each request. The checks read the account's Operations of the ending
+**Limits.** "Cancel both" is told as ambiguous: one thing for each request. Of more than ten things only the newest are offered; the person is
+told that there are more, and an older one cannot be cancelled this way. Two engines of different versions that both serve a cancellation do not
+exclude each other, because the lock is now the account's: they must not run side by side. The checks read the account's Operations of the ending
 capabilities without an index of their own; one is needed before such a capability enters the product's catalog. What a cancellation means for the
 taxi to that dinner is robotelos/robotelos#982.
 
 Scenarios (`endings_test.go`): **TE1**, the dinner of another conversation is cancelled by its number, after the yes and not before; **TE2**, a no
 cancels nothing; **TE3**, the number of one source is not sent to another; **TE4**, a number off the list, an open answer and a model that fails
 cancel nothing; **TE5**, a move that nothing can do is told, and nothing is booked or cancelled; **TE6**, a cancellation with a new
-booking waits for a yes; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
-other names and no change to the engine. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
+booking waits for a yes to each, in either order and with an allowance, and the new table is not cancelled in place of the old; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
+other names and no change to the engine; **TE9**, a taxi is not linked to a table that was cancelled while it waited. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
 `refusedcancel_test.go`) stay, now with a yes in each.

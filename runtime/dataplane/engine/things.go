@@ -60,6 +60,9 @@ func (e *Engine) checkSources() error {
 			}
 			continue
 		}
+		if _, named := e.cfg.Providers[id].(Sourced); d.Ends != nil && !named {
+			return fmt.Errorf("engine: the provider of %s must name its source: it ends only things of that source", d.ID)
+		}
 		if !thingText(e.sourceOf(d.ID)) {
 			return fmt.Errorf("engine: the provider of %s must name its source in 1 to %d bytes", d.ID, maxThingText)
 		}
@@ -176,23 +179,39 @@ func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptT
 // currentThings is Things for those of the types that are not over at now, were not undone and were not ended by a step that succeeded.
 // With sources or ids that are not nil, for those only.
 func (e *Engine) currentThings(ctx context.Context, q querier, by ThingReader, types, sources, ids []string, now time.Time, limit int) ([]KeptThing, error) {
-	// The capabilities that end things of the types, each with its input, its type and its source.
-	var capabilities, inputs, ends, from []string
+	args := append([]any{types, sources, ids, now}, e.endedArgs(types)...)
+	return readThings(ctx, q, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.source = ANY($6::text[]))
+		   AND ($7::text[] IS NULL OR t.thing_id = ANY($7::text[]))
+		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $8 AND `+notUndone+` AND `+notEnded(9), args...)
+}
+
+// notEnded says of the thing t that no step that succeeded ended it. Its four arguments, from $first on, are those of endedArgs.
+func notEnded(first int) string {
+	return fmt.Sprintf(`NOT EXISTS (
+		       SELECT 1 FROM robotelos_engine_operations o
+		         JOIN unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[]) AS d (capability, input, type, source) ON d.capability = o.capability
+		        WHERE o.account_id = t.account_id AND o.kind = 'capability' AND o.state = 'SUCCEEDED'
+		          AND d.type = t.type AND d.source IN ('', t.source) AND o.input ->> d.input = t.external_id)`, first, first+1, first+2, first+3)
+}
+
+// endedArgs are the capabilities that end things of the types, each with its input, its type and the source whose things it ended.
+func (e *Engine) endedArgs(types []string) []any {
+	var ids, inputs, ends, from []string
 	for _, t := range types {
-		for _, d := range taskplanner.Enders(e.cfg.Catalog, t) {
-			capabilities, inputs = append(capabilities, d.ID), append(inputs, d.Ends.Input)
+		for _, d := range taskplanner.Enders(e.known(), t) {
+			ids, inputs = append(ids, d.ID), append(inputs, d.Ends.Input)
 			ends, from = append(ends, t), append(from, e.endedAt(d.ID))
 		}
 	}
-	return readThings(ctx, q, by, limit, `t.type = ANY($5::text[]) AND ($6::text[] IS NULL OR t.source = ANY($6::text[]))
-		   AND ($7::text[] IS NULL OR t.thing_id = ANY($7::text[]))
-		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $8 AND `+notUndone+`
-		   AND NOT EXISTS (
-		       SELECT 1 FROM robotelos_engine_operations o
-		         JOIN unnest($9::text[], $10::text[], $11::text[], $12::text[]) AS d (capability, input, type, source) ON d.capability = o.capability
-		        WHERE o.account_id = t.account_id AND o.kind = 'capability' AND o.state = 'SUCCEEDED'
-		          AND d.type = t.type AND d.source IN ('', t.source) AND o.input ->> d.input = t.external_id)`,
-		types, sources, ids, now, capabilities, inputs, ends, from)
+	return []any{ids, inputs, ends, from}
+}
+
+// known are the capabilities whose earlier steps count for what was ended.
+func (e *Engine) known() taskplanner.Catalog {
+	if e.cfg.Known != nil {
+		return e.cfg.Known
+	}
+	return e.cfg.Catalog
 }
 
 func readThings(ctx context.Context, db querier, by ThingReader, limit int, where string, args ...any) ([]KeptThing, error) {

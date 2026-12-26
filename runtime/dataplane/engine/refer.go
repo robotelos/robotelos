@@ -394,12 +394,23 @@ func (e *Engine) linkThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_thing_links (account_id, owner_id, from_thing_id, relation, to_thing_id, basis, run_id, op_key)
 		SELECT t.account_id, t.owner_id, $1, $2, t.thing_id, $3, $4, $5 FROM robotelos_things t
-		 WHERE t.thing_id = $6 AND t.account_id = $7 AND t.owner_id = $8 AND t.agent_id = $9 AND `+notUndone+`
+		 WHERE t.thing_id = $6 AND t.account_id = $7 AND t.owner_id = $8 AND t.agent_id = $9 AND `+notUndone+` AND `+notEnded(10)+`
 		ON CONFLICT DO NOTHING`,
-		made.id, call.Relation, ref.basis, st.ID, o.Key, ref.thing, st.Account, made.owner, st.Request.AgentID); err != nil {
+		append([]any{made.id, call.Relation, ref.basis, st.ID, o.Key, ref.thing, st.Account, made.owner, st.Request.AgentID}, e.endedArgs(call.types())...)...); err != nil {
 		return fmt.Errorf("engine: keep what the thing of %s is for: %w", o.Key, err)
 	}
 	return nil
+}
+
+// types are the types of the things that the question was about.
+func (c referCall) types() []string {
+	var out []string
+	for _, t := range c.Input.Things {
+		if !slices.Contains(out, t.Type) {
+			out = append(out, t.Type)
+		}
+	}
+	return out
 }
 
 // sentAsAsked says whether the input that was sent holds the values the question was asked with, and no others than those that were missing.

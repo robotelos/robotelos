@@ -300,6 +300,9 @@ type Step struct {
 	// Said is what the person said when they changed the plan, for a step that ends a thing (WithEndings). The words may name another
 	// thing, so they are part of what the step is.
 	Said string `json:"said,omitempty"`
+	// Instead says that the step makes a thing of a type that the plan also ends (WithEndings): only the person's own yes lets it go, none
+	// given in advance, and what it makes is not what the plan ends.
+	Instead bool `json:"instead,omitempty"`
 	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
 	// person is asked when it is reached (handoff.go).
 	Handoff *Handoff `json:"handoff,omitempty"`

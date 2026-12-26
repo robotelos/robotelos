@@ -66,10 +66,13 @@ func TestAnEngineThatKeepsNothingServesNoCapabilityThatEndsThings(t *testing.T) 
 		keep, served bool
 		source       sourced
 		ok           bool
-	}{{true, true, "bistro.example", true}, {true, true, "", false}, {false, true, "bistro.example", false}, {false, false, "", true}} {
+	}{{true, true, "bistro.example", true}, {true, true, "", false}, {true, true, "none", false}, {false, true, "bistro.example", false}, {false, false, "", true}} {
 		providers := map[string]Provider{}
 		if c.served {
 			providers["table.cancel"] = c.source
+		}
+		if c.served && c.source == "none" {
+			providers["table.cancel"] = struct{ Provider }{c.source} // a provider without a source
 		}
 		_, err := New(Config{
 			DB: &sql.DB{}, Owner: "o", Model: defModel{}, Policy: defPolicy{}, KeepThings: c.keep, Providers: providers,

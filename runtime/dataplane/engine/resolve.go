@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -32,6 +33,7 @@ var errBookingUnknown = errors.New("engine: nothing the person has matches what 
 // bookingsAmbiguous says that several things could be meant, as the person is shown them, never with an identifier.
 type bookingsAmbiguous struct {
 	Bookings []taskplanner.ListedThing
+	More     bool // there are more than these
 }
 
 func (b *bookingsAmbiguous) Error() string {
@@ -76,13 +78,25 @@ func (e *Engine) ends(capability string) (taskplanner.CapabilityDef, bool) {
 }
 
 // endable are the person's things that the capability can end, the newest first: of its type and its source, not over, not undone and not
-// ended yet. With ids that are not nil, only those. An identifier of another source is never among them.
+// ended yet. With ids that are not nil, only those. An identifier of another source is never among them, and neither is what the plan makes
+// in place of what it ends (Step.Instead).
 func (e *Engine) endable(ctx context.Context, q querier, st *runState, def taskplanner.CapabilityDef, ids []string, limit int) ([]KeptThing, error) {
 	if !e.cfg.KeepThings {
 		return nil, nil
 	}
 	by := ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}
-	return e.currentThings(ctx, q, by, []string{def.Ends.Type}, []string{e.sourceOf(def.ID)}, ids, e.now(), limit)
+	var own []string
+	for _, s := range st.Plan.Steps {
+		if s.Instead {
+			own = append(own, opKeyFor(st.Plan, "cap:"+s.Key))
+		}
+	}
+	things, err := e.currentThings(ctx, q, by, []string{def.Ends.Type}, []string{e.sourceOf(def.ID)}, ids, e.now(), limit+len(own))
+	if err != nil {
+		return nil, err
+	}
+	things = slices.DeleteFunc(things, func(t KeptThing) bool { return t.RunID == st.ID && slices.Contains(own, t.OpKey) })
+	return things[:min(limit, len(things))], nil
 }
 
 func (e *Engine) now() time.Time {
@@ -139,15 +153,16 @@ func (e *Engine) meant(ctx context.Context, st *runState, step taskplanner.Step,
 		}
 	}
 	switch {
-	case picked == taskplanner.ReferNone:
+	case picked == taskplanner.ReferNone && !call.Input.More:
 		return "", false, errBookingUnknown
+	case picked == taskplanner.ReferNone: // of the newest: an older one may be meant
 	case picked != taskplanner.ReferUnclear:
 		n, _ := strconv.Atoi(picked)
 		return call.ThingIDs[n-1], false, nil
 	case len(call.ThingIDs) == 1:
 		return call.ThingIDs[0], false, nil
 	}
-	return "", false, &bookingsAmbiguous{Bookings: call.Input.Things}
+	return "", false, &bookingsAmbiguous{Bookings: call.Input.Things, More: call.Input.More}
 }
 
 // standing is the thing as it is now, when the capability can still end it: gone is the error when it cannot. A step that ends it and that is
@@ -363,8 +378,11 @@ func (e *Engine) bookingRefusal(ctx context.Context, st *runState, key string, e
 		return true, done, err
 	}
 	if amb, ok := errors.AsType[*bookingsAmbiguous](err); ok {
-		done, err := e.stopWith(ctx, st, "booking_ambiguous", fmt.Sprintf("%s may mean %d things", key, len(amb.Bookings)), stopBookingAmbiguous,
-			map[string]any{"bookings": amb.Bookings})
+		data := map[string]any{"bookings": amb.Bookings, foreign.ForeignWords: []string{"bookings"}}
+		if amb.More {
+			data["more"] = true
+		}
+		done, err := e.stopWith(ctx, st, "booking_ambiguous", fmt.Sprintf("%s may mean %d things", key, len(amb.Bookings)), stopBookingAmbiguous, data)
 		return true, done, err
 	}
 	return false, false, nil
@@ -397,8 +415,11 @@ func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRe
 	}
 	// A person who said yes in advance to this kind of step, within bounds, is not asked again (allowance.go). Work that a standing
 	// goal made is unattended: only an allowance that names that goal covers it, and otherwise it asks.
-	if covered, err := e.coverByAllowance(ctx, st, step, aw); covered || err != nil {
-		return true, err
+	// What is made in place of a thing that the plan ends needs a yes of its own.
+	if !step.Instead {
+		if covered, err := e.coverByAllowance(ctx, st, step, aw); covered || err != nil {
+			return true, err
+		}
 	}
 	return true, e.openApproval(ctx, st, aw, "")
 }
