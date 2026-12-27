@@ -309,7 +309,7 @@ func confirmAsked(t *testing.T, name string) (*world, *providerstub.Server, stri
 	w.exec(`UPDATE robotelos_engine_runs SET plan = $2::json WHERE run_id = `+cancelRun, cancelQuestion, string(mustJSONOf(t, plan)))
 	cat := RestaurantCatalog()
 	def := cat["restaurant.cancel"]
-	def.RetrySafe, def.RequiresApproval = true, false
+	def.RetrySafe, def.Approval = true, taskplanner.AskUnattended
 	cat["restaurant.cancel"] = def
 	w.catalog = cat
 	w.start(w.engine(name+"-b", engine.Hooks{}))

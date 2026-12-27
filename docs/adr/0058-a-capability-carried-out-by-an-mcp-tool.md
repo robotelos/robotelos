@@ -34,7 +34,7 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
 7. **The implementation limits what the contract may claim.** These limits hold whatever the compiled-in contract says.
    - A tool reads only if the release owner declares it read-only **and** the server's `readOnlyHint` says so. Otherwise it is a write. The hint is frozen in the pin.
    - Compile refuses a read (`QUERY`) contract on a tool that does not read in this sense.
-   - A write pin forces `RequiresApproval`. Approval follows that field, not `Kind`: `restaurant.reserve` is an `ACTION` without it.
+   - A write pin forces `RequiresApproval`. Approval follows that field, not `Kind`: `restaurant.reserve` is an `ACTION` without it. *(Since robotelos/robotelos#874 the field is `Approval`, every `ACTION` declares it, and `restaurant.reserve` is `ALWAYS`; a write pin forces `ALWAYS`.)*
    - The read or write class and the approval are applied before the plan is compiled.
    - The pin also sets `RetrySafe`: true only for a reading tool. Most compiled-in actions carry `RetrySafe` true (platform writes set it false, `runtime/dataplane/capabilities/platform`), and the engine dispatches those again ([ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) decision 5: no property the technology does not have).
    - A read whose answer is lost is retried only if it is retry-safe, at most three attempts, then `FAILED` ([ADR 0024](0024-react-on-the-operation-ledger.md) decision 4). This is about a lost answer. A result that arrives and does not fit is decision 6: `UNKNOWN`, never `FAILED`.

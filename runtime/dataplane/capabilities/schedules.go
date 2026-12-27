@@ -77,7 +77,8 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 		ID: id, Version: "1", Description: description,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef},
 		Outputs: outputs, OptionalOutputs: optional, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
+		Approval: taskplanner.AskUnattended, // the person's own schedule: it binds nobody else
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
 

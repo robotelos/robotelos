@@ -45,13 +45,13 @@ func allowanceCatalog(t *testing.T) *taskplanner.Registry {
 	defs := watchCatalog(t).List()
 	defs = append(defs,
 		taskplanner.CapabilityDef{
-			ID: "shop.order.place", Version: "1", Description: "Orders a product in a shop at a price.", Kind: taskplanner.KindAction, RequiresApproval: true,
+			ID: "shop.order.place", Version: "1", Description: "Orders a product in a shop at a price.", Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"product", "price"},
 				"properties": map[string]any{"product": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}, "price": map[string]any{"type": "number"}}},
 			Outputs: []string{"receipt"}, Outcome: &taskplanner.Outcome{Field: "receipt", Op: "exists"},
 		},
 		taskplanner.CapabilityDef{
-			ID: "office.appointment.book", Version: "1", Description: "Books an appointment at an office.", Kind: taskplanner.KindAction, RequiresApproval: true,
+			ID: "office.appointment.book", Version: "1", Description: "Books an appointment at an office.", Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"permit", "office"},
 				"properties": map[string]any{"permit": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}, "office": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}}},
 			Outputs: []string{"receipt"}, Outcome: &taskplanner.Outcome{Field: "receipt", Op: "exists"},

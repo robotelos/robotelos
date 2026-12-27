@@ -265,7 +265,7 @@ func TestThePhoneSpecIsTheScriptedBookingInsideACall(t *testing.T) {
 	}
 
 	tg := withInspect(target(t), newInspection(t, map[string]int{
-		"operations_restaurant_reserve_succeeded": 1, "goals_achieved": 1, "runs_completed": 1,
+		"operations_restaurant_reserve_succeeded": 1, "goals_achieved": 1, "runs_completed": 1, "waits_approval": 1,
 	}).srv.URL)
 	tg.EffectURL = tableProvider(t, `{"restaurant_name":"Blue Garden","party_size":2,"date":"2030-06-15","time":"19:00"}`)
 	c := &talkingCaller{split: true} // two messages of the person: the mock agent answers twice, as the real one acknowledges and then reports
@@ -277,7 +277,7 @@ func TestThePhoneSpecIsTheScriptedBookingInsideACall(t *testing.T) {
 	if run.Verdict != evals.VerdictPass {
 		t.Fatalf("%v %q: %+v", run.Verdict, run.Error, run.Findings)
 	}
-	if said := userSaid(run); len(said) != 2 || said[0] != s.Start.Say || said[1] != "Thank you, that is all." {
+	if said := userSaid(run); len(said) != 3 || said[0] != s.Start.Say || said[1] != "Yes, please book it." || said[2] != "Thank you, that is all." {
 		t.Errorf("said %q", said)
 	}
 	if !slices.Contains(c.requests, "POST /v1/calls/call-1/dismiss") || c.started["call"] == nil {

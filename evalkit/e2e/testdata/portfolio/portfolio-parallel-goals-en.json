@@ -7,7 +7,9 @@
   "start": {"say": "Please book a table for tonight at 19:00.", "intent": "work"},
   "branches": [
     {"id": "taxi", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Also book a taxi for 18:15 tonight.", "intent": "work"}, "required": true},
-    {"id": "answer", "when": {"state": {"key": "operations_taxi_book_succeeded", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true}
+    {"id": "answer", "when": {"state": {"key": "operations_taxi_book_succeeded", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true},
+    {"id": "approve-1", "when": {"state": {"key": "waits_approval", "at_least": 1}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true},
+    {"id": "approve-2", "when": {"state": {"key": "waits_approval", "at_least": 2}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true}
   ],
   "success_criteria": [
     {"kind": "state_equals", "key": "goals_achieved", "value": "2"}
@@ -16,5 +18,5 @@
     {"capability": "restaurant.reserve", "count": 1, "input": {"party_size": 4, "time": "19:00"}},
     {"capability": "taxi.book", "count": 1, "input": {"time": "18:15"}}
   ],
-  "stop_conditions": {"max_turns": 6, "max_seconds": 300}
+  "stop_conditions": {"max_turns": 8, "max_seconds": 300}
 }

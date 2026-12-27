@@ -228,7 +228,7 @@ func TestADayTheRequestDoesNotShowIsAGuess(t *testing.T) {
 // Nothing here reads a word: the text is compared with the request, not with a list.
 func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 	def := CapabilityDef{
-		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction,
+		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"at", "text"},
 			"properties": map[string]any{
@@ -274,7 +274,7 @@ func TestATextThatIsTheWholeRequestIsMissing(t *testing.T) {
 // and the text the person gave ("die Miete") stays as it is.
 func TestAGermanTimeIsShownByTheDigitsOfItsQuote(t *testing.T) {
 	def := CapabilityDef{
-		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction,
+		ID: "n.remind", Version: "1", Description: "Reminds.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"at", "text"},
 			"properties": map[string]any{
@@ -392,7 +392,7 @@ func TestAQuoteDiffersFromTheRequestOnlyInPunctuationAndSpacing(t *testing.T) {
 func timeDefs() (CapabilityDef, CapabilityDef) {
 	mk := func(id, field, format string) CapabilityDef {
 		return CapabilityDef{
-			ID: id, Version: "1", Description: "Does it.", Kind: KindAction,
+			ID: id, Version: "1", Description: "Does it.", Kind: KindAction, Approval: AskUnattended,
 			InputSchema: map[string]any{
 				"type": "object", "additionalProperties": false, "required": []any{field},
 				"properties": map[string]any{field: map[string]any{"type": "string", "format": format}},
@@ -498,7 +498,7 @@ func TestAnInventedTimeIsAConfirmationWithTheTimeOnOffer(t *testing.T) {
 
 func TestADefaultTimeIsLeftToItsLabelAndANumberIsNotATime(t *testing.T) {
 	def := CapabilityDef{
-		ID: "x.mix", Version: "1", Description: "Does it.", Kind: KindAction,
+		ID: "x.mix", Version: "1", Description: "Does it.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"t", "n"},
 			"properties": map[string]any{

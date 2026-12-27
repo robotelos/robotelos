@@ -286,13 +286,13 @@ func TestTE8_AMachineIsGivenBackTheSameWay(t *testing.T) {
 	}
 	w.catalog = Catalog{
 		"machine.reserve": {
-			ID: "machine.reserve", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, Description: "Reserves a machine of the plant.",
+			ID: "machine.reserve", Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true, Description: "Reserves a machine of the plant.",
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"from", "to", "machine"}, "properties": map[string]any{"from": at, "to": at, "machine": str}},
 			Outputs:     []string{"state", "slot"}, Internal: []string{"slot"}, Outcome: is("held"),
 			Makes: &taskplanner.Thing{Type: "machine_slot", ID: "slot", Starts: []string{"from"}, Ends: []string{"to"}, Keeps: []string{"machine"}},
 		},
 		"machine.release": {
-			ID: "machine.release", Version: "1", Kind: taskplanner.KindAction, RequiresApproval: true, Description: "Gives a machine back.",
+			ID: "machine.release", Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways, Description: "Gives a machine back.",
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 			Outputs:     []string{"state"}, Outcome: is("released"), Ends: &taskplanner.Ending{Type: "machine_slot", Input: "slot_code"},
 		},
@@ -321,7 +321,7 @@ func TestTE9_ATaxiIsNotForATableThatWasCancelledMeanwhile(t *testing.T) {
 	w.trustReferences = true
 	catalog := RestaurantCatalog()
 	taxi := catalog[capabilities.TaxiBook]
-	taxi.RequiresApproval = true
+	taxi.Approval = taskplanner.AskAlways
 	catalog[capabilities.TaxiBook] = taxi
 	w.catalog = catalog
 	cancel := &ender{source: "bistro.example", result: `{"status":"cancelled","reservation_id":"R-1"}`}

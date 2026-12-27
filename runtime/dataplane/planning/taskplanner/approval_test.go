@@ -10,7 +10,7 @@ import (
 
 func TestACapabilityThatNeedsApprovalMakesTheStepsThatUseItNeedIt(t *testing.T) {
 	def := reminderDef()
-	def.RequiresApproval = true
+	def.Approval = AskAlways
 	reg, err := NewRegistry(def, restaurantDef())
 	if err != nil {
 		t.Fatal(err)
@@ -110,33 +110,64 @@ func TestAnApprovalMovesFromOpenToOneEndAndStaysThere(t *testing.T) {
 	}
 }
 
-func TestInAnUnattendedRunEveryEffectWaitsForAYesAndNothingElseDoes(t *testing.T) {
-	act := func(id string, change func(*CapabilityDef)) CapabilityDef {
-		d := restaurantDef()
-		d.ID, d.Kind, d.RequiresApproval, d.NotifyOnly = id, KindAction, false, false
-		change(&d)
-		return d
+// ruled is a capability of the kind that declares the rule.
+func ruled(id, kind string, rule ApprovalRule) CapabilityDef {
+	d := restaurantDef()
+	d.ID, d.Kind, d.Approval = id, kind, rule
+	return d
+}
+
+func TestACapabilityAsksAsItsOwnerDeclared(t *testing.T) {
+	for _, tc := range []struct {
+		kind                 string
+		rule                 ApprovalRule
+		attended, unattended bool
+	}{
+		{KindAction, AskAlways, true, true},
+		{KindAction, AskUnattended, false, true},
+		{KindAction, AskNever, false, false},
+		{KindAction, "", true, true},      // the registry refuses it; a catalog that is no registry asks
+		{KindAction, "maybe", true, true}, // so does a rule nobody knows
+		{KindQuery, "", false, false},
+		{KindQuery, AskAlways, true, true}, // a read can ask too, such as one that costs the person money
+	} {
+		d := ruled("x.do", tc.kind, tc.rule)
+		if a, u := d.AsksFirst(false), d.AsksFirst(true); a != tc.attended || u != tc.unattended {
+			t.Errorf("%s %q: asks %v attended and %v unattended, want %v and %v", tc.kind, tc.rule, a, u, tc.attended, tc.unattended)
+		}
 	}
+}
+
+func TestARegistryRefusesAnActionThatDoesNotSayWhetherItAsks(t *testing.T) {
+	for _, d := range []CapabilityDef{ruled("x.do", KindAction, ""), ruled("x.do", KindAction, "maybe"), ruled("x.get", KindQuery, "maybe")} {
+		if _, err := NewRegistry(d); err == nil {
+			t.Errorf("%s with the rule %q is accepted", d.Kind, d.Approval)
+		}
+	}
+	if _, err := NewRegistry(ruled("x.do", KindAction, AskNever), ruled("x.get", KindQuery, "")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestInAnUnattendedRunAStepWaitsAsItsCapabilityDeclares(t *testing.T) {
 	reg, err := NewRegistry(
-		act("table.book", func(*CapabilityDef) {}),
-		act("order.place", func(d *CapabilityDef) { d.RequiresApproval = true }),
-		act("note.send", func(d *CapabilityDef) { d.NotifyOnly = true }),
-		act("alarm.set", func(d *CapabilityDef) { d.NotifyOnly, d.RequiresApproval = true, true }),
-		act("price.get", func(d *CapabilityDef) { d.Kind = KindQuery }),
+		ruled("order.place", KindAction, AskAlways),
+		ruled("note.change", KindAction, AskUnattended),
+		ruled("note.send", KindAction, AskNever),
+		ruled("price.get", KindQuery, ""),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := Plan{Format: Format, Digest: "before"}
-	for _, c := range []string{"table.book", "order.place", "note.send", "alarm.set", "price.get", "gone.away"} {
-		def, _ := reg.Lookup(c)
-		plan.Steps = append(plan.Steps, Step{Key: c, Capability: c, Approval: def.RequiresApproval})
+	for _, c := range []string{"order.place", "note.change", "note.send", "price.get", "gone.away"} {
+		plan.Steps = append(plan.Steps, Step{Key: c, Capability: c})
 	}
 	got, err := plan.Unattended(reg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"table.book": true, "order.place": true, "alarm.set": true, "gone.away": true}
+	want := map[string]bool{"order.place": true, "note.change": true, "gone.away": true}
 	for _, s := range got.Steps {
 		if s.Approval != want[s.Key] {
 			t.Errorf("%s: waits for a yes %v, want %v", s.Key, s.Approval, want[s.Key])
@@ -147,13 +178,5 @@ func TestInAnUnattendedRunEveryEffectWaitsForAYesAndNothingElseDoes(t *testing.T
 	}
 	if plan.Steps[0].Approval {
 		t.Error("the plan that was given is changed")
-	}
-}
-
-func TestOnlyAnActionCanBeNotifyOnly(t *testing.T) {
-	d := restaurantDef()
-	d.Kind, d.NotifyOnly = KindQuery, true
-	if _, err := NewRegistry(d); err == nil {
-		t.Error("a QUERY that says it only notifies is accepted")
 	}
 }

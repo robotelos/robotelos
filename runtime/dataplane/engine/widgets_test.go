@@ -126,7 +126,7 @@ func buttonEngine(t *testing.T, withStop bool) *Engine {
 	}}
 	if withStop {
 		defs = append(defs, taskplanner.CapabilityDef{
-			ID: "hall.stop", Version: "1", Description: "Stops a machine.", Kind: taskplanner.KindAction, RetrySafe: true, InputSchema: empty,
+			ID: "hall.stop", Version: "1", Description: "Stops a machine.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true, InputSchema: empty,
 			Outputs: []string{"state", "since"}, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"STOPPED"`)},
 		})
 	}

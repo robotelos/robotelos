@@ -275,7 +275,7 @@ func fleetCatalog(t *testing.T) *taskplanner.Registry {
 			},
 		},
 		taskplanner.CapabilityDef{
-			ID: fleetStop, Version: "1", Description: "Stops a machine of the hall.", Kind: taskplanner.KindAction, RetrySafe: true,
+			ID: fleetStop, Version: "1", Description: "Stops a machine of the hall.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true,
 			InputSchema: map[string]any{
 				"type": "object", "additionalProperties": false, "required": []any{"machine"},
 				"properties": map[string]any{

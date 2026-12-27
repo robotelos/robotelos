@@ -251,7 +251,11 @@ func TestHO15_AnOrdinaryQuestionComesBeforeTheHandoff(t *testing.T) {
 // What the person brings back can need their yes before it is used: first the handoff, then the approval, each once.
 func TestHO16_AHandoffThatNeedsAYesIsAskedForItAfterTheValues(t *testing.T) {
 	eachHandoff(t, func(t *testing.T, w *world, o *office, h handoffCase) {
-		w.catalog = officeCatalogWith(t, func(d *taskplanner.CapabilityDef) { d.RequiresApproval = d.RequiresApproval || d.Handoff != nil })
+		w.catalog = officeCatalogWith(t, func(d *taskplanner.CapabilityDef) {
+			if d.Handoff != nil {
+				d.Approval = taskplanner.AskAlways
+			}
+		})
 		w.interp.On("Yes, do it", InterpretApprove)
 		o.add(h.document, h.content)
 		w.start(w.engine("engine-1", engine.Hooks{}))

@@ -75,6 +75,7 @@ func documentsCorrect() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "correction_id"}, Internal: []string{"correction_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
+		Approval: taskplanner.AskUnattended, // the person's own correction, kept in their words
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
 	}
 }

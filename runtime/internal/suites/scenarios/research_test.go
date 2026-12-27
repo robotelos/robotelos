@@ -392,15 +392,7 @@ func TestResearch_AChangeInWordsReachesTheRightGoalAmongSeveral(t *testing.T) {
 	src := &scriptedSource{pages: newsPages, offers: []research.Offer{offer("Funkwerk", "Flat", "https://plans.example.org/flat", time.Hour, func(*research.Offer) {})}}
 	w := newWorld(t, JustATaxi, compareThenGo("24"), news, compareThenGo("12"))
 	w.research(src, src, 0)
-	defs := capabilities.Registry().List()
-	for i := range defs {
-		defs[i].RequiresApproval = defs[i].RequiresApproval || defs[i].ID == capabilities.TaxiBook // what keeps two goals open
-	}
-	catalog, err := taskplanner.NewRegistry(defs...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.catalog = catalog
+	w.catalog = capabilities.Registry() // the taxi waits for a yes, which keeps two goals open
 	w.interp.On(askToGo, InterpretWork).On(plansSays, InterpretWork).On(changeSays, InterpretAmend).On(dropSays, InterpretCancel)
 	w.chooser.On(changeSays, "g2")
 	w.chooser.On(dropSays, "g1")
