@@ -7,6 +7,9 @@ package scenarios
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +21,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
@@ -31,8 +35,8 @@ const (
 	bookAgain   = "Book the same table again"
 )
 
-// cancelProposal is a semantic-v1 plan that cancels a table with the input the model wrote. A proposal has no labels, so the engine keeps
-// nothing of it (taskplanner.StripReferences): the cancel names every booking of the lineage, and an id the model wrote is never sent.
+// cancelProposal is a semantic-v1 plan that cancels a table with the input the model wrote. The engine keeps nothing of it: which table is
+// meant is a question of its own, and an id the model wrote is never sent.
 func cancelProposal(input string) string {
 	return `{
   "planFormat": "semantic-v1", "intent": "GOAL",
@@ -61,13 +65,17 @@ func (w *world) appendAnswers(answers ...string) {
 	}
 }
 
-func supersedeWorld(t *testing.T, cancel func(remote *httptest.Server) engine.Provider, cancelRetrySafe bool) (w *world, stub *providerstub.Server) {
-	t.Helper()
-	return supersedeWorldWith(t, cancel, cancelRetrySafe, false)
+// sameSource is a provider that speaks to the source.
+type sameSource struct {
+	engine.Provider
+	source string
 }
 
-// supersedeWorldWith is supersedeWorld with a cancel that waits for the person's yes when cancelNeedsApproval is set.
-func supersedeWorldWith(t *testing.T, cancel func(remote *httptest.Server) engine.Provider, cancelRetrySafe, cancelNeedsApproval bool) (w *world, stub *providerstub.Server) {
+func (s sameSource) Source() string { return s.source }
+
+// supersedeWorld is a restaurant that books and cancels. The model leaves it open which table is meant: the only one is taken, as the person
+// is shown it before they say yes.
+func supersedeWorld(t *testing.T, cancel func(remote *httptest.Server) engine.Provider, cancelRetrySafe bool) (w *world, stub *providerstub.Server) {
 	t.Helper()
 	stub = providerstub.NewServer()
 	if err := providerstub.RegisterRestaurant(stub, providerstub.RestaurantConfirm); err != nil {
@@ -80,15 +88,35 @@ func supersedeWorldWith(t *testing.T, cancel func(remote *httptest.Server) engin
 		t.Fatal(err)
 	}
 	w = newWorld(t, ReserveProposal)
-	w.providers = map[string]engine.Provider{"restaurant.reserve": reserve, "restaurant.cancel": cancel(remote), "taxi.book": w.taxi}
+	w.model.Refer("unclear")
+	ends := cancel(remote)
+	if _, ok := ends.(engine.Sourced); !ok {
+		ends = sameSource{ends, reserve.Source()}
+	}
+	w.providers = map[string]engine.Provider{"restaurant.reserve": reserve, "restaurant.cancel": ends, "taxi.book": w.taxi}
 	cat := RestaurantCatalog()
 	def := cat["restaurant.cancel"]
 	def.RetrySafe = cancelRetrySafe
-	def.RequiresApproval = cancelNeedsApproval
 	cat["restaurant.cancel"] = def
 	w.catalog = cat
 	w.interp.On(cancelTable, InterpretWork).On(bookAgain, InterpretWork)
 	return w, stub
+}
+
+// cancel asks for the cancellation, says yes to the question and waits for the message.
+func (w *world) cancel(c *talk, until string) {
+	w.t.Helper()
+	c.say(cancelTable, "yes or no")
+	w.yesToTheCancel()
+	c.hear(until)
+}
+
+func (w *world) yesToTheCancel() {
+	w.t.Helper()
+	w.eventually("the approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
+	if err := w.decide("APPROVE", fmt.Sprintf("evt_yes_cancel_%d", w.approvalWaits())); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func effectsOf(stub *providerstub.Server, capability string) []providerstub.Effect {
@@ -139,7 +167,7 @@ func TestBookCancelBookIsTwoBookingsAndOneCancelAndARetryKeepsTheNewKey(t *testi
 		t.Fatalf("%d bookings after the first request, want 1", len(booked))
 	}
 	w.appendAnswers(cancelProposal(`{"reservation_id": "R-invented"}`), ReserveProposal)
-	c.say(cancelTable, "Done:")
+	w.cancel(c, "Done:")
 	if got := len(effectsOf(stub, "restaurant.cancel")); got != 1 {
 		t.Fatalf("%d cancels, want 1", got)
 	}
@@ -194,9 +222,8 @@ func TestARebookingAfterACancelWithAnUnknownOutcomeIsHeldBackAndTheRunStops(t *t
 		t.Fatalf("%d bookings, want 1", len(booked))
 	}
 	w.appendAnswers(cancelProposal(`{"reservation_id": "R-invented"}`), ReserveProposal)
-	if err := c.conv.Send(w.ctx, cancelTable); err != nil {
-		t.Fatal(err)
-	}
+	c.say(cancelTable, "yes or no")
+	w.yesToTheCancel()
 	w.eventually("the cancel to be unknown and its run to stop", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel' AND state = 'UNKNOWN'`) == 1 &&
 			w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED' AND pause_reason LIKE '%unknown%'`) == 1
@@ -235,7 +262,7 @@ func TestTheCancelSendsOnlyTheIDOfTheBookingTheLedgerHolds(t *testing.T) {
 		t.Fatalf("%d bookings, want 1", len(booked))
 	}
 	w.appendAnswers(cancelProposal(`{"reservation_id": "R-invented"}`))
-	c.say(cancelTable, "Done:")
+	w.cancel(c, "Done:")
 	input := w.str(`SELECT input::text FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`)
 	var got map[string]any
 	if err := json.Unmarshal([]byte(input), &got); err != nil || len(got) != 1 || got["reservation_id"] != reservationIDOf(t, booked[0]) {
@@ -262,6 +289,9 @@ func TestACancelOfNoKnownBookingIsRefusedAndABookingStillWorks(t *testing.T) {
 	if got := w.stopReason(); got != "BOOKING_UNKNOWN" {
 		t.Errorf("the stop reason is %q, want BOOKING_UNKNOWN", got)
 	}
+	if n := w.approvalWaits() + len(w.model.ReferRequests()); n != 0 {
+		t.Errorf("%d questions about nothing, want none", n)
+	}
 	c.say("Book a table for two at 19:00", "Done:")
 	if got := len(effectsOf(stub, "restaurant.reserve")); got != 1 {
 		t.Errorf("%d bookings, want 1: the refused cancel holds nothing back", got)
@@ -284,6 +314,9 @@ func TestACancelThatMatchesTwoBookingsTellsTheirFactsAndNoID(t *testing.T) {
 	c.say(cancelTable, "I had to stop")
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`); n != 0 {
 		t.Errorf("%d cancel operations, want none", n)
+	}
+	if n := w.approvalWaits(); n != 0 {
+		t.Errorf("%d approvals were opened, want none", n)
 	}
 	facts := w.stopFacts()
 	if facts["reason"] != "BOOKING_AMBIGUOUS" {
@@ -317,73 +350,10 @@ func (w *world) approvalWaits() int {
 	return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`)
 }
 
-// A cancel that waits for a yes and names no booking is refused before the person is asked: no approval, no cancel Operation, and the run
-// ends CANCELLED with BOOKING_UNKNOWN.
-func TestACancelThatNeedsAYesAndNamesNoBookingIsRefusedWithoutAsking(t *testing.T) {
-	w, _ := supersedeWorldWith(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, true, true)
-	w.start(w.engine("engine-cancel-yes-none", engine.Hooks{}))
-	c := w.converse()
-	w.model.mu.Lock()
-	w.model.answers = []json.RawMessage{json.RawMessage(cancelProposal(`{}`))}
-	w.model.mu.Unlock()
-	c.say(cancelTable, "I had to stop")
-	w.eventually("the refused run to end CANCELLED", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
-	})
-	if n := w.approvalWaits(); n != 0 {
-		t.Errorf("%d approvals were opened, want none", n)
-	}
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`); n != 0 {
-		t.Errorf("%d cancel operations, want none", n)
-	}
-	if got := w.stopReason(); got != "BOOKING_UNKNOWN" {
-		t.Errorf("the stop reason is %q, want BOOKING_UNKNOWN", got)
-	}
-}
-
-// A cancel that waits for a yes and matches two bookings is refused before the person is asked: no approval, and the narrator is given the
-// facts of both bookings and no id.
-func TestACancelThatNeedsAYesAndMatchesTwoBookingsIsRefusedWithoutAsking(t *testing.T) {
-	w, stub := supersedeWorldWith(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, true, true)
-	w.interp.On("Book a table for two at 20:00", InterpretWork)
-	w.start(w.engine("engine-cancel-yes-two", engine.Hooks{}))
-	c := w.converse()
-	c.say("Book a table for two at 19:00", "Done:")
-	w.appendAnswers(strings.Replace(ReserveProposal, `"time": "19:00"}`, `"time": "20:00"}`, 1), cancelProposal(`{}`))
-	c.say("Book a table for two at 20:00", "Done:")
-	booked := effectsOf(stub, "restaurant.reserve")
-	if len(booked) != 2 {
-		t.Fatalf("%d bookings, want 2", len(booked))
-	}
-	c.say(cancelTable, "I had to stop")
-	w.eventually("the refused run to end CANCELLED", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
-	})
-	if n := w.approvalWaits(); n != 0 {
-		t.Errorf("%d approvals were opened, want none", n)
-	}
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE capability = 'restaurant.cancel'`); n != 0 {
-		t.Errorf("%d cancel operations, want none", n)
-	}
-	facts := w.stopFacts()
-	if facts["reason"] != "BOOKING_AMBIGUOUS" {
-		t.Fatalf("the stop is %v, want BOOKING_AMBIGUOUS", facts)
-	}
-	b, _ := json.Marshal(facts["bookings"])
-	for _, e := range booked {
-		if strings.Contains(string(b), reservationIDOf(t, e)) {
-			t.Errorf("the narrator is given an id: %s", b)
-		}
-	}
-	if !strings.Contains(string(b), "19:00") || !strings.Contains(string(b), "20:00") {
-		t.Errorf("the narrator is not given both bookings: %s", b)
-	}
-}
-
 // A cancel that waits for a yes and matches one booking asks the person; nothing is sent before the yes, and after it the cancel is sent
 // exactly the id of the booking the ledger holds.
 func TestACancelThatNeedsAYesAndMatchesOneBookingAsksAndSendsOnlyTheID(t *testing.T) {
-	w, stub := supersedeWorldWith(t, realCancel(t), true, true)
+	w, stub := supersedeWorld(t, realCancel(t), true)
 	w.start(w.engine("engine-cancel-yes-one", engine.Hooks{}))
 	c := w.converse()
 	c.say("Book a table for two at 19:00", "Done:")
@@ -414,7 +384,7 @@ func TestACancelThatNeedsAYesAndMatchesOneBookingAsksAndSendsOnlyTheID(t *testin
 // A second cancel of a booking whose first cancel has an unknown outcome stops as an unknown outcome before the person is asked: the second
 // run pauses and opens no approval (the first cancel run had one).
 func TestACancelThatNeedsAYesOfABookingWithAnOpenCancelPausesWithoutAsking(t *testing.T) {
-	w, stub := supersedeWorldWith(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, false, true)
+	w, stub := supersedeWorld(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, false)
 	w.start(w.engine("engine-cancel-yes-open", engine.Hooks{}))
 	c := w.converse()
 	c.say("Book a table for two at 19:00", "Done:")
@@ -450,6 +420,41 @@ func TestACancelThatNeedsAYesOfABookingWithAnOpenCancelPausesWithoutAsking(t *te
 	}
 }
 
+// keepLanded keeps the table that a landed step of the run made, as the engine keeps it.
+func (w *world) keepLanded(ctx context.Context, tx *sql.Tx, runID, input, result string) error {
+	var in struct {
+		Date, Time string
+		PartySize  int `json:"party_size"`
+	}
+	var out struct {
+		ID string `json:"reservation_id"`
+	}
+	if err := errors.Join(json.Unmarshal([]byte(input), &in), json.Unmarshal([]byte(result), &out)); err != nil {
+		return fmt.Errorf("land: read the table: %w", err)
+	}
+	var account, owner, agent string
+	if err := tx.QueryRowContext(ctx, `SELECT account_id, request->'origin'->>'Subject', COALESCE(request->>'agent_id', '') FROM robotelos_engine_runs WHERE run_id = $1`, runID).
+		Scan(&account, &owner, &agent); err != nil {
+		return fmt.Errorf("land: read the run: %w", err)
+	}
+	source := w.providers[capabilities.RestaurantReserve].(engine.Sourced).Source()
+	identity, _ := json.Marshal([]string{account, owner, source, capabilities.ThingReservation, out.ID})
+	sum := sha256.Sum256(identity)
+	id := "thing_" + hex.EncodeToString(sum[:16])
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_things (thing_id, account_id, owner_id, agent_id, source, type, external_id, starts_at, run_id, op_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9, 'c/landed00/step')`,
+		id, account, owner, agent, source, capabilities.ThingReservation, out.ID, in.Date+"T"+in.Time+":00Z", runID); err != nil {
+		return fmt.Errorf("land: keep the table: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source) VALUES ($1, 'resource', $2, 'party_size', to_json($3::int), 'landed')`,
+		account, id, in.PartySize); err != nil {
+		return fmt.Errorf("land: keep the size of the table: %w", err)
+	}
+	return nil
+}
+
 // landedRun is the run under which land records a step.
 const landedRun = "run_landed_booking"
 
@@ -480,6 +485,11 @@ func (w *world) land(ctx context.Context, reportKey, capability, input, result s
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return errors.Join(errors.New("the landed step was not recorded"), err)
 	}
+	if capability == capabilities.RestaurantReserve {
+		if err := w.keepLanded(ctx, tx, landedRun, input, result); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("land: commit: %w", err)
 	}
@@ -487,23 +497,19 @@ func (w *world) land(ctx context.Context, reportKey, capability, input, result s
 }
 
 // A refusal that was reported is not resolved again: what lands after the report (under another run of the same lineage) and would make
-// the reference name one booking is neither asked about nor cancelled. With a yes the check before the approval holds it
-// (checkBookingBeforeApproval), without one the check before the bind (executing).
-//   - names no booking: a booking lands, so the reference names it;
-//   - names two bookings: one of them is cancelled elsewhere, so the reference names the other.
+// the words name one booking is neither asked about nor cancelled.
+//   - names no booking: a booking lands, so the words name it;
+//   - names two bookings: one of them is cancelled elsewhere, so the words name the other.
 func TestARefusedReferenceIsNotResolvedAgainWhenABookingLandsAfterTheReport(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		approval  bool
 		ambiguous bool
 	}{
-		{"no booking with a yes", true, false},
-		{"no booking without a yes", false, false},
-		{"two bookings with a yes", true, true},
-		{"two bookings without a yes", false, true},
+		{"no booking", false},
+		{"two bookings", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, stub := supersedeWorldWith(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, true, tc.approval)
+			w, stub := supersedeWorld(t, func(*httptest.Server) engine.Provider { return failingCancel{} }, true)
 			w.interp.On("Book a table for two at 20:00", InterpretWork)
 			reason, reportKey := "BOOKING_UNKNOWN", "r/stop/booking_unknown"
 			if tc.ambiguous {

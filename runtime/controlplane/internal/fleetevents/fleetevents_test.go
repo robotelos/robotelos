@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetevents"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

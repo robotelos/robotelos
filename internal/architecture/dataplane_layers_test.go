@@ -37,9 +37,12 @@ var dataplaneLayers = map[string][]string{
 		"widgets", // the report of a run carries the widgets made from its results (ADR 0054, decision 3)
 		protocolLayer,
 	},
-	"capabilities": {"engine", "internal/goals", "planning/inputschema", "planning/taskplanner", protocolLayer},
-	"goalagent":    {"engine", "interaction", "narrator", "planning/taskplanner", protocolLayer},
-	"notify":       {protocolLayer},
+	"capabilities": {
+		"engine", "internal/goals", "planning/inputschema", "planning/taskplanner", protocolLayer,
+		"foreign", // a draft names no way to reach somebody that the person did not give (ADR 0057 decision 5)
+	},
+	"goalagent": {"engine", "interaction", "narrator", "planning/taskplanner", protocolLayer},
+	"notify":    {protocolLayer},
 }
 
 // protocolLayer is the wire protocol. The task planner may import it for one check: a capability whose widget would get an id that the

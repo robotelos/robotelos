@@ -51,6 +51,12 @@ func Selector() Prompt { return mustLoad("selector") }
 // Rhythm is the prompt that says whether a schedule repeats in a rhythm that a calendar of weekdays can hold.
 func Rhythm() Prompt { return mustLoad("rhythm") }
 
+// Refer is the prompt that says which of the person's earlier things a new one is for.
+func Refer() Prompt { return mustLoad("refer") }
+
+// Ending is the prompt that says which of the person's things a step that ends one is about.
+func Ending() Prompt { return mustLoad("ending") }
+
 // Load reads a prompt by file name (without extension).
 func Load(name string) (Prompt, error) {
 	raw, err := files.ReadFile("files/" + name + ".md")

@@ -336,8 +336,15 @@ func otherScope(name, held, stated string) error {
 func resolveServerPins(ctx context.Context, c platformClients, acct string, spec *controlplanev1.AgentSpec) error {
 	var servers []*controlplanev1.McpServer
 	read := false
+	var named []*string
 	for _, pin := range spec.GetMcpServers() {
-		if uuidPattern.MatchString(pin.GetServerId()) {
+		named = append(named, &pin.ServerId)
+	}
+	for _, c := range spec.GetCapabilities() {
+		named = append(named, &c.ServerId)
+	}
+	for _, server := range named {
+		if uuidPattern.MatchString(*server) {
 			continue
 		}
 		if !read {
@@ -353,13 +360,13 @@ func resolveServerPins(ctx context.Context, c platformClients, acct string, spec
 		}
 		found := false
 		for _, s := range servers {
-			if s.GetName() == pin.GetServerId() {
-				pin.ServerId, found = s.GetId(), true
+			if s.GetName() == *server {
+				*server, found = s.GetId(), true
 				break
 			}
 		}
 		if !found {
-			return fmt.Errorf("MCP server %q was not found in this account", pin.GetServerId())
+			return fmt.Errorf("MCP server %q was not found in this account", *server)
 		}
 	}
 	return nil

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the participation controller
 
-> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). C1a is built: `robotelos-participation` runs the sweep and the search and exports their metrics; nothing deploys it yet, and no assistant can come in. Everything else is open. The statements about the code in sections 1 and 2 describe `main` at 5c85801d, before C1a.
+> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). C1a is built: `robotelos-participation` runs the sweep and the search and exports their metrics; nothing deploys it yet, and no assistant can come in. C1b is built: a dashboard and six alert rules for the metrics (`deploy/dev/grafana`); they notify nobody. Everything else is open. The statements about the code in sections 1 and 2 describe `main` at 5c85801d, before C1a.
 
 ## 1. Why
 
@@ -128,7 +128,7 @@ Logs never contain a grant, a person or what was said.
 | Step | Content | Proof |
 | --- | --- | --- |
 | C1a (built) | The process with the upkeep: sweep, search, database checks, metrics, health. No assistant can come in | Child processes on PostgreSQL and the lab's Asterisk: a leftover of a killed owner is removed and the metrics show it, with one and with two such processes; each wrong login is refused |
-| C1b | Dashboard and alerts | The queries match the metrics that the process really exports |
+| C1b (built) | Dashboard and alerts | The queries match the metrics that the process really exports |
 | C2 | The grant: format, verifier, refusals, and the comparison of the whole request in the store. A test issuer only in test code | Each wrong field alone is refused; keys change |
 | C3a | Room, notice, conversations and call source as ports, taken out of the lab program | The spoken lab call stays green; the notice on the real Asterisk |
 | C3b | The Visit | At most one assistant in a call in virtual time; every step fails once; the same on PostgreSQL |

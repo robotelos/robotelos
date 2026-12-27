@@ -1,0 +1,240 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "name": "Test runs",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [
+            "robotelos-run"
+          ],
+          "type": "tags"
+        }
+      }
+    ]
+  },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Assistants in calls that have not ended: reserved, active, closing, written_off. Closing and written_off are not proven gone. Every process reads the same database, so the panel takes the largest value, not the sum. A failed read or a dead process exports nothing, but Prometheus shows the last value for up to 5 minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "max by (robotelos_state) (robotelos_participation_activations)",
+          "legendFormat": "{{robotelos_state}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Open assistants by state",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "How long the oldest closing assistant has been closing. Zero when none is. A failed read or a dead process exports nothing, but Prometheus shows the last value for up to 5 minutes, so the age can stay that long after a successor has cleaned up.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "max(robotelos_participation_closing_oldest_age_seconds)",
+          "legendFormat": "oldest closing",
+          "refId": "A"
+        }
+      ],
+      "title": "Age of the oldest closing assistant",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "The sweep looks for calls whose owner stopped. ok is an answer, error is none.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_participation_sweep_looks_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Looks of the sweep",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "One visit to one call. cleaned: given back. failed: the try ended without a confirmed release. not_claimed: the sweep could not take the call. taken_over: another process has it.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_outcome) (rate(robotelos_participation_sweep_visits_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_outcome}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Visits of the sweep",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "The search looks for assistants on the media server that have no row. ok is an answer, error is none.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_participation_leftovers_looks_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Looks of the search",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Requests to the media server. ok is no proof that the assistant is gone: the search looks again and asks again if it stays.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_participation_leftovers_removals_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Requests to remove a leftover",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "A failed read exports nothing for the first two panels. Prometheus still shows their last value for up to 5 minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum by (robotelos_result) (rate(robotelos_participation_reads_total[$__rate_interval]))",
+          "legendFormat": "{{robotelos_result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Reads of the gauges",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 41,
+  "tags": [
+    "robotelos"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Robotelos assistants in phone calls",
+  "uid": "robotelos-participation"
+}

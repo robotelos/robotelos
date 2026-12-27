@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -350,7 +351,7 @@ func expectedFingerprint(st *runState, nodeKey string) string {
 	if step == nil {
 		return ""
 	}
-	return taskplanner.ApprovalFingerprint(*st.Plan, *step)
+	return approvalFingerprint(st, *step)
 }
 
 func stepOf(p *taskplanner.Plan, nodeKey string) *taskplanner.Step {
@@ -487,8 +488,8 @@ func approvalOutcomes(st *runState, tree behavior.Tree, out map[string]behavior.
 // openApproval asks the person, in the decision that opens the approval: the wait, and the
 // question as a report that is an Operation like any other. Nothing of the step is sent. An
 // approval that was open in the conversation for another run is superseded: a conversation is asked
-// one thing at a time.
-func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.AwaitRequest) error {
+// one thing at a time. thing is the id of the thing that the step ends, for a step that ends one (askAbout).
+func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.AwaitRequest, thing string) error {
 	step := stepOf(st.Plan, aw.NodeKey)
 	if step == nil {
 		return e.pause(ctx, st, "plan_unreadable", "the plan has no step for "+aw.NodeKey)
@@ -501,50 +502,76 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	if def, ok := e.capDef(step.Capability); ok && def.Description != "" {
 		what = def.Description
 	}
+	input := step.Input
+	if len(step.Bindings) > 0 {
+		// The person says yes to the values the step will run with: those that earlier steps made and code binds, such as the time a
+		// recorded offer names, are shown too, and the yes is for them (approvalFingerprint). A binding that cannot be read is never asked
+		// about with the values left out: the run stops as it would when the step is sent.
+		bound, err := e.resolveBindings(st, step.Key, step.Input)
+		if err != nil {
+			return e.pause(ctx, st, "binding_unresolved", err.Error())
+		}
+		input = bound
+	}
 	var details any = map[string]any{}
-	_ = json.Unmarshal(e.shownInput(step.Capability, step.Input), &details)
+	_ = json.Unmarshal(e.shownInput(step.Capability, input), &details)
+	if m, ok := details.(map[string]any); ok {
+		// A value bound from an output that the producer keeps for the system (an id) is not shown either.
+		for field, b := range step.Bindings {
+			if producer, found := planStep(st.Plan, b.Step); found {
+				if def, known := e.capDef(producer.Capability); known && slices.Contains(def.Internal, b.Output) {
+					delete(m, field)
+				}
+			}
+		}
+	}
 	objective := e.objectiveOf(ctx, st)
+	// Where two times the goal found so far take up the same holder at once, the person is told before they say yes, not only once the goal
+	// is reached (ADR 0057 decision 7): an offered time that collides with a busy one is said with the question.
+	var found overlapReport
+	if e.hasSpans(st.Plan) {
+		recorded, err := e.goalFacts(ctx, st.Account, st.GoalID)
+		if err != nil {
+			return err
+		}
+		found = e.overlaps(st.Plan, e.withoutInternal(st.Plan, recorded))
+	}
 	n := st.Approvals[aw.NodeKey].Asked // 0 for the first question
 	key := approvalReportKey(step.Key, n)
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
-	refDef, byRef := e.byReference(step.Capability)
+	endDef, ending := e.ends(step.Capability)
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		if len(found.list) > 0 {
+			data["overlaps"] = found.list
+		}
+		if found.more > 0 {
+			data["overlaps_more"] = found.more
+		}
 		if st.Request.Follows != "" {
 			// A source reported that the effect of an achieved goal was undone, and nobody read whether that is so (effects.go): the
 			// person who decides is told where the question comes from.
 			data["reported_undone"] = true
 		}
+		if stays := e.staysBeside(st, *step); len(stays) > 0 {
+			// The step would make a second thing beside one that took effect and that nothing ends: the person is told what stays.
+			data["stays"] = stays
+		}
 		stored := map[string]any{}
-		if byRef {
-			// The booking is resolved once, here, under the supersede lock: the person is shown its facts and never its id, and the id is
-			// pinned in the wait, where only the bind after the yes reads it (bindPinned).
-			if err := lockSupersede(ctx, tx, st); err != nil {
-				return err
-			}
-			b, err := e.resolveOneBooking(ctx, tx, st, refDef, step.Input)
-			if err != nil {
-				return err
-			}
-			sup, _ := taskplanner.ResolvingSupersede(refDef)
-			facts := b.facts(sup.Reference)
-			if showsNothing(mustJSON(facts)) {
-				// A booking the person cannot be told about is no booking they can say yes to: refused, nothing is asked.
-				return errBookingUnknown
-			}
-			// The steps under the resource's stored key that have ended now are pinned with it, only into the wait: at the yes, any other
-			// step under that key holds the superseding step back (checkPinnedRows, design-cancel-with-approval.md, 3.7).
-			pinned, err := pinRows(ctx, tx, st, sup, b.id)
+		if ending {
+			// The person is shown what they would lose and never its identifier, which is pinned in the wait, where only the bind after
+			// the yes reads it (bindPinned).
+			facts, pins, err := e.askable(ctx, tx, st, endDef, thing)
 			if err != nil {
 				return err
 			}
 			data["details"], data["booking"] = facts, true
-			stored[pinnedBookingKey] = b.id
-			stored[pinnedRowsKey] = pinned
+			maps.Copy(stored, pins)
 		}
 		told := data
-		if st.Request.Press != nil || byRef {
-			// The details are those of an item that a source listed, or of a booking as it was kept, and not the person's words.
+		if st.Request.Press != nil || ending || len(step.Bindings) > 0 {
+			// The details are those of an item that a source listed, of a booking as it was kept, or values earlier steps made, and not
+			// the person's words.
 			told = maps.Clone(data)
 			told[foreign.ForeignWords] = []string{"details"}
 		}
@@ -567,7 +594,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			VALUES ($1, $2, $3, $4, 'APPROVAL', $5, $6, 1, now() + $7 * interval '1 second', $8, $9)
 			ON CONFLICT (wait_id) DO NOTHING`,
 			id, st.Account, st.Conversation, st.ID, st.Request.Text, string(payload), int64(ttl/time.Second)+boolInt64(ttl%time.Second != 0),
-			aw.NodeKey, taskplanner.ApprovalFingerprint(*st.Plan, *step)); err != nil {
+			aw.NodeKey, approvalFingerprint(st, *step)); err != nil {
 			return fmt.Errorf("engine: open the approval: %w", err)
 		}
 		return e.insertOp(ctx, tx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
@@ -673,4 +700,24 @@ func (q Questions) Closed(ctx context.Context, account, conversation, eventID st
 		}
 	}
 	return false, rows.Err()
+}
+
+// staysBeside lists what stays when the step is carried out: the steps that took effect before the person changed the plan and made a thing
+// of the type that the step makes (taskplanner.Step.Beside), in the words of their capabilities and with the values the person may see.
+func (e *Engine) staysBeside(st *runState, step taskplanner.Step) []map[string]any {
+	var out []map[string]any
+	for _, key := range step.Beside {
+		kept, ok := planStep(st.Plan, key)
+		if !ok {
+			continue
+		}
+		what := kept.Capability
+		if def, known := e.capDef(kept.Capability); known && def.Description != "" {
+			what = def.Description
+		}
+		var details any = map[string]any{}
+		_ = json.Unmarshal(e.shownInput(kept.Capability, kept.Input), &details)
+		out = append(out, map[string]any{"what": what, "details": details})
+	}
+	return out
 }

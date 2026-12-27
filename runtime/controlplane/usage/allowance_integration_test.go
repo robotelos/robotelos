@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/metering/meteringtest"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // service returns a usage service over the meter and the control pool, for a test that needs another meter or pool than the fixture's.

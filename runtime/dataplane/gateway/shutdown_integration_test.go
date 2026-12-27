@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // A query that never returns holds a connection of the data pool, so the pool's Close waits for it. The gateway close

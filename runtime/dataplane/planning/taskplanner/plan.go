@@ -58,13 +58,10 @@ type CapabilityDef struct {
 	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
 	// reading made for one account serves another.
 	SharedAnswer bool `json:"sharedAnswer,omitempty"`
-	// RequiresApproval says that a step that uses the capability waits for the person's yes
-	// before anything is sent. The owner of the capability sets it; the model cannot.
-	RequiresApproval bool `json:"requiresApproval,omitempty"`
-	// NotifyOnly says that all an ACTION does is to tell the person something later, such as a reminder: a run that nobody started may
-	// use it without a yes. Any other ACTION of such a run waits for one, whatever RequiresApproval says (Plan.Unattended, ADR 0052
-	// decision 6). The owner of the capability sets it; the model cannot.
-	NotifyOnly bool `json:"notifyOnly,omitempty"`
+	// Approval says whether a step that uses the capability waits for the person's yes before anything is sent. The owner of the
+	// capability declares it; the model cannot. Every ACTION declares one, or the registry refuses it, so that nobody can forget it
+	// (robotelos/robotelos#874). A QUERY changes nothing and needs none.
+	Approval ApprovalRule `json:"approval,omitempty"`
 	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
 	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
 	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
@@ -78,13 +75,19 @@ type CapabilityDef struct {
 	// effect that makes that fact true. The planner derives the producer (ExpandAnswer); the model does not.
 	InputTypes  map[string]PortType `json:"inputTypes,omitempty"`
 	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
-	// Supersedes says which capabilities this one puts an end to: restaurant.cancel supersedes restaurant.reserve. The declaration comes from the
-	// owner of the capability. It lets the engine tell that a step that books the same thing again after a cancel is a new booking and not a
-	// repeat (docs/architecture/design-superseding-capabilities.md). It is no part of the capability's protocol shape (ADR 0019).
-	Supersedes []Supersede `json:"supersedes,omitempty"`
+	// Ends says that the capability puts an end to a thing of a type (ending.go): restaurant.cancel ends a reservation. The owner of the
+	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
+	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
+	Ends *Ending `json:"ends,omitempty"`
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
+	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
+	// it is no part of what the model is shown.
+	Makes *Thing `json:"makes,omitempty"`
+	// Refers says that the thing the capability makes can be for an earlier one (refer.go): a ride for a reservation. The owner of the
+	// capability declares it; it is no input and no part of what the planner's model is shown.
+	Refers *Reference `json:"refers,omitempty"`
 	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
 	// of the capability declares it.
 	Handoff *Handoff `json:"handoff,omitempty"`
@@ -93,6 +96,10 @@ type CapabilityDef struct {
 	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
 	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
 	Askable []string `json:"askable,omitempty"`
+	// Quoted names optional inputs that hold the person's own words, a text or a list of texts, such as what a message they send must say:
+	// an entry that the request does not write is dropped before the plan is admitted (quoted.go), so that a value the planner took from a
+	// result, a guess or its own idea never stands there. The owner of the capability declares them.
+	Quoted []string `json:"quoted,omitempty"`
 	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
 	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
@@ -184,6 +191,18 @@ type PortType struct {
 	// FromPerson says that the person can give the value when nothing produces it (a quantity, a choice): the input then stays open and is asked
 	// for. Without it a typed input that nothing produces is a fact of the system that the catalog cannot give, a capability gap.
 	FromPerson bool `json:"fromPerson,omitempty"`
+	// InPlan says that the input is bound only to a producer among the steps of the same plan, and no producer is added for it: without one
+	// it stays empty. It is for an optional input that a step can use when an earlier step finds it (the facts read from a photo that a draft
+	// names) and does without otherwise. Whatever the model wrote there is dropped, also with a label of the person, so that a guess it copied
+	// cannot stand in for the fact; the person's words belong in an input of their own. A revision that does not plan the producer again
+	// binds nothing, and once bound, the step runs only after its producer succeeded. An InPlan input is optional and not FromPerson.
+	InPlan bool `json:"inPlan,omitempty"`
+	// Bound says that only a producer fills the input, never the model and never the person's words: whatever the model wrote is dropped,
+	// and the input is bound to a producer of the plan, or to one code can add from the catalog; a plan with neither is refused. All the
+	// Bound inputs of a step are bound to one producer. It is for a value that must be one a step made, such as the time a quote offered that
+	// an appointment is kept at; a yes to the step is for the values bound (engine.approvalFingerprint). A Bound input is not FromPerson and
+	// not InPlan.
+	Bound bool `json:"bound,omitempty"`
 }
 
 // Outcome is a condition on the result of a capability, in the form of a Goal criterion
@@ -275,6 +294,16 @@ type Step struct {
 	// Watch makes the step an observation over time: the engine calls the capability every period until the condition holds or the
 	// horizon passes, and the behavior tree holds the step as one leaf for all of it (see Watch).
 	Watch *Watch `json:"watch,omitempty"`
+	// Said is what the person said when they changed the plan, for a step that ends a thing (WithEndings). The words may name another
+	// thing, so they are part of what the step is.
+	Said string `json:"said,omitempty"`
+	// Instead says that the step makes a thing of a type that the plan also ends (WithEndings): only the person's own yes lets it go, none
+	// given in advance, and what it makes is not what the plan ends.
+	Instead bool `json:"instead,omitempty"`
+	// Beside are the keys of the steps that took effect before the person changed the plan and made a thing of the type that this step
+	// makes (WithBeside, robotelos/robotelos#1010). Nothing in the plan ends those things, so the step would leave the person with two:
+	// only their own yes lets it go, none given in advance, and the question says what stays.
+	Beside []string `json:"beside,omitempty"`
 	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
 	// person is asked when it is reached (handoff.go).
 	Handoff *Handoff `json:"handoff,omitempty"`
@@ -340,7 +369,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: asksFirst(defs, s.Capability), Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})
@@ -479,17 +508,4 @@ func compact(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return out
-}
-
-// Supersede says that a capability puts an end to what another capability made. Field is the input of the superseding capability that carries
-// the identifier the superseded capability returned in the output of the same name (reservation_id): the cancel names the booking it cancels.
-//
-// Reference, when set, says that the superseding step names the resource by these inputs and not by the identifier (a cancel names the booking
-// by restaurant, day, time and party size): Field is then no input the model can write, and the engine binds it from the ledger, from the one
-// earlier SUCCEEDED step of Capability whose input has the values the step gives for the reference fields (design-cancel-with-approval.md,
-// 3.3). Each name is an input of both capabilities.
-type Supersede struct {
-	Capability string   `json:"capability"`
-	Field      string   `json:"field"`
-	Reference  []string `json:"reference,omitempty"`
 }

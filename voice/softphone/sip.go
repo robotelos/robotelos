@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -121,14 +122,25 @@ func toTag(m sip.Message) string {
 	return ""
 }
 
-// sdpPeer returns where the answer wants its PCMU audio, and the payload type that the answer gives telephone-event (RFC 4733); events
-// is -1 when the answer has none.
-func sdpPeer(sdp string) (peer netip.AddrPort, events int, err error) {
+// audioAnswer is what the audio section of an SDP answer says.
+type audioAnswer struct {
+	peer   netip.AddrPort // where the far end wants its audio, and the only address that audio is taken from
+	rtcp   netip.AddrPort // where it wants RTCP; invalid when there is no port for it
+	events int            // the payload type that the answer gives telephone-event (RFC 4733); -1: none
+	codec  codec          // PCMU or PCMA: the first of these in the format list of the answer, which is the order of its preference
+}
+
+// sdpPeer reads the audio section of the answer.
+func sdpPeer(sdp string) (answer audioAnswer, err error) {
 	var ip netip.Addr
 	var port uint64
 	var formats []string
+	var sawCodec bool
+	var chosen codec
+	var mux bool
+	var control netip.AddrPort // of the first a=rtcp that can be used; without an address when the line has none
 	inSession, inAudio := true, false
-	events = -1
+	events := -1
 	for line := range strings.Lines(sdp) {
 		fields := strings.Fields(line)
 		switch {
@@ -139,28 +151,105 @@ func sdpPeer(sdp string) (peer netip.AddrPort, events int, err error) {
 			}
 		case strings.HasPrefix(fields[0], "m="):
 			inSession, inAudio = false, false
-			if port == 0 && len(fields) >= 4 && fields[0] == "m=audio" && fields[2] == "RTP/AVP" && slices.Contains(fields[3:], "0") {
-				port, _ = strconv.ParseUint(fields[1], 10, 16)
-				formats, inAudio = fields[3:], true
+			if port == 0 {
+				p, c, ok := audioPort(fields)
+				sawCodec = sawCodec || ok
+				if ok && p != 0 {
+					port, chosen, formats, inAudio = p, c, fields[3:], true
+				}
 			}
+		case inAudio && fields[0] == "a=rtcp-mux":
+			mux = true
+		case inAudio && control.Port() == 0 && strings.HasPrefix(fields[0], "a=rtcp:"):
+			control = rtcpAttribute(fields)
 		case inAudio && events < 0 && len(fields) == 2 && strings.HasPrefix(fields[0], "a=rtpmap:"):
 			format := strings.TrimPrefix(fields[0], "a=rtpmap:")
 			n, err := strconv.ParseUint(format, 10, 7)
 			encoding := strings.TrimSuffix(fields[1], "/1") // one channel may be named (RFC 8866, 6.6)
-			if err == nil && n != 0 && slices.Contains(formats, format) && strings.EqualFold(encoding, "telephone-event/8000") {
+			if err == nil && n != 0 && n != 8 && slices.Contains(formats, format) && strings.EqualFold(encoding, "telephone-event/8000") {
 				events = int(n)
 			}
 		}
 	}
-	if port == 0 || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
-		return netip.AddrPort{}, -1, errors.New("softphone: the SIP answer has no PCMU audio address")
+	if !sawCodec {
+		return audioAnswer{events: -1}, errors.New("softphone: the SIP answer offers neither PCMU nor PCMA audio")
 	}
-	return netip.AddrPortFrom(ip, uint16(port)), events, nil
+	if port == 0 || !usable(ip) {
+		return audioAnswer{events: -1}, errors.New("softphone: the SIP answer has no audio address")
+	}
+	peer := netip.AddrPortFrom(ip, uint16(port))
+	return audioAnswer{peer: peer, rtcp: rtcpAddress(peer, mux, control), events: events, codec: chosen}, nil
 }
 
-// sdpOffer offers PCMU and telephone-event (RFC 4733) for the keys 0-9, *, # and A-D.
-func sdpOffer(media netip.AddrPort) string {
-	return fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos softphone\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 %d\r\n"+
-		"a=rtpmap:0 PCMU/8000\r\na=rtpmap:%d telephone-event/8000\r\na=fmtp:%d 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
+// rtcpAttribute reads an a=rtcp line (RFC 3605), given as its fields: the port, and the address when the line has one. It returns the
+// zero value for a line that is malformed or names port 0 or an address that the phone does not send to.
+func rtcpAttribute(a []string) netip.AddrPort {
+	port, err := strconv.ParseUint(strings.TrimPrefix(a[0], "a=rtcp:"), 10, 16)
+	if err != nil || port == 0 {
+		return netip.AddrPort{}
+	}
+	if len(a) == 1 {
+		return netip.AddrPortFrom(netip.Addr{}, uint16(port))
+	}
+	if len(a) != 4 || a[1] != "IN" || a[2] != "IP4" {
+		return netip.AddrPort{}
+	}
+	ip, err := netip.ParseAddr(a[3])
+	if err != nil || !ip.Is4() || !usable(ip) {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(ip, uint16(port))
+}
+
+// rtcpAddress returns where the far end wants RTCP: at its audio address with rtcp-mux (RFC 5761), else where its a=rtcp line says,
+// else at the port above the audio. It is invalid when there is no such port.
+func rtcpAddress(peer netip.AddrPort, mux bool, control netip.AddrPort) netip.AddrPort {
+	switch {
+	case mux:
+		return peer
+	case control.Port() != 0 && control.Addr().IsValid():
+		return control
+	case control.Port() != 0:
+		return netip.AddrPortFrom(peer.Addr(), control.Port())
+	case peer.Port() == math.MaxUint16:
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(peer.Addr(), peer.Port()+1)
+}
+
+// audioPort reads an m= line, given as its fields: the port of an audio line that names PCMU or PCMA, and the codec that comes first
+// of them in its format list. found is false for any other line.
+func audioPort(m []string) (port uint64, chosen codec, found bool) {
+	if len(m) < 4 || m[0] != "m=audio" || m[2] != "RTP/AVP" {
+		return 0, codec{}, false
+	}
+	for _, format := range m[3:] {
+		if chosen, found = codecOfFormat(format); found {
+			port, _ = strconv.ParseUint(m[1], 10, 16)
+			return port, chosen, true
+		}
+	}
+	return 0, codec{}, false
+}
+
+// usable reports whether the phone takes ip as the address of a stream of the far end.
+func usable(ip netip.Addr) bool { return ip.IsGlobalUnicast() || ip.IsLoopback() }
+
+// sdpOffer offers PCMU, PCMA and telephone-event (RFC 4733) for the keys 0-9, *, # and A-D, with RTCP on the audio port (RFC 5761),
+// then the further sections.
+func sdpOffer(media netip.AddrPort, sections ...MediaSection) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "v=0\r\no=- 1 1 IN IP4 %s\r\ns=Robotelos softphone\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 8 %d\r\n"+
+		"a=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\na=rtpmap:%d telephone-event/8000\r\na=fmtp:%d 0-16\r\na=ptime:20\r\na=sendrecv\r\na=rtcp-mux\r\n",
 		media.Addr(), media.Addr(), media.Port(), offeredEvents, offeredEvents, offeredEvents)
+	for _, s := range sections {
+		s.offerLines(&b)
+	}
+	return b.String()
+}
+
+// isAudioLine reports whether an m= line, given as its fields, is audio that names PCMU or PCMA, and has a port.
+func isAudioLine(m []string) bool {
+	port, _, found := audioPort(m)
+	return found && port != 0
 }

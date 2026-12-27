@@ -12,7 +12,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // A personal agent is deployed by its owner, and the deployment records the owner's subject: only a call whose

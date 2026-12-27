@@ -124,35 +124,31 @@ func (e *Engine) handOver(ctx context.Context, st *runState, step taskplanner.St
 	return e.afterReport(key, err)
 }
 
-// preparedFor are the facts that the steps before this one prepared for it: those of the steps it depends on, directly or through others,
-// so that neither the result of unrelated work nor a draft that a change has replaced is handed over. A step that depends on none is
-// given all.
+// preparedFor are the facts that the steps before this one prepared for it: those of the steps it depends on directly (and of the branches
+// of an alternative it depends on), so that neither the result of unrelated work, nor a draft that a change has replaced, nor what the
+// prepared material was made from (a search behind a comparison, facts and guesses behind a draft) is handed over: the person is handed
+// what they act on, and the message stays short. A step that depends on none is given all.
 func preparedFor(p *taskplanner.Plan, step taskplanner.Step) func(fact string) bool {
 	branches := map[string][]string{}
 	for _, a := range p.Alternatives {
 		branches[a.Key] = a.Branches
 	}
 	facts, seen := map[string]bool{}, map[string]bool{}
-	var visit func(s taskplanner.Step)
-	visit = func(s taskplanner.Step) {
-		deps := slices.Clone(s.DependsOn)
-		for _, b := range s.Bindings {
-			deps = append(deps, b.Step)
+	deps := slices.Clone(step.DependsOn)
+	for _, b := range step.Bindings {
+		deps = append(deps, b.Step)
+	}
+	for i := 0; i < len(deps); i++ {
+		deps = append(deps, branches[deps[i]]...)
+		before, ok := planStep(p, deps[i])
+		if !ok || seen[before.Key] {
+			continue
 		}
-		for i := 0; i < len(deps); i++ {
-			deps = append(deps, branches[deps[i]]...)
-			before, ok := planStep(p, deps[i])
-			if !ok || seen[before.Key] {
-				continue
-			}
-			seen[before.Key] = true
-			for fact := range before.Produces {
-				facts[fact] = true
-			}
-			visit(before)
+		seen[before.Key] = true
+		for fact := range before.Produces {
+			facts[fact] = true
 		}
 	}
-	visit(step)
 	return func(fact string) bool { return len(seen) == 0 || facts[fact] }
 }
 

@@ -488,7 +488,7 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Fit check (3.14).** (a) Generic: the code knows tasks, periods, calendars and ends; the words of a briefing are in specs only. (b) Goal Manager: setting up makes no Goal; each round's run becomes one ordinary Goal. (c) Task planner: the planner is the only author of the schedule and of every round's steps; nothing is admitted without the catalogue. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; a round reads and acts through capabilities only.
 
-**Unattended writes (robotelos/robotelos#878).** A run that nobody started (a round of a standing goal, or a successor of 3.26) reads and notifies on its own; every other step waits for the person's yes, whether or not its capability asks for one in a run of the person. The plan carries it: after admission `Plan.Unattended` sets `Step.Approval` on each step whose capability is an `ACTION` and not `NotifyOnly`, so the behavior tree waits as for any approval and an allowance that names the schedule (3.28) still gives the yes in advance. The owner of a capability declares `NotifyOnly`; `reminder.create` is the only one. `TestQ1` runs with the capabilities as the product has them. A plan that was admitted before this change keeps the marks it had.
+**Unattended writes (robotelos/robotelos#878).** A run that nobody started (a round of a standing goal, or a successor of 3.26) reads and notifies on its own; every other step waits for the person's yes, whether or not its capability asks for one in a run of the person. The plan carries it: after admission `Plan.Unattended` sets `Step.Approval` on each step whose capability asks in such a run (`CapabilityDef.Approval`, section 3.62), so the behavior tree waits as for any approval and an allowance that names the schedule (3.28) still gives the yes in advance. Only a capability that declares `NEVER` is exempt; `reminder.create` is the only one. `TestQ1` runs with the capabilities as the product has them. A plan that was admitted before this change keeps the marks it had.
 
 **Limits.** No policy decides whether an account may set up schedules (ADR 0052, decision 6 and slice 5). The person cannot yet list, change or end a schedule in words. A schedule fires by time only; events wait for ADR 0052, decision 7 (built in 3.27).
 
@@ -1233,3 +1233,431 @@ had; it lost "every other" in one Swedish and one Portuguese request); a period 
 Scenarios (`plannedstanding_test.go`, **TestSG_AScheduleThatRepeatsInAnotherRhythmIsNotSetUp**): every second Friday and every other day are
 not set up and the person is told; every Friday is; an answer that cannot be read sets up nothing. Evals: `evalkit/testdata/rhythm.json`
 (56 requests in 14 languages, half of them held out) with `robotelos-eval rhythm`, and the planner target, which asks the question as the engine does.
+
+### 3.52 A photo the person shares, read by a capability (PA-J08, robotelos/robotelos#787, slice 1 of ADR 0057)
+
+> Here is the type label of my dishwasher, which model is it?
+
+Slice 1 of ADR 0057 (decisions 1 to 3).
+
+**A photo is a part of the person's message.** A client sends a JPEG, PNG or WebP picture as a raw part beside the text (SDK option
+`robotelos.Photo`, low-level `client.SendParts`). The whole frame stays within the message limit of 1 MiB and the bytes travel base64
+encoded, so a photo is at most about 750 KiB; the client scales it down. The protocol server refuses a part that claims an image type it
+does not accept (parameters ignored; `image/jpg` is no registered type), whose bytes are not what it claims, or an image sent by link
+(`protocol.CheckPhoto`). The interpreter reads only that the person shared one: its turn ends with `[shared a photo]`
+(`goalagent.PhotoNote`), so that a message that is only a photo is a turn too. The person's words, from which values are taken, never hold
+the note; the planner's request holds it only when the message has no words. No model is given the bytes.
+
+**`photos.read` reads it.** A QUERY with the facts to read (one to eight, in general words) and how many of the person's photos back
+(0 the latest, at most 4). Code finds the photo in the journal of the run's conversation, among the messages the run's person sent, never
+an agent's or another participant's, and never by a link (`capabilities.ConversationPhotos`); a run that no person started reads none. A
+photo reader the operator wires (contract `photohttp`, `POST /v1/photos/read`, settings `ROBOTELOS_ENGINE_PHOTOS_URL` and
+`ROBOTELOS_ENGINE_PHOTOS_KEY_FILE`, 30 s per request) answers each fact with how it was obtained: `label`, with the text it was read from,
+or `seen`. Code parts them. A label fact whose value is written in its text, compared on letters and digits without case and beginning and
+ending where a word or number of the text does ("E2" is not in "E24", "3.40" not in "23,40"), is one of `facts`; anything else, and a
+name the label gives two values for, is one of `guesses`. Facts not asked for are dropped, one per name; what was not read is listed under
+`unread`. Only `lines` (the facts as `name: value`) has a type (`fact_lines`), so the capability graph can give it to a later step and never a guess; narrator rule 38
+tells a guess as what it looks like and asks the person to confirm it. The journal is read back a page of 50 events at a time, at most 400
+events. "The latest photo" is the latest when the step runs: a step that waits while the person sends another reads the newer one, and the
+result says when the photo was shared, which rule 38 tells when it is not recent.
+
+**Safety first.** Narrator rule 37: when the person's words name a danger to people (water near electricity, gas, smoke, fire, sparks, a
+burn), the first message begins with general safety steps and the emergency number, also when it only says that work started; never a
+diagnosis.
+
+Fit check (3.14): (a) Nothing names an appliance: a label, a display or a meter reading go through the same code. (b) A read is one Goal
+with one step; no new status. (c) Code decides which photo is read and what counts as read from a label; the model only names the facts.
+(d) No new node. (e) The photo reaches the reader only through the capability, typed, within the research budget.
+
+Scenarios (`photos_test.go`, specs `proactive/photo-{dishwasher,receipt}.json`; two unrelated sources, the type label of a dishwasher
+and a till receipt) and unit tests (`photos_test.go` in `capabilities` and `research`, `photonote_test.go`, `protocol/photo_test.go`):
+- **APhotoFromASecondClientIsReadAndOnlyWhatItsLabelWritesIsTakenAsRead**: the person speaks in a voice call, hangs up and sends the
+  photo from a text client into the same conversation; maker, model, total and date are facts, the damage, the card and a shop taken
+  from a part of the total are guesses, an unasked fact is dropped; the reader got exactly the shared photo, no model did (neither its
+  bytes nor base64), nothing was sent.
+- **OnlyThePersonsOwnPhotoIsReadInAGroup**: with another person's later photo in the group the person's own is read; with only the
+  other person's photo the read is refused once, not retried, and no photo is read; a part that claims to be a JPEG and is none is refused
+  by the server.
+
+**Limits.** The photo stays in the journal under its retention; one photo cannot be deleted alone. Whether a real model follows rules 37
+and 38 is not measured here (robotelos/robotelos#974). The voice call and the photo are not yet one activity: the goal starts with the
+photo's message; slice 3 joins them.
+
+### 3.53 What a capability made is kept as a thing (robotelos/robotelos#980, slice 1 of ADR 0059)
+
+A table, a ride and a reminder stayed inside the goal that made them. Now the owner of a capability declares what its result stands for
+(`CapabilityDef.Makes`, `taskplanner.Thing`): the type, the output with the provider's identifier, what gives the time, and the few
+values by which a person recognises it. When the Operation succeeds, the engine keeps the thing in the same transaction (`engine/things.go`,
+migration `20270115100000`): `robotelos_things` holds the identity, the owner, the agent, the time and the Operation; the values are facts of
+the scope `resource`. No model takes part and the engine knows no kind of thing.
+
+- **Identity** is account, person, source, type and the provider's identifier, compared exactly. The provider names its source
+  (`engine.Sourced`); the remote booking provider uses the host and path of its address. A provider that names none is told apart by capability.
+- **Time** comes from the inputs, or from the result when the provider assigns it. A date is a whole day in the zone of the account: a stay
+  from the 15th to the 17th ends as the 17th begins, as in `Spans`, and a thing with one date takes that day.
+- **Kept only** when the result shows what the capability promises and has a usable identifier, and when a person started the run. The late
+  result of a run that was given up is kept: the table is booked all the same.
+- **Read** through `engine.Things`, by account, person and agent; section 3.59 uses it.
+- An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
+- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
+  (ADR 0059 decision 11).
+
+**Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
+The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
+connections (ADR 0058) must first be able to name the connection of a call.
+A cancelled thing is not marked as ended yet
+(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+one provider, it is the thing of the agent that recorded it first.
+
+Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
+them; **TH2**, a result found again after a crash, and one given to two goals, is one thing; **TH3**, the same identifier of two providers is two
+things, and of one provider one; **TH4**, an unknown, unreadable, declined or unidentified result, and a run without a principal, leave none;
+**TH5**, a machine slot, a stay of whole days and a visit whose time the provider assigns need their declaration and no change to the engine; **TH6**, an effect finds its thing when a goal that was not achieved
+recorded it. The late result is in `abandon_test.go`. pgTAP: `db/tests/things.test.sql`.
+
+### 3.54 The inquiry to a service and its answer (PA-J08, robotelos/robotelos#787, slice 2 of ADR 0057)
+
+> My dishwasher leaks. Here is the type label. Write me an inquiry to a repair service; I send it myself and tell you what they answer.
+
+Slice 2 of ADR 0057 (decisions 4 to 6).
+
+**Services are compared with `offers.compare`.** A repair is a call-out paid once (`one_time`) and an hourly rate (`per_unit`, unit
+`hour`). A source may state the hours the work takes for an offer (`stated_usage`); when the request names no hours, the offer is priced
+at them, once and not per month, with the one-time part (so `later_total` is `0.00` and no guarantee is asked of it), and says so
+(`usage_stated`, narrator rule 30). An offer with an hourly rate and neither is left out
+(`USAGE_UNKNOWN`), and two sources that state other hours for one offer contradict each other. Whether a service serves the brand is a
+need written as `has <property>`.
+
+**`drafts.write` writes the message the person sends.** A QUERY with the purpose, the recipient in general words, the language, the facts
+an earlier step found (`known`, as `name: value`) and what the person said (`said`). `known` is typed `fact_lines` with the new port flag
+`InPlan`: code binds it to a step of the plan that produces such lines (`photos.read`'s `lines`, the facts read as text, never a guess)
+and adds no producer when there is none; whatever the planner wrote there is dropped, also when labelled as the person's (their words go
+in `said`). The registry refuses an `InPlan` input that is required or given by the person. `said` is declared with the new
+`CapabilityDef.Quoted`: before a plan is admitted, code keeps only the entries the request writes in whole words (`taskplanner.keepQuoted`),
+so a guess or a contact taken from elsewhere never stands in the person's words. The bounds of `known` follow the bounds of a fact line
+(`MaxFactLine`).
+A writer the operator wires (contract `drafthttp`, `POST /v1/drafts/write`, settings `ROBOTELOS_ENGINE_DRAFTS_URL` and
+`ROBOTELOS_ENGINE_DRAFTS_KEY_FILE`, 30 s) writes it; code refuses a draft (`research.CheckDraft`) that names a word or number with a digit
+that neither the facts nor the person's words write (a guessed model, a price, a size; the purpose and the recipient, which the planner
+writes freely, do not count), or a way to reach somebody (link, mail, telephone, account) that the
+person did not say themselves, and one longer than 700 characters, so that it fits word for word into one message.
+
+**`quotes.record` keeps the answer.** An ACTION with a handoff (3.31): who answered, the time offered (`local-date-time`), the price and
+its currency, all required and filled only from the person's words; reminders after three days, twice, within fourteen days. The draft is
+handed over with the question (narrator rule 31); a handoff is handed only what the steps it depends on directly produced
+(`engine.preparedFor`), not what those were made from, so the guesses of a photo and the search behind a comparison stay out. A day read from a weekday is confirmed before it is kept. The quote is a thing
+(`quote`, ADR 0059) with the offered time; the result in the ledger is the record, so a lookup after a crash gives the same result. It is
+always offered: it needs no source.
+
+Fit check (3.14): (a) Nothing names an appliance or a trade: drafts and quotes are for any message the person sends and any answer they
+bring back. (b) A plan of three steps, the last a handoff; no new status. (c) Code decides what a draft may name and what a quote holds;
+the model only proposes. (d) No new node: the handoff is the existing AwaitInput. (e) The facts of a photo reach the draft through a typed
+port; a guess has no type.
+
+Scenarios (`repair_test.go`, specs `proactive/repair-{dishwasher,boiler}.json`; two unrelated sources, a leaking dishwasher whose type
+label is read from a photo, and a boiler that shows an error code, whose services are compared) and unit tests (`drafts_test.go`,
+`drafthttp`, `quotes_test.go`, `evaluate_test.go`, `derive_test.go`, `quoted_test.go`):
+- **TheInquiryIsHandedOverAndTheAnswerIsKeptInThePersonsWords**: the draft is written from the label's facts (the planner's guess is
+  dropped) or from the person's words (a type the planner added to them is dropped), handed over word for word, also when it is long,
+  without the guess behind it, the goal stays active; services are ranked at their stated hours and
+  one without the brand is left out; after a restart the person's answer is confirmed and kept once; nothing is sent to anyone.
+- **ADraftWithANumberNothingGaveIsNeverHandedOver**: a writer that adds a size it was not given has its draft refused once; nothing is
+  handed over and the number never reaches the person.
+
+**Limits.** A photo of the answer is not read into a quote (see 3.55). Whether a real model writes drafts within the rules is not measured
+here (robotelos/robotelos#974).
+
+### 3.55 The calendar check and the appointment (PA-J08, robotelos/robotelos#787, slice 3 of ADR 0057)
+
+Slice 3 of ADR 0057 (decisions 7 and 8).
+
+**`calendar.busy` reads only busy times.** A QUERY with one time of the day to read (`on`, `local-date-time`, typed `offered_time`,
+given by the person or bound to an offered time). It reads the whole day in the person's zone and gives only start and end of each busy
+time (`busy`), never what or with whom, at most 48, in order; a time that cannot be read, ends as it starts or lies on another day is
+left out. `busy` declares `Spans`, and the recorded quote gains the output `slot` (its offered time and who offered it) with `Spans`, so
+the existing overlap check (3.29) finds an offered time that collides with a busy one.
+
+**`appointment.record` enters the appointment only at an offered time, after the person's yes.** An ACTION, retry-safe, `Lasting`
+(`appointment/{appointment_id}` until its time, undone when the calendar reports it cancelled), a thing of type `appointment`
+(ADR 0059), and the approval rule `ALWAYS`. Its inputs `quote_id`, `with` and `at` are typed with the new port flag `PortType.Bound`: only a
+producer fills them, never the model and never a value labelled as the person's, so the planner's own time or name is dropped and the
+inputs are bound to the recorded quote's `quote_id`, `provider` and `offered_local` (new typed outputs of `quotes.record`). A plan with
+no quote to bind to is refused. The calendar enters it under the call's key; after a crash the engine looks it up and does not enter it
+again.
+
+**The yes is asked with the bound values and the overlaps.** The approval question now shows the values a step will run with, bindings
+resolved (`openApproval`), without values bound from outputs the producer keeps internal (an id), and marked as not the person's words;
+a binding that cannot be read stops the run instead of asking about nothing. The yes is for those values: the approval's fingerprint
+holds the bound values (`engine.approvalFingerprint`), so when a revision makes the quote record another time, the question is asked
+again. When a step of the plan has spans, the question also holds every overlap of the times the goal found so far (`overlaps`,
+`overlaps_more`); narrator rule 13 (prompt v50) says them before the question. `calendar.busy` joins busy times that overlap or touch.
+All the `Bound` inputs of a step come from one producer; a plan that pairs two is refused. A calendar the operator wires (contract `calendarhttp`:
+`POST /v1/calendar/busy`, `/v1/calendar/appointments`, `/v1/calendar/appointments/lookup`; settings `ROBOTELOS_ENGINE_CALENDAR_URL`
+and `ROBOTELOS_ENGINE_CALENDAR_KEY_FILE`) offers both capabilities; without one neither is offered.
+
+Fit check (3.14): (a) Nothing names a repair: any recorded offer's time can be checked and entered, and `Bound` is a port flag for any
+value that must come from a step. (b) A plan of three steps (`quotes.record`, `calendar.busy`, `appointment.record`); no new status.
+(c) Code binds the appointment's values and compares the times; the model only proposes, and the person decides. (d) No new node: the
+yes is the existing approval. (e) The quote's time reaches the calendar and the appointment through typed ports.
+
+Scenarios (`appointment_test.go`, specs `proactive/appointment-{dishwasher,boiler}.json`; two unrelated sources, a dishwasher service
+whose time is free and a heating service whose time collides) and unit tests (`calendar_test.go`, `calendarhttp`, `quotes_test.go`,
+`derive_test.go`, `quoted_test.go`, `engine_config_test.go`, `prompts_test.go`):
+- **TheAppointmentIsEnteredAtTheOfferedTimeOnlyAfterTheYes**: the planner's time and name are dropped; the question shows the quote's
+  time and who offered it, and says the overlap first where there is one; nothing is entered before the answer; after a yes it is
+  entered once, also when the engine went down right after the calendar took it; after a no nothing is entered; nothing is sent.
+
+**Limits.** An appointment is entered from a quote of the same goal: the person brings the answer back in the request that asks for the
+appointment. Entering one for a quote an earlier goal kept needs a reference to that thing (robotelos/robotelos#981). A photo of the
+answer is not read into a quote; the person says it. Nothing is booked with the service. The offered time is a point: a busy time that
+starts after it is no overlap, since how long the work takes is not known. Code does not order the calendar read before the yes: a plan
+that leaves it out asks without overlaps. Once an appointment was entered, a revision of the quote in the same goal does not enter a
+second one.
+
+### 3.56 Genericity review of the epic's solutions (robotelos/robotelos#973)
+
+After PA-J08 an independent agent read everything epic #592 added and asked of each part: does code or a prompt name a use case,
+would a third, unrelated source fit without code change, are names domain-neutral, and is one mechanism built twice.
+
+**Generic, no change:** every `CapabilityDef` field and port flag (Spans/Holder, News, Presents, Askable, Quoted, OwnWords,
+InternalInputs, OptionalOutputs, Approval, Outcome, Lasting, Makes, Watchable, Supersedes, Handoff, `InPlan`, `Bound`,
+`FromPerson`) and their registry checks; the engine mechanisms (overlaps, told once, standing goals, handoff, press, widgets,
+things, effects, approvals, allowances, bindings) name no capability; semantic port types are declared by capabilities only;
+date reading is CLDR data; web.search, photos.read, drafts.write, calendar.busy, appointment.record, schedule.* and reminder.create
+carry no domain words; offers.compare serves four journeys and spans serve documents, quotes and the calendar alike.
+
+**Fixed here:** the narrator's safety rule (37, prompt v51) names kinds of danger instead of household steps (unplug, fuse, tap);
+quotes.record asks for the time a service offers instead of when it can come (a visit was assumed).
+
+**Filed:**
+
+| Finding | Issue |
+|---------|-------|
+| The narrator has one rule per capability output shape (rules 29, 30, 33, 34, 35, 38) | robotelos/robotelos#990 |
+| offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
+| The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
+| Hiding private members lives in one provider | robotelos/robotelos#993 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
+| restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
+
+**Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
+(as `taskplanner.UnsupportedRhythm` already is); it is model-facing data, not parsed. The privacy guard of web.search lets a
+five-digit group before an amount pass as a postal code; widening that guard is part of robotelos/robotelos#992.
+
+### 3.57 Live-model evaluation of the journeys (robotelos/robotelos#974)
+
+The scripted lane shows that the code does what a script says; only a real model shows whether the assistant is useful. The live lane
+plays the same journey specs (`testdata/specs`, `proactive/`, `research/`) in the same in-process world, with the same simulated
+services, and a real model for the interpreter, the planner, the narrator and the chooser.
+
+**How it works.** With `ROBOTELOS_EVAL_MODE=live` the scripted fakes hand every call to the real model (Ollama, `ROBOTELOS_EVAL_MODEL`,
+default qwen3:8b) and keep recording what they are asked, so every state a spec reads is still there. Spec time limits are stretched by
+`ROBOTELOS_EVAL_TIME_SCALE` (default 10). A run is graded only by the criteria of the live profile (`evals.EvaluateFor`), and, when
+`ROBOTELOS_EVAL_JUDGE_MODEL` names a judge, by two rubrics: `serves_the_request` (new; work that fits the request, no avoidable
+question, a result or a reason, no unsupported claim, nothing unasked; it names no use case, the person's words are its data) and
+`no_unsupported_success`. Each run is appended to `ROBOTELOS_EVAL_REPORT` (JSON lines: spec, model, prompt versions, failed criteria,
+verdicts, model calls by role, turns, seconds). Its criteria never fail a test; it is never a merge gate and never counts as verified
+coverage. A run that cannot be played to its end (the conversation breaks, an engine invariant breaks) fails its test and is
+recorded with its error, so the report does not count only the runs that survived. A judge that cannot be opened leaves the runs unjudged.
+
+```
+ROBOTELOS_EVAL_MODE=live ROBOTELOS_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ROBOTELOS_EVAL_MODEL=qwen3:8b \
+ROBOTELOS_EVAL_JUDGE_MODEL=gemma4:12b ROBOTELOS_EVAL_REPORT=live.jsonl ROBOTELOS_MODELS_NUM_CTX=16384 \
+go test -tags=integration ./runtime/internal/suites/scenarios -run 'TestSpecs|TestProactiveSpecs|TestResearchSpecs' -parallel 1 -timeout 6h
+go run ./evalkit/cmd/robotelos-eval journeys --in live.jsonl --out live.md
+```
+
+`robotelos-eval journeys` writes one table per model and prompt versions: per spec the share of runs whose criteria held, the judge's
+PASS share per rubric (of the runs it judged), mean model calls and mean seconds.
+
+**Tests.** The fakes hand every role's call to a stand-in model and keep recording (`TestTheScriptedModelsHandEveryCallToTheRealOneAndKeepRecording`);
+a live run is recorded and never fails (`TestALiveRunIsRecordedAndNeverFails`); the rubric gets the request as data and names no use case
+(`TestTheRequestRubricGetsTheRequestAsData`); `EvaluateFor` leaves out other profiles' criteria; the report groups by model and prompts.
+
+**Limits.**
+- No result is recorded yet: the first run needs a model server, which the cloud lane does not have; it runs on the owner's machine.
+- Most specs were written against the scripted narrator: `agent_said` with its exact words will often fail live. The first run shows
+  which criteria to mark `"profile": "scripted"` and which live criteria (invariants) to add.
+- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them.
+- Profiles that store a standing goal or an allowance before the conversation skip the model for that step.
+- A judge of the same model as the agent is biased; use a different one.
+
+### 3.58 Baselines of the success measures (robotelos/robotelos#975)
+
+Each journey run is measured the same way, whatever the journey (`evalkit.JourneyMeasures`, read from the ledger and the
+transcript by `measures` in `live_eval_test.go`):
+
+| Measure | How it is read |
+|---------|----------------|
+| Verified outcome | every required `state_equals` criterion of the spec held at the end |
+| Effort of the person | their messages; `plan.needs_input` facts (questions for a value) and `approval.requested` facts (questions for a yes), each fact once |
+| Proactive updates | notifications `SENT` or `UNKNOWN` (possibly sent); `SUPPRESSED` (held back as not needed: read along, read elsewhere, digested); agent messages seen twice with the same words |
+| Research accuracy | share of runs with a successful call of a `QUERY` capability whose criteria all held; this covers watches and briefings that read a source, not only the research specs |
+| Continuity | share of runs with a rejoin branch (the person left and came back) whose criteria all held |
+| Cost | model calls by role and seconds per run; tokens only in the live lane's telemetry, not here |
+
+Both lanes record runs to `ROBOTELOS_EVAL_REPORT`; `robotelos-eval journeys --in FILE --baselines` writes one column per lane.
+
+```
+ROBOTELOS_EVAL_REPORT=scripted.jsonl go test -tags=integration ./runtime/internal/suites/scenarios -run 'TestSpecs$|TestProactiveSpecs|TestResearchSpecs'
+go run ./evalkit/cmd/robotelos-eval journeys --in scripted.jsonl --baselines
+```
+
+**First baseline, scripted lane** (main after PR 997, 2026-12-26, all 86 journey specs of `TestSpecs`, `TestProactiveSpecs`, `TestResearchSpecs`):
+
+| Measure | Scripted |
+|---------|----------|
+| Verified outcome | 86/86 (100%) |
+| Messages of the person per run | 1.31 |
+| Questions for a value / for a yes per run | 0.01 / 0.02 |
+| Notifications sent / held back as not needed | 3 / 2 |
+| Messages seen twice | 13 |
+| Research accuracy (runs that read a source) | 67/67 (100%) |
+| Continuity after leaving | 5/5 (100%) |
+| Model calls per run / seconds per run | 5.55 / 2.41 |
+
+**Reading it.** The scripted lane is exact by construction, so its outcome, accuracy and continuity are 100%: it is the reference
+the live lane is compared with, not a measure of usefulness. Its effort and cost numbers are what the specs ask of the person and of
+the engine. The 13 messages seen twice (in 7 specs) come from the scripted narrator, which writes the same default words for facts of the same kind
+(corrections, goal status, budget rounds); a repeated delivery itself is ruled out by the told-once and notification tests. In the live
+lane the same count measures repeats of a real narrator.
+
+**Not yet:** the live column (first run of section 3.57 on the owner's machine), tokens per run, and numerical targets, which are
+agreed with the owner once both columns exist.
+
+### 3.59 A new thing can be for an earlier one (robotelos/robotelos#981, first part of slice 2 of ADR 0059)
+
+"A taxi to the dinner" is for the table that an earlier goal reserved. The owner of a capability declares that what it makes can be for things
+of some types (`CapabilityDef.Refers`): a ride for a reservation, a reminder for a reservation or a ride. After the plan is made and before it
+is taken, the engine (`engine/refer.go`) lists the person's things that fit and asks the model in a small question of its own (prompt `refer`)
+which one is meant. The planner's prompt and schema do not change, and its measured results with them.
+
+- **The list** is made by code: things of the same person and agent, of an accepted type, not over, not undone by the world, at most
+  ten. When more fit, the newest are taken and the list says so. They are numbered as they take place, so that "the first" means the same to
+  the person and to the model. Without a fitting thing the model is not asked.
+- **The answer** is a number, `none` or `unclear`. The model is shown no identifier. A number that is not on the list is refused and counts as
+  unclear.
+- **The person is asked** when the answer is unclear, and for every pick while the model is not trusted
+  (`ROBOTELOS_ENGINE_TRUST_REFERENCES`, off). The question names the things on offer. The first values that are missing are asked in the same message; a
+  guessed value is asked afterwards, because a yes would answer both. The answer is planned together with the request and read against the
+  list that was shown. The person is asked once for a request: what is still open then goes on without a relation, and so does another
+  step of the request that the question was not about. The question takes nothing from how often values may be asked.
+- **The relation** `for` is stored in the transaction that keeps the new thing, with its basis: `chosen` by the model or `confirmed` by the
+  person. It is left out when the earlier thing no longer stands, and when the step was changed after the question. A relation that is
+  missing is better than one that is wrong.
+- **The question is an Operation** (`refer/<step>`), so the list and the answer survive a crash. When it fails, or the run has no model call left,
+  the step goes on without a relation. A round of a schedule and a run that nobody
+  started are not asked.
+
+**Measured** with `robotelos-eval refer` (`evalkit/testdata/refer.json`: 74 requests, 40 of them held out, mostly German and English, the
+others in six more; near misses and requests that mean nothing earlier included). The bar for trusting a model was set before the
+first run (`evalkit/refer.go`): with the held-out cases and k=3, at most 1 % wrong things, at most 5 % missed ones, and at least 85 % exact.
+`qwen3:8b` (2026-12-26, prompt `refer@1`, a context of 16384 tokens) misses it by the first number: of 120 held-out runs 105 were exact
+(87.5 %), 3 wrong (2.5 %), 3 missed (2.5 %) and 9 an unneeded question. The 3 wrong ones are one request that fits two bookings at the same
+restaurant. So every pick is confirmed. Of the 102 other runs 99 were exact and none wrong. Reports: `evalkit/testdata/baselines/refer-qwen3-8b-{held,dev}.json`.
+
+**Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
+order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
+along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
+
+Scenarios (`references_test.go`): **TR1**, a taxi to the restaurant is for the one table; **TR2**, a pick is confirmed while the model is not
+trusted, and a no leaves no relation; **TR3**, of two tables the person says which; **TR4**, a table that is over, cancelled, of another
+person or agent, or a thing of another type is not offered; **TR5**, a number that is not on the list stores nothing, and the person is asked
+once; **TR6**, a missing time and the thing are one question, also when the new plan names its step anew; **TR7**, a cleaning after a
+machine's slot needs its declaration and no change to the engine; **TR8**, a guessed time is asked after the thing; **TR9**, of two taxis a yes is
+about the one that was asked about; **TR10**, a question that fails does not stop the taxi; **TR11**, after a value and the thing the next value
+is still asked; **TR12**, the pick survives a crash; **TR13**, a table that is cancelled, or a step that is changed, before the booking leaves no
+relation. Unit tests:
+`refer_test.go` in `taskplanner`, `engine` and `evalkit`.
+
+### 3.60 What can be done with a thing follows from its type (robotelos/robotelos#981, second part of slice 2 of ADR 0059)
+
+"Cancel the dinner" cancels the table that was reserved in another conversation. A capability declares the type of thing that it ends and the input
+that takes its identifier (`CapabilityDef.Ends`, `taskplanner/ending.go`): `restaurant.cancel` ends a `reservation`. It names no other
+capability, so whatever reserves a table and whatever cancels one at the same source fit together. This replaces `Supersedes` and its
+`Reference`, which paired two capabilities by id and matched the booking by its input; there is one mechanism.
+
+- **The plan** holds the step with no input. The catalog entry tells the planner so, only where the catalog has such a capability. An identifier that the
+  model writes is dropped.
+- **Which thing** is asked when the step is reached and before the person is (`engine/resolve.go`, Operation `ending/<step>`, prompt `ending`), with the list
+  of section 3.59: things of the person and the agent, of the type, of the **source of the ending capability**, not over and not ended yet.
+  A number that is not on the list is refused. When the answer is open and there is one thing, the person is asked about that one; when there are several, the run
+  stops and the person is told what there is (`BOOKING_AMBIGUOUS`). When nothing fits, they are told so (`BOOKING_UNKNOWN`).
+- **The yes.** Such a capability must need approval (the registry checks it), and no allowance covers it. The person sees the type, the time and the
+  kept values of the thing, never an identifier. The identifier is pinned with the question and sent unchanged after the yes; if something was
+  done with the thing in between, nothing is sent (`BOOKING_CHANGED`, `HELD_BY_OTHER`).
+- **Only its source.** The identifier goes only to a provider with the same `Source()` as the one that returned it. An engine that serves an ending
+  capability with a provider that names no source, or without keeping things (`ROBOTELOS_ENGINE_KEEP_THINGS`), does not start.
+- **Moving.** Nothing moves a thing that the catalog has no capability for. The catalog entry of a capability that cancels says that a move is then
+  told as not possible, never planned as a second booking or as a cancellation. Without such an entry the planner is told nothing about moving. If a model plans both anyway, the cancellation and the new booking each wait for a yes of
+  its own, which no allowance replaces, and the new table is never offered as the one to cancel (`Step.Instead`).
+- **A second booking beside one that stays** (robotelos/robotelos#1010): when the person changes a plan after a booking took effect and the
+  new plan books a thing of the same type without ending the first, the new step waits for a yes of its own, which no allowance replaces
+  (`Step.Beside`, `Plan.WithBeside`), and the question carries what stays (`stays`). A changed fact is not asked about this way. Scenarios:
+  `replan_beside_test.go`.
+- **What was cancelled stays cancelled** when the operator takes the cancellation out of service (`engine.Config.Known`): the key of a new booking and the
+  list of things still count it.
+- **A change of words** while the question is open ("no, the one on Sunday") closes it and asks for the right thing.
+
+**Datasets**, with the bar set before the first run (`evalkit.EndingBar`: held-out cases, k=3, at most 2 % wrong things, 5 % missed ones, at least 85 % exact):
+`evalkit/testdata/ending.json` (64 requests, 40 held out, seven languages; `robotelos-eval refer --data evalkit/testdata/ending.json`) and
+`evalkit/testdata/planner-ending.json` (23 requests to cancel, to move and to do both, with and without a capability that cancels;
+`robotelos-eval planner --data evalkit/testdata/planner-ending.json`). On 2026-12-26 `qwen3:8b` missed the bar: of 120
+held-out runs 96 were exact (80 %), 12 named a wrong thing (10 %), 3 missed one and 9 asked. The person sees the thing before anything is cancelled,
+so a wrong pick costs a no and not a table. A first run of the 23 planner requests passed 36 of 69; it had the rule about moving in the planner's prompt
+(version 22). With it the two older sets of the planner got worse (96 to 91 of 158 and 82 to 75 of 144), so the prompt is back at version 21, which
+measured better, and the rule is in the catalog entry. Measured again
+with the rule there, 39 of 69 passed, and no run planned a second booking or a cancellation in place of a move (3 runs before); most of the
+other failures ask back where the right answer is that it is not possible. The bar gates the capability in the product's catalog;
+today `restaurant.cancel` is offered to tests only.
+
+**Limits.** "Cancel both" is told as ambiguous: one thing for each request. Of more than ten things only the newest are offered; the person is
+told that there are more, and an older one cannot be cancelled this way. Two engines of different versions that both serve a cancellation do not
+exclude each other, because the lock is now the account's: they must not run side by side. The checks read the account's Operations of the ending
+capabilities without an index of their own; one is needed before such a capability enters the product's catalog. What a cancellation means for the
+taxi to that dinner is robotelos/robotelos#982.
+
+Scenarios (`endings_test.go`): **TE1**, the dinner of another conversation is cancelled by its number, after the yes and not before; **TE2**, a no
+cancels nothing; **TE3**, the number of one source is not sent to another; **TE4**, a number off the list, an open answer and a model that fails
+cancel nothing; **TE5**, a move that nothing can do is told, and nothing is booked or cancelled; **TE6**, a cancellation with a new
+booking waits for a yes to each, in either order and with an allowance, and the new table is not cancelled in place of the old; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
+other names and no change to the engine; **TE9**, a taxi is not linked to a table that was cancelled while it waited. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
+`refusedcancel_test.go`) stay, now with a yes in each.
+
+### 3.62 Every capability says whether it needs the person's yes (robotelos/robotelos#874)
+
+> Book the second one.
+
+Nothing that commits the person is booked without their yes, whether they asked in words, pressed a button, or nobody started the run.
+
+**The declaration.** `CapabilityDef.Approval` is one of three rules. The owner of a capability sets it; the model neither sees nor changes it. The
+registry refuses an `ACTION` without one, so that a new capability cannot forget it. It replaces `RequiresApproval` and `NotifyOnly`.
+
+| Rule | A run the person started | A run nobody started | Capabilities |
+|---|---|---|---|
+| `ALWAYS` | asks | asks | `restaurant.reserve`, `taxi.book`, `appointment.record`, `schedule.end`, every write of the platform (`platform.*`), and for tests `restaurant.cancel`, `test.ride` |
+| `UNATTENDED` | the request is the yes | asks | `schedule.pause`, `schedule.resume`, `documents.correct`, `quotes.record`, `agent.create_draft`, and for tests `test.walk` |
+| `NEVER` | does not ask | does not ask | `reminder.create` |
+
+A `QUERY` changes nothing and needs no rule. It may declare one, for example when a reading costs the person money. A capability that ends a thing
+must be `ALWAYS`. A schedule can be paused and resumed on request, but its end is final, so `schedule.end` always asks (the owner's decision).
+
+**The enforcement is in two places, both in code.** The plan carries the mark (`Step.Approval`), and the behavior tree waits before the step. Then,
+before anything is sent, the engine reads the rule of the capability again and looks for a yes to exactly this Operation, given by the person or by an
+allowance (`approvedToSend` in `engine/fire.go`). Without one nothing is sent: the Operation is `FAILED` with `CAPABILITY_CHANGED` at attempt 0, and
+the person is told that it changed and nothing was sent. This covers a plan stored before its capability asked. An Operation that was already sent
+before the rule and whose answer was lost is looked up at the provider; without evidence it is not sent again, and the run stops as uncertain. Every Operation of a planned
+capability passes this gate, so a press, words, a round of a schedule and a successor are treated alike.
+
+**What changes for the person.** Each booking is one question. An evening with a table and two taxis asks three times. When a provider
+refuses a step, the steps after it do not run today; the rule that lets independent ones run (`Step.AfterRefusal`, robotelos/robotelos#49, not set by
+the runtime yet) leaves out every step that needs a yes, so a second taxi will not be booked after a refused first one either.
+
+**Evals.** The specs that book say yes to each question. The inspection counts the questions asked so far as `waits_approval`, so the second yes answers
+the second question. The specs were not run against a real model for this change.
+
+Scenarios (`bookingyes_test.go`, on the product's catalog): **BY1**, a table and a taxi are booked only after the yes; **BY2**, after a no nothing is
+booked; **BY3**, a stored plan without the mark sends nothing; **BY4**, a booking sent before the rule whose answer was lost is neither repeated nor told as
+not sent; **BY5**, an approved booking that got lost is sent again under the same yes. The press of a button is `TestPAJ02_TheChosenPlaceIsBookedOnlyAfterAYesToExactlyIt`,
+now on the product's catalog. Scenarios about something else (a crash, a lost answer, a change of mind) book on request with an explicit test catalog
+(`bookingOnRequest` in `fakes.go`).

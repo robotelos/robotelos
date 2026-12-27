@@ -46,7 +46,7 @@ func transportCatalog(t *testing.T) *taskplanner.Registry {
 	defs := RestaurantRegistry().List()
 	for i := range defs {
 		if defs[i].ID == "taxi.book" {
-			defs[i].RequiresApproval = true
+			defs[i].Approval = taskplanner.AskAlways
 			defs[i].Serves = []string{"transport"}
 		}
 	}

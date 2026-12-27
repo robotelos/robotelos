@@ -120,13 +120,24 @@ type fakeARI struct {
 	// holdNext makes the next delete wait, until the test ends or the client goes away. held gets the user of that request.
 	holdNext atomic.Bool
 	held     chan string
+	// mode is a persistent behavior of the whole server, set by setMode: it stays until the test ends, when release frees what hangs.
+	mode    atomic.Int32
+	release chan struct{}
 }
+
+// The modes of the fake ARI server. mediaKeeps answers ok to a removal and keeps the channel; mediaHangs does not answer at all.
+const (
+	mediaWorks int32 = iota
+	mediaKeeps
+	mediaHangs
+)
 
 func newFakeARI(t *testing.T) *fakeARI {
 	t.Helper()
-	f := &fakeARI{channels: map[string]bool{}, users: map[string]bool{}, held: make(chan string, 1)}
+	f := &fakeARI{channels: map[string]bool{}, users: map[string]bool{}, held: make(chan string, 1), release: make(chan struct{})}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() {
+		close(f.release) // what hangs in a mode goes free before the server waits for its requests
 		f.CloseClientConnections()
 		f.Close()
 		if f.badAuthCount() != 0 {
@@ -147,6 +158,13 @@ func (f *fakeARI) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !allowed {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if f.mode.Load() == mediaHangs {
+		select {
+		case <-f.release:
+		case <-r.Context().Done():
+		}
 		return
 	}
 	rest, found := strings.CutPrefix(r.URL.Path, "/ari/channels")
@@ -176,7 +194,9 @@ func (f *fakeARI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		existed := f.channels[id]
-		delete(f.channels, id)
+		if f.mode.Load() != mediaKeeps {
+			delete(f.channels, id)
+		}
 		f.mu.Unlock()
 		if existed {
 			w.WriteHeader(http.StatusNoContent)

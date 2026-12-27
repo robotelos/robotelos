@@ -98,7 +98,11 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}, nil
+	e := &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}
+	if err := e.checkSources(); err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash.
@@ -535,6 +539,9 @@ func (e *Engine) step(ctx context.Context, st *runState) (bool, error) {
 			if isProgress(o.Key) {
 				continue // a progress line is never worth stopping the work for
 			}
+			if strings.HasPrefix(o.Key, referPrefix) || strings.HasPrefix(o.Key, endingPrefix) {
+				continue // nor is the question which thing is meant: what goes on without an answer is in refer.go and resolve.go
+			}
 			if st.Plan != nil && strings.HasPrefix(o.Key, "c/") {
 				continue // a step of the plan: the tree says what a refusal means, a fallback or the end
 			}
@@ -657,8 +664,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return e.stop(ctx, st, "binding_unresolved", err.Error(), stopInternal)
 		}
-		if def, ok := e.byReference(in.Capability); ok {
-			// A step that names a booking by reference: the engine binds the id (resolve.go).
+		if def, ok := e.ends(in.Capability); ok {
+			// A step that ends a thing: the engine puts the identifier in (resolve.go).
 			if handled, done, err := e.earlierBookingRefusal(ctx, st); handled {
 				return done, err
 			}
@@ -1242,6 +1249,11 @@ func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, g
 // attempt is counted before the call, in a commit fenced by the epoch, so a process
 // that lost the run cannot send; the result is recorded after the call.
 func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+	if def, ok := e.capDef(o.Capability); ok && o.Attempt > 0 && lacksYes(st, o, def) {
+		// It was sent before its capability asked for a yes, so nobody can say that nothing was done: reconcile looks for evidence and
+		// does not send it again.
+		return e.setState(ctx, st, o, steps.StateUnknown, "sent before the capability asked for a yes")
+	}
 	code, err := e.fireGate(ctx, st, o)
 	if err != nil {
 		return err
@@ -1270,6 +1282,10 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			kind = "select"
 		case rhythmKey:
 			kind = "rhythm"
+		default:
+			if strings.HasPrefix(o.Key, referPrefix) || strings.HasPrefix(o.Key, endingPrefix) {
+				kind = "refer"
+			}
 		}
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}
@@ -1466,6 +1482,11 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 			return fmt.Errorf("engine: record fact %s: %w", name, err)
 		}
 	}
+	if state == steps.StateSucceeded {
+		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
 	if isAskReport(o.Key) && o.Capability == ReportCapability {
 		mark := markAskTold
@@ -1595,6 +1616,11 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
 		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
+	}
+	if known && lacksYes(st, o, def) {
+		// Sent before its capability asked for a yes: it is not sent again without one, and nothing shows that it did nothing.
+		_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and nobody said yes to sending it again", o.Key))
+		return err
 	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {

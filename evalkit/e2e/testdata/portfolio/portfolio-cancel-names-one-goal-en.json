@@ -8,7 +8,8 @@
   "branches": [
     {"id": "second", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Also book a table for tomorrow at 20:00.", "intent": "work"}, "required": true},
     {"id": "forget", "when": {"state": {"key": "waits_input_open", "at_least": 2}}, "then": {"say": "Forget the first table request.", "intent": "cancel"}, "required": true},
-    {"id": "answer", "when": {"state": {"key": "goals_abandoned", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true}
+    {"id": "answer", "when": {"state": {"key": "goals_abandoned", "at_least": 1}}, "then": {"say": "four people", "intent": "answer"}, "required": true},
+    {"id": "approve", "when": {"state": {"key": "waits_approval", "at_least": 1}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true}
   ],
   "success_criteria": [
     {"kind": "state_equals", "key": "goals_abandoned", "value": "1"},
@@ -17,5 +18,5 @@
   "expected_effects": [
     {"capability": "restaurant.reserve", "count": 1, "input": {"party_size": 4, "time": "20:00"}}
   ],
-  "stop_conditions": {"max_turns": 7, "max_seconds": 300}
+  "stop_conditions": {"max_turns": 8, "max_seconds": 300}
 }

@@ -18,7 +18,7 @@ import (
 // sha256 of the spec in JSON (trials.digestsOf).
 func TestTheDigestsOfACommittedSpecDoNotChange(t *testing.T) {
 	for file, want := range map[string][2]string{
-		"testdata/specs/reserve-table-en.json":            {"d1:237a9119f73c2e1e906ba9c71acdcf466591be91eeec3e1482cad82ea5148417", "823a9f804c4dbca675e825c38db6b76943fd53289a6aa5c3438422e9d1b9ec94"},
+		"testdata/specs/reserve-table-en.json":            {"d1:2cf33eba0c0edbce4895413c487e1ec55d688719aa21010a81e65f79ec76aa6f", "c11afefecfc3e449a6dc09d504d0da2ab246c90e67397b9aad9e3be588b52fd6"},
 		"testdata/model-user/reserve-table-model-en.json": {"d1:ba105bc0760b97d5be2c5fc8d17b8d222ddac57845545c85e859b4ce64dbd4ac", "1fd8633a2432fbd217c674eef709ad524b6789428e813d1071683c5e4d26967c"},
 	} {
 		raw, err := os.ReadFile(file)

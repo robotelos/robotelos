@@ -416,6 +416,17 @@ type agentServer struct {
 	Tools   []string `yaml:"tools"`
 }
 
+// agentCapability says which tool of the agent carries out a product capability.
+type agentCapability struct {
+	Capability string `yaml:"capability"`
+	// Server is the id or the name of one of spec.servers; Tool is one of its tools.
+	Server string            `yaml:"server"`
+	Tool   string            `yaml:"tool"`
+	Access string            `yaml:"access,omitempty"`
+	Input  map[string]string `yaml:"input,omitempty"`
+	Output map[string]string `yaml:"output,omitempty"`
+}
+
 // agentFile is the declarative form of an agent, as `robotelos apply -f` reads it.
 type agentFile struct {
 	APIVersion string `yaml:"apiVersion"`
@@ -439,11 +450,13 @@ type agentFile struct {
 		Skills          []string `yaml:"skills"`
 		// Servers pin the MCP servers the agent uses: the server (id or name), optionally the version of it (an id; the
 		// current one when empty) and the names of the tools used from its catalog.
-		Servers         []agentServer  `yaml:"servers"`
-		SubAgents       []string       `yaml:"subAgents"`
-		InterruptOn     map[string]any `yaml:"interruptOn"`
-		RuntimeBehavior map[string]any `yaml:"runtimeBehavior"`
-		VoiceSettings   map[string]any `yaml:"voiceSettings"`
+		Servers []agentServer `yaml:"servers"`
+		// Capabilities are the product capabilities that tools of the servers carry out (ADR 0058).
+		Capabilities    []agentCapability `yaml:"capabilities"`
+		SubAgents       []string          `yaml:"subAgents"`
+		InterruptOn     map[string]any    `yaml:"interruptOn"`
+		RuntimeBehavior map[string]any    `yaml:"runtimeBehavior"`
+		VoiceSettings   map[string]any    `yaml:"voiceSettings"`
 	} `yaml:"spec"`
 	// Status is what `get agent -o yaml` writes for people to read; apply ignores it.
 	Status any `yaml:"status"`
@@ -491,6 +504,14 @@ func parseAgent(path string, raw []byte) (*agentFile, *controlplanev1.AgentSpec,
 			return nil, nil, fmt.Errorf("%s: spec.servers: every entry names a server", path)
 		}
 		spec.McpServers = append(spec.McpServers, &controlplanev1.McpServerPin{ServerId: p.Server, ServerVersionId: p.Version, Tools: p.Tools})
+	}
+	for _, c := range f.Spec.Capabilities {
+		if c.Capability == "" || c.Server == "" || c.Tool == "" {
+			return nil, nil, fmt.Errorf("%s: spec.capabilities: every entry names a capability, a server and a tool", path)
+		}
+		spec.Capabilities = append(spec.Capabilities, &controlplanev1.AgentCapability{
+			Capability: c.Capability, ServerId: c.Server, Tool: c.Tool, Access: c.Access, Input: c.Input, Output: c.Output,
+		})
 	}
 	for field, m := range map[string]map[string]any{"interruptOn": f.Spec.InterruptOn, "runtimeBehavior": f.Spec.RuntimeBehavior, "voiceSettings": f.Spec.VoiceSettings} {
 		if len(m) == 0 {

@@ -108,6 +108,8 @@ docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.y
 
 With only `compose.yaml`, Compose leaves the last three containers and the volume `speech`, with the password in it. The phones hang up first and write their files, which can take up to 90 seconds. The recordings stay in `deploy/ims-lab/results/<time>-speech/recordings`, with one directory for each call. `call.wav` is the whole call. `alice.wav` and `bob.wav` have what each phone sent (left) and heard (right). `call.json` has the steps with their times and is written last, so a directory that has it is complete. The logs of the services go away with the containers; save them before with `logs` when you need them.
 
+Each phone writes one line `phone call media statistics` (Call-ID, packets received, sent and lost, fraction lost, jitter, and `complete`, which is false when the call was not torn down yet) into the `phone-caller` log when its call ends. `down` discards the logs, so stop the call and save the log first with `docker compose -f deploy/ims-lab/compose.yaml -f deploy/ims-lab/compose.speech.yaml logs phone-caller`; with `compose.yaml` alone there is no `phone-caller`.
+
 | Variable | Default |
 | --- | --- |
 | `ROBOTELOS_PHONE_TOKEN` | None. Without it `phone-caller` ends with status 2 and `up --wait` fails; `logs phone-caller` says why |

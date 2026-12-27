@@ -5,7 +5,7 @@ package capabilities_test
 
 import (
 	"encoding/json"
-	"reflect"
+	"maps"
 	"slices"
 	"testing"
 
@@ -30,7 +30,7 @@ func TestTheCatalogHoldsTheDomainCapabilitiesAndTheyAreWellFormed(t *testing.T) 
 	if !slices.Contains(def.Internal, "reminder_id") {
 		t.Errorf("the identifier of a reminder is for the system, not for the person: %v", def.Internal)
 	}
-	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.DocumentsCorrect, capabilities.DocumentsDates, capabilities.OffersCompare, capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.RestaurantSearch, capabilities.ScheduleEnd, capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.TaxiBook, capabilities.WebSearch}) {
+	if got := capabilities.IDs(); !slices.Equal(got, []string{capabilities.AppointmentRecord, capabilities.CalendarBusy, capabilities.DocumentsCorrect, capabilities.DocumentsDates, capabilities.DraftsWrite, capabilities.OffersCompare, capabilities.PhotosRead, capabilities.QuotesRecord, capabilities.ReminderCreate, capabilities.RestaurantReserve, capabilities.RestaurantSearch, capabilities.ScheduleEnd, capabilities.ScheduleList, capabilities.SchedulePause, capabilities.ScheduleResume, capabilities.TaxiBook, capabilities.WebSearch}) {
 		t.Errorf("ids %v", got)
 	}
 	// The input says when in the local time of the account, never as an instant.
@@ -152,8 +152,8 @@ func TestTheTableAndTheTaxiHaveOneDefinitionWithTheValuesTheScenariosAreAbout(t 
 }
 
 // A cancel of a table exists for tests only: the product catalog the planner plans with does not offer it, because a cancel needs its own design
-// with the person's approval. It declares that it supersedes the booking, on the reservation id.
-func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing.T) {
+// with the person's approval. It declares that it ends a reservation, and names no other capability.
+func TestTheCancelCapabilityExistsForTestsOnlyAndEndsAReservation(t *testing.T) {
 	if _, ok := capabilities.Registry().Lookup(capabilities.RestaurantCancel); ok {
 		t.Fatal("restaurant.cancel is in the product catalog")
 	}
@@ -164,8 +164,8 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing
 	if !ok {
 		t.Fatal("restaurant.cancel must be in the catalog for tests")
 	}
-	if !reflect.DeepEqual(def.Supersedes, []taskplanner.Supersede{{Capability: capabilities.RestaurantReserve, Field: "reservation_id", Reference: []string{"date", "party_size", "restaurant_name", "time"}}}) {
-		t.Errorf("supersedes = %v", def.Supersedes)
+	if def.Ends == nil || *def.Ends != (taskplanner.Ending{Type: capabilities.ThingReservation, Input: "reservation_id"}) || def.Approval != taskplanner.AskAlways {
+		t.Errorf("it ends %+v, approval %v", def.Ends, def.Approval)
 	}
 	if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
 		t.Errorf("a cancel is an effect that is safe to repeat under its key, with an outcome: %+v", def)
@@ -178,24 +178,11 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndSupersedesTheBooking(t *testing
 	}
 }
 
-// The cancel names the booking by what the person said (design-cancel-with-approval.md, 3.3): four optional reference fields, no id the
-// model could write, nothing required, so that a cancel with no reference is not asked back for an id.
-func TestTheCancelNamesTheBookingByReferenceAndHasNoIDInput(t *testing.T) {
+// The model is shown no input that could name a table: which one is meant is a question of its own, and the engine puts the identifier in.
+func TestTheCancelHasNoInputForTheModel(t *testing.T) {
 	def, _ := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
-	props, _ := def.InputSchema["properties"].(map[string]any)
-	var names []string
-	for k := range props {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	if !slices.Equal(names, []string{"date", "party_size", "restaurant_name", "time"}) {
-		t.Errorf("inputs = %v, want the four reference fields", names)
-	}
-	if req, has := def.InputSchema["required"]; has {
-		t.Errorf("required = %v, want none", req)
-	}
-	if issues := inputschema.Validate(def.InputSchema, json.RawMessage(`{}`)); len(issues) != 0 {
-		t.Errorf("a cancel without a reference must pass the schema: %v", issues)
+	if props, _ := def.InputSchema["properties"].(map[string]any); len(props) != 0 || def.InputSchema["required"] != nil {
+		t.Errorf("the input schema is %v", def.InputSchema)
 	}
 }
 
@@ -217,5 +204,37 @@ func TestOnlyTheComparisonOfOffersIsWatchable(t *testing.T) {
 				t.Errorf("%s offers the model a watch", d.ID)
 			}
 		}
+	}
+}
+
+// Every capability with an effect says whether it needs the person's yes (robotelos/robotelos#874). The list is written out, so that a new
+// one, or one that asks less than before, is a decision somebody makes and not an oversight.
+func TestEveryCapabilityWithAnEffectSaysWhetherItAsks(t *testing.T) {
+	want := map[string]taskplanner.ApprovalRule{
+		capabilities.RestaurantReserve: taskplanner.AskAlways,
+		capabilities.TaxiBook:          taskplanner.AskAlways,
+		capabilities.AppointmentRecord: taskplanner.AskAlways,
+		capabilities.AgentCreateDraft:  taskplanner.AskUnattended,
+		capabilities.SchedulePause:     taskplanner.AskUnattended,
+		capabilities.ScheduleResume:    taskplanner.AskUnattended,
+		capabilities.ScheduleEnd:       taskplanner.AskAlways,
+		capabilities.DocumentsCorrect:  taskplanner.AskUnattended,
+		capabilities.QuotesRecord:      taskplanner.AskUnattended,
+		capabilities.ReminderCreate:    taskplanner.AskNever,
+	}
+	reg, err := capabilities.RegistryWithAuthoring()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]taskplanner.ApprovalRule{}
+	for _, d := range reg.List() {
+		if d.Kind == taskplanner.KindAction {
+			got[d.ID] = d.Approval
+		} else if d.AsksFirst(true) {
+			t.Errorf("%s only reads and asks", d.ID)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the rules are %v, want %v", got, want)
 	}
 }

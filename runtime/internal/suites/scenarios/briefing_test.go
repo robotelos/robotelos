@@ -42,7 +42,7 @@ func readDef(id, description string, outputs []string, spans map[string]taskplan
 // writeDef is a capability that would reach a third party. The briefing has it in its catalogue and must never use it.
 func writeDef(id, description string) taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
-		ID: id, Version: "1", Description: description, Kind: taskplanner.KindAction, RequiresApproval: true,
+		ID: id, Version: "1", Description: description, Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 		Outputs:     []string{"status"}, Outcome: &taskplanner.Outcome{Field: "status", Op: "exists"},
 	}

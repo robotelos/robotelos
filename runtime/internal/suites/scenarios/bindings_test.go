@@ -64,7 +64,7 @@ func thingCatalog(t *testing.T) *taskplanner.Registry {
 		OutputTypes: map[string]taskplanner.PortType{"version": {Type: "thing.version", Of: []string{"id"}}},
 	}
 	update := taskplanner.CapabilityDef{
-		ID: "thing.update", Version: "1", Description: "Changes a thing.", Kind: taskplanner.KindAction,
+		ID: "thing.update", Version: "1", Description: "Changes a thing.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"id", "name", "expectedVersion"},
 			"properties": map[string]any{"id": idSchema, "name": idSchema, "expectedVersion": map[string]any{"type": "integer", "minimum": 1.0}},

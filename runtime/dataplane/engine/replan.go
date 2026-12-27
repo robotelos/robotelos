@@ -40,7 +40,8 @@ type ReplanRequest struct {
 }
 
 // MaxPlanRevisions is how often the plan of one run may be revised: a run that keeps being changed is
-// a new request, and the person is told so.
+// a new request, and the person is told so. Only revisions count: a plan that an answer filled, or in which the person changed a
+// value, is the same plan with its values (robotelos/robotelos#1011).
 const MaxPlanRevisions = 2
 
 // ReplanReceipt says which command was recorded and for which run.
@@ -146,6 +147,8 @@ type Work struct {
 type replanCmd struct {
 	ID, Kind, Words string
 	Fact            *factPayload // set for FACT_CHANGED
+	// Revised is how often the plan of the run was revised before this wish: by the person's words or by a changed fact.
+	Revised int
 }
 
 func (c replanCmd) factChanged() bool { return c.Kind == "FACT_CHANGED" }
@@ -154,8 +157,12 @@ func (e *Engine) loadReplan(ctx context.Context, st *runState) error {
 	var c replanCmd
 	var payload string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, kind, reason, payload::text FROM robotelos_engine_commands
-		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).Scan(&c.ID, &c.Kind, &c.Words, &payload)
+		SELECT command_id, kind, reason, payload::text,
+		       (SELECT count(*) FROM robotelos_engine_commands d
+		         WHERE d.run_id = $1 AND d.kind IN ('REPLAN', 'FACT_CHANGED') AND d.status = 'APPLIED' AND d.outcome = 'REVISED')
+		  FROM robotelos_engine_commands
+		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).
+		Scan(&c.ID, &c.Kind, &c.Words, &payload, &c.Revised)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -221,6 +228,17 @@ func keptSteps(st *runState) []string {
 	return kept
 }
 
+// sentSteps are the steps of the plan that have an Operation, whatever came of it: a revision does not send them again.
+func sentSteps(st *runState) []string {
+	var sent []string
+	for _, s := range st.Plan.Steps {
+		if _, ok := st.Ops[opKeyFor(st.Plan, "cap:"+s.Key)]; ok {
+			sent = append(sent, s.Key)
+		}
+	}
+	return sent
+}
+
 // changeScope says what the revision keeps. A change that the person asked for keeps what took effect.
 // A change of a fact keeps that and also the steps nobody has sent that the change does not touch: they
 // are told to the planner as unchanged, and what took effect on the changed fact is told as stale. A
@@ -271,7 +289,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	if goal.Status != goals.Active {
 		return true, e.refuseReplan(ctx, st, "ALREADY_DONE", "work.none", map[string]any{"reason": "ALREADY_DONE"})
 	}
-	if st.PlanRevision > MaxPlanRevisions {
+	if cmd.Revised >= MaxPlanRevisions {
 		return true, e.refuseReplan(ctx, st, "TOO_MANY_CHANGES", "plan.unsupported", map[string]any{"reason": "the plan was changed as often as it can be"})
 	}
 	// What was sent comes back first, so that what the plan keeps is known.
@@ -369,7 +387,21 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			}
 			return true, e.refuseReplan(ctx, st, "NOT_ALLOWED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 		}
-		return true, e.applyReplan(ctx, st, goal, plan, d.Revision, d.Dropped)
+		said := cmd.Words
+		if cmd.factChanged() {
+			said = "" // code wrote the words of a changed fact
+		}
+		if plan, err = plan.WithEndings(e.cfg.Catalog, st.Plan, keptSteps(st), said); err != nil {
+			return false, fmt.Errorf("engine: %w", err)
+		}
+		if !cmd.factChanged() {
+			// What the person's change books beside a booking that took effect waits for their yes (robotelos/robotelos#1010). A changed
+			// fact made the earlier booking stale, and booking again is what its revision is for.
+			if plan, err = plan.WithBeside(e.cfg.Catalog, keptSteps(st), sentSteps(st)); err != nil {
+				return false, fmt.Errorf("engine: %w", err)
+			}
+		}
+		return true, e.applyReplan(ctx, st, goal, plan, withRestated(st, plan, d.Revision), d.Dropped)
 	case taskplanner.DecideUnsupported:
 		return true, e.refuseReplan(ctx, st, "UNSUPPORTED", "plan.unsupported", map[string]any{"reason": d.Reason})
 	}
@@ -425,6 +457,17 @@ func (e *Engine) dismissChange(ctx context.Context, st *runState, outcome string
 		event(ctx, "robotelos.command.applied", obs.KeyKind.String(st.Replan.kindLabel()), obs.KeyOutcome.String("dismissed"))
 	}
 	return err
+}
+
+// withRestated is the revision with the steps that stay by name and end another thing now, or may (taskplanner.Step.Said), among those that
+// are cancelled: what was asked or planned for them is not for the step any more.
+func withRestated(st *runState, plan taskplanner.Plan, rev taskplanner.Revision) taskplanner.Revision {
+	for _, s := range plan.Steps {
+		if before, ok := planStep(st.Plan, s.Key); ok && before.Said != s.Said && !slices.Contains(rev.Cancelled, s.Key) {
+			rev.Cancelled = append(slices.Clone(rev.Cancelled), s.Key)
+		}
+	}
+	return rev
 }
 
 // carryOpKeys keeps the Operations of the steps that stay as they were although the revision pinned their capability anew, which would

@@ -293,6 +293,15 @@ describe('what a save sends', () => {
     expect(toDraftSpec(input, stored)).toHaveProperty('strategy', 'AGENT_STRATEGY_REACT');
   });
 
+  it('keeps the capabilities of the draft, which the pages do not edit', () => {
+    const capabilities = [
+      { capability: 'calendar.busy', serverId: 's1', tool: 'freebusy', access: 'read', input: { on: 'date' }, output: { busy: 'events' } },
+    ];
+
+    expect(toDraftSpec(input, { modelVersionId: 'mv-2', capabilities })).toHaveProperty('capabilities', capabilities);
+    expect(toDraftSpec(input, { modelVersionId: 'mv-2' })).not.toHaveProperty('capabilities');
+  });
+
   it('sends no strategy when none is stored, and none with a state_machine agent', () => {
     expect(toDraftSpec(input, { modelVersionId: 'mv-2', executionType: 'standard' })).not.toHaveProperty('strategy');
     expect(toDraftSpec(input, undefined)).not.toHaveProperty('strategy');

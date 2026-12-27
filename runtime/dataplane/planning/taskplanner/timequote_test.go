@@ -128,7 +128,7 @@ func TestTheNumbersOfADayAreTheDaysOwn(t *testing.T) {
 // The numbers of the other values of the step are theirs: the people and the day show no hour, whatever the model quotes.
 func TestANumberOfAnotherValueShowsNoTime(t *testing.T) {
 	def := CapabilityDef{
-		ID: "x.table", Version: "1", Description: "Books.", Kind: KindAction,
+		ID: "x.table", Version: "1", Description: "Books.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"date", "time", "party_size"},
 			"properties": map[string]any{

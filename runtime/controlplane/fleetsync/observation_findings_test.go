@@ -13,7 +13,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleetsync"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // Review findings on the observation stream (ADR 0015, decision 4). Each test states what the ADR promises and fails

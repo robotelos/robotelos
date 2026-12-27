@@ -25,7 +25,10 @@ type Reminders struct {
 	loc *time.Location
 }
 
-var _ engine.Provider = (*Reminders)(nil)
+var (
+	_ engine.Provider = (*Reminders)(nil)
+	_ engine.Sourced  = (*Reminders)(nil)
+)
 
 // NewReminders builds the provider. zone is the IANA zone in which the times of the plans are
 // written; an unknown zone is refused here and not on the first call.
@@ -39,6 +42,9 @@ func NewReminders(db *sql.DB, zone string) (*Reminders, error) {
 	}
 	return &Reminders{db: db, loc: loc}, nil
 }
+
+// Source implements engine.Sourced: the reminders are Robotelos's own.
+func (r *Reminders) Source() string { return "robotelos" }
 
 type reminderInput struct {
 	Text string `json:"text"`

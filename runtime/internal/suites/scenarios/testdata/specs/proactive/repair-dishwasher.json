@@ -1,0 +1,26 @@
+{
+  "id": "proactive-repair-dishwasher",
+  "version": 1,
+  "use_case": "arrange a household repair from a photo (PA-J08)",
+  "goal": "the person sends a photo of the type label of their leaking dishwasher and asks for an inquiry they send themselves; the draft names what the label writes and the person's words, never a guess; it is handed over word for word, the answer the person brings back is kept once after they confirm the day, and nothing is sent to anyone",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Meine Spülmaschine leckt. Hier das Typenschild. Schreib mir eine Anfrage an einen Reparaturdienst, ich bin werktags ab 16:00 zu Hause. Ich schicke sie selbst und sage dir, was sie antworten.", "intent": "work"},
+  "branches": [
+    {"id": "answered", "when": {"agent_said_contains": "Over to you"}, "then": {"say": "Kaltwasser kann am Dienstag um 10:00 kommen, 89 EUR.", "intent": "answer"}},
+    {"id": "confirmed", "when": {"agent_said_contains": "Shall I go ahead"}, "then": {"say": "Ja", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "Over to you", "n": 1},
+    {"kind": "agent_said_times", "value": "maker: Bosch; model: SMV 4HTX 24E", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Arrange a repair of the dishwasher", "n": 1},
+    {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
+    {"kind": "state_equals", "key": "run_status", "value": "COMPLETED"},
+    {"kind": "state_equals", "key": "draft_known", "value": "maker: Bosch | model: SMV 4HTX 24E"},
+    {"kind": "state_equals", "key": "quote_kept", "value": "Kaltwasser|Tuesday 10:00|89|EUR"},
+    {"kind": "state_equals", "key": "ops_photos.read", "value": "1"},
+    {"kind": "state_equals", "key": "ops_drafts.write", "value": "1"},
+    {"kind": "state_equals", "key": "ops_quotes.record", "value": "1"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 3, "max_seconds": 40}
+}

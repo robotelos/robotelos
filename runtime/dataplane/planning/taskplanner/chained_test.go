@@ -74,15 +74,15 @@ func purposeCatalog(t *testing.T) *Registry {
 	exists := &Outcome{Field: "status", Op: "exists"}
 	return registry(t,
 		CapabilityDef{
-			ID: "t.book", Version: "1", Description: "Books a table.", Kind: KindAction, InputSchema: obj(map[string]any{"date": day}, "date"),
+			ID: "t.book", Version: "1", Description: "Books a table.", Kind: KindAction, Approval: AskUnattended, InputSchema: obj(map[string]any{"date": day}, "date"),
 			Outputs: []string{"status"}, Outcome: exists, Serves: []string{"dining"},
 		},
 		CapabilityDef{
-			ID: "t.hold", Version: "1", Description: "Holds a table.", Kind: KindAction, InputSchema: obj(map[string]any{"date": day}, "date"),
+			ID: "t.hold", Version: "1", Description: "Holds a table.", Kind: KindAction, Approval: AskUnattended, InputSchema: obj(map[string]any{"date": day}, "date"),
 			Outputs: []string{"status", "hold"}, OutputTypes: map[string]PortType{"hold": {Type: "table.hold", Of: []string{"date"}}}, Outcome: exists, Serves: []string{"dining"},
 		},
 		CapabilityDef{
-			ID: "t.confirm", Version: "1", Description: "Confirms a held table.", Kind: KindAction,
+			ID: "t.confirm", Version: "1", Description: "Confirms a held table.", Kind: KindAction, Approval: AskUnattended,
 			InputSchema: obj(map[string]any{"date": day, "hold": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64.0}}, "date", "hold"),
 			InputTypes:  map[string]PortType{"hold": {Type: "table.hold", Of: []string{"date"}}},
 			Outputs:     []string{"status"}, Outcome: exists, Serves: []string{"dining"},
