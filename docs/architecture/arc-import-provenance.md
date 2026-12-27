@@ -137,18 +137,26 @@ and do not satisfy it. Every resolved parent edge participates, independent of
 the first-parent display projection.
 
 `robotelos-arc delivery check FR-ID --ref <git-ref>` is a read-only local
-history inspection. Add `--include-refinements` to a use-case ID to report the
-use case and each active direct or feature-linked Agile story independently
-against one resolved commit. It reports `skipped`, `clean`, `drift`, or
-`baseline-unavailable`, including the resolved head commit and (when found) the
-baseline commit and path. It compares current page bytes with the latest
-committed `implemented` or `partial` delivery record after removing only the
-two top-level delivery fields; body text with the same spelling remains
-content. Git commands have per-command and total time limits, and history,
-stderr, and blob sizes are bounded. The check never writes delivery fields or
-Git state. A first-added path is ambiguous with an import or low-similarity
-rename, so it is not accepted as a delivery baseline; the check reports
-`baseline-unavailable` until a later committed delivery check is present.
+history inspection. For an active Agile story, drift or an existing `outdated`
+delivery record also returns sorted `recheckUseCaseIds` for active use cases
+with `implemented` or `partial` delivery that the story refines. These are
+advisories; the command does not change use-case or story status. Add
+`--include-refinements` to a use-case ID to report the use case and each active
+direct or feature-linked Agile story independently against one resolved commit.
+It reports `skipped`, `clean`, `drift`, or `baseline-unavailable`, including the
+resolved head commit and (when found) the baseline commit and path. It compares
+current page bytes with the latest committed `implemented` or `partial` delivery
+record after removing the two top-level delivery fields. During baseline
+comparison only, it also ignores a retired top-level `release` field when the
+current page has none, and normalizes a historical top-level `notation` key to
+`stereotype` only for an unambiguous functional-requirement scalar whose value
+matches the current explicit stereotype. Ambiguous forms remain visible as
+content drift. Body text with the same spelling remains content. Git commands
+have per-command and total time limits, and history, stderr, and blob sizes are
+bounded. The check never writes delivery fields or Git state. A first-added
+path is ambiguous with an import or low-similarity rename, so it is not accepted
+as a delivery baseline; the check reports `baseline-unavailable` until a later
+committed delivery check is present.
 The upstream source commit graph remains the authority for records that were
 already delivered before import. Historical source-repository support and
 delivery migration automation remain separate follow-up work.

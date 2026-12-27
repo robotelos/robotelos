@@ -194,6 +194,21 @@ func TestRefiningStoryIDsIncludesActiveDirectAndFeatureStoriesOnce(t *testing.T)
 	if _, err := model.RefiningStoryIDs("FR-1"); err == nil {
 		t.Fatal("non-use-case requirement was accepted")
 	}
+	for storyID, expected := range map[string]struct {
+		ids   []string
+		isErr bool
+	}{
+		"FR-1": {ids: []string{"UC-1", "UC-2"}},
+		"FR-2": {ids: []string{"UC-1", "UC-2"}},
+		"FR-3": {isErr: true},
+		"FR-4": {},
+		"FR-5": {ids: []string{"UC-3"}},
+	} {
+		got, err := model.RefiningUseCaseIDs(storyID)
+		if (err != nil) != expected.isErr || !slices.Equal(got, expected.ids) {
+			t.Errorf("refined use cases for %s = %v, err=%v, want %v (error=%t)", storyID, got, err, expected.ids, expected.isErr)
+		}
+	}
 }
 
 func TestUseCaseRefinementIndexStoresSharedFeatureStoriesOnce(t *testing.T) {
@@ -221,6 +236,18 @@ func TestUseCaseRefinementIndexStoresSharedFeatureStoriesOnce(t *testing.T) {
 	}
 	if got := len(index.byUseCase); got != ownerCount {
 		t.Fatalf("use-case refinement index has %d owners, want %d", got, ownerCount)
+	}
+	if got := len(index.useCasesByFeature["FEAT-1"]); got != ownerCount {
+		t.Fatalf("shared feature owner index contains %d use cases, want %d stored once", got, ownerCount)
+	}
+	if got := len(index.featuresByStoryID["FR-000"]); got != 1 {
+		t.Fatalf("story-to-feature index contains %d features, want 1", got)
+	}
+	if got := len(index.directStoryUseCases); got != 0 {
+		t.Fatalf("shared feature owners were expanded into %d story entries", got)
+	}
+	if got := len(index.useCaseIDsForStory("FR-000")); got != ownerCount {
+		t.Fatalf("reverse refinement lookup returned %d use cases, want %d", got, ownerCount)
 	}
 	selected := index.storyIDs("UC-000")
 	if got := len(selected); got != storyCount {

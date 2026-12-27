@@ -37,14 +37,49 @@ const (
 
 // DeliveryHistoryResult includes the immutable history ref and the baseline provenance.
 type DeliveryHistoryResult struct {
-	RequirementID    string                  `json:"requirementId"`
-	State            DeliveryCheckState      `json:"state"`
-	HistoryAuthority string                  `json:"historyAuthority"`
-	HeadCommit       string                  `json:"headCommit,omitempty"`
-	BaselineCommit   string                  `json:"baselineCommit,omitempty"`
-	BaselinePath     string                  `json:"baselinePath,omitempty"`
-	Reason           string                  `json:"reason,omitempty"`
-	Refinements      []DeliveryHistoryResult `json:"refinements,omitempty"`
+	RequirementID     string                  `json:"requirementId"`
+	State             DeliveryCheckState      `json:"state"`
+	HistoryAuthority  string                  `json:"historyAuthority"`
+	HeadCommit        string                  `json:"headCommit,omitempty"`
+	BaselineCommit    string                  `json:"baselineCommit,omitempty"`
+	BaselinePath      string                  `json:"baselinePath,omitempty"`
+	Reason            string                  `json:"reason,omitempty"`
+	Refinements       []DeliveryHistoryResult `json:"refinements,omitempty"`
+	RecheckUseCaseIDs []string                `json:"recheckUseCaseIds,omitempty"`
+}
+
+// CheckStoryDeliveryHistory reports active delivered use cases that may need
+// rechecking after an Agile story becomes outdated or drifts from its baseline.
+func CheckStoryDeliveryHistory(ctx context.Context, repositoryRoot string, model *Model, storyID, ref string) (DeliveryHistoryResult, error) {
+	if model == nil {
+		return DeliveryHistoryResult{}, errors.New("architecture model is nil")
+	}
+	story := model.Entities[storyID]
+	if story == nil || story.Type != "functional-requirement" || story.Stereotype != "agile" || story.Level != "story" || story.Status == "deprecated" {
+		return DeliveryHistoryResult{}, fmt.Errorf("%s is not an active Agile story", storyID)
+	}
+	current, ok := model.RequirementSnapshot(storyID)
+	if !ok {
+		return DeliveryHistoryResult{}, fmt.Errorf("validated story %s has no source snapshot", storyID)
+	}
+	result, err := CheckDeliveryHistory(ctx, repositoryRoot, deliveryRequirementPath(story), current, ref)
+	if err != nil {
+		return DeliveryHistoryResult{}, err
+	}
+	if story.Delivery != "outdated" && result.State != DeliveryCheckDrift {
+		return result, nil
+	}
+	useCaseIDs, err := model.RefiningUseCaseIDs(storyID)
+	if err != nil {
+		return DeliveryHistoryResult{}, err
+	}
+	for _, useCaseID := range useCaseIDs {
+		useCase := model.Entities[useCaseID]
+		if useCase.Delivery == "implemented" || useCase.Delivery == "partial" {
+			result.RecheckUseCaseIDs = append(result.RecheckUseCaseIDs, useCaseID)
+		}
+	}
+	return result, nil
 }
 
 type deliveryHistoryCommit struct {

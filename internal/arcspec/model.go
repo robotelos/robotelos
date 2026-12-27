@@ -640,8 +640,11 @@ type useCaseRefinements struct {
 }
 
 type useCaseRefinementIndex struct {
-	byUseCase      map[string]useCaseRefinements
-	featureStories map[string][]string
+	byUseCase           map[string]useCaseRefinements
+	featureStories      map[string][]string
+	directStoryUseCases map[string][]string
+	useCasesByFeature   map[string][]string
+	featuresByStoryID   map[string][]string
 }
 
 type featureDeliverySummary struct {
@@ -668,6 +671,24 @@ func (index useCaseRefinementIndex) storyIDs(useCaseID string) []string {
 	return result
 }
 
+func (index useCaseRefinementIndex) useCaseIDsForStory(storyID string) []string {
+	useCases := make(map[string]struct{}, len(index.directStoryUseCases[storyID]))
+	for _, useCaseID := range index.directStoryUseCases[storyID] {
+		useCases[useCaseID] = struct{}{}
+	}
+	for _, featureID := range index.featuresByStoryID[storyID] {
+		for _, useCaseID := range index.useCasesByFeature[featureID] {
+			useCases[useCaseID] = struct{}{}
+		}
+	}
+	result := make([]string, 0, len(useCases))
+	for useCaseID := range useCases {
+		result = append(result, useCaseID)
+	}
+	slices.Sort(result)
+	return result
+}
+
 // RefiningStoryIDs returns active Agile stories linked directly to a use case
 // or through one active feature. IDs are deduplicated and sorted.
 func (model *Model) RefiningStoryIDs(useCaseID string) ([]string, error) {
@@ -686,10 +707,31 @@ func (model *Model) RefiningStoryIDs(useCaseID string) ([]string, error) {
 	return model.buildUseCaseRefinementIndex(ids).storyIDs(useCaseID), nil
 }
 
+// RefiningUseCaseIDs returns active use cases refined by one active Agile story
+// directly or through an active feature. IDs are deduplicated and sorted.
+func (model *Model) RefiningUseCaseIDs(storyID string) ([]string, error) {
+	if model == nil {
+		return nil, errors.New("architecture model is nil")
+	}
+	story := model.Entities[storyID]
+	if story == nil || story.Type != "functional-requirement" || story.Stereotype != "agile" || story.Level != "story" || story.Status == "deprecated" {
+		return nil, fmt.Errorf("%s is not an active Agile story", storyID)
+	}
+	ids := make([]string, 0, len(model.Entities))
+	for id := range model.Entities {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return model.buildUseCaseRefinementIndex(ids).useCaseIDsForStory(storyID), nil
+}
+
 func (model *Model) buildUseCaseRefinementIndex(ids []string) useCaseRefinementIndex {
 	index := useCaseRefinementIndex{
-		byUseCase:      make(map[string]useCaseRefinements),
-		featureStories: make(map[string][]string),
+		byUseCase:           make(map[string]useCaseRefinements),
+		featureStories:      make(map[string][]string),
+		directStoryUseCases: make(map[string][]string),
+		useCasesByFeature:   make(map[string][]string),
+		featuresByStoryID:   make(map[string][]string),
 	}
 	featureSet := make(map[string]struct{})
 	for id, entity := range model.Entities {
@@ -727,6 +769,7 @@ func (model *Model) buildUseCaseRefinementIndex(ids []string) useCaseRefinementI
 				continue
 			}
 			index.featureStories[parentID] = append(index.featureStories[parentID], id)
+			index.featuresByStoryID[id] = append(index.featuresByStoryID[id], parentID)
 		}
 	}
 	for useCaseID, result := range index.byUseCase {
@@ -741,6 +784,30 @@ func (model *Model) buildUseCaseRefinementIndex(ids []string) useCaseRefinementI
 	for featureID := range index.featureStories {
 		slices.Sort(index.featureStories[featureID])
 		index.featureStories[featureID] = slices.Compact(index.featureStories[featureID])
+	}
+	for useCaseID, entity := range model.Entities {
+		if entity.Type != "functional-requirement" || entity.Stereotype != "use-case" || entity.Status == "deprecated" {
+			continue
+		}
+		refinements := index.byUseCase[useCaseID]
+		for _, storyID := range refinements.directStories {
+			index.directStoryUseCases[storyID] = append(index.directStoryUseCases[storyID], useCaseID)
+		}
+		for _, featureID := range refinements.features {
+			index.useCasesByFeature[featureID] = append(index.useCasesByFeature[featureID], useCaseID)
+		}
+	}
+	for storyID := range index.directStoryUseCases {
+		slices.Sort(index.directStoryUseCases[storyID])
+		index.directStoryUseCases[storyID] = slices.Compact(index.directStoryUseCases[storyID])
+	}
+	for featureID := range index.useCasesByFeature {
+		slices.Sort(index.useCasesByFeature[featureID])
+		index.useCasesByFeature[featureID] = slices.Compact(index.useCasesByFeature[featureID])
+	}
+	for storyID := range index.featuresByStoryID {
+		slices.Sort(index.featuresByStoryID[storyID])
+		index.featuresByStoryID[storyID] = slices.Compact(index.featuresByStoryID[storyID])
 	}
 	return index
 }

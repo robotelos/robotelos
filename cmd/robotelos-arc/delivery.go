@@ -54,9 +54,12 @@ func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 			}
 			relativePath := filepath.ToSlash(filepath.Join("architecture", "arc", filepath.FromSlash(entity.Path)))
 			var result arcspec.DeliveryHistoryResult
-			if includeRefinements {
+			switch {
+			case includeRefinements:
 				result, err = arcspec.CheckUseCaseDeliveryHistory(cmd.Context(), repositoryRoot, model, entity.ID, ref)
-			} else {
+			case entity.Stereotype == "agile" && entity.Level == "story" && entity.Status != "deprecated":
+				result, err = arcspec.CheckStoryDeliveryHistory(cmd.Context(), repositoryRoot, model, entity.ID, ref)
+			default:
 				result, err = arcspec.CheckDeliveryHistory(cmd.Context(), repositoryRoot, relativePath, current, ref)
 			}
 			if err != nil {

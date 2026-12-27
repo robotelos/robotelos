@@ -50,6 +50,46 @@ func TestCheckDeliveryHistoryDetectsDriftAtExplicitRefWithoutWriting(t *testing.
 	}
 }
 
+func TestCheckStoryDeliveryHistoryReportsRechecksForDriftAndOutdatedStories(t *testing.T) {
+	root, path := deliveryHistoryRepo(t)
+	baseline := []byte(deliveryHistoryPage)
+	head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+	changed := []byte(strings.ReplaceAll(string(baseline), "delivers work.", "delivers work safely."))
+	model := &Model{
+		Entities: map[string]*Entity{
+			"UC-1":   {ID: "UC-1", Type: "functional-requirement", Stereotype: "use-case", Delivery: "implemented"},
+			"UC-2":   {ID: "UC-2", Type: "functional-requirement", Stereotype: "use-case", Delivery: "partial"},
+			"UC-3":   {ID: "UC-3", Type: "functional-requirement", Stereotype: "use-case", Delivery: "null"},
+			"UC-OLD": {ID: "UC-OLD", Type: "functional-requirement", Stereotype: "use-case", Status: "deprecated", Delivery: "implemented"},
+			"FEAT-1": {ID: "FEAT-1", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Parents: []string{"UC-1", "UC-2"}},
+			"FR-1":   {ID: "FR-1", Type: "functional-requirement", Stereotype: "agile", Level: "story", Delivery: "implemented", Path: strings.TrimPrefix(path, "architecture/arc/"), Parents: []string{"UC-1", "UC-OLD", "FEAT-1"}},
+		},
+		sourceSnapshots: map[string][]byte{"FR-1": changed},
+	}
+	beforeStatus := fixtureDeliveryGit(t, root, "status", "--porcelain")
+	result, err := CheckStoryDeliveryHistory(context.Background(), root, model, "FR-1", head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckDrift || !reflect.DeepEqual(result.RecheckUseCaseIDs, []string{"UC-1", "UC-2"}) {
+		t.Fatalf("drifted story result = %+v, want drift and sorted active delivered use cases [UC-1 UC-2]", result)
+	}
+
+	outdated := []byte(strings.ReplaceAll(string(baseline), "delivery: implemented", "delivery: outdated"))
+	model.Entities["FR-1"].Delivery = "outdated"
+	model.sourceSnapshots["FR-1"] = outdated
+	result, err = CheckStoryDeliveryHistory(context.Background(), root, model, "FR-1", head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckClean || !reflect.DeepEqual(result.RecheckUseCaseIDs, []string{"UC-1", "UC-2"}) {
+		t.Fatalf("outdated story result = %+v, want clean baseline with the same recheck advisory", result)
+	}
+	if afterStatus := fixtureDeliveryGit(t, root, "status", "--porcelain"); afterStatus != beforeStatus {
+		t.Fatalf("story check modified Git status: before=%q after=%q", beforeStatus, afterStatus)
+	}
+}
+
 func TestCheckUseCaseDeliveryHistoryIncludesUniqueDirectAndFeatureStories(t *testing.T) {
 	root, _ := deliveryHistoryRepo(t)
 	useCasePath := "architecture/arc/wiki/functional-requirements/UC-1-order.md"
