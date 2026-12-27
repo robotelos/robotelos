@@ -13,7 +13,7 @@ import (
 func TestAgentCapabilitiesSurviveTheAPIRoundTrip(t *testing.T) {
 	spec := agents.Spec{ModelVersionID: "m", Capabilities: []agents.CapabilityPin{{
 		Capability: "calendar.busy", ServerID: "s", Tool: "freebusy", Access: "read",
-		Input: map[string]string{"on": "date"}, Output: map[string]string{"busy": "events"},
+		Input: map[string]string{"from": "start", "to": "end"}, Output: map[string]string{"busy": "events"},
 	}}}
 	got := specFromProto(specToProto(spec))
 	if !reflect.DeepEqual(got.Capabilities, spec.Capabilities) {

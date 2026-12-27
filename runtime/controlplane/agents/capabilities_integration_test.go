@@ -29,7 +29,7 @@ func (f fixture) calendarTool(readOnly bool) (agents.ServerPin, string) {
 		f.env.T.Fatal(err)
 	}
 	f.env.Exec(`INSERT INTO mcp_tool_versions (id, mcp_tool_id, account_id, version, definition, definition_hash, input_schema, annotations)
-		VALUES ($1, $2, $3, 1, '{"name":"freebusy"}', $4, '{"type":"object","required":["date"],"properties":{"date":{"type":"string"}}}', $5)`,
+		VALUES ($1, $2, $3, 1, '{"name":"freebusy"}', $4, '{"type":"object","required":["start","end"],"properties":{"start":{"type":"string"},"end":{"type":"string"}}}', $5)`,
 		toolVersion, tool, f.acct.ID, "fixture-"+toolVersion, string(annotations))
 	f.env.Exec(`INSERT INTO mcp_server_version_tools (account_id, server_version_id, tool_id, tool_version_id) VALUES ($1, $2, $3, $4)`,
 		f.acct.ID, version, tool, toolVersion)
@@ -37,7 +37,9 @@ func (f fixture) calendarTool(readOnly bool) (agents.ServerPin, string) {
 }
 
 func busy(serverID string) agents.CapabilityPin {
-	return agents.CapabilityPin{Capability: "calendar.busy", ServerID: serverID, Tool: "freebusy", Access: "read", Input: map[string]string{"on": "date"}}
+	return agents.CapabilityPin{Capability: "calendar.busy", ServerID: serverID, Tool: "freebusy", Access: "read",
+		Input:  map[string]string{"from": "start", "to": "end"},
+		Output: map[string]string{"busy": "events", "busy.start": "events.begin", "busy.end": "events.until"}}
 }
 
 func TestCapabilitiesAreStoredReleasedAndCopied(t *testing.T) {
