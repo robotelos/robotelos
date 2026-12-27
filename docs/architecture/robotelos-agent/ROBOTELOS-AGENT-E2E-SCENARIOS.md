@@ -544,6 +544,8 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Before the goal is achieved** (robotelos/robotelos#1006). An effect is kept as soon as its step succeeds, not only when the goal is achieved. A cancel that arrives while the goal is still worked on stops the run (an ABANDON command the engine writes, migration `20270116100000`), records `goal.undone` on the goal, tells the person once (`work.stopped`, reason `UNDONE`) and books nothing; a cancel of a booking that stayed after the person stopped the work is told once by a run that does nothing else. Scenarios: `observation_early_test.go`.
 
+**What was last agreed** (robotelos/robotelos#1009). The successor is given what the person said and set after they asked (the words of applied changes and answers, and values set directly, the latest ten lines) as later answers, so it offers the changed values and not the first ones. A press keeps what the button does. Scenarios: `successor_agreed_test.go`.
+
 ### 3.27 Standing goals that events start, with a firing limit (robotelos/robotelos#836, ADR 0052 decisions 7 and 8)
 
 **Why.** "Each time the permit changes, tell me" or "when a table at Luigi's frees up, book it" is kept work whose rounds fall due when something happens, not at a time.
