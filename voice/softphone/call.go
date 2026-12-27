@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/sipgo/sip"
@@ -36,6 +37,7 @@ type Call struct {
 	over                      chan struct{}  // closed when the call has ended: nothing is sent or handed on from then on
 	done                      chan struct{}  // closed when the call has been torn down
 	alive                     chan struct{}  // gets a signal for each accepted packet of the far end
+	rtcpReceived              atomic.Uint32  // RTCP packets parsed from accepted addresses
 	live                      chan []byte    // the frames of Write, in the codec of the answer
 	playing, keying           chan struct{}  // one Play and one SendDTMF at a time
 	inviteLimit, byeLimit     time.Duration
@@ -59,6 +61,7 @@ type Call struct {
 	torn     bool            // teardown has begun: no BYE to another fork starts any more
 	events   int             // the payload type of telephone-event in the answer; -1: none
 	codec    codec           // the audio format of the answer; set before Answered is told
+	mux      bool            // the audio section of the answer carried a=rtcp-mux; set with codec
 	reason   error           // why the call ended; set once, when over is closed
 	err      error           // what Err reports: reason, joined with a failed BYE; set before done is closed
 	clean    bool            // the call ended by a hang-up of either side, and a BYE that was owed was answered
@@ -156,7 +159,7 @@ func (c *Call) dial(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
-	c.events, c.codec = audio.events, audio.codec
+	c.events, c.codec, c.mux = audio.events, audio.codec, audio.mux
 	c.mu.Unlock()
 	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
 		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {

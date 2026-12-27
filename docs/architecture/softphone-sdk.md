@@ -13,7 +13,7 @@ It is test tooling. It does not run in the production runtime. The evaluation th
 
 ## Who uses it
 
-- `voice/phonelab` wraps it as the two phones of an end-to-end call (two people and the assistant over the IMS core). At its first `Hangup` a phone writes one Info line, `phone call media statistics`, with the Call-ID, the packets received, sent and lost, the fraction lost and the jitter (`complete=false` when `Hangup` gave up before the call was torn down); `Phone.MediaStats` returns the same figures.
+- `voice/phonelab` wraps it as the two phones of an end-to-end call (two people and the assistant over the IMS core). At its first `Hangup` a phone writes one Info line, `phone call media statistics`, with the Call-ID, the packets received, sent and lost, the fraction lost, the jitter, the codec, whether the answer had `rtcp-mux` and the count of RTCP packets heard from the far end (`complete=false` when `Hangup` gave up before the call was torn down); `Phone.MediaStats` returns the same figures.
 - `voice/cmd/phone-caller` runs the lab.
 - A person writing a new scenario uses the package directly; `Example` in `voice/softphone/example_test.go` is the shortest path.
 
@@ -68,10 +68,13 @@ Received audio comes out of a jitter buffer of 3 packets (`voice/rtp/jitter`). P
 | `FractionLost` | 0 to 1 over the whole stream. |
 | `Jitter` | The interarrival jitter of RFC 3550 A.8. The packets of a held key share one timestamp, so a key press of the far end raises it for a while. |
 | `PacketsSent` | RTP packets of the phone, key presses included. |
+| `Codec` | `PCMU` or `PCMA`, the audio format of the answer. |
+| `RTCPMux` | The audio section of the answer carried `a=rtcp-mux`. Without it, RTCP that the far end sends to the port above the audio is not heard. |
+| `RTCPReceived` | RTCP packets (not datagrams) that parsed, from the audio address and the RTCP address of the far end, over the whole call and for any SSRC. A datagram with a malformed part counts none, and RTP does not count. |
 
 Loss is counted at the socket, before the jitter buffer: a packet that comes too late to be played is not lost here. Every RTP packet from the audio address counts, whatever its payload type, so a key press is not loss. The receive figures belong to the current SSRC of the far end. A new SSRC starts them again, and so does a jump of the sequence number of 3000 or more (or 100 or more back) that the next packet confirms.
 
-The phone sends an RTCP report about every 5 seconds: a sender report with the loss and jitter of the far end's stream (a receiver report as long as it has sent nothing) and a random CNAME. When the call ends it sends one last report with a BYE, before the SIP BYE, and no RTCP after it. Audio that was already due may still follow. RTCP of the far end is read only for the time of its sender reports; it does not feed the media watchdog, and its BYE does not end the call.
+The phone sends an RTCP report about every 5 seconds: a sender report with the loss and jitter of the far end's stream (a receiver report as long as it has sent nothing) and a random CNAME. When the call ends it sends one last report with a BYE, before the SIP BYE, and no RTCP after it. Audio that was already due may still follow. RTCP of the far end is counted (`RTCPReceived`) and read for the time of its sender reports, and nothing else of it is used; it does not feed the media watchdog, and its BYE does not end the call.
 
 The offer has `a=rtcp-mux` (RFC 5761). Where the reports go depends on the audio section of the answer:
 

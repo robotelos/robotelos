@@ -16,22 +16,31 @@ import (
 // MediaStats are the figures of the RTP of a call as measured at the socket, before the jitter buffer: a packet that arrives too
 // late to be played is received, not lost. The receive figures are those of the current SSRC of the far end. They start again with
 // a new SSRC, and with a jump of the sequence number of 3000 or more (or 100 or more back) that the next packet confirms (RFC 3550
-// A.1). Packets of any payload type count.
+// A.1). Packets of any payload type count. Codec, RTCPMux and RTCPReceived are facts of the whole call and are never reset.
 type MediaStats struct {
 	PacketsReceived uint32        // key presses and duplicates included
 	PacketsLost     int32         // negative when duplicates exceed the loss
 	FractionLost    float64       // 0..1, over the whole stream; 0 when PacketsLost is negative
 	Jitter          time.Duration // RFC 3550 A.8. The packets of a held key share one timestamp (RFC 4733) and so raise it
 	PacketsSent     uint32        // key presses included
+	Codec           string        // "PCMU" or "PCMA": the audio format of the answer; "PCMU" until the answer was read
+	RTCPMux         bool          // the audio section of the answer carried a=rtcp-mux; without it RTCP sent to the port above is not heard
+	// RTCPReceived counts RTCP packets (not datagrams) that parsed, from the audio address and the RTCP address of the far end, over
+	// the whole call and for any SSRC. A datagram with a malformed part is dropped whole and counts none. RTP does not count.
+	RTCPReceived uint32
 }
 
 // MediaStats returns the figures so far. It may be called at any time, also after Done, and does not change what the RTCP reports
 // say.
 func (c *Call) MediaStats() MediaStats {
 	s := c.stats.Snapshot()
+	c.mu.Lock()
+	name, mux := c.codec.name, c.mux
+	c.mu.Unlock()
 	out := MediaStats{
 		PacketsReceived: s.Received, PacketsLost: s.Lost, PacketsSent: s.PacketsSent,
 		Jitter: time.Duration(s.Jitter) * time.Second / SampleRate,
+		Codec:  name, RTCPMux: mux, RTCPReceived: c.rtcpReceived.Load(),
 	}
 	if s.Lost > 0 {
 		out.FractionLost = float64(s.Lost) / float64(s.Expected)
@@ -53,14 +62,16 @@ func isRTCP(datagram []byte) bool {
 	return len(datagram) > 1 && datagram[1] >= 192 && datagram[1] <= 223
 }
 
-// heardRTCP reads RTCP of the far end: of a sender report of its stream it keeps the time, for the next report. Everything else is
-// dropped, malformed packets too. RTCP is no sign of life for the media watchdog.
+// heardRTCP reads RTCP of the far end: it counts the packets of a datagram that parses (RTCPReceived), and of a sender report of its
+// stream it keeps the time, for the next report. The rest of the content is
+// dropped, and a malformed datagram is dropped whole and not counted. RTCP is no sign of life for the media watchdog.
 func (c *Call) heardRTCP(datagram []byte, arrival time.Time) {
 	packets, err := rtcp.Parse(datagram)
 	if err != nil {
 		c.cfg.Log.Debug("phone: dropped RTCP", "call_id", c.id, "error", err)
 		return
 	}
+	c.rtcpReceived.Add(uint32(len(packets))) //nolint:gosec // a datagram holds far fewer than 2^32 packets
 	for _, p := range packets {
 		sr, ok := p.(rtcp.SR)
 		if !ok {
