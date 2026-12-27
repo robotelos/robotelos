@@ -84,7 +84,7 @@ type statsRig struct {
 
 func newStatsRig(t *testing.T, tune func(*PhoneConfig, *farEnd)) *statsRig {
 	t.Helper()
-	f := newFarEnd(t, "")
+	f := newIdleFarEnd(t, "")
 	var ev events
 	cfg := ev.config(f)
 	r := &statsRig{f: f, logs: &logRecords{}}
@@ -92,6 +92,7 @@ func newStatsRig(t *testing.T, tune func(*PhoneConfig, *farEnd)) *statsRig {
 	if tune != nil {
 		tune(&cfg, f)
 	}
+	f.start()
 	r.phone = NewPhone(cfg)
 	t.Cleanup(func() { _ = r.phone.Hangup(context.Background()) })
 	if err := r.phone.Dial(t.Context()); err != nil {

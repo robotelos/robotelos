@@ -42,10 +42,18 @@ type farEnd struct {
 
 func newFarEnd(t *testing.T, refuse string) *farEnd {
 	t.Helper()
-	f := &farEnd{t: t, sip: loopback(t), media: loopback(t), refuse: refuse}
-	go f.serve()
+	f := newIdleFarEnd(t, refuse)
+	f.start()
 	return f
 }
+
+// newIdleFarEnd opens the sockets but does not answer yet: a test sets codec and mux, then calls start.
+func newIdleFarEnd(t *testing.T, refuse string) *farEnd {
+	t.Helper()
+	return &farEnd{t: t, sip: loopback(t), media: loopback(t), refuse: refuse}
+}
+
+func (f *farEnd) start() { go f.serve() }
 
 func loopback(t *testing.T) *net.UDPConn {
 	t.Helper()
