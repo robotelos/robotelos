@@ -40,7 +40,8 @@ type ReplanRequest struct {
 }
 
 // MaxPlanRevisions is how often the plan of one run may be revised: a run that keeps being changed is
-// a new request, and the person is told so.
+// a new request, and the person is told so. Only revisions count: a plan that an answer filled, or in which the person changed a
+// value, is the same plan with its values (robotelos/robotelos#1011).
 const MaxPlanRevisions = 2
 
 // ReplanReceipt says which command was recorded and for which run.
@@ -146,6 +147,8 @@ type Work struct {
 type replanCmd struct {
 	ID, Kind, Words string
 	Fact            *factPayload // set for FACT_CHANGED
+	// Revised is how often the plan of the run was revised before this wish: by the person's words or by a changed fact.
+	Revised int
 }
 
 func (c replanCmd) factChanged() bool { return c.Kind == "FACT_CHANGED" }
@@ -154,8 +157,12 @@ func (e *Engine) loadReplan(ctx context.Context, st *runState) error {
 	var c replanCmd
 	var payload string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, kind, reason, payload::text FROM robotelos_engine_commands
-		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).Scan(&c.ID, &c.Kind, &c.Words, &payload)
+		SELECT command_id, kind, reason, payload::text,
+		       (SELECT count(*) FROM robotelos_engine_commands d
+		         WHERE d.run_id = $1 AND d.kind IN ('REPLAN', 'FACT_CHANGED') AND d.status = 'APPLIED' AND d.outcome = 'REVISED')
+		  FROM robotelos_engine_commands
+		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).
+		Scan(&c.ID, &c.Kind, &c.Words, &payload, &c.Revised)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -271,7 +278,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	if goal.Status != goals.Active {
 		return true, e.refuseReplan(ctx, st, "ALREADY_DONE", "work.none", map[string]any{"reason": "ALREADY_DONE"})
 	}
-	if st.PlanRevision > MaxPlanRevisions {
+	if cmd.Revised >= MaxPlanRevisions {
 		return true, e.refuseReplan(ctx, st, "TOO_MANY_CHANGES", "plan.unsupported", map[string]any{"reason": "the plan was changed as often as it can be"})
 	}
 	// What was sent comes back first, so that what the plan keeps is known.
