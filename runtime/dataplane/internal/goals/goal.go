@@ -167,6 +167,24 @@ func (g Goal) Undo(effect string, now time.Time) (Goal, []Event, error) {
 	return g, []Event{{Type: EventUndone, Data: data}}, nil
 }
 
+// Lose records that the world undid an effect that a Goal reached before the Goal was achieved, named by its observation key. The status
+// stays: the engine stops the work. The new revision keeps a run that was about to achieve the Goal from doing so on what is gone
+// (robotelos/robotelos#1006). A Goal that is over holds nothing to lose: an achieved one is Undone.
+func (g Goal) Lose(effect string, now time.Time) (Goal, []Event, error) {
+	if g.Status != Proposed && g.Status != Active && g.Status != Blocked && g.Status != Suspended {
+		return Goal{}, nil, fmt.Errorf("%w: a %s goal loses nothing", ErrWrongStatus, g.Status)
+	}
+	if strings.TrimSpace(effect) == "" {
+		return Goal{}, nil, fmt.Errorf("%w: the undone effect needs its key", ErrInvalid)
+	}
+	data, err := json.Marshal(map[string]string{"effect": effect})
+	if err != nil {
+		return Goal{}, nil, fmt.Errorf("goals: encode event: %w", err)
+	}
+	g.Revision, g.UpdatedAt = g.Revision+1, now
+	return g, []Event{{Type: EventUndone, Data: data}}, nil
+}
+
 // ReviseCriteria replaces the criteria of an active Goal after its plan was revised. What the person
 // wants does not change: the objective and the definition revision stay, only the evidence that the
 // goal is reached is another. The journal records it.
