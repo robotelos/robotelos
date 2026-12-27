@@ -71,7 +71,7 @@ func TestAToolCallCarriesTheHashOfItsLedgerKeyInMeta(t *testing.T) {
 	checkEngine(t, w.admin)
 }
 
-// rederivedWireKey re-derives the wire key from its documented framing (package mcptools, wireKey) without
+// rederivedWireKey re-derives the wire key from its documented framing (package mcpconn, WireKey) without
 // importing it: SHA-256 over "v1", the account and the ledger key, each with an 8-byte big-endian length prefix.
 func rederivedWireKey(account, ledgerKey string) string {
 	h := sha256.New()

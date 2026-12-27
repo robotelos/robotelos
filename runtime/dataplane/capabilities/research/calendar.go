@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
@@ -91,32 +90,19 @@ func (p *Busy) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 		}
 		return nil, fmt.Errorf("research: read the calendar: %w", err)
 	}
-	type span struct{ start, end time.Time }
-	var spans []span
+	var spans []capabilities.BusySpan
 	for _, b := range got {
 		start, err1 := time.Parse(time.RFC3339, b.Start)
 		end, err2 := time.Parse(time.RFC3339, b.End)
-		if err1 != nil || err2 != nil || !end.After(start) || !start.Before(to) || !end.After(from) {
+		if err1 != nil || err2 != nil || !end.After(start) {
 			continue
 		}
-		spans = append(spans, span{start, end})
+		spans = append(spans, capabilities.BusySpan{Start: start, End: end})
 	}
-	sort.SliceStable(spans, func(i, j int) bool { return spans[i].start.Before(spans[j].start) })
-	// Busy times that overlap or touch are one: the person is busy then, and how many things fill that time is not told.
-	merged := spans[:0]
-	for _, sp := range spans {
-		if n := len(merged); n > 0 && !sp.start.After(merged[n-1].end) {
-			if sp.end.After(merged[n-1].end) {
-				merged[n-1].end = sp.end
-			}
-			continue
-		}
-		merged = append(merged, sp)
-	}
-	spans = merged
-	busy := make([]map[string]string, 0, min(len(spans), capabilities.MaxBusy))
-	for _, s := range spans[:min(len(spans), capabilities.MaxBusy)] {
-		busy = append(busy, map[string]string{"start": s.start.In(p.zone).Format(time.RFC3339), "end": s.end.In(p.zone).Format(time.RFC3339)})
+	day := capabilities.BusyOfTheDay(spans, from, to)
+	busy := make([]map[string]string, 0, len(day))
+	for _, s := range day {
+		busy = append(busy, map[string]string{"start": s.Start.In(p.zone).Format(time.RFC3339), "end": s.End.In(p.zone).Format(time.RFC3339)})
 	}
 	return encode(map[string]any{"busy": busy, "day": from.Format(time.DateOnly)})
 }

@@ -295,7 +295,7 @@ describe('what a save sends', () => {
 
   it('keeps the capabilities of the draft, which the pages do not edit', () => {
     const capabilities = [
-      { capability: 'calendar.busy', serverId: 's1', tool: 'freebusy', access: 'read', input: { on: 'date' }, output: { busy: 'events' } },
+      { capability: 'calendar.busy', serverId: 's1', tool: 'freebusy', access: 'read', input: { from: 'start', to: 'end' }, output: { busy: 'events' } },
     ];
 
     expect(toDraftSpec(input, { modelVersionId: 'mv-2', capabilities })).toHaveProperty('capabilities', capabilities);

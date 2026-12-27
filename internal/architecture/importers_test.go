@@ -68,6 +68,7 @@ var importerAllow = map[string]map[string]string{
 		"runtime/controlplane/platformtest/stack":  anyKind,
 		"runtime/dataplane":                        testKind,
 		"runtime/dataplane/internal/split":         testKind,
+		"runtime/dataplane/mcpcapability":          testKind,
 		"runtime/dataplane/mcpconn":                testKind,
 		"runtime/dataplane/mcptools":               testKind,
 		"runtime/internal/mcpclient":               testKind,

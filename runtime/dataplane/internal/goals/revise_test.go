@@ -42,3 +42,32 @@ func TestOnlyAnActiveGoalWithValidCriteriaCanHaveThemRevised(t *testing.T) {
 		t.Errorf("a goal that is over cannot be revised: %v", err)
 	}
 }
+
+// A change of what the person wants gives the same Goal new words and another definition (robotelos/robotelos#1013).
+func TestAGoalIsRestatedWhenThePersonChangesWhatTheyWant(t *testing.T) {
+	g := activeGoal(t)
+	crit := []Criterion{{Key: "walk", Fact: "walk.route", Op: OpExists}}
+	restated, evs, err := g.Restate("A table at 21:00", crit, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restated.ID != g.ID || restated.Status != Active || restated.Objective != "A table at 21:00" || restated.DefinitionRevision != g.DefinitionRevision+1 {
+		t.Errorf("the same goal with new words and another definition: %+v", restated)
+	}
+	if restated.Revision != g.Revision+1 || len(evs) != 1 || evs[0].Type != EventRestated {
+		t.Errorf("one entry of the journal says it: %d %+v", restated.Revision, evs)
+	}
+	if len(restated.Criteria) != 1 || restated.Criteria[0].Key != "walk" {
+		t.Errorf("the criteria are the new ones: %+v", restated.Criteria)
+	}
+	if _, _, err := g.Restate("  ", crit, time.Now()); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a goal needs words: %v", err)
+	}
+	if _, _, err := g.Restate("A table at 21:00", nil, time.Now()); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a goal needs criteria: %v", err)
+	}
+	done, _, _ := g.Abandon("never mind", time.Now())
+	if _, _, err := done.Restate("A table at 21:00", crit, time.Now()); !errors.Is(err, ErrWrongStatus) {
+		t.Errorf("a goal that is over is not restated: %v", err)
+	}
+}

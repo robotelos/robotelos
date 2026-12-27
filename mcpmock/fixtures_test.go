@@ -333,3 +333,25 @@ func mustHandler(t *testing.T, f Fixtures, tools []string) http.Handler {
 	}
 	return h
 }
+
+func TestFixtureResultCanCarryStructuredContent(t *testing.T) {
+	f := fixtures(t, func(f *MemoryFixtures) error {
+		return f.Add("freebusy", json.RawMessage(`{}`), Fixture{Behavior: Result, Text: "see structured", StructuredContent: map[string]any{"events": []any{map[string]any{"begin": "x"}}}})
+	})
+	handler, err := HandlerWith(f, []string{"freebusy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connect(t, handler)
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "freebusy", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(res.StructuredContent)
+	if err != nil || string(got) != `{"events":[{"begin":"x"}]}` {
+		t.Fatalf("structured content = %s, %v", got, err)
+	}
+	if text(t, res) != "see structured" {
+		t.Fatalf("text = %q", text(t, res))
+	}
+}

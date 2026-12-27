@@ -147,3 +147,42 @@ func (p Plan) WithEndings(cat Catalog, before *Plan, kept []string, change strin
 	}
 	return out, nil
 }
+
+// WithBeside marks the steps of a plan that the person changed which would make a second thing beside one that stays, and computes its
+// digest again (robotelos/robotelos#1010). kept are the steps that took effect before the change, sent all that were sent before it, also
+// those that did nothing: they are not sent again. A step that was not sent and makes a thing of a type that a kept step made waits for the person's yes (Step.Beside names the kept steps), unless the plan ends a thing of that type: then
+// the step is made in its place, and WithEndings marked it (Step.Instead). What only tells the person something (AskNever), a second
+// reminder, is not asked about.
+func (p Plan) WithBeside(cat Catalog, kept, sent []string) (Plan, error) {
+	made := map[string][]string{} // the kept steps that made a thing, by its type
+	ended := map[string]bool{}
+	for _, s := range p.Steps {
+		def, ok := cat.Lookup(s.Capability)
+		switch {
+		case !ok:
+		case def.Ends != nil:
+			ended[def.Ends.Type] = true
+		case def.Makes != nil && slices.Contains(kept, s.Key):
+			made[def.Makes.Type] = append(made[def.Makes.Type], s.Key)
+		}
+	}
+	out, changed := p, false
+	out.Steps = slices.Clone(p.Steps)
+	for i, s := range out.Steps {
+		def, ok := cat.Lookup(s.Capability)
+		if !ok || def.Makes == nil || def.Approval == AskNever || slices.Contains(kept, s.Key) || slices.Contains(sent, s.Key) || ended[def.Makes.Type] ||
+			len(made[def.Makes.Type]) == 0 {
+			continue
+		}
+		out.Steps[i].Beside, out.Steps[i].Confirm = slices.Clone(made[def.Makes.Type]), s.Confirm || !s.Approval
+		changed = true
+	}
+	if !changed {
+		return p, nil
+	}
+	var err error
+	if out.Digest, err = digest(out); err != nil {
+		return Plan{}, fmt.Errorf("taskplanner: digest of the plan with what stays beside its steps: %w", err)
+	}
+	return out, nil
+}

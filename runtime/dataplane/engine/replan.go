@@ -228,6 +228,17 @@ func keptSteps(st *runState) []string {
 	return kept
 }
 
+// sentSteps are the steps of the plan that have an Operation, whatever came of it: a revision does not send them again.
+func sentSteps(st *runState) []string {
+	var sent []string
+	for _, s := range st.Plan.Steps {
+		if _, ok := st.Ops[opKeyFor(st.Plan, "cap:"+s.Key)]; ok {
+			sent = append(sent, s.Key)
+		}
+	}
+	return sent
+}
+
 // changeScope says what the revision keeps. A change that the person asked for keeps what took effect.
 // A change of a fact keeps that and also the steps nobody has sent that the change does not touch: they
 // are told to the planner as unchanged, and what took effect on the changed fact is told as stale. A
@@ -383,6 +394,13 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		if plan, err = plan.WithEndings(e.cfg.Catalog, st.Plan, keptSteps(st), said); err != nil {
 			return false, fmt.Errorf("engine: %w", err)
 		}
+		if !cmd.factChanged() {
+			// What the person's change books beside a booking that took effect waits for their yes (robotelos/robotelos#1010). A changed
+			// fact made the earlier booking stale, and booking again is what its revision is for.
+			if plan, err = plan.WithBeside(e.cfg.Catalog, keptSteps(st), sentSteps(st)); err != nil {
+				return false, fmt.Errorf("engine: %w", err)
+			}
+		}
 		return true, e.applyReplan(ctx, st, goal, plan, withRestated(st, plan, d.Revision), d.Dropped)
 	case taskplanner.DecideUnsupported:
 		return true, e.refuseReplan(ctx, st, "UNSUPPORTED", "plan.unsupported", map[string]any{"reason": d.Reason})
@@ -486,6 +504,11 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 // ones the new plan promises, and the command is done. The Goal stays the same Goal.
 func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision, dropped []taskplanner.Issue) error {
 	revised, evs, err := goal.ReviseCriteria(plan.Goal.Criteria, time.Now().UTC())
+	if !st.Replan.factChanged() && rev.Statement != "" && rev.Statement != goal.Objective {
+		// The person changed what they want: the goal is told in the words of the change from now on (robotelos/robotelos#1013). A fact
+		// that changed leaves what they want as it is.
+		revised, evs, err = goal.Restate(rev.Statement, plan.Goal.Criteria, time.Now().UTC())
+	}
 	if err != nil {
 		if st.Replan.factChanged() && len(dropped) > 0 {
 			return e.stopDroppedOutcome(ctx, st, dropped)
