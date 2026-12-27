@@ -97,6 +97,27 @@ func TestVerifyImportCommandReturnsCorruptSnapshotError(t *testing.T) {
 	}
 }
 
+func TestVerifyImportCommandRejectsChangedRawSource(t *testing.T) {
+	root := t.TempDir()
+	path := "architecture/arc/raw/sources/SRC-1.md"
+	wanted := []byte("original\n")
+	corrupt := []byte("modified\n")
+	if len(wanted) != len(corrupt) {
+		t.Fatal("fixture bytes must have equal lengths to exercise blob verification")
+	}
+	writeCommandFixture(t, root, path, corrupt)
+	manifest := "source_path\tdestination_path\tsource_git_mode\tsource_blob_oid\tsource_symlink_target\timport_git_mode\timport_blob_oid\timport_symlink_target\tsource_size_bytes\timport_size_bytes\tfile_kind\tcontent_owner\tlicense_scope\tadaptation_note\n" +
+		"raw/sources/SRC-1.md\t" + path + "\t100644\t" + testBlobOID(wanted) + "\t<empty>\t100644\t" + testBlobOID(wanted) + "\t<empty>\t" + fmt.Sprint(len(wanted)) + "\t" + fmt.Sprint(len(wanted)) + "\tmd\tSystems42 contributors\tCC-BY-SA-4.0\t<empty>\n"
+	if err := os.WriteFile(filepath.Join(root, "manifest.tsv"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	command := newRootCommand()
+	command.SetArgs([]string{"--root", root, "--manifest", "manifest.tsv", "verify-import"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "blob mismatch") {
+		t.Fatalf("verify-import error = %v, want changed raw-source blob rejection", err)
+	}
+}
+
 func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 	root := t.TempDir()
 	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)

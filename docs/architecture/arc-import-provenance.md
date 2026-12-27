@@ -213,6 +213,13 @@ marked `review required; retain source bytes and notices` preserve any
 embedded third-party notices and stay outside the Hugo publication
 allowlist. Review their complete license scope before adapting them or
 adding them to public output.
+
+The Hugo Pages workflow runs `robotelos-arc verify-import` and the Go
+manifest/license-notice tests before any Hugo build or artifact upload. Changes
+under the imported tree, its manifest, or the retained Systems42 MIT notice
+trigger this gate on pull requests and pushes. The gate verifies the pinned
+714-entry snapshot; local Hugo previews remain available for unlisted drafts.
+
 `site/scripts/assert-architecture-publication.sh`
 scans every emitted artifact path, rejects a symlinked output root and all
 emitted symlinks, and rejects `raw`,
