@@ -280,9 +280,7 @@ func TestTC5_WhereOthersReadAlongTheyAreCounted(t *testing.T) {
 	if err := group.Send(w.ctx, askTableAt, robotelos.Mention(agent)); err != nil {
 		t.Fatal(err)
 	}
-	w.eventually("the table of the group", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key = 'booking/R-2'`) == 1
-	})
+	w.eventually("the table of the group", func() bool { return w.keptAndAchieved("booking/R-2") })
 	w.exec(`UPDATE robotelos_thing_links SET ended_at = now()`)
 	w.exec(`INSERT INTO robotelos_thing_links (account_id, owner_id, from_thing_id, relation, to_thing_id, basis, run_id, op_key)
 		SELECT f.account_id, f.owner_id, f.thing_id, 'for', t.thing_id, 'chosen', 'run_x', 'c/x' FROM robotelos_things f, robotelos_things t
