@@ -157,6 +157,82 @@ func TestCheckDeliveryHistoryPreservesNestedDeliveryMetadata(t *testing.T) {
 	}
 }
 
+func TestCheckDeliveryHistoryIgnoresRetiredTopLevelReleaseOnlyWhenCurrentOmitsIt(t *testing.T) {
+	root, path := deliveryHistoryRepo(t)
+	baseline := []byte(strings.Replace(deliveryHistoryPage, "level: story\n", "level: story\nrelease: v1.0\n", 1))
+	head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+	current := []byte(strings.Replace(string(baseline), "release: v1.0\n", "", 1))
+	result, err := CheckDeliveryHistory(context.Background(), root, path, current, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckClean {
+		t.Fatalf("retired release field = %+v, want clean", result)
+	}
+
+	currentWithRelease := []byte(strings.Replace(string(current), "level: story\n", "level: story\nrelease: v1.1\n", 1))
+	result, err = CheckDeliveryHistory(context.Background(), root, path, currentWithRelease, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckDrift {
+		t.Fatalf("changed active release field = %+v, want drift", result)
+	}
+}
+
+func TestCheckDeliveryHistoryDoesNotRetireReleaseWhenCurrentUsesYAMLMerge(t *testing.T) {
+	root, path := deliveryHistoryRepo(t)
+	baseline := []byte(strings.Replace(deliveryHistoryPage, "level: story\n", "level: story\nrelease-defaults: &release-defaults\n  release: v1.1\n<<: *release-defaults\nrelease: v1.0\n", 1))
+	head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+	current := []byte(strings.Replace(string(baseline), "release: v1.0\n", "", 1))
+	result, err := CheckDeliveryHistory(context.Background(), root, path, current, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckDrift {
+		t.Fatalf("release supplied by YAML merge = %+v, want drift because effective release remains", result)
+	}
+}
+
+func TestCheckDeliveryHistoryIgnoresNumericRetiredRelease(t *testing.T) {
+	root, path := deliveryHistoryRepo(t)
+	baseline := []byte(strings.Replace(deliveryHistoryPage, "level: story\n", "level: story\nrelease: 2026\n", 1))
+	head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+	current := []byte(strings.Replace(string(baseline), "release: 2026\n", "", 1))
+	result, err := CheckDeliveryHistory(context.Background(), root, path, current, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckClean {
+		t.Fatalf("numeric retired release = %+v, want clean", result)
+	}
+}
+
+func TestCheckDeliveryHistoryIgnoresRetiredFinalReleaseAfterRetainedField(t *testing.T) {
+	for _, lineEnding := range []struct {
+		name string
+		to   string
+	}{{name: "LF", to: "\n"}, {name: "CRLF", to: "\r\n"}} {
+		t.Run(lineEnding.name, func(t *testing.T) {
+			root, path := deliveryHistoryRepo(t)
+			baselineText := "---\nid: FR-1\ntype: functional-requirement\ntitle: Before\nstereotype: agile\nlevel: story\ndelivery: implemented\ndelivery-checked: 2026-10-28T10:00:00Z\nnotes: value\nrelease: v1.0\n---\nBody.\n"
+			if lineEnding.to != "\n" {
+				baselineText = strings.ReplaceAll(baselineText, "\n", lineEnding.to)
+			}
+			baseline := []byte(baselineText)
+			head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+			current := []byte(strings.Replace(baselineText, "release: v1.0"+lineEnding.to, "", 1))
+			result, err := CheckDeliveryHistory(context.Background(), root, path, current, head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.State != DeliveryCheckClean {
+				t.Fatalf("retired release after retained final field = %+v, want clean", result)
+			}
+		})
+	}
+}
+
 func TestStripDeliveryFrontmatterRejectsSharedFlowMappingLine(t *testing.T) {
 	baseline := []byte("---\n{id: FR-1, type: functional-requirement, title: Before, stereotype: agile, level: story, delivery: implemented, delivery-checked: 2026-10-28T10:00:00Z}\n---\n\n# Deliver work\n")
 	if _, err := stripDeliveryFrontmatter(baseline); err == nil {

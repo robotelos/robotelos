@@ -244,7 +244,11 @@ func checkDeliveryHistory(ctx context.Context, repositoryRoot, relativePath stri
 			result.Reason = "cannot read the selected delivery baseline blob"
 			return result, nil
 		}
-		baselineComparable, err := stripDeliveryFrontmatter(baseline)
+		currentHasRelease, err := hasTopLevelFrontmatterField(current, "release")
+		if err != nil {
+			return result, err
+		}
+		baselineComparable, err := stripDeliveryFrontmatterWithLegacyRelease(baseline, !currentHasRelease)
 		if err != nil {
 			result.State = DeliveryCheckBaselineUnavailable
 			result.Reason = "selected delivery baseline has invalid frontmatter"
@@ -501,6 +505,10 @@ func parseDeliveryHistoryLog(output []byte) ([]deliveryHistoryCommit, error) {
 }
 
 func stripDeliveryFrontmatter(data []byte) ([]byte, error) {
+	return stripDeliveryFrontmatterWithLegacyRelease(data, false)
+}
+
+func stripDeliveryFrontmatterWithLegacyRelease(data []byte, stripLegacyRelease bool) ([]byte, error) {
 	text := string(data)
 	withoutBOM := strings.TrimPrefix(text, "\ufeff")
 	bomBytes := len(text) - len(withoutBOM)
@@ -521,7 +529,10 @@ func stripDeliveryFrontmatter(data []byte) ([]byte, error) {
 	if closeAt < 0 {
 		return nil, errors.New("missing YAML frontmatter closing delimiter")
 	}
-	frontmatter := withoutBOM[openLineEnd:closeAt]
+	// Keep the line ending before the closing delimiter with frontmatter. It
+	// belongs to the final field, and remains significant when a historical
+	// field is removed during normalization.
+	frontmatter := withoutBOM[openLineEnd : closeAt+1]
 	var document yaml.Node
 	if err := yaml.Unmarshal([]byte(frontmatter), &document); err != nil {
 		return nil, fmt.Errorf("decode YAML frontmatter for comparison: %w", err)
@@ -534,13 +545,24 @@ func stripDeliveryFrontmatter(data []byte) ([]byte, error) {
 	}
 	removedLines := make(map[int]struct{}, 2)
 	fields := document.Content[0]
+	releaseCount := 0
+	if stripLegacyRelease {
+		for index := 0; index+1 < len(fields.Content); index += 2 {
+			if fields.Content[index].Kind == yaml.ScalarNode && fields.Content[index].Value == "release" {
+				releaseCount++
+			}
+		}
+	}
 	for index := 0; index+1 < len(fields.Content); index += 2 {
 		key, value := fields.Content[index], fields.Content[index+1]
-		if key.Kind != yaml.ScalarNode || (key.Value != "delivery" && key.Value != "delivery-checked") {
+		if key.Kind != yaml.ScalarNode || (key.Value != "delivery" && key.Value != "delivery-checked" && !(stripLegacyRelease && releaseCount == 1 && key.Value == "release")) {
 			continue
 		}
-		if value.Kind != yaml.ScalarNode || (value.Tag != "!!str" && value.Tag != "!!timestamp" && value.Tag != "!!null") ||
+		if value.Kind != yaml.ScalarNode || (key.Value != "release" && value.Tag != "!!str" && value.Tag != "!!timestamp" && value.Tag != "!!null") ||
 			value.Line != key.Line || strings.ContainsAny(value.Value, "\r\n") || value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+			if key.Value == "release" {
+				continue // Keep unsupported legacy values visible as content drift.
+			}
 			return nil, fmt.Errorf("top-level %s field has an unsupported multiline or non-scalar form", key.Value)
 		}
 		removedLines[key.Line] = struct{}{}
@@ -556,9 +578,39 @@ func stripDeliveryFrontmatter(data []byte) ([]byte, error) {
 	result := make([]byte, 0, len(data))
 	result = append(result, text[:bomBytes+openLineEnd]...)
 	result = append(result, filtered.String()...)
-	result = append(result, withoutBOM[closeAt:closeAt+closeLen]...)
+	result = append(result, withoutBOM[closeAt+1:closeAt+closeLen]...)
 	result = append(result, withoutBOM[closeAt+closeLen:]...)
 	return result, nil
+}
+
+func hasTopLevelFrontmatterField(data []byte, field string) (bool, error) {
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
+		return false, errors.New("missing YAML frontmatter")
+	}
+	openLineEnd := strings.IndexByte(text, '\n') + 1
+	if openLineEnd <= 0 {
+		return false, errors.New("missing YAML frontmatter opening delimiter")
+	}
+	closing := []string{"\n---\n", "\n---\r\n"}
+	closeAt := -1
+	for _, delimiter := range closing {
+		if offset := strings.Index(text[openLineEnd:], delimiter); offset >= 0 && (closeAt < 0 || openLineEnd+offset < closeAt) {
+			closeAt = openLineEnd + offset
+		}
+	}
+	if closeAt < 0 {
+		return false, errors.New("missing YAML frontmatter closing delimiter")
+	}
+	var effective map[string]any
+	if err := yaml.Unmarshal([]byte(text[openLineEnd:closeAt]), &effective); err != nil {
+		return false, fmt.Errorf("decode YAML frontmatter for comparison: %w", err)
+	}
+	if effective == nil {
+		return false, errors.New("YAML frontmatter for comparison must be a mapping")
+	}
+	_, present := effective[field]
+	return present, nil
 }
 
 type deliveryBoundedBuffer struct {
