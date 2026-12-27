@@ -244,6 +244,7 @@ func checkDeliveryHistory(ctx context.Context, repositoryRoot, relativePath stri
 			result.Reason = "cannot read the selected delivery baseline blob"
 			return result, nil
 		}
+		baseline = normalizeHistoricalNotation(baseline, current)
 		currentHasRelease, err := hasTopLevelFrontmatterField(current, "release")
 		if err != nil {
 			return result, err
@@ -611,6 +612,100 @@ func hasTopLevelFrontmatterField(data []byte, field string) (bool, error) {
 	}
 	_, present := effective[field]
 	return present, nil
+}
+
+func normalizeHistoricalNotation(baseline, current []byte) []byte {
+	baselineText, baselineFields, baselineStart, baselineClose, ok := deliveryFrontmatterMapping(baseline)
+	if !ok {
+		return baseline
+	}
+	_, currentFields, _, _, ok := deliveryFrontmatterMapping(current)
+	if !ok || hasYAMLMergeKey(baselineFields) || hasYAMLMergeKey(currentFields) {
+		return baseline
+	}
+	if !hasYAMLScalarField(baselineFields, "type", "functional-requirement") || !hasYAMLScalarField(currentFields, "type", "functional-requirement") {
+		return baseline
+	}
+	oldKey, oldValue, oldCount := yamlMappingField(baselineFields, "notation")
+	_, _, oldStereotypeCount := yamlMappingField(baselineFields, "stereotype")
+	_, newValue, newCount := yamlMappingField(currentFields, "stereotype")
+	if oldCount != 1 || oldStereotypeCount != 0 || newCount != 1 || oldValue.Kind != yaml.ScalarNode || newValue.Kind != yaml.ScalarNode ||
+		oldValue.Tag != newValue.Tag || oldValue.Value != newValue.Value || oldKey.Style != 0 || oldKey.Column != 1 ||
+		oldValue.Line != oldKey.Line || oldValue.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		return baseline
+	}
+	lineStart := baselineStart
+	for line := 1; line < oldKey.Line; line++ {
+		relative := strings.IndexByte(baselineText[lineStart:baselineClose], '\n')
+		if relative < 0 {
+			return baseline
+		}
+		lineStart += relative + 1
+	}
+	lineEnd := strings.IndexByte(baselineText[lineStart:baselineClose], '\n')
+	if lineEnd < 0 {
+		lineEnd = baselineClose - lineStart
+	}
+	lineText := baselineText[lineStart : lineStart+lineEnd]
+	if !strings.HasPrefix(lineText, "notation:") {
+		return baseline
+	}
+	return []byte(baselineText[:lineStart] + "stereotype" + lineText[len("notation"):] + baselineText[lineStart+lineEnd:])
+}
+
+func deliveryFrontmatterMapping(data []byte) (string, *yaml.Node, int, int, bool) {
+	original := string(data)
+	text := strings.TrimPrefix(original, "\ufeff")
+	bomBytes := len(original) - len(text)
+	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
+		return "", nil, 0, 0, false
+	}
+	openLineEnd := strings.IndexByte(text, '\n') + 1
+	if openLineEnd <= 0 {
+		return "", nil, 0, 0, false
+	}
+	closeAt := -1
+	for _, delimiter := range []string{"\n---\n", "\n---\r\n"} {
+		if offset := strings.Index(text[openLineEnd:], delimiter); offset >= 0 && (closeAt < 0 || openLineEnd+offset < closeAt) {
+			closeAt = openLineEnd + offset
+		}
+	}
+	if closeAt < 0 {
+		return "", nil, 0, 0, false
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(text[openLineEnd:closeAt]), &document); err != nil || len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return "", nil, 0, 0, false
+	}
+	return original, document.Content[0], bomBytes + openLineEnd, bomBytes + closeAt, true
+}
+
+func yamlMappingField(mapping *yaml.Node, name string) (*yaml.Node, *yaml.Node, int) {
+	var key, value *yaml.Node
+	count := 0
+	for index := 0; index+1 < len(mapping.Content); index += 2 {
+		candidate := mapping.Content[index]
+		if candidate.Kind == yaml.ScalarNode && candidate.Value == name {
+			key, value = candidate, mapping.Content[index+1]
+			count++
+		}
+	}
+	return key, value, count
+}
+
+func hasYAMLMergeKey(mapping *yaml.Node) bool {
+	for index := 0; index+1 < len(mapping.Content); index += 2 {
+		key := mapping.Content[index]
+		if key.Kind == yaml.ScalarNode && (key.Value == "<<" || key.Tag == "!!merge") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasYAMLScalarField(mapping *yaml.Node, name, value string) bool {
+	_, node, count := yamlMappingField(mapping, name)
+	return count == 1 && node.Kind == yaml.ScalarNode && node.Tag == "!!str" && node.Value == value
 }
 
 type deliveryBoundedBuffer struct {

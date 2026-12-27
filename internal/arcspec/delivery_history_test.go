@@ -233,6 +233,72 @@ func TestCheckDeliveryHistoryIgnoresRetiredFinalReleaseAfterRetainedField(t *tes
 	}
 }
 
+func TestCheckDeliveryHistoryIgnoresHistoricalNotationRename(t *testing.T) {
+	for _, lineEnding := range []struct {
+		name string
+		to   string
+	}{{name: "LF", to: "\n"}, {name: "CRLF", to: "\r\n"}} {
+		t.Run(lineEnding.name, func(t *testing.T) {
+			root, path := deliveryHistoryRepo(t)
+			baselineText := strings.Replace(deliveryHistoryPage, "stereotype: agile", "notation: agile", 1)
+			if lineEnding.to != "\n" {
+				baselineText = strings.ReplaceAll(baselineText, "\n", lineEnding.to)
+			}
+			baseline := []byte(baselineText)
+			head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+			currentText := strings.Replace(baselineText, "notation: agile", "stereotype: agile", 1)
+			result, err := CheckDeliveryHistory(context.Background(), root, path, []byte(currentText), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.State != DeliveryCheckClean || result.BaselineCommit != head || result.BaselinePath != path {
+				t.Fatalf("historical notation rename = %+v, want clean at baseline %s/%s", result, head, path)
+			}
+
+			bodyChanged := strings.Replace(currentText, "The system delivers work.", "The system delivers work safely.", 1)
+			result, err = CheckDeliveryHistory(context.Background(), root, path, []byte(bodyChanged), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.State != DeliveryCheckDrift {
+				t.Fatalf("body edit after historical notation rename = %+v, want drift", result)
+			}
+
+			differentStereotype := strings.Replace(currentText, "stereotype: agile", "stereotype: use-case", 1)
+			result, err = CheckDeliveryHistory(context.Background(), root, path, []byte(differentStereotype), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.State != DeliveryCheckDrift {
+				t.Fatalf("different current stereotype = %+v, want drift", result)
+			}
+		})
+	}
+}
+
+func TestCheckDeliveryHistoryPreservesAmbiguousHistoricalNotation(t *testing.T) {
+	for _, variant := range []struct {
+		name string
+		add  string
+	}{{name: "competing stereotype", add: "stereotype: use-case\n"}, {name: "YAML merge", add: "defaults: &defaults\n  owner: team\n<<: *defaults\n"}} {
+		t.Run(variant.name, func(t *testing.T) {
+			root, path := deliveryHistoryRepo(t)
+			baselineText := strings.Replace(deliveryHistoryPage, "stereotype: agile", "notation: use-case\n"+variant.add, 1)
+			baseline := []byte(baselineText)
+			head := writeDeliveryHistoryActiveBaseline(t, root, path, baseline)
+			currentText := strings.Replace(baselineText, "notation: use-case\n", "", 1)
+			currentText = strings.Replace(currentText, "stereotype: agile", "stereotype: use-case", 1)
+			result, err := CheckDeliveryHistory(context.Background(), root, path, []byte(currentText), head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.State != DeliveryCheckDrift {
+				t.Fatalf("ambiguous notation migration = %+v, want drift", result)
+			}
+		})
+	}
+}
+
 func TestStripDeliveryFrontmatterRejectsSharedFlowMappingLine(t *testing.T) {
 	baseline := []byte("---\n{id: FR-1, type: functional-requirement, title: Before, stereotype: agile, level: story, delivery: implemented, delivery-checked: 2026-10-28T10:00:00Z}\n---\n\n# Deliver work\n")
 	if _, err := stripDeliveryFrontmatter(baseline); err == nil {
