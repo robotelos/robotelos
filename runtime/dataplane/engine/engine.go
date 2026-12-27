@@ -702,11 +702,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 		err = e.decide(ctx, st, func(tx *sql.Tx) error {
-			if err := goals.Save(ctx, tx, achieved, goal.Revision, evs); err != nil {
-				return err
-			}
-			// What the goal reached and the world can undo before a time is kept with it, so that a successor can follow (effects.go).
-			return e.recordEffects(ctx, tx, st, goal.ID)
+			// What the goal reached and the world can undo before a time was kept with it when each step succeeded (effects.go).
+			return goals.Save(ctx, tx, achieved, goal.Revision, evs)
 		})
 		if err == nil {
 			event(ctx, "robotelos.goal.achieved")
@@ -1493,6 +1490,11 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 		}
 		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
 			return err
+		}
+		if o.Kind == "capability" && st.GoalID != "" {
+			if err := e.keepEffect(ctx, tx, st, st.GoalID, o, result); err != nil {
+				return err
+			}
 		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).

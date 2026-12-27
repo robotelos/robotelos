@@ -267,7 +267,7 @@ func (e *Engine) closeEffects(ctx context.Context, tx *sql.Tx, st *runState, o o
 		return nil
 	}
 	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
-	if err := lockEndings(ctx, tx, st.Account); err != nil { // recordEffects may be keeping such an effect right now
+	if err := lockEndings(ctx, tx, st.Account); err != nil { // keepEffect may be keeping such an effect right now
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `

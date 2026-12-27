@@ -723,6 +723,8 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		switch ws.Data["reason"] {
 		case narrator.StopDeclined:
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopUndone:
+			return answer("The other side cancelled what I had arranged, so I stopped here.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopExpired:
 			return answer("I did not do it, because I did not get an answer in time.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopWatchEnded:

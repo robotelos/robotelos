@@ -60,3 +60,28 @@ func TestASuccessorNamesTheGoalItFollows(t *testing.T) {
 		t.Errorf("a goal a person asked for names one it follows: %s", ev[0].Data)
 	}
 }
+
+// A goal that is still worked on records what it lost and keeps its status (robotelos/robotelos#1006).
+func TestALossIsRecordedWhileAGoalIsStillWorkedOn(t *testing.T) {
+	g := achievedGoal(t)
+	for _, s := range []Status{Proposed, Active, Blocked, Suspended} {
+		g.Status = s
+		lost, ev, err := g.Lose("booking/R-1", t0)
+		if err != nil {
+			t.Fatalf("a %s goal: %v", s, err)
+		}
+		if lost.Status != s || lost.Revision != g.Revision+1 || len(ev) != 1 || ev[0].Type != EventUndone {
+			t.Errorf("a %s goal after the loss: %+v %+v", s, lost, ev)
+		}
+	}
+	g.Status = Active
+	if _, _, err := g.Lose(" ", t0); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a loss without its key: %v", err)
+	}
+	for _, s := range []Status{Achieved, Abandoned} {
+		g.Status = s
+		if _, _, err := g.Lose("booking/R-1", t0); !errors.Is(err, ErrWrongStatus) {
+			t.Errorf("a %s goal: %v", s, err)
+		}
+	}
+}

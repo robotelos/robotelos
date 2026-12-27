@@ -94,7 +94,9 @@ const (
 	StopNotAllowed = "NOT_ALLOWED"
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
-	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// StopUndone: what the work had arranged was undone by the other side (a booking cancelled) before the goal was reached.
+	StopUndone  = "UNDONE"
+	StopExpired = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -354,6 +356,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopBudgetSpent:
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
+	case StopUndone:
+		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:

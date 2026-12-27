@@ -280,9 +280,7 @@ func TestTC5_WhereOthersReadAlongTheyAreCounted(t *testing.T) {
 	if err := group.Send(w.ctx, askTableAt, robotelos.Mention(agent)); err != nil {
 		t.Fatal(err)
 	}
-	w.eventually("the table of the group", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key = 'booking/R-2'`) == 1
-	})
+	w.eventually("the table of the group", func() bool { return w.keptAndAchieved("booking/R-2") })
 	w.exec(`UPDATE robotelos_thing_links SET ended_at = now()`)
 	w.exec(`INSERT INTO robotelos_thing_links (account_id, owner_id, from_thing_id, relation, to_thing_id, basis, run_id, op_key)
 		SELECT f.account_id, f.owner_id, f.thing_id, 'for', t.thing_id, 'chosen', 'run_x', 'c/x' FROM robotelos_things f, robotelos_things t
@@ -424,8 +422,8 @@ func TestTC9_WhoJoinsMeanwhileDoesNotHearThem(t *testing.T) {
 	w.wantConcerned("reminder 2030-06-15T17:00 ride 2030-06-15T18:00", "2 private")
 }
 
-// The table is given up while the goal that booked it still waits for the yes to a taxi. When that goal is achieved, the table is no effect
-// of it that matters: the restaurant's report starts nothing.
+// The table is given up while the goal that booked it still waits for the yes to a taxi. The table is no effect of it that matters any more:
+// the restaurant's report starts nothing, and nobody is told.
 func TestTC10_WhatWasGivenUpBeforeItsGoalWasAchievedIsNotKept(t *testing.T) {
 	const both = "Book a table for two at 19:00 and a taxi for 18:00"
 	w := newWorld(t, tableThenTaxi, planNoDinner)
@@ -447,8 +445,13 @@ func TestTC10_WhatWasGivenUpBeforeItsGoalWasAchievedIsNotKept(t *testing.T) {
 	w.decideOpen("APPROVE", "evt_yes")
 	c.hear("Done:")
 	first.say("go ahead", "Done:")
-	w.eventually("the taxi to be kept as an effect", func() bool { return w.count(`SELECT count(*) FROM robotelos_goal_effects`) == 1 })
-	if got := w.observe(cancelled("booking/R-1", 1)); got.Followed != 0 {
-		t.Errorf("the report of the table: %+v, want nothing started", got)
+	w.eventually("the taxi to be kept as an effect", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key <> 'booking/R-1'`) == 1
+	})
+	if n := w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key = 'booking/R-1' AND valid_until > now()`); n != 0 {
+		t.Errorf("the table that was given up still matters: %d", n)
+	}
+	if got := w.observe(cancelled("booking/R-1", 1)); got.Applied || got.Followed != 0 {
+		t.Errorf("the report of the table: %+v, want nothing kept and nothing started", got)
 	}
 }

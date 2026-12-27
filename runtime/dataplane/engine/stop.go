@@ -49,6 +49,8 @@ const (
 	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
+	// stopUndoneWork: what the work had arranged was undone by the other side before the goal was reached (effects.go, robotelos#1006).
+	stopUndoneWork = "UNDONE"
 	// stopBudgetSpent (budget.go): the run used up its model calls.
 )
 
