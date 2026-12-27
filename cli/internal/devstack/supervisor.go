@@ -105,9 +105,7 @@ func resolveBinaries(ctx context.Context, o Options, names ...string) (map[strin
 		if err != nil {
 			return nil, fmt.Errorf("%w; %s", err, archiveHint(o.Own.Version))
 		}
-		vctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		raw, err := exec.CommandContext(vctx, p, "--version").Output()
-		cancel()
+		raw, err := o.runVersion(ctx, p)
 		if err != nil {
 			return nil, fmt.Errorf("run %s --version: %w", p, err)
 		}
@@ -117,6 +115,12 @@ func resolveBinaries(ctx context.Context, o Options, names ...string) (map[strin
 		out[name] = p
 	}
 	return out, nil
+}
+
+func runVersion(ctx context.Context, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, path, "--version").Output() //nolint:wrapcheck // the caller adds the context
 }
 
 // Spec describes one supervised process. The environment is the whole configuration: of the variables of the CLI's own
@@ -780,25 +784,29 @@ const runLockPoll = 10 * time.Millisecond
 // would let two holders lock two different files). Each call opens its own handle, so holders in one process exclude each other too, and
 // the kernel releases the lock when a holder dies. timeoutMsg is the error text when the lock stays taken.
 func lockRun(ctx context.Context, o Options, timeoutMsg string) (*filelock.Lock, error) {
-	if err := os.MkdirAll(o.runDir(), 0o700); err != nil {
-		return nil, fmt.Errorf("create the run directory: %w", err)
+	return lockFileWait(ctx, filepath.Join(o.runDir(), "dev.lock"), runLockWait, timeoutMsg)
+}
+
+// lockFileWait takes the lock on path, making its directory, and waits up to wait for another holder.
+func lockFileWait(ctx context.Context, path string, wait time.Duration, timeoutMsg string) (*filelock.Lock, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create the directory of the lock: %w", err)
 	}
-	path := filepath.Join(o.runDir(), "dev.lock")
-	deadline := time.Now().Add(runLockWait)
+	deadline := time.Now().Add(wait)
 	for {
 		l, err := filelock.Try(path)
 		if err == nil {
 			return l, nil
 		}
 		if !errors.Is(err, filelock.ErrHeld) {
-			return nil, fmt.Errorf("take the run lock: %w", err)
+			return nil, fmt.Errorf("take the lock: %w", err)
 		}
 		if !time.Now().Before(deadline) {
 			return nil, fmt.Errorf("%s: %w", timeoutMsg, err)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for the run lock: %w", ctx.Err())
+			return nil, fmt.Errorf("wait for the lock: %w", ctx.Err())
 		case <-time.After(runLockPoll):
 		}
 	}

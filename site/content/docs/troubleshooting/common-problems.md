@@ -47,6 +47,28 @@ Find your symptom below. Each entry says what usually causes it and what to do.
 
 **What to do:** start Docker, then run `robotelos dev up` again. Stop the old instance with `robotelos dev down` if it is still listed as running.
 
+## `robotelos dev up` says that this installation did not create a container or volume
+
+**Likely cause:** the database comes from an earlier version of `robotelos`, which did not record it. Or it belongs to another installation, or the state folder was deleted. `dev up` changes nothing in this case, so your data is safe.
+
+**What to do:** if it is your own database, run `robotelos dev up --adopt-database` once. This needs the state folder (`~/.robotelos/dev`) that the database was made with, because the password is there. `robotelos dev down --volumes` never deletes an adopted volume.
+
+If you do not need the data, remove the container and the volume yourself with the commands in the message. `docker volume rm` deletes the data for good. If the message names another installation, stop and remove the database from there.
+
+If the message says that the volume may be another one than the state records, look at the volume first with `docker volume inspect`. If it is yours, run `robotelos dev up --adopt-database` again for the data database. For the control database, set `volume_created_at` of `control_container` in `~/.robotelos/dev/state.json` to the time in the message. Both keep the data.
+
+## `robotelos dev up` says that a volume is also mounted by another container
+
+**Likely cause:** you renamed the database container, or started another container on the same volume. Two PostgreSQL servers on one volume destroy the data, so `dev up` starts none.
+
+**What to do:** if it is the renamed database container, give it its old name back with the `docker rename` command in the message. Otherwise remove the other container with `docker rm -f`. This keeps the volume and its data.
+
+## `robotelos dev` says that `installation-id` is damaged or does not match
+
+**Likely cause:** files in the state folder (`~/.robotelos/dev`) were edited, or copied from another installation.
+
+**What to do:** the right id is the label `dev.robotelos.installation` of your containers and volumes; `docker volume inspect` shows it. Put it back into the file that is wrong. Do not delete the state folder: it holds the passwords of your databases.
+
 ## An agent does not answer
 
 **Likely cause:** in a group, agents answer only when they are mentioned. Or the agent ID does not match a registered agent.
