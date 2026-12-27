@@ -468,7 +468,15 @@ func TestSM9_AScheduleIsListedAndChangedInTheFormatOfThePlanner(t *testing.T) {
 		t.Run(capability, func(t *testing.T) {
 			w, conv := schedulesWorld(t, `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+whatRuns+`"},
 			  "steps":[{"key":"s","capability":"`+capability+`","input":`+input+`,"dependsOn":[]}]}`)
-			w.askIn(conv, whatRuns)
+			if capability == capabilities.ScheduleEnd { // final, so it waits for the yes
+				if err := conv.Send(w.ctx, whatRuns); err != nil {
+					t.Fatal(err)
+				}
+				w.eventually("the end to wait for the yes", func() bool { return w.openApprovals() == 1 })
+				w.decideOpen("APPROVE", "evt_yes")
+			} else {
+				w.askIn(conv, whatRuns)
+			}
 			w.achieved()
 		})
 	}

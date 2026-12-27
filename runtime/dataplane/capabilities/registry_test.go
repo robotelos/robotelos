@@ -217,7 +217,7 @@ func TestEveryCapabilityWithAnEffectSaysWhetherItAsks(t *testing.T) {
 		capabilities.AgentCreateDraft:  taskplanner.AskUnattended,
 		capabilities.SchedulePause:     taskplanner.AskUnattended,
 		capabilities.ScheduleResume:    taskplanner.AskUnattended,
-		capabilities.ScheduleEnd:       taskplanner.AskUnattended,
+		capabilities.ScheduleEnd:       taskplanner.AskAlways,
 		capabilities.DocumentsCorrect:  taskplanner.AskUnattended,
 		capabilities.QuotesRecord:      taskplanner.AskUnattended,
 		capabilities.ReminderCreate:    taskplanner.AskNever,

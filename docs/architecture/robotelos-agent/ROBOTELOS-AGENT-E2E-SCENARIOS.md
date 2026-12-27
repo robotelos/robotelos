@@ -1631,12 +1631,12 @@ registry refuses an `ACTION` without one, so that a new capability cannot forget
 
 | Rule | A run the person started | A run nobody started | Capabilities |
 |---|---|---|---|
-| `ALWAYS` | asks | asks | `restaurant.reserve`, `taxi.book`, `appointment.record`, every write of the platform (`platform.*`), and for tests `restaurant.cancel`, `test.ride` |
-| `UNATTENDED` | the request is the yes | asks | `schedule.pause`, `schedule.resume`, `schedule.end`, `documents.correct`, `quotes.record`, `agent.create_draft`, and for tests `test.walk` |
+| `ALWAYS` | asks | asks | `restaurant.reserve`, `taxi.book`, `appointment.record`, `schedule.end`, every write of the platform (`platform.*`), and for tests `restaurant.cancel`, `test.ride` |
+| `UNATTENDED` | the request is the yes | asks | `schedule.pause`, `schedule.resume`, `documents.correct`, `quotes.record`, `agent.create_draft`, and for tests `test.walk` |
 | `NEVER` | does not ask | does not ask | `reminder.create` |
 
 A `QUERY` changes nothing and needs no rule. It may declare one, for example when a reading costs the person money. A capability that ends a thing
-must be `ALWAYS`.
+must be `ALWAYS`. A schedule can be paused and resumed on request, but its end is final, so `schedule.end` always asks (the owner's decision).
 
 **The enforcement is in two places, both in code.** The plan carries the mark (`Step.Approval`), and the behavior tree waits before the step. Then,
 before anything is sent, the engine reads the rule of the capability again and looks for a yes to exactly this Operation, given by the person or by an

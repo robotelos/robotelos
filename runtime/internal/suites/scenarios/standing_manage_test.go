@@ -290,6 +290,13 @@ func TestSM5_APersonPausesOrEndsAScheduleInWords(t *testing.T) {
 			if err := conv.Send(w.ctx, c.request); err != nil {
 				t.Fatal(err)
 			}
+			if c.capability == capabilities.ScheduleEnd {
+				w.eventually("the end to wait for the yes", func() bool { return w.openApprovals() == 1 })
+				if got := w.standingState(c.changed); got != "ACTIVE/" {
+					t.Fatalf("%s is %s before the yes", c.changed, got)
+				}
+				w.decideOpen("APPROVE", "evt_yes")
+			}
 			for {
 				m, err := conv.Next(w.ctx)
 				if err != nil {
@@ -307,6 +314,13 @@ func TestSM5_APersonPausesOrEndsAScheduleInWords(t *testing.T) {
 			}
 			if n := w.count(`SELECT count(*) FROM robotelos_goals WHERE status = 'ACHIEVED'`); n != 1 {
 				t.Errorf("%d goals achieved, want the one change", n)
+			}
+			asked := 0
+			if c.capability == capabilities.ScheduleEnd {
+				asked = 1
+			}
+			if n := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`); n != asked {
+				t.Errorf("asked for %d approvals, want %d", n, asked)
 			}
 		})
 	}

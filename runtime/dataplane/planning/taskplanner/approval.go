@@ -20,7 +20,7 @@ const (
 	// their own notes: a booking, an order, a message, a cancellation.
 	AskAlways ApprovalRule = "ALWAYS"
 	// AskUnattended: the request of the person is the yes, so a run that they started asks nothing; a run that nobody started waits for
-	// one (ADR 0052 decision 6). It is for a change of what the person keeps here, which binds nobody else and sends nothing.
+	// one (ADR 0052 decision 6). It is for a change of what the person keeps here, which binds nobody else, sends nothing and is not final.
 	AskUnattended ApprovalRule = "UNATTENDED"
 	// AskNever: no run asks. It is for an effect that only tells the person something later, such as a reminder.
 	AskNever ApprovalRule = "NEVER"
