@@ -394,7 +394,7 @@ The layer exists for `goal_task` only (O2). It answers three questions with data
 
 ### 8.1 What exists: the contract and H1 to H4
 
-`taskplanner.CapabilityDef` is the contract: id, version, description, input schema in a restricted profile, outputs, the outcome that makes a step count as done, kind (`QUERY` or `ACTION`), `RetrySafe`, `RequiresApproval`, `Serves`, and typed inputs and outputs. VERIFIED (`runtime/dataplane/planning/taskplanner/plan.go`). Nothing in it names a technology.
+`taskplanner.CapabilityDef` is the contract: id, version, description, input schema in a restricted profile, outputs, the outcome that makes a step count as done, kind (`QUERY` or `ACTION`), `RetrySafe`, `Approval` (when a step waits for the person's yes; an `ACTION` must declare it), `Serves`, and typed inputs and outputs. VERIFIED (`runtime/dataplane/planning/taskplanner/plan.go`). Nothing in it names a technology.
 
 | Slice | Content | State |
 |---|---|---|
@@ -421,7 +421,7 @@ Decided in that ADR: an agent version pins capability version ids in step two, a
 ### 8.4 Rules
 
 - Semantic types are declared data on the contract, never inferred from names. VERIFIED.
-- Every deterministic mechanism is keyed on declared contract data (`Outcome`, `InputTypes`, `OutputTypes`, `RequiresApproval`, `RetrySafe`, `Serves`), never on words of a language (rule P26, O12). VERIFIED for the planner, the derivation, the tree and the engine. TARGET for the platform as a whole: three places outside them hold words of a language today (section 1, rule 3).
+- Every deterministic mechanism is keyed on declared contract data (`Outcome`, `InputTypes`, `OutputTypes`, `Approval`, `RetrySafe`, `Serves`), never on words of a language (rule P26, O12). VERIFIED for the planner, the derivation, the tree and the engine. TARGET for the platform as a whole: three places outside them hold words of a language today (section 1, rule 3).
 - There is no fallback to the full catalog: a request no offered capability covers is unsupported or a question. VERIFIED.
 - A capability description is prompt text. It is trusted today because the owner of the code writes it (`plan.go`); with customer-published capabilities it becomes tenant-authored and must stay scoped to that tenant's releases and never enter a shared catalog. TARGET.
 

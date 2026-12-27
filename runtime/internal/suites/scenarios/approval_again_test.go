@@ -18,7 +18,7 @@ import (
 func TestAChangedStepWithTheSameKeyIsAskedAgain(t *testing.T) {
 	const saturday = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Create a reminder"},"steps":[` +
 		`{"key":"remind","capability":"reminder.create","input":{"text":"call Anna","at":"2026-11-28T09:00:00"},"provenance":{"at":{"source":"derived","confidence":1,"quote":"Saturday at 9"}}}]}`
-	r := planDate(t, reminderOf(t, func(d *taskplanner.CapabilityDef) { d.RequiresApproval, d.WrongDateIsCheap = true, false }), "remind me", RemindOpen, saturday)
+	r := planDate(t, reminderOf(t, func(d *taskplanner.CapabilityDef) { d.Approval, d.WrongDateIsCheap = taskplanner.AskAlways, false }), "remind me", RemindOpen, saturday)
 	r.say(`{"day":{"in_days":3},"time":"09:00"}`)
 	e := r.engine("engine-2", engine.Hooks{})
 	r.asksBack(e, "2026-11-29T09:00:00")
@@ -90,9 +90,9 @@ func TestAnExecutedStepIsNotAskedAgainWhenAChangePinsANewVersion(t *testing.T) {
 		for i := range defs {
 			switch defs[i].ID {
 			case "restaurant.reserve":
-				defs[i].RequiresApproval, defs[i].Version = true, version
+				defs[i].Approval, defs[i].Version = taskplanner.AskAlways, version
 			case "taxi.book":
-				defs[i].RequiresApproval = true
+				defs[i].Approval = taskplanner.AskAlways
 			}
 		}
 		reg, err := taskplanner.NewRegistry(defs...)

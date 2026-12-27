@@ -78,7 +78,7 @@ func TestTheQuestionForAThingHoldsItsDataAsData(t *testing.T) {
 func TestAReferenceIsCheckedWhenTheCatalogIsMade(t *testing.T) {
 	def := func(r Reference, makes *Thing) CapabilityDef {
 		return CapabilityDef{
-			ID: "ride.book", Version: "1", Description: "Books a ride.", Kind: KindAction, RetrySafe: true,
+			ID: "ride.book", Version: "1", Description: "Books a ride.", Kind: KindAction, Approval: AskUnattended, RetrySafe: true,
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 			Outputs:     []string{"status", "id"}, Outcome: &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"ok"`)},
 			Makes: makes, Refers: &r,

@@ -488,7 +488,7 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Fit check (3.14).** (a) Generic: the code knows tasks, periods, calendars and ends; the words of a briefing are in specs only. (b) Goal Manager: setting up makes no Goal; each round's run becomes one ordinary Goal. (c) Task planner: the planner is the only author of the schedule and of every round's steps; nothing is admitted without the catalogue. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; a round reads and acts through capabilities only.
 
-**Unattended writes (robotelos/robotelos#878).** A run that nobody started (a round of a standing goal, or a successor of 3.26) reads and notifies on its own; every other step waits for the person's yes, whether or not its capability asks for one in a run of the person. The plan carries it: after admission `Plan.Unattended` sets `Step.Approval` on each step whose capability is an `ACTION` and not `NotifyOnly`, so the behavior tree waits as for any approval and an allowance that names the schedule (3.28) still gives the yes in advance. The owner of a capability declares `NotifyOnly`; `reminder.create` is the only one. `TestQ1` runs with the capabilities as the product has them. A plan that was admitted before this change keeps the marks it had.
+**Unattended writes (robotelos/robotelos#878).** A run that nobody started (a round of a standing goal, or a successor of 3.26) reads and notifies on its own; every other step waits for the person's yes, whether or not its capability asks for one in a run of the person. The plan carries it: after admission `Plan.Unattended` sets `Step.Approval` on each step whose capability asks in such a run (`CapabilityDef.Approval`, section 3.62), so the behavior tree waits as for any approval and an allowance that names the schedule (3.28) still gives the yes in advance. Only a capability that declares `NEVER` is exempt; `reminder.create` is the only one. `TestQ1` runs with the capabilities as the product has them. A plan that was admitted before this change keeps the marks it had.
 
 **Limits.** No policy decides whether an account may set up schedules (ADR 0052, decision 6 and slice 5). The person cannot yet list, change or end a schedule in words. A schedule fires by time only; events wait for ADR 0052, decision 7 (built in 3.27).
 
@@ -1378,7 +1378,7 @@ the existing overlap check (3.29) finds an offered time that collides with a bus
 
 **`appointment.record` enters the appointment only at an offered time, after the person's yes.** An ACTION, retry-safe, `Lasting`
 (`appointment/{appointment_id}` until its time, undone when the calendar reports it cancelled), a thing of type `appointment`
-(ADR 0059), and `RequiresApproval`. Its inputs `quote_id`, `with` and `at` are typed with the new port flag `PortType.Bound`: only a
+(ADR 0059), and the approval rule `ALWAYS`. Its inputs `quote_id`, `with` and `at` are typed with the new port flag `PortType.Bound`: only a
 producer fills them, never the model and never a value labelled as the person's, so the planner's own time or name is dropped and the
 inputs are bound to the recorded quote's `quote_id`, `provider` and `offered_local` (new typed outputs of `quotes.record`). A plan with
 no quote to bind to is refused. The calendar enters it under the call's key; after a crash the engine looks it up and does not enter it
@@ -1419,7 +1419,7 @@ After PA-J08 an independent agent read everything epic #592 added and asked of e
 would a third, unrelated source fit without code change, are names domain-neutral, and is one mechanism built twice.
 
 **Generic, no change:** every `CapabilityDef` field and port flag (Spans/Holder, News, Presents, Askable, Quoted, OwnWords,
-InternalInputs, OptionalOutputs, NotifyOnly, Outcome, Lasting, Makes, Watchable, Supersedes, Handoff, `InPlan`, `Bound`,
+InternalInputs, OptionalOutputs, Approval, Outcome, Lasting, Makes, Watchable, Supersedes, Handoff, `InPlan`, `Bound`,
 `FromPerson`) and their registry checks; the engine mechanisms (overlaps, told once, standing goals, handoff, press, widgets,
 things, effects, approvals, allowances, bindings) name no capability; semantic port types are declared by capabilities only;
 date reading is CLDR data; web.search, photos.read, drafts.write, calendar.busy, appointment.record, schedule.* and reminder.create
@@ -1651,3 +1651,41 @@ not named, a cycle ends, and a limit is said; **TC3**, a message that is no ques
 **TC7**, a machine slot and the visit of a technician need their declarations and no change to the engine; **TC8**, neither long texts nor a model
 that fails keep the question from being asked; **TC9**, who joins before the question is repeated does not hear them; **TC10**, a table that was given up
 before its goal was achieved is not asked about again.
+
+### 3.62 Every capability says whether it needs the person's yes (robotelos/robotelos#874)
+
+> Book the second one.
+
+Nothing that commits the person is booked without their yes, whether they asked in words, pressed a button, or nobody started the run.
+
+**The declaration.** `CapabilityDef.Approval` is one of three rules. The owner of a capability sets it; the model neither sees nor changes it. The
+registry refuses an `ACTION` without one, so that a new capability cannot forget it. It replaces `RequiresApproval` and `NotifyOnly`.
+
+| Rule | A run the person started | A run nobody started | Capabilities |
+|---|---|---|---|
+| `ALWAYS` | asks | asks | `restaurant.reserve`, `taxi.book`, `appointment.record`, `schedule.end`, every write of the platform (`platform.*`), and for tests `restaurant.cancel`, `test.ride` |
+| `UNATTENDED` | the request is the yes | asks | `schedule.pause`, `schedule.resume`, `documents.correct`, `quotes.record`, `agent.create_draft`, and for tests `test.walk` |
+| `NEVER` | does not ask | does not ask | `reminder.create` |
+
+A `QUERY` changes nothing and needs no rule. It may declare one, for example when a reading costs the person money. A capability that ends a thing
+must be `ALWAYS`. A schedule can be paused and resumed on request, but its end is final, so `schedule.end` always asks (the owner's decision).
+
+**The enforcement is in two places, both in code.** The plan carries the mark (`Step.Approval`), and the behavior tree waits before the step. Then,
+before anything is sent, the engine reads the rule of the capability again and looks for a yes to exactly this Operation, given by the person or by an
+allowance (`approvedToSend` in `engine/fire.go`). Without one nothing is sent: the Operation is `FAILED` with `CAPABILITY_CHANGED` at attempt 0, and
+the person is told that it changed and nothing was sent. This covers a plan stored before its capability asked. An Operation that was already sent
+before the rule and whose answer was lost is looked up at the provider; without evidence it is not sent again, and the run stops as uncertain. Every Operation of a planned
+capability passes this gate, so a press, words, a round of a schedule and a successor are treated alike.
+
+**What changes for the person.** Each booking is one question. An evening with a table and two taxis asks three times. When a provider
+refuses a step, the steps after it do not run today; the rule that lets independent ones run (`Step.AfterRefusal`, robotelos/robotelos#49, not set by
+the runtime yet) leaves out every step that needs a yes, so a second taxi will not be booked after a refused first one either.
+
+**Evals.** The specs that book say yes to each question. The inspection counts the questions asked so far as `waits_approval`, so the second yes answers
+the second question. The specs were not run against a real model for this change.
+
+Scenarios (`bookingyes_test.go`, on the product's catalog): **BY1**, a table and a taxi are booked only after the yes; **BY2**, after a no nothing is
+booked; **BY3**, a stored plan without the mark sends nothing; **BY4**, a booking sent before the rule whose answer was lost is neither repeated nor told as
+not sent; **BY5**, an approved booking that got lost is sent again under the same yes. The press of a button is `TestPAJ02_TheChosenPlaceIsBookedOnlyAfterAYesToExactlyIt`,
+now on the product's catalog. Scenarios about something else (a crash, a lost answer, a change of mind) book on request with an explicit test catalog
+(`bookingOnRequest` in `fakes.go`).

@@ -292,7 +292,11 @@ func TestAThirdChangeOfTheSameRunIsRefusedAndTold(t *testing.T) {
 	c := w.converse()
 	c.say(askToGo, "yes or no")
 	w.eventually("the approval to be open", func() bool { return w.approvalStatus() == "OPEN/" })
-	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_runs SET plan_revision = 3`); err != nil {
+	// Two revisions were made before: only they count, not the number of the plan (robotelos/robotelos#1011).
+	if _, err := w.admin.ExecContext(w.ctx, `
+		INSERT INTO robotelos_engine_commands (command_id, account_id, conversation_id, run_id, kind, reason, payload, status, outcome)
+		SELECT 'cmd_before_' || n, account_id, conversation_id, run_id, 'REPLAN', 'before', '{}', 'APPLIED', 'REVISED'
+		  FROM robotelos_engine_runs, generate_series(1, 2) n`); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.amend(amendment, "evt_walk"); err != nil {
@@ -300,7 +304,7 @@ func TestAThirdChangeOfTheSameRunIsRefusedAndTold(t *testing.T) {
 	}
 	c.hear("cannot")
 	w.eventually("the command to be rejected", func() bool {
-		return w.str(`SELECT status || '/' || outcome FROM robotelos_engine_commands WHERE kind = 'REPLAN'`) == "REJECTED/TOO_MANY_CHANGES"
+		return w.str(`SELECT status || '/' || outcome FROM robotelos_engine_commands WHERE kind = 'REPLAN' AND reason <> 'before'`) == "REJECTED/TOO_MANY_CHANGES"
 	})
 	if w.model.Calls() != 1 {
 		t.Errorf("the planner was not asked again: %d", w.model.Calls())

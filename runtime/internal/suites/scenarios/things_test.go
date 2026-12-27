@@ -82,7 +82,7 @@ func TestTH1_ATableARideAndAReminderOfThreeGoalsAreThreeThings(t *testing.T) {
 	w := newWorld(t, ReserveAnswer, taxiPlan, remindPlan)
 	w.zone = "Europe/Berlin"
 	w.interp.On(askTaxiAt, InterpretWork).On(askRemind, InterpretWork)
-	w.catalog = capabilities.Registry()
+	w.catalog = RestaurantRegistry()
 	reminders, err := capabilities.NewReminders(pgtest.OpenDB(t, w.sch.Engine, 2), w.zone)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestTH5_AnUnrelatedKindOfThingNeedsOnlyItsDeclaration(t *testing.T) {
 				required = append(required, in)
 			}
 			catalog, err := taskplanner.NewRegistry(taskplanner.CapabilityDef{
-				ID: c.capability, Version: "1", Description: "Does what its name says.", Kind: taskplanner.KindAction, RetrySafe: true,
+				ID: c.capability, Version: "1", Description: "Does what its name says.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": c.inputs},
 				Outputs:     c.outputs, Outcome: &taskplanner.Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"held"`)}, Makes: &c.makes,
 			})

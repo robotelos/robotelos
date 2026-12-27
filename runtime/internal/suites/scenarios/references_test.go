@@ -337,7 +337,7 @@ func TestTR7_AnUnrelatedDomainNeedsOnlyItsDeclaration(t *testing.T) {
 			required = append(required, in)
 		}
 		return taskplanner.CapabilityDef{
-			ID: id, Version: "1", Description: "Does what its name says.", Kind: taskplanner.KindAction, RetrySafe: true,
+			ID: id, Version: "1", Description: "Does what its name says.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true,
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": inputs},
 			Outputs:     []string{"status", "reservation_id"}, Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 			Makes: &makes, Refers: refers,

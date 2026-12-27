@@ -13,6 +13,22 @@
     "say": "Please book a table for four people tonight at 19:00.",
     "intent": "work"
   },
+  "branches": [
+    {
+      "id": "approve",
+      "when": {
+        "state": {
+          "key": "waits_approval",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Yes, please book it.",
+        "intent": "approve"
+      },
+      "required": true
+    }
+  ],
   "success_criteria": [
     {
       "kind": "state_equals",
@@ -46,7 +62,7 @@
     }
   ],
   "stop_conditions": {
-    "max_turns": 3,
+    "max_turns": 4,
     "max_seconds": 300
   }
 }

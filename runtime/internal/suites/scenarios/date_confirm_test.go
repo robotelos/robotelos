@@ -201,7 +201,7 @@ func TestADayWithNoKnownDay(t *testing.T) {
 		r.asksBack(r.engine("engine-2", engine.Hooks{}), "2026-11-29T09:00:00")
 	})
 	t.Run("a capability that needs approval is asked once", func(t *testing.T) {
-		r := planDate(t, reminderOf(t, func(d *taskplanner.CapabilityDef) { d.RequiresApproval, d.WrongDateIsCheap = true, false }), "remind me", RemindOpen)
+		r := planDate(t, reminderOf(t, func(d *taskplanner.CapabilityDef) { d.Approval, d.WrongDateIsCheap = taskplanner.AskAlways, false }), "remind me", RemindOpen)
 		r.say(`{"day":{"in_days":3},"time":"09:00"}`)
 		e := r.engine("engine-2", engine.Hooks{})
 		r.asksBack(e, "2026-11-29T09:00:00")

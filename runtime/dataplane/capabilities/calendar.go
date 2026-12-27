@@ -59,7 +59,7 @@ func appointmentRecord() taskplanner.CapabilityDef {
 			"quote_id": {Type: QuoteIDType, Bound: true}, "with": {Type: OfferProviderType, Bound: true}, "at": {Type: OfferedTimeType, Bound: true},
 		},
 		Outputs: []string{"status", "appointment_id", "with", "at"}, Internal: []string{"appointment_id"},
-		Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: true,
+		Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskAlways,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
 		// The person or the calendar can remove it until it takes place, and the calendar reports that under its key.
 		Lasting: &taskplanner.Lasting{

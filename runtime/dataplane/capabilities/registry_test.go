@@ -5,6 +5,7 @@ package capabilities_test
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 
@@ -163,8 +164,8 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndEndsAReservation(t *testing.T) 
 	if !ok {
 		t.Fatal("restaurant.cancel must be in the catalog for tests")
 	}
-	if def.Ends == nil || *def.Ends != (taskplanner.Ending{Type: capabilities.ThingReservation, Input: "reservation_id"}) || !def.RequiresApproval {
-		t.Errorf("it ends %+v, approval %v", def.Ends, def.RequiresApproval)
+	if def.Ends == nil || *def.Ends != (taskplanner.Ending{Type: capabilities.ThingReservation, Input: "reservation_id"}) || def.Approval != taskplanner.AskAlways {
+		t.Errorf("it ends %+v, approval %v", def.Ends, def.Approval)
 	}
 	if def.Kind != "ACTION" || !def.RetrySafe || def.Outcome == nil {
 		t.Errorf("a cancel is an effect that is safe to repeat under its key, with an outcome: %+v", def)
@@ -203,5 +204,37 @@ func TestOnlyTheComparisonOfOffersIsWatchable(t *testing.T) {
 				t.Errorf("%s offers the model a watch", d.ID)
 			}
 		}
+	}
+}
+
+// Every capability with an effect says whether it needs the person's yes (robotelos/robotelos#874). The list is written out, so that a new
+// one, or one that asks less than before, is a decision somebody makes and not an oversight.
+func TestEveryCapabilityWithAnEffectSaysWhetherItAsks(t *testing.T) {
+	want := map[string]taskplanner.ApprovalRule{
+		capabilities.RestaurantReserve: taskplanner.AskAlways,
+		capabilities.TaxiBook:          taskplanner.AskAlways,
+		capabilities.AppointmentRecord: taskplanner.AskAlways,
+		capabilities.AgentCreateDraft:  taskplanner.AskUnattended,
+		capabilities.SchedulePause:     taskplanner.AskUnattended,
+		capabilities.ScheduleResume:    taskplanner.AskUnattended,
+		capabilities.ScheduleEnd:       taskplanner.AskAlways,
+		capabilities.DocumentsCorrect:  taskplanner.AskUnattended,
+		capabilities.QuotesRecord:      taskplanner.AskUnattended,
+		capabilities.ReminderCreate:    taskplanner.AskNever,
+	}
+	reg, err := capabilities.RegistryWithAuthoring()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]taskplanner.ApprovalRule{}
+	for _, d := range reg.List() {
+		if d.Kind == taskplanner.KindAction {
+			got[d.ID] = d.Approval
+		} else if d.AsksFirst(true) {
+			t.Errorf("%s only reads and asks", d.ID)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the rules are %v, want %v", got, want)
 	}
 }

@@ -318,14 +318,14 @@ func TestTC7_AMachineAndTheVisitForItNeedOnlyTheirDeclarations(t *testing.T) {
 	held := &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)}
 	catalog, err := taskplanner.NewRegistry(
 		taskplanner.CapabilityDef{
-			ID: "machine.reserve", Version: "1", Description: "Reserves a machine.", Kind: taskplanner.KindAction, RetrySafe: true,
+			ID: "machine.reserve", Version: "1", Description: "Reserves a machine.", Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskUnattended,
 			InputSchema: object(map[string]any{"machine": name, "from": when, "until": when}, "machine", "from", "until"),
 			Outputs:     []string{"status", "reservation_id"}, Outcome: held,
 			Makes:   &taskplanner.Thing{Type: "machine_slot", ID: "reservation_id", Starts: []string{"from"}, Ends: []string{"until"}, Keeps: []string{"machine"}},
 			Lasting: &taskplanner.Lasting{Key: "slot/{reservation_id}", Until: []string{"from"}, Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)}},
 		},
 		taskplanner.CapabilityDef{
-			ID: "visit.request", Version: "1", Description: "Requests the visit of a technician.", Kind: taskplanner.KindAction, RetrySafe: true,
+			ID: "visit.request", Version: "1", Description: "Requests the visit of a technician.", Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskUnattended,
 			InputSchema: object(map[string]any{"at": when}, "at"),
 			Outputs:     []string{"status", "reservation_id"}, Outcome: held,
 			Makes:  &taskplanner.Thing{Type: "visit", ID: "reservation_id", Starts: []string{"at"}},
@@ -430,7 +430,7 @@ func TestTC10_WhatWasGivenUpBeforeItsGoalWasAchievedIsNotKept(t *testing.T) {
 	const both = "Book a table for two at 19:00 and a taxi for 18:00"
 	w := newWorld(t, tableThenTaxi, planNoDinner)
 	taxi := w.catalog.(Catalog)[capabilities.TaxiBook]
-	taxi.RequiresApproval = true
+	taxi.Approval = taskplanner.AskAlways
 	w.catalog.(Catalog)[capabilities.TaxiBook] = taxi
 	w.providers = map[string]engine.Provider{
 		capabilities.RestaurantReserve: numbering{&Restaurant{}, "bistro.example", "R"},

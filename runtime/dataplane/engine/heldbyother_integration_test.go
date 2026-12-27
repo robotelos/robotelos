@@ -49,12 +49,12 @@ func (p pair) catalog() staleCatalog {
 		props[f] = map[string]any{"type": "string"}
 	}
 	made := taskplanner.CapabilityDef{
-		ID: p.made, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, Outcome: confirmedOutcome,
+		ID: p.made, Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true, Outcome: confirmedOutcome,
 		InputSchema: map[string]any{"type": "object", "properties": props}, Outputs: []string{"status", p.output},
 		Makes: &taskplanner.Thing{Type: p.thing, ID: p.output, Keeps: p.keeps},
 	}
 	ender := taskplanner.CapabilityDef{
-		ID: p.ender, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: true,
+		ID: p.ender, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskAlways,
 		InputSchema: map[string]any{"type": "object"}, Outputs: []string{"status"},
 		Ends: &taskplanner.Ending{Type: p.thing, Input: p.field},
 	}

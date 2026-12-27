@@ -298,7 +298,7 @@ func plannerCall(t *testing.T, request string) json.RawMessage {
 				"at":   map[string]any{"type": "string", "format": "local-date-time"},
 			},
 		},
-		Outputs: []string{"status"}, Kind: taskplanner.KindAction,
+		Outputs: []string{"status"}, Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
 	})
 	if err != nil {

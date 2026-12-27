@@ -144,7 +144,7 @@ func NewAppointments(c Calendar, zone *time.Location) (*Appointments, error) {
 
 // Invoke implements engine.Provider. It enters the appointment at the time its input gives, once per call key. Which quote and time that
 // is, code bound from a recorded quote (the inputs are taskplanner.PortType.Bound), and the person said yes before the call
-// (RequiresApproval); a time the clocks skip in the person's zone is refused.
+// (CapabilityDef.Approval); a time the clocks skip in the person's zone is refused.
 func (p *Appointments) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, error) {
 	var in struct {
 		QuoteID string `json:"quote_id"`
