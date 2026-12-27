@@ -1595,6 +1595,9 @@ capability, so whatever reserves a table and whatever cancels one at the same so
   new plan books a thing of the same type without ending the first, the new step waits for a yes of its own, which no allowance replaces
   (`Step.Beside`, `Plan.WithBeside`), and the question carries what stays (`stays`). A changed fact is not asked about this way. Scenarios:
   `replan_beside_test.go`.
+- **The words of the goal follow a change** (robotelos/robotelos#1013): when the person changes the work, the goal takes the statement of the
+  planner's answer (`goals.Restate`, journal entry `goal.restated`), so the status names what was last asked for. A changed fact and a refused
+  change leave the words. The plan keeps its first statement, which later changes are checked against. Scenarios: `replan_words_test.go`.
 - **What was cancelled stays cancelled** when the operator takes the cancellation out of service (`engine.Config.Known`): the key of a new booking and the
   list of things still count it.
 - **A change of words** while the question is open ("no, the one on Sunday") closes it and asks for the right thing.

@@ -109,6 +109,9 @@ func TestARevisionKeepsWhatHasTakenEffectAndReplacesTheRest(t *testing.T) {
 	for _, s := range plan.Steps {
 		keys = append(keys, s.Key)
 	}
+	if rev.Statement != "x" || plan.Goal.Statement != old.Goal.Statement {
+		t.Errorf("the revision carries the new words %q, and the plan keeps the old ones %q", rev.Statement, plan.Goal.Statement)
+	}
 	if !reflect.DeepEqual(keys, []string{"table", "later"}) {
 		t.Errorf("the revised plan has the kept step and the new one, in order: %v", keys)
 	}

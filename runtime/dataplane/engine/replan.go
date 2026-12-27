@@ -504,6 +504,11 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 // ones the new plan promises, and the command is done. The Goal stays the same Goal.
 func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision, dropped []taskplanner.Issue) error {
 	revised, evs, err := goal.ReviseCriteria(plan.Goal.Criteria, time.Now().UTC())
+	if !st.Replan.factChanged() && rev.Statement != "" && rev.Statement != goal.Objective {
+		// The person changed what they want: the goal is told in the words of the change from now on (robotelos/robotelos#1013). A fact
+		// that changed leaves what they want as it is.
+		revised, evs, err = goal.Restate(rev.Statement, plan.Goal.Criteria, time.Now().UTC())
+	}
 	if err != nil {
 		if st.Replan.factChanged() && len(dropped) > 0 {
 			return e.stopDroppedOutcome(ctx, st, dropped)
