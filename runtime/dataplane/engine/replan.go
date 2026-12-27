@@ -40,7 +40,8 @@ type ReplanRequest struct {
 }
 
 // MaxPlanRevisions is how often the plan of one run may be revised: a run that keeps being changed is
-// a new request, and the person is told so.
+// a new request, and the person is told so. Only revisions count: a plan that an answer filled, or in which the person changed a
+// value, is the same plan with its values (robotelos/robotelos#1011).
 const MaxPlanRevisions = 2
 
 // ReplanReceipt says which command was recorded and for which run.
@@ -146,6 +147,8 @@ type Work struct {
 type replanCmd struct {
 	ID, Kind, Words string
 	Fact            *factPayload // set for FACT_CHANGED
+	// Revised is how often the plan of the run was revised before this wish: by the person's words or by a changed fact.
+	Revised int
 }
 
 func (c replanCmd) factChanged() bool { return c.Kind == "FACT_CHANGED" }
@@ -168,6 +171,11 @@ func (e *Engine) loadReplan(ctx context.Context, st *runState) error {
 			return fmt.Errorf("engine: the change of a fact of %s cannot be read", st.ID)
 		}
 		c.Fact, c.Words = &f, f.Words()
+	}
+	if err := e.cfg.DB.QueryRowContext(ctx, `
+		SELECT count(*) FROM robotelos_engine_commands
+		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'APPLIED' AND outcome = 'REVISED'`, st.ID).Scan(&c.Revised); err != nil {
+		return fmt.Errorf("engine: count the revisions of %s: %w", st.ID, err)
 	}
 	st.Replan = &c
 	return nil
@@ -271,7 +279,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	if goal.Status != goals.Active {
 		return true, e.refuseReplan(ctx, st, "ALREADY_DONE", "work.none", map[string]any{"reason": "ALREADY_DONE"})
 	}
-	if st.PlanRevision > MaxPlanRevisions {
+	if cmd.Revised >= MaxPlanRevisions {
 		return true, e.refuseReplan(ctx, st, "TOO_MANY_CHANGES", "plan.unsupported", map[string]any{"reason": "the plan was changed as often as it can be"})
 	}
 	// What was sent comes back first, so that what the plan keeps is known.
