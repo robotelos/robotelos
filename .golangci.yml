@@ -20,10 +20,12 @@ formatters:
 # The lint sees the files of the tag devtools (the sandbox of the local stack). The files for the release build
 # (//go:build !devtools: sandbox_release.go and release_test.go in cli/internal/devstack) stay unlinted.
 # The tag imslab brings in the calls of the IMS lab (ims/lab). They are for Linux only, so a lint on Windows skips them.
+# The tag devupjourney brings in the opt-in journey test of dev up (cli/journey). CI never runs it; it is only compiled, vetted and linted.
 run:
   build-tags:
     - devtools
     - imslab
+    - devupjourney
 
 issues:
   # Report every finding. golangci-lint caps each linter at 50 and dedupes by default.
