@@ -29,6 +29,8 @@ type farEnd struct {
 	t          *testing.T
 	sip, media *net.UDPConn
 	refuse     string                        // a final answer instead of 200 OK, for example "486 Busy Here"
+	codec      string                        // the codec the answer names: "PCMA" for payload type 8; empty: PCMU
+	mux        bool                          // the answer carries a=rtcp-mux
 	hold       chan struct{}                 // when set, an INVITE is answered only once it is closed
 	holdBye    atomic.Pointer[chan struct{}] // when set, a BYE is answered only once it is closed
 
@@ -92,8 +94,15 @@ func (f *farEnd) serve() {
 			if f.refuse != "" {
 				status = f.refuse
 			} else {
-				body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=far\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP 0 101\r\n"+
-					"a=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n", f.media.LocalAddr().(*net.UDPAddr).Port)
+				format, name := "0", "PCMU"
+				if f.codec == "PCMA" {
+					format, name = "8", "PCMA"
+				}
+				body = fmt.Sprintf("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=far\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio %d RTP/AVP %s 101\r\n"+
+					"a=rtpmap:%s %s/8000\r\na=rtpmap:101 telephone-event/8000\r\n", f.media.LocalAddr().(*net.UDPAddr).Port, format, format, name)
+				if f.mux {
+					body += "a=rtcp-mux\r\n"
+				}
 			}
 		case "BYE":
 			if ch := f.holdBye.Load(); ch != nil {

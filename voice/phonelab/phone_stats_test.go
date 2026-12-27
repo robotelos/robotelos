@@ -15,6 +15,7 @@ import (
 	packet "github.com/pion/rtp"
 
 	"github.com/robotelos/robotelos/voice/rtp"
+	"github.com/robotelos/robotelos/voice/rtp/rtcp"
 )
 
 // logRecords keeps the records of a logger.
@@ -286,5 +287,69 @@ func TestACallTheFarEndEndedLogsAtTheLaterHangup(t *testing.T) {
 	lines := r.logs.lines()
 	if len(lines) != 1 || attrInt(t, lines[0], "packets_received") != 8 || !lines[0]["complete"].Bool() {
 		t.Errorf("lines %v", lines)
+	}
+}
+
+// sendReports sends n separate sender reports of the far end to the phone, from its audio socket.
+func (f *farEnd) sendReports(to netip.AddrPort, n int) {
+	f.t.Helper()
+	for i := range n {
+		data, err := rtcp.BuildSR(rtcp.SR{SSRC: 7, NTPTime: uint64(i+1) << 16})
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if _, err := f.media.WriteToUDPAddrPort(data, to); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func TestTheLineSaysCodecMuxAndRTCPReceivedAndAgreesWithMediaStats(t *testing.T) {
+	r := newStatsRig(t, func(_ *PhoneConfig, f *farEnd) { f.codec, f.mux = "PCMA", true })
+	_, r.media = r.f.next()
+	r.f.sendSeq(r.media, 1, 2)
+	r.f.sendReports(r.media, 4)
+	eventually(t, "four RTCP packets counted", func() bool {
+		s, ok := r.phone.MediaStats()
+		return ok && s.RTCPReceived == 4
+	})
+	if err := r.phone.Hangup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lines := r.logs.lines()
+	if len(lines) != 1 {
+		t.Fatalf("%d lines, want 1", len(lines))
+	}
+	line := lines[0]
+	stats, _ := r.phone.MediaStats()
+	if stats.Codec != "PCMA" || !stats.RTCPMux || stats.RTCPReceived != 4 {
+		t.Fatalf("stats %+v, want PCMA, mux and 4 RTCP packets", stats)
+	}
+	if line["codec"].Kind() != slog.KindString || line["codec"].String() != stats.Codec {
+		t.Errorf("codec %v, MediaStats %q", line["codec"], stats.Codec)
+	}
+	if line["rtcp_mux"].Kind() != slog.KindBool || line["rtcp_mux"].Bool() != stats.RTCPMux {
+		t.Errorf("rtcp_mux %v, MediaStats %v", line["rtcp_mux"], stats.RTCPMux)
+	}
+	if got := attrInt(t, line, "rtcp_received"); got != int64(stats.RTCPReceived) {
+		t.Errorf("rtcp_received %d, MediaStats %d", got, stats.RTCPReceived)
+	}
+}
+
+func TestTheLineOfACallWithoutMuxAndRTCPSaysSo(t *testing.T) {
+	r := newStatsRig(t, nil) // the default far end: PCMU, no rtcp-mux
+	r.dropSome(t)
+	if err := r.phone.Hangup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lines := r.logs.lines()
+	if len(lines) != 1 {
+		t.Fatalf("%d lines, want 1", len(lines))
+	}
+	if lines[0]["codec"].String() != "PCMU" || lines[0]["rtcp_mux"].Kind() != slog.KindBool || lines[0]["rtcp_mux"].Bool() {
+		t.Errorf("line %v, want PCMU without mux", lines[0])
+	}
+	if got := attrInt(t, lines[0], "rtcp_received"); got != 0 {
+		t.Errorf("rtcp_received %d, want 0", got)
 	}
 }
