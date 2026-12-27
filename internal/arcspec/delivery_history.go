@@ -556,7 +556,12 @@ func stripDeliveryFrontmatterWithLegacyRelease(data []byte, stripLegacyRelease b
 	}
 	for index := 0; index+1 < len(fields.Content); index += 2 {
 		key, value := fields.Content[index], fields.Content[index+1]
-		if key.Kind != yaml.ScalarNode || (key.Value != "delivery" && key.Value != "delivery-checked" && !(stripLegacyRelease && releaseCount == 1 && key.Value == "release")) {
+		if key.Kind != yaml.ScalarNode {
+			continue
+		}
+		isDeliveryField := key.Value == "delivery" || key.Value == "delivery-checked"
+		isRetiredRelease := stripLegacyRelease && releaseCount == 1 && key.Value == "release"
+		if !isDeliveryField && !isRetiredRelease {
 			continue
 		}
 		if value.Kind != yaml.ScalarNode || (key.Value != "release" && value.Tag != "!!str" && value.Tag != "!!timestamp" && value.Tag != "!!null") ||
