@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -540,6 +539,15 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	key := approvalReportKey(step.Key, n)
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
 	endDef, ending := e.ends(step.Capability)
+	concerns := st.Affected
+	if ending {
+		// The person hears what was made for the thing before they give it up. The question itself names the thing.
+		a, err := e.affectedBy(ctx, e.cfg.DB, st, thing)
+		if err != nil {
+			return err
+		}
+		a.thing, concerns = nil, &a
+	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
 		if len(found.list) > 0 {
@@ -553,6 +561,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			// person who decides is told where the question comes from.
 			data["reported_undone"] = true
 		}
+		data = concerns.addTo(data)
 		stored := map[string]any{}
 		if ending {
 			// The person is shown what they would lose and never its identifier, which is pinned in the wait, where only the bind after
@@ -569,7 +578,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			// The details are those of an item that a source listed, of a booking as it was kept, or values earlier steps made, and not
 			// the person's words.
 			told = maps.Clone(data)
-			told[foreign.ForeignWords] = []string{"details"}
+			markForeign(told, "details")
 		}
 		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {

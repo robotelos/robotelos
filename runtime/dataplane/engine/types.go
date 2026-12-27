@@ -232,6 +232,9 @@ type Config struct {
 	// Joined says whether a person has joined a conversation. A round of a standing goal is made only while the person who set it up is
 	// in the conversation it reports to (standingleft.go). Without it that is not looked at.
 	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
+	// Alone says whether a person is the only one who has joined a conversation. What they made in other conversations is named only to them
+	// alone (affected.go). Without it nobody is.
+	Alone func(ctx context.Context, account, conversation, subject string) (bool, error)
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter

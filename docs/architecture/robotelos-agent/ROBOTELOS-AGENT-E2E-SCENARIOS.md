@@ -1305,8 +1305,7 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
 connections (ADR 0058) must first be able to name the connection of a call.
-A cancelled thing is not marked as ended yet
-(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+A cancelled thing is not marked as ended: whether it is follows from its effect or from the step that ended it. A provider that moves to another address is another source. If two agents of a person get the same booking from
 one provider, it is the thing of the agent that recorded it first.
 
 Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
@@ -1558,7 +1557,7 @@ restaurant. So every pick is confirmed. Of the 102 other runs 99 were exact and 
 
 **Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
 order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
-along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
+along it is section 3.61. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
 
 Scenarios (`references_test.go`): **TR1**, a taxi to the restaurant is for the one table; **TR2**, a pick is confirmed while the model is not
 trusted, and a no leaves no relation; **TR3**, of two tables the person says which; **TR4**, a table that is over, cancelled, of another
@@ -1611,7 +1610,7 @@ today `restaurant.cancel` is offered to tests only.
 told that there are more, and an older one cannot be cancelled this way. Two engines of different versions that both serve a cancellation do not
 exclude each other, because the lock is now the account's: they must not run side by side. The checks read the account's Operations of the ending
 capabilities without an index of their own; one is needed before such a capability enters the product's catalog. What a cancellation means for the
-taxi to that dinner is robotelos/robotelos#982.
+taxi to that dinner is section 3.61.
 
 Scenarios (`endings_test.go`): **TE1**, the dinner of another conversation is cancelled by its number, after the yes and not before; **TE2**, a no
 cancels nothing; **TE3**, the number of one source is not sent to another; **TE4**, a number off the list, an open answer and a model that fails
@@ -1619,3 +1618,31 @@ cancel nothing; **TE5**, a move that nothing can do is told, and nothing is book
 booking waits for a yes to each, in either order and with an allowance, and the new table is not cancelled in place of the old; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
 other names and no change to the engine; **TE9**, a taxi is not linked to a table that was cancelled while it waited. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
 `refusedcancel_test.go`) stay, now with a yes in each.
+
+### 3.61 What was made for a thing is brought up when the thing goes (robotelos/robotelos#982, slice 3 of ADR 0059)
+
+The restaurant reports the table as cancelled. The person gets one message: the table is gone, a taxi and a reminder were made for it, and shall it be
+booked again? Naming them is all that happens. They are cancelled only when the person asks for that, with a yes of its own.
+
+- **Tracing** is code (`engine/affected.go`): from the thing, the relations of section 3.59 are followed backwards, over at most three of them and to at
+  most 50 things. A set of (thing, distance) ends a cycle and names each thing once. Not named are things that are over, undone, ended, of another person or
+  of another agent; what rests on such a thing still is. A message names ten at most, the first to take place, because it may have
+  1000 characters. Whatever a limit leaves out is said to exist.
+- **One message.** The run that follows an undone effect (section 3.26) carries the thing in its request. Its first message names what rests on it, whichever
+  that is: the question for the yes, a missing value, or that nothing can be planned. Later messages of the run do not. The things are read when the message is made.
+- **Once.** A report that is repeated starts no second run. When two goals hold an effect of the same thing, only the first of their runs names what rests on it.
+- **The person's own cancellation** (section 3.60) names them in the question before the yes. After it succeeded, the effects of that thing no longer
+  matter: the restaurant's report of it is no news, and nobody asks whether to book it again.
+- **Where others read along**, what was made in another conversation is counted and not named (the rule of robotelos/robotelos#597, `engine.Config.Alone`).
+- **The narrator** (prompt 54, rule 40) says what was made for the thing and that nothing was changed about it, and asks nothing about it.
+
+**Limits.** The narrator's rule has four new cases in `evalkit/testdata/narrator-proactive.json` and was not measured with a real model. When the person books
+the table again, the taxi stays related to the old one. A report that arrives before the result of the person's own cancellation is recorded still
+starts the question whether to book again. Things of one request have no relation to each other (section 3.59), so they are not named. Relations exist only where
+`ROBOTELOS_ENGINE_KEEP_THINGS` is on (`local` and `dev`).
+
+Scenarios (`affected_test.go`): **TC1**, one message names the table, the ride and the reminder and not the ride home, the same report again tells nothing,
+and after a yes, a no or no answer nothing that rests on the table was cancelled; **TC2**, what is over, undone, no longer related or of another agent is
+not named, a cycle ends, and a limit is said; **TC3**, a message that is no question names them too; **TC4**, two goals of one table name them once;
+**TC5**, in a group they are counted; **TC6**, the person's own cancellation names them before the yes, and the report that follows starts nothing;
+**TC7**, a machine slot and the visit of a technician need their declarations and no change to the engine.

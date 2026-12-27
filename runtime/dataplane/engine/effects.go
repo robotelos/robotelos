@@ -73,13 +73,14 @@ type liveEffect struct {
 	goalID, runID, capability string
 	undoneWhen                taskplanner.Outcome
 	validUntil, now           time.Time
+	thing                     string // the thing the effect is about, if one was kept
 }
 
 // undoEffects is the part of an observation that concerns kept effects, in its transaction. It returns how many successors started.
 // The condition that says an effect is undone is the one the capability declared when the goal was achieved, kept with the effect.
 func undoEffects(ctx context.Context, tx *sql.Tx, o Observation, value json.RawMessage) (int, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT goal_id, run_id, capability, undone_when, valid_until, now() FROM robotelos_goal_effects
+		SELECT goal_id, run_id, capability, undone_when, valid_until, now(), COALESCE(thing_id, '') FROM robotelos_goal_effects
 		 WHERE account_id = $1 AND key = $2 AND undone_at IS NULL ORDER BY goal_id FOR UPDATE`, o.AccountID, o.Key)
 	if err != nil {
 		return 0, fmt.Errorf("engine: read the effects of %s: %w", o.Key, pglock.Classify(err))
@@ -88,7 +89,7 @@ func undoEffects(ctx context.Context, tx *sql.Tx, o Observation, value json.RawM
 	for rows.Next() {
 		var l liveEffect
 		var when []byte
-		if err := rows.Scan(&l.goalID, &l.runID, &l.capability, &when, &l.validUntil, &l.now); err != nil {
+		if err := rows.Scan(&l.goalID, &l.runID, &l.capability, &when, &l.validUntil, &l.now, &l.thing); err != nil {
 			_ = rows.Close()
 			return 0, fmt.Errorf("engine: read an effect of %s: %w", o.Key, err)
 		}
@@ -145,6 +146,10 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 	if err := json.Unmarshal(raw, &first); err != nil {
 		return "", fmt.Errorf("engine: decode the request of %s: %w", l.runID, err)
 	}
+	news, err := firstUndone(ctx, tx, o.AccountID, l.thing)
+	if err != nil {
+		return "", err
+	}
 	// The same work, asked again by the system: what the person said and answered, or the button they pressed (planned again from the
 	// same report, without a model), and nothing of the waits of the first run.
 	r := Request{
@@ -153,6 +158,9 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		TriggerEventID: "undone/" + l.goalID + "/" + o.Key,
 		Class:          ClassBackground,
 		Follows:        l.goalID,
+	}
+	if news {
+		r.UndoneThing = l.thing
 	}
 	runID, err := insertRunAfter(ctx, tx, r, 0)
 	if err != nil {
@@ -164,6 +172,20 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		return "", fmt.Errorf("engine: mark %s of %s undone: %w", o.Key, l.goalID, pglock.Classify(err))
 	}
 	return runID, nil
+}
+
+// firstUndone says whether the thing was not reported as undone before. Two goals can hold an effect of one thing, and each gets its successor;
+// what rests on the thing is brought up once, by the first of them (affected.go).
+func firstUndone(ctx context.Context, tx *sql.Tx, account, thing string) (bool, error) {
+	if thing == "" {
+		return false, nil
+	}
+	var before bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM robotelos_goal_effects WHERE account_id = $1 AND thing_id = $2 AND undone_at IS NOT NULL)`, account, thing).Scan(&before); err != nil {
+		return false, fmt.Errorf("engine: was %s undone before: %w", thing, pglock.Classify(err))
+	}
+	return !before, nil
 }
 
 // undoneKey is what is added to the key of a capability step (idemKeyFor) when an earlier step of the conversation's lineage with the

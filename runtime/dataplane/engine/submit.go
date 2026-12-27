@@ -53,6 +53,8 @@ type Request struct {
 	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
 	// 4). The engine makes it from a trusted observation, never from a message.
 	Follows string `json:"follows,omitempty"`
+	// UndoneThing is the thing that effect was about, when what rests on it is to be brought up by this run (affected.go).
+	UndoneThing string `json:"undone_thing,omitempty"`
 	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
 	// a model, and needs no text.
 	Press *PressRef `json:"press,omitempty"`

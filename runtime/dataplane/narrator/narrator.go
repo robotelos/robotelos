@@ -58,6 +58,8 @@ const (
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
+	// This fact, and the first fact of any other kind in a run that follows an undone effect, may carry what was made for the thing it is
+	// about (engine/affected.go): "undone_thing", "made_for_it", "made_for_it_more" and "made_for_it_private".
 	KindApprovalRequested = "approval.requested"
 	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
