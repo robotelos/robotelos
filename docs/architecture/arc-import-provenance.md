@@ -137,7 +137,9 @@ and do not satisfy it. Every resolved parent edge participates, independent of
 the first-parent display projection.
 
 `robotelos-arc delivery check FR-ID --ref <git-ref>` is a read-only local
-history inspection. It reports `skipped`, `clean`, `drift`, or
+history inspection. Add `--include-refinements` to a use-case ID to report the
+use case and each active direct or feature-linked Agile story independently
+against one resolved commit. It reports `skipped`, `clean`, `drift`, or
 `baseline-unavailable`, including the resolved head commit and (when found) the
 baseline commit and path. It compares current page bytes with the latest
 committed `implemented` or `partial` delivery record after removing only the

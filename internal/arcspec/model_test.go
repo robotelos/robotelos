@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,6 +160,71 @@ func TestLoadModelBoundsAggregateArchitectureSourceBytes(t *testing.T) {
 	}
 	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "source files exceed") {
 		t.Fatalf("aggregate architecture source limit error = %v, want bounded-source rejection", err)
+	}
+}
+
+func TestRefiningStoryIDsIncludesActiveDirectAndFeatureStoriesOnce(t *testing.T) {
+	model := &Model{Entities: map[string]*Entity{
+		"UC-1":   {ID: "UC-1", Type: "functional-requirement", Stereotype: "use-case"},
+		"FEAT-1": {ID: "FEAT-1", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Parents: []string{"UC-1", "UC-2"}},
+		"FR-1":   {ID: "FR-1", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-1", "FEAT-1"}},
+		"FR-2":   {ID: "FR-2", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"FEAT-1"}},
+		"FR-3":   {ID: "FR-3", Type: "functional-requirement", Stereotype: "agile", Level: "story", Status: "deprecated", Parents: []string{"UC-1"}},
+		"FEAT-2": {ID: "FEAT-2", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Status: "deprecated", Parents: []string{"UC-1"}},
+		"FR-4":   {ID: "FR-4", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"FEAT-2"}},
+		"FR-5":   {ID: "FR-5", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-3"}},
+		"UC-2":   {ID: "UC-2", Type: "functional-requirement", Stereotype: "use-case"},
+		"UC-3":   {ID: "UC-3", Type: "functional-requirement", Stereotype: "use-case"},
+	}}
+	got, err := model.RefiningStoryIDs("UC-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"FR-1", "FR-2"}; !slices.Equal(got, want) {
+		t.Fatalf("refining stories = %v, want %v", got, want)
+	}
+	sharedFeature, err := model.RefiningStoryIDs("UC-2")
+	if err != nil || !slices.Equal(sharedFeature, []string{"FR-1", "FR-2"}) {
+		t.Fatalf("shared-feature stories = %v, err=%v, want [FR-1 FR-2]", sharedFeature, err)
+	}
+	unrelated, err := model.RefiningStoryIDs("UC-3")
+	if err != nil || !slices.Equal(unrelated, []string{"FR-5"}) {
+		t.Fatalf("other use-case stories = %v, err=%v, want [FR-5]", unrelated, err)
+	}
+	if _, err := model.RefiningStoryIDs("FR-1"); err == nil {
+		t.Fatal("non-use-case requirement was accepted")
+	}
+}
+
+func TestUseCaseRefinementIndexStoresSharedFeatureStoriesOnce(t *testing.T) {
+	const ownerCount = 128
+	const storyCount = 128
+	model := &Model{Entities: make(map[string]*Entity, ownerCount+storyCount+1)}
+	parents := make([]string, 0, ownerCount)
+	for index := range ownerCount {
+		id := fmt.Sprintf("UC-%03d", index)
+		model.Entities[id] = &Entity{ID: id, Type: "functional-requirement", Stereotype: "use-case"}
+		parents = append(parents, id)
+	}
+	model.Entities["FEAT-1"] = &Entity{ID: "FEAT-1", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Parents: parents}
+	ids := append([]string(nil), parents...)
+	ids = append(ids, "FEAT-1")
+	for index := range storyCount {
+		id := fmt.Sprintf("FR-%03d", index)
+		model.Entities[id] = &Entity{ID: id, Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"FEAT-1"}}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	index := model.buildUseCaseRefinementIndex(ids)
+	if got := len(index.featureStories["FEAT-1"]); got != storyCount {
+		t.Fatalf("shared feature story index contains %d stories, want %d stored once", got, storyCount)
+	}
+	if got := len(index.byUseCase); got != ownerCount {
+		t.Fatalf("use-case refinement index has %d owners, want %d", got, ownerCount)
+	}
+	selected := index.storyIDs("UC-000")
+	if got := len(selected); got != storyCount {
+		t.Fatalf("selected use case has %d refining stories, want %d", got, storyCount)
 	}
 }
 

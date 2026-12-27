@@ -37,13 +37,14 @@ const (
 
 // DeliveryHistoryResult includes the immutable history ref and the baseline provenance.
 type DeliveryHistoryResult struct {
-	RequirementID    string             `json:"requirementId"`
-	State            DeliveryCheckState `json:"state"`
-	HistoryAuthority string             `json:"historyAuthority"`
-	HeadCommit       string             `json:"headCommit,omitempty"`
-	BaselineCommit   string             `json:"baselineCommit,omitempty"`
-	BaselinePath     string             `json:"baselinePath,omitempty"`
-	Reason           string             `json:"reason,omitempty"`
+	RequirementID    string                  `json:"requirementId"`
+	State            DeliveryCheckState      `json:"state"`
+	HistoryAuthority string                  `json:"historyAuthority"`
+	HeadCommit       string                  `json:"headCommit,omitempty"`
+	BaselineCommit   string                  `json:"baselineCommit,omitempty"`
+	BaselinePath     string                  `json:"baselinePath,omitempty"`
+	Reason           string                  `json:"reason,omitempty"`
+	Refinements      []DeliveryHistoryResult `json:"refinements,omitempty"`
 }
 
 type deliveryHistoryCommit struct {
@@ -66,10 +67,25 @@ type deliveryHistoryMetadata struct {
 // supplied current bytes; it never writes the page or the Git repository.
 // Added paths are ambiguous with low-similarity renames and do not establish a baseline.
 func CheckDeliveryHistory(ctx context.Context, repositoryRoot, relativePath string, current []byte, ref string) (DeliveryHistoryResult, error) {
+	return checkDeliveryHistory(ctx, repositoryRoot, relativePath, current, ref, "")
+}
+
+func checkDeliveryHistory(ctx context.Context, repositoryRoot, relativePath string, current []byte, ref, resolvedHead string) (DeliveryHistoryResult, error) {
 	boundedContext, cancel := context.WithTimeout(ctx, deliveryHistoryTotalTimeout)
 	defer cancel()
 	ctx = boundedContext
 	result := DeliveryHistoryResult{}
+	if resolvedHead != "" {
+		if !gitCommitPattern.MatchString(resolvedHead) {
+			return result, errors.New("resolved delivery ref is not a full Git commit ID")
+		}
+		result.HeadCommit = resolvedHead
+		historyRoot, err := filepath.Abs(repositoryRoot)
+		if err != nil {
+			return result, fmt.Errorf("resolve history authority: %w", err)
+		}
+		result.HistoryAuthority = historyRoot
+	}
 	entity, _, _, err := parseModelPage(relativePath, current)
 	if err != nil {
 		return result, err
@@ -109,13 +125,12 @@ func CheckDeliveryHistory(ctx context.Context, repositoryRoot, relativePath stri
 		return result, fmt.Errorf("history authority: %w", err)
 	}
 	result.HistoryAuthority = root
-	resolved, err := deliveryGit(ctx, root, "rev-parse", "--verify", "--end-of-options", strings.TrimSpace(ref)+"^{commit}")
-	if err != nil {
-		return result, fmt.Errorf("resolve delivery history ref: %w", err)
-	}
-	result.HeadCommit = strings.TrimSpace(string(resolved))
-	if !gitCommitPattern.MatchString(result.HeadCommit) {
-		return result, errors.New("git returned an invalid delivery history commit")
+	if result.HeadCommit == "" {
+		resolved, err := resolveDeliveryHistoryRef(ctx, root, ref)
+		if err != nil {
+			return result, err
+		}
+		result.HeadCommit = resolved
 	}
 	shallow, err := deliveryGit(ctx, root, "rev-parse", "--is-shallow-repository")
 	if err != nil {
@@ -249,6 +264,101 @@ func CheckDeliveryHistory(ctx context.Context, repositoryRoot, relativePath stri
 	result.State = DeliveryCheckBaselineUnavailable
 	result.Reason = "no committed change to delivery or delivery-checked records implemented or partial"
 	return result, nil
+}
+
+// CheckUseCaseDeliveryHistory reports the use case and its active refining
+// stories independently against one resolved commit and one total time budget.
+func CheckUseCaseDeliveryHistory(ctx context.Context, repositoryRoot string, model *Model, useCaseID, ref string) (DeliveryHistoryResult, error) {
+	if model == nil {
+		return DeliveryHistoryResult{}, errors.New("architecture model is nil")
+	}
+	useCase := model.Entities[useCaseID]
+	if useCase == nil || useCase.Type != "functional-requirement" || useCase.Stereotype != "use-case" {
+		return DeliveryHistoryResult{}, fmt.Errorf("%s is not a functional requirement use case", useCaseID)
+	}
+	if strings.TrimSpace(ref) == "" {
+		return DeliveryHistoryResult{}, errors.New("delivery check requires an explicit Git ref")
+	}
+	boundedContext, cancel := context.WithTimeout(ctx, deliveryHistoryTotalTimeout)
+	defer cancel()
+	root, err := filepath.Abs(repositoryRoot)
+	if err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("resolve history authority: %w", err)
+	}
+	if err := rejectSymlinkAncestors(root); err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("history authority: %w", err)
+	}
+	if err := requireRealDirectory(root); err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("history authority: %w", err)
+	}
+	head, err := resolveDeliveryHistoryRef(boundedContext, root, ref)
+	if err != nil {
+		return DeliveryHistoryResult{}, err
+	}
+	current, ok := model.RequirementSnapshot(useCaseID)
+	result := unavailableDeliveryHistory(useCaseID, root, head, "validated use-case source snapshot is unavailable")
+	if ok {
+		result, err = checkDeliveryHistory(boundedContext, root, deliveryRequirementPath(useCase), current, ref, head)
+		if err != nil {
+			result = unavailableDeliveryHistory(useCaseID, root, head, "use-case delivery history could not be inspected safely")
+		}
+	}
+	storyIDs, err := model.RefiningStoryIDs(useCaseID)
+	if err != nil {
+		return DeliveryHistoryResult{}, err
+	}
+	result.Refinements = make([]DeliveryHistoryResult, 0, len(storyIDs))
+	for index, storyID := range storyIDs {
+		if boundedContext.Err() != nil {
+			for _, remainingID := range storyIDs[index:] {
+				result.Refinements = append(result.Refinements, unavailableDeliveryHistory(remainingID, root, head, "shared delivery-history time budget expired or was canceled"))
+			}
+			break
+		}
+		story := model.Entities[storyID]
+		current, ok := model.RequirementSnapshot(storyID)
+		if !ok {
+			result.Refinements = append(result.Refinements, unavailableDeliveryHistory(storyID, root, head, "validated refining-story source snapshot is unavailable"))
+			continue
+		}
+		refinement, err := checkDeliveryHistory(boundedContext, root, deliveryRequirementPath(story), current, ref, head)
+		if err != nil {
+			reason := "refining-story delivery history could not be inspected safely"
+			if boundedContext.Err() != nil {
+				reason = "shared delivery-history time budget expired or was canceled"
+			}
+			result.Refinements = append(result.Refinements, unavailableDeliveryHistory(storyID, root, head, reason))
+			continue
+		}
+		result.Refinements = append(result.Refinements, refinement)
+	}
+	return result, nil
+}
+
+func unavailableDeliveryHistory(requirementID, root, head, reason string) DeliveryHistoryResult {
+	return DeliveryHistoryResult{
+		RequirementID:    requirementID,
+		State:            DeliveryCheckBaselineUnavailable,
+		HistoryAuthority: root,
+		HeadCommit:       head,
+		Reason:           reason,
+	}
+}
+
+func deliveryRequirementPath(entity *Entity) string {
+	return filepath.ToSlash(filepath.Join("architecture", "arc", filepath.FromSlash(entity.Path)))
+}
+
+func resolveDeliveryHistoryRef(ctx context.Context, root, ref string) (string, error) {
+	resolved, err := deliveryGit(ctx, root, "rev-parse", "--verify", "--end-of-options", strings.TrimSpace(ref)+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("resolve delivery history ref: %w", err)
+	}
+	commit := strings.TrimSpace(string(resolved))
+	if !gitCommitPattern.MatchString(commit) {
+		return "", errors.New("git returned an invalid delivery history commit")
+	}
+	return commit, nil
 }
 
 func parseDeliveryHistoryMetadata(data []byte) (deliveryHistoryMetadata, error) {

@@ -23,9 +23,10 @@ func newDeliveryCommand(rootDir *string) *cobra.Command {
 
 func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 	var ref string
+	var includeRefinements bool
 	command := &cobra.Command{
-		Use:   "check FR-ID",
-		Short: "Compare a delivered requirement with an explicit local Git baseline",
+		Use:   "check FR-ID|UC-ID",
+		Short: "Compare a requirement and optionally its use-case stories with local Git baselines",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(ref) == "" {
@@ -52,7 +53,12 @@ func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 				return fmt.Errorf("validated requirement %s has no source snapshot", entity.ID)
 			}
 			relativePath := filepath.ToSlash(filepath.Join("architecture", "arc", filepath.FromSlash(entity.Path)))
-			result, err := arcspec.CheckDeliveryHistory(cmd.Context(), repositoryRoot, relativePath, current, ref)
+			var result arcspec.DeliveryHistoryResult
+			if includeRefinements {
+				result, err = arcspec.CheckUseCaseDeliveryHistory(cmd.Context(), repositoryRoot, model, entity.ID, ref)
+			} else {
+				result, err = arcspec.CheckDeliveryHistory(cmd.Context(), repositoryRoot, relativePath, current, ref)
+			}
 			if err != nil {
 				return err
 			}
@@ -62,5 +68,6 @@ func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&ref, "ref", "", "explicit Git commit or ref used as the current history boundary")
+	command.Flags().BoolVar(&includeRefinements, "include-refinements", false, "for a use case, include active refining story delivery checks")
 	return command
 }

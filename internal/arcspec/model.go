@@ -593,45 +593,17 @@ func (model *Model) validateImplementedUseCaseDelivery(ids []string) error {
 	if len(implementedUseCases) == 0 {
 		return nil
 	}
-
-	directChildren := make(map[string][]string)
-	featureCandidates := make(map[string]struct{})
-	for _, id := range ids {
-		child := model.Entities[id]
-		if child.Type != "functional-requirement" || child.Stereotype != "agile" || child.Status == "deprecated" {
-			continue
-		}
-		for _, parentID := range child.Parents {
-			if _, ok := implementedUseCases[parentID]; !ok {
-				continue
-			}
-			directChildren[parentID] = append(directChildren[parentID], id)
-			if child.Level != "story" {
-				featureCandidates[id] = struct{}{}
+	refinementIndex := model.buildUseCaseRefinementIndex(ids)
+	featureSummary := make(map[string]featureDeliverySummary, len(refinementIndex.featureStories))
+	for featureID, storyIDs := range refinementIndex.featureStories {
+		summary := featureDeliverySummary{hasStories: len(storyIDs) > 0}
+		for _, storyID := range storyIDs {
+			if model.Entities[storyID].DeliveryRawValue != "implemented" {
+				summary.firstOpenStoryID = storyID
+				break
 			}
 		}
-	}
-	type featureDelivery struct {
-		hasStories bool
-		firstOpen  *Entity
-	}
-	features := make(map[string]featureDelivery, len(featureCandidates))
-	for _, id := range ids {
-		story := model.Entities[id]
-		if story.Type != "functional-requirement" || story.Stereotype != "agile" || story.Status == "deprecated" || story.Level != "story" {
-			continue
-		}
-		for _, parentID := range story.Parents {
-			if _, ok := featureCandidates[parentID]; !ok {
-				continue
-			}
-			result := features[parentID]
-			result.hasStories = true
-			if result.firstOpen == nil && story.DeliveryRawValue != "implemented" {
-				result.firstOpen = story
-			}
-			features[parentID] = result
-		}
+		featureSummary[featureID] = summary
 	}
 
 	for _, id := range ids {
@@ -639,7 +611,8 @@ func (model *Model) validateImplementedUseCaseDelivery(ids []string) error {
 		if _, ok := implementedUseCases[id]; !ok {
 			continue
 		}
-		for _, childID := range directChildren[id] {
+		refinements := refinementIndex.byUseCase[id]
+		for _, childID := range refinements.directChildren {
 			child := model.Entities[childID]
 			if child.Level == "story" {
 				if child.DeliveryRawValue != "implemented" {
@@ -647,16 +620,129 @@ func (model *Model) validateImplementedUseCaseDelivery(ids []string) error {
 				}
 				continue
 			}
-			feature := features[childID]
-			if !feature.hasStories {
+			summary := featureSummary[childID]
+			if !summary.hasStories {
 				return fmt.Errorf("%s: delivery implemented, but refining %s has no stories", useCase.ID, child.ID)
 			}
-			if feature.firstOpen != nil {
-				return fmt.Errorf("%s: delivery implemented, but refining story %s is %s", useCase.ID, feature.firstOpen.ID, deliveryStateLabel(feature.firstOpen))
+			if summary.firstOpenStoryID != "" {
+				story := model.Entities[summary.firstOpenStoryID]
+				return fmt.Errorf("%s: delivery implemented, but refining story %s is %s", useCase.ID, story.ID, deliveryStateLabel(story))
 			}
 		}
 	}
 	return nil
+}
+
+type useCaseRefinements struct {
+	directChildren []string
+	directStories  []string
+	features       []string
+}
+
+type useCaseRefinementIndex struct {
+	byUseCase      map[string]useCaseRefinements
+	featureStories map[string][]string
+}
+
+type featureDeliverySummary struct {
+	hasStories       bool
+	firstOpenStoryID string
+}
+
+func (index useCaseRefinementIndex) storyIDs(useCaseID string) []string {
+	refinement := index.byUseCase[useCaseID]
+	storySet := make(map[string]struct{}, len(refinement.directStories))
+	for _, storyID := range refinement.directStories {
+		storySet[storyID] = struct{}{}
+	}
+	for _, featureID := range refinement.features {
+		for _, storyID := range index.featureStories[featureID] {
+			storySet[storyID] = struct{}{}
+		}
+	}
+	result := make([]string, 0, len(storySet))
+	for storyID := range storySet {
+		result = append(result, storyID)
+	}
+	sort.Strings(result)
+	return result
+}
+
+// RefiningStoryIDs returns active Agile stories linked directly to a use case
+// or through one active feature. IDs are deduplicated and sorted.
+func (model *Model) RefiningStoryIDs(useCaseID string) ([]string, error) {
+	if model == nil {
+		return nil, errors.New("architecture model is nil")
+	}
+	useCase := model.Entities[useCaseID]
+	if useCase == nil || useCase.Type != "functional-requirement" || useCase.Stereotype != "use-case" {
+		return nil, fmt.Errorf("%s is not a functional requirement use case", useCaseID)
+	}
+	ids := make([]string, 0, len(model.Entities))
+	for id := range model.Entities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return model.buildUseCaseRefinementIndex(ids).storyIDs(useCaseID), nil
+}
+
+func (model *Model) buildUseCaseRefinementIndex(ids []string) useCaseRefinementIndex {
+	index := useCaseRefinementIndex{
+		byUseCase:      make(map[string]useCaseRefinements),
+		featureStories: make(map[string][]string),
+	}
+	featureSet := make(map[string]struct{})
+	for id, entity := range model.Entities {
+		if entity.Type == "functional-requirement" && entity.Stereotype == "use-case" {
+			index.byUseCase[id] = useCaseRefinements{}
+		}
+	}
+	for _, id := range ids {
+		child := model.Entities[id]
+		if child.Type != "functional-requirement" || child.Stereotype != "agile" || child.Status == "deprecated" {
+			continue
+		}
+		for _, parentID := range child.Parents {
+			result, isUseCase := index.byUseCase[parentID]
+			if !isUseCase {
+				continue
+			}
+			result.directChildren = append(result.directChildren, id)
+			if child.Level == "story" {
+				result.directStories = append(result.directStories, id)
+			} else {
+				result.features = append(result.features, id)
+				featureSet[id] = struct{}{}
+			}
+			index.byUseCase[parentID] = result
+		}
+	}
+	for _, id := range ids {
+		story := model.Entities[id]
+		if story.Type != "functional-requirement" || story.Stereotype != "agile" || story.Status == "deprecated" || story.Level != "story" {
+			continue
+		}
+		for _, parentID := range story.Parents {
+			if _, ok := featureSet[parentID]; !ok {
+				continue
+			}
+			index.featureStories[parentID] = append(index.featureStories[parentID], id)
+		}
+	}
+	for useCaseID, result := range index.byUseCase {
+		slices.Sort(result.directChildren)
+		result.directChildren = slices.Compact(result.directChildren)
+		slices.Sort(result.directStories)
+		result.directStories = slices.Compact(result.directStories)
+		slices.Sort(result.features)
+		result.features = slices.Compact(result.features)
+		index.byUseCase[useCaseID] = result
+	}
+	for featureID := range index.featureStories {
+		slices.Sort(index.featureStories[featureID])
+		index.featureStories[featureID] = slices.Compact(index.featureStories[featureID])
+	}
+	return index
 }
 
 func entityLocation(entity *Entity) string {

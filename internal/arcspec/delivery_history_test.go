@@ -6,9 +6,11 @@ package arcspec
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -43,8 +45,79 @@ func TestCheckDeliveryHistoryDetectsDriftAtExplicitRefWithoutWriting(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repeated != result {
+	if !reflect.DeepEqual(repeated, result) {
 		t.Fatalf("repeated delivery check = %+v, want deterministic result %+v", repeated, result)
+	}
+}
+
+func TestCheckUseCaseDeliveryHistoryIncludesUniqueDirectAndFeatureStories(t *testing.T) {
+	root, _ := deliveryHistoryRepo(t)
+	useCasePath := "architecture/arc/wiki/functional-requirements/UC-1-order.md"
+	directPath := "architecture/arc/wiki/functional-requirements/FR-2-direct.md"
+	featurePath := "architecture/arc/wiki/functional-requirements/FR-3-feature.md"
+	otherDirectPath := "architecture/arc/wiki/functional-requirements/FR-5-other-direct.md"
+	feature := &Entity{ID: "FEAT-1", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Parents: []string{"UC-1"}}
+	useCase := deliveryHistoryPageFor("UC-1", "use-case", "flow", "orders proceed")
+	direct := deliveryHistoryPageFor("FR-2", "agile", "story", "the direct story ships")
+	throughFeature := deliveryHistoryPageFor("FR-3", "agile", "story", "the feature story ships")
+	otherDirect := deliveryHistoryPageFor("FR-5", "agile", "story", "another direct story ships")
+	undelivered := []struct {
+		path string
+		page []byte
+	}{
+		{useCasePath, withDeliveryState(useCase, "null", "null")},
+		{directPath, withDeliveryState(direct, "null", "null")},
+		{featurePath, withDeliveryState(throughFeature, "null", "null")},
+		{otherDirectPath, withDeliveryState(otherDirect, "null", "null")},
+	}
+	for _, page := range undelivered {
+		writeDeliveryHistoryFile(t, root, page.path, page.page)
+	}
+	commitDeliveryHistory(t, root, "add use case and refining stories")
+	active := make(map[string][]byte, len(undelivered))
+	for _, page := range undelivered {
+		contents := withDeliveryState(page.page, "implemented", "2026-10-28T10:00:00Z")
+		active[page.path] = contents
+		writeDeliveryHistoryFile(t, root, page.path, contents)
+	}
+	baseline := commitDeliveryHistory(t, root, "record use case and story delivery")
+	changedFeatureStory := []byte(strings.ReplaceAll(string(active[featurePath]), "the feature story ships", "the feature story ships later"))
+	writeDeliveryHistoryFile(t, root, featurePath, changedFeatureStory)
+	head := commitDeliveryHistory(t, root, "change a feature story")
+	model := &Model{
+		Entities: map[string]*Entity{
+			"UC-1":     {ID: "UC-1", Type: "functional-requirement", Stereotype: "use-case", Path: strings.TrimPrefix(useCasePath, "architecture/arc/")},
+			"FEAT-1":   feature,
+			"FR-2":     {ID: "FR-2", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-1", "FEAT-1"}, Path: strings.TrimPrefix(directPath, "architecture/arc/")},
+			"FR-3":     {ID: "FR-3", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"FEAT-1"}, Path: strings.TrimPrefix(featurePath, "architecture/arc/")},
+			"FR-4":     {ID: "FR-4", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-1"}},
+			"FR-5":     {ID: "FR-5", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-1"}, Path: strings.TrimPrefix(otherDirectPath, "architecture/arc/")},
+			"FR-6":     {ID: "FR-6", Type: "functional-requirement", Stereotype: "agile", Level: "story", Status: "deprecated", Parents: []string{"UC-1"}},
+			"FEAT-2":   {ID: "FEAT-2", Type: "functional-requirement", Stereotype: "agile", Level: "feature", Status: "deprecated", Parents: []string{"UC-1"}},
+			"FR-7":     {ID: "FR-7", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"FEAT-2"}},
+			"FR-OTHER": {ID: "FR-OTHER", Type: "functional-requirement", Stereotype: "agile", Level: "story", Parents: []string{"UC-OTHER"}},
+		},
+		sourceSnapshots: map[string][]byte{
+			"UC-1": useCase, "FR-2": active[directPath], "FR-3": changedFeatureStory, "FR-4": []byte("broken snapshot"), "FR-5": active[otherDirectPath],
+		},
+	}
+	beforeStatus := fixtureDeliveryGit(t, root, "status", "--porcelain")
+	result, err := CheckUseCaseDeliveryHistory(context.Background(), root, model, "UC-1", head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckClean || result.HeadCommit != head || result.BaselineCommit != baseline {
+		t.Fatalf("use case result = %+v, want clean baseline %s at head %s", result, baseline, head)
+	}
+	if len(result.Refinements) != 4 || result.Refinements[0].RequirementID != "FR-2" || result.Refinements[0].State != DeliveryCheckClean ||
+		result.Refinements[1].RequirementID != "FR-3" || result.Refinements[1].State != DeliveryCheckDrift ||
+		result.Refinements[1].BaselineCommit != baseline || result.Refinements[1].HeadCommit != head ||
+		result.Refinements[2].RequirementID != "FR-4" || result.Refinements[2].State != DeliveryCheckBaselineUnavailable ||
+		result.Refinements[3].RequirementID != "FR-5" || result.Refinements[3].State != DeliveryCheckClean {
+		t.Fatalf("refining story results = %+v, want preserved clean FR-2, drift FR-3, unavailable FR-4 and clean FR-5 from baseline %s", result.Refinements, baseline)
+	}
+	if afterStatus := fixtureDeliveryGit(t, root, "status", "--porcelain"); afterStatus != beforeStatus {
+		t.Fatalf("use case check modified git status: before=%q after=%q", beforeStatus, afterStatus)
 	}
 }
 
@@ -271,6 +344,29 @@ func deliveryHistoryRepo(t *testing.T) (string, string) {
 	fixtureDeliveryGit(t, root, "config", "user.name", "Robotelos test")
 	fixtureDeliveryGit(t, root, "config", "user.email", "robotelos-test@example.invalid")
 	return root, "architecture/arc/wiki/functional-requirements/FR-1-deliver-work.md"
+}
+
+func deliveryHistoryPageFor(id, stereotype, level, body string) []byte {
+	return []byte(fmt.Sprintf("---\nid: %s\ntype: functional-requirement\ntitle: %s\nstereotype: %s\nlevel: %s\ndelivery: implemented\ndelivery-checked: 2026-10-28T10:00:00Z\n---\n\n%s\n", id, id, stereotype, level, body))
+}
+
+func withDeliveryState(page []byte, state, checked string) []byte {
+	text := strings.ReplaceAll(string(page), "delivery: implemented", "delivery: "+state)
+	text = strings.ReplaceAll(text, "delivery: null", "delivery: "+state)
+	text = strings.ReplaceAll(text, "delivery-checked: 2026-10-28T10:00:00Z", "delivery-checked: "+checked)
+	text = strings.ReplaceAll(text, "delivery-checked: null", "delivery-checked: "+checked)
+	return []byte(text)
+}
+
+func writeDeliveryHistoryFile(t *testing.T, root, path string, contents []byte) {
+	t.Helper()
+	fullPath := filepath.Join(root, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeDeliveryHistoryCommit(t *testing.T, root, path string, contents []byte) string {
