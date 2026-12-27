@@ -5,6 +5,8 @@
 
 > Status: PROPOSED | 2026-12-07 | Read against the code of `main` (5081f57) and of this branch, the ADRs and documents it links, and the repository settings the GitHub API showed on 2026-12-07; nothing was run. Every control is marked Built, Built, not run, or Target (section 1). Not yet agreed by the owner. Review it before every release (section 8).
 
+> [ADR 0060 (Proposed)](../adr/0060-personal-connections-and-the-credential-broker.md) would amend this on acceptance.
+
 This is the whole-system security assessment of Robotelos: what is worth attacking, where the trust boundaries are, the
 most likely and most harmful threats, the controls that exist today, and the gaps. It covers OpenSSF Baseline
 OSPS-SA-03.01 (security assessment) and OSPS-SA-03.02 (threat model and attack surface analysis). Authorization has its

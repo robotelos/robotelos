@@ -1,5 +1,7 @@
 # Design: secrets for all of Robotelos (cloud and edge)
 
+> [ADR 0060 (Proposed)](../adr/0060-personal-connections-and-the-credential-broker.md) would amend this on acceptance.
+
 > Status: TARGET | 2026-12-04, revocation section 2026-12-09 | Decided by the owner in chat on 2026-12-04 (decisions in section 2) and 2026-12-09 (section 4a); Built: slice 1 (`runtime/dataplane/fleetsecrets`), the revocation of slices 3a and 3b (section 4a); read against the code and ADRs 0005, 0013, 0016, 0032, 0036; no live OpenBao, KMS or provider check.
 
 - **Version:** v3 of 2026-12-09 adds section 4a (revocation as built in slice 3b, with the owner's decisions of that day) and leaves the rest of v2 unchanged. v2 of 2026-12-04, decided by the owner in chat the same day. Slice 1 (the additive envelope store, section 6) is built in `runtime/dataplane/fleetsecrets` and `db/data/migrations/20261204100000_fleet_secret_versions.sql`, with unit and PostgreSQL integration tests and a pgTAP test; it is wired into nothing. Everything else is design only. v2 answers the first design review (the ciphertext lives in the fleet's data database; the control plane never holds a value).

@@ -1,5 +1,7 @@
 # ADR 0029: Delegated identity for engine calls to the Control API, and claim-based Control API tokens
 
+> [ADR 0060 (Proposed)](0060-personal-connections-and-the-credential-broker.md) would amend this on acceptance.
+
 - **Status:** Accepted. Approved by the project owner on 2026-11-22 as ADR-MA-009 (design first), with its follow-up decisions of the same day. Recorded as a numbered ADR on 2026-11-25 without a change of content.
 - **Implemented:** partly. See "Implemented and open". Checked against the code on 2026-11-25 (read, not run).
 - **Date:** 2026-11-22 (decisions); 2026-11-25 (this record)
