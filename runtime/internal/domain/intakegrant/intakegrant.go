@@ -18,7 +18,6 @@ package intakegrant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,6 +28,8 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
+
+	"github.com/robotelos/robotelos/runtime/internal/domain/jwks"
 )
 
 const (
@@ -64,7 +65,7 @@ type Signer interface {
 }
 
 // KeySource returns the published key set (a JWKS document) of the control plane. An error means the keys are unavailable.
-type KeySource func(ctx context.Context) ([]byte, error)
+type KeySource = jwks.KeySource
 
 // Option configures an Issuer or a Verifier.
 type Option func(*settings)
@@ -86,7 +87,7 @@ func WithIssuer(issuer string) Option { return func(s *settings) { s.issuer = is
 func WithLifetime(d time.Duration) Option { return func(s *settings) { s.lifetime = d } }
 
 // WithRefresh gives a Verifier a way to read the keys again once when a token names a key id the keys do not hold, so a
-// rotation needs no restart. Fetcher.Refresh is rate limited, so a flood of unknown key ids is not a flood of requests.
+// rotation needs no restart. jwks.Fetcher.Refresh is rate limited, so a flood of unknown key ids is not a flood of requests.
 func WithRefresh(refresh KeySource) Option { return func(s *settings) { s.refresh = refresh } }
 
 func settingsOf(opts []Option) settings {
@@ -239,7 +240,7 @@ type Verifier struct {
 }
 
 // NewVerifier builds a Verifier for the fleet. keys is asked on every verification, so a rotation needs no restart; give it
-// the cache of a Fetcher.
+// the cache of a jwks.Fetcher.
 func NewVerifier(keys KeySource, fleetID string, opts ...Option) (*Verifier, error) {
 	if keys == nil {
 		return nil, errors.New("intakegrant: a key source is required")
@@ -256,27 +257,6 @@ func NewVerifier(keys KeySource, fleetID string, opts ...Option) (*Verifier, err
 
 func invalid(reason string) error { return fmt.Errorf("%w: %s", ErrInvalid, reason) }
 
-func unavailable(cause error) error {
-	return fmt.Errorf("%w: %w", ErrKeysUnavailable, cause)
-}
-
-// keyFor reads the key set from source and returns the one key of the key id, or ok=false when the set does not hold it.
-func keyFor(ctx context.Context, source KeySource, kid string) (key any, ok bool, err error) {
-	raw, err := source(ctx)
-	if err != nil {
-		return nil, false, unavailable(err)
-	}
-	var set jose.JSONWebKeySet
-	if err := json.Unmarshal(raw, &set); err != nil || len(set.Keys) == 0 {
-		return nil, false, unavailable(errors.New("the key set is empty or malformed"))
-	}
-	keys := set.Key(kid)
-	if len(keys) != 1 || (keys[0].Algorithm != "" && keys[0].Algorithm != string(jose.ES256)) || !keys[0].IsPublic() {
-		return nil, false, nil
-	}
-	return keys[0].Key, true, nil
-}
-
 // Verify returns the claims of a valid grant for the verifier's fleet. A token that is not valid is ErrInvalid; keys that
 // cannot be read are ErrKeysUnavailable. Neither message holds the token or a claim.
 func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
@@ -288,14 +268,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 	if kid == "" {
 		return Claims{}, invalid("no key id")
 	}
-	key, ok, err := keyFor(ctx, v.keys, kid)
+	key, ok, err := jwks.KeyFor(ctx, v.keys, v.s.refresh, kid)
 	if err != nil {
-		return Claims{}, err
-	}
-	if !ok && v.s.refresh != nil {
-		if key, ok, err = keyFor(ctx, v.s.refresh, kid); err != nil {
-			return Claims{}, err
-		}
+		return Claims{}, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 	}
 	if !ok {
 		return Claims{}, invalid("unknown key")

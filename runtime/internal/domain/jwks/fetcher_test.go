@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package intakegrant_test
+package jwks_test
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/jwks"
 )
 
 type clock struct{ now atomic.Int64 }
@@ -41,13 +41,13 @@ func jwksServer(t *testing.T, body func() string, hits *atomic.Int32) *httptest.
 func TestTheFetcherCachesTheKeysUntilTheyAreStale(t *testing.T) {
 	key, clk := newKey(t, "k1"), newClock()
 	var hits atomic.Int32
-	srv := jwksServer(t, func() string { return string(jwks(key)) }, &hits)
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithCacheTTL(time.Minute))
+	srv := jwksServer(t, func() string { return string(jwksOf(key)) }, &hits)
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithCacheTTL(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+		if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) {
 			t.Fatalf("Keys = %q, %v", b, err)
 		}
 	}
@@ -69,11 +69,11 @@ func TestRefreshIsRateLimitedAndSeesARotation(t *testing.T) {
 	var rotated atomic.Bool
 	srv := jwksServer(t, func() string {
 		if rotated.Load() {
-			return string(jwks(newK, oldKey))
+			return string(jwksOf(newK, oldKey))
 		}
-		return string(jwks(oldKey))
+		return string(jwksOf(oldKey))
 	}, &hits)
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithMinRefresh(30*time.Second))
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithMinRefresh(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRefreshIsRateLimitedAndSeesARotation(t *testing.T) {
 	// A flood of tokens with an unknown kid must not become a flood of requests.
 	for range 50 {
 		b, err := f.Refresh(t.Context())
-		if err != nil || !bytes.Equal(b, jwks(oldKey)) {
+		if err != nil || !bytes.Equal(b, jwksOf(oldKey)) {
 			t.Fatalf("Refresh inside the limit = %q, %v; want the cached keys", b, err)
 		}
 	}
@@ -93,18 +93,15 @@ func TestRefreshIsRateLimitedAndSeesARotation(t *testing.T) {
 	}
 	clk.advance(31 * time.Second)
 	b, err := f.Refresh(t.Context())
-	if err != nil || !bytes.Equal(b, jwks(newK, oldKey)) {
+	if err != nil || !bytes.Equal(b, jwksOf(newK, oldKey)) {
 		t.Fatalf("Refresh after the limit = %q, %v; want the rotated keys", b, err)
 	}
 	if hits.Load() != 2 {
 		t.Errorf("%d requests, want 2", hits.Load())
 	}
-	// The fetcher and the verifier work together: the new key verifies after the refresh.
-	i := newIDs()
-	tok, _ := newK.Sign(i.wire())
-	v := verifier(t, i, f.Keys, intakegrant.WithRefresh(f.Refresh))
-	if _, err := v.Verify(t.Context(), tok); err != nil {
-		t.Errorf("a token of the rotated key: %v", err)
+	// The fetcher and the lookup work together: the new key is found after the refresh.
+	if _, found, err := jwks.KeyFor(t.Context(), f.Keys, f.Refresh, "new"); err != nil || !found {
+		t.Errorf("the rotated key: found %v, %v", found, err)
 	}
 }
 
@@ -117,7 +114,7 @@ func TestTheFetcherRefusesWhatIsNotAKeySet(t *testing.T) {
 		hits.Add(1)
 		switch mode.Load() {
 		case "good":
-			_, _ = w.Write(jwks(key))
+			_, _ = w.Write(jwksOf(key))
 		case "status":
 			http.Error(w, "boom", http.StatusInternalServerError)
 		case "garbage":
@@ -127,7 +124,7 @@ func TestTheFetcherRefusesWhatIsNotAKeySet(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithCacheTTL(time.Minute), intakegrant.WithMinRefresh(time.Second), intakegrant.WithMaxBody(1024))
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithCacheTTL(time.Minute), jwks.WithMinRefresh(time.Second), jwks.WithMaxBody(1024))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +141,7 @@ func TestTheFetcherRefusesWhatIsNotAKeySet(t *testing.T) {
 	// The failed fetch did not replace the keys: when the endpoint is good again they are back.
 	mode.Store("good")
 	clk.advance(2 * time.Minute)
-	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) {
 		t.Errorf("after recovery: %q, %v", b, err)
 	}
 }
@@ -157,7 +154,7 @@ func TestAFailedFetchIsNotRepeatedInsideTheRateLimit(t *testing.T) {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithMinRefresh(30*time.Second))
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithMinRefresh(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +178,7 @@ func TestTheFetcherGivesUpOnASlowEndpointAndOnACancelledContext(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(release)
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchTimeout(50*time.Millisecond))
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchTimeout(50*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +189,7 @@ func TestTheFetcherGivesUpOnASlowEndpointAndOnACancelledContext(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Error("the client timeout did not bound the call")
 	}
-	g, err := intakegrant.NewFetcher(srv.URL)
+	g, err := jwks.NewFetcher(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +202,11 @@ func TestTheFetcherGivesUpOnASlowEndpointAndOnACancelledContext(t *testing.T) {
 
 func TestNewFetcherValidatesTheAddress(t *testing.T) {
 	for _, u := range []string{"", "ftp://x/jwks", "://bad", "/relative", "http://"} {
-		if _, err := intakegrant.NewFetcher(u); err == nil {
+		if _, err := jwks.NewFetcher(u); err == nil {
 			t.Errorf("address %q is accepted", u)
 		}
 	}
-	if _, err := intakegrant.NewFetcher("https://control.example/.well-known/jwks.json"); err != nil {
+	if _, err := jwks.NewFetcher("https://control.example/.well-known/jwks.json"); err != nil {
 		t.Errorf("a valid address: %v", err)
 	}
 }
@@ -234,19 +231,19 @@ func TestTheFetcherDoesNotFollowRedirects(t *testing.T) {
 	var targetHits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		targetHits.Add(1)
-		_, _ = w.Write(jwks(key))
+		_, _ = w.Write(jwksOf(key))
 	}))
 	defer target.Close()
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL, http.StatusFound)
 	}))
 	defer redirect.Close()
-	for name, opts := range map[string][]intakegrant.FetcherOption{
+	for name, opts := range map[string][]jwks.FetcherOption{
 		"default client":      nil,
-		"WithFetchTimeout":    {intakegrant.WithFetchTimeout(2 * time.Second)},
-		"timeout then others": {intakegrant.WithFetchTimeout(2 * time.Second), intakegrant.WithCacheTTL(time.Minute)},
+		"WithFetchTimeout":    {jwks.WithFetchTimeout(2 * time.Second)},
+		"timeout then others": {jwks.WithFetchTimeout(2 * time.Second), jwks.WithCacheTTL(time.Minute)},
 	} {
-		f, err := intakegrant.NewFetcher(redirect.URL, opts...)
+		f, err := jwks.NewFetcher(redirect.URL, opts...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,8 +261,8 @@ func TestAFailedRefreshServesTheCacheOnlyWhileItIsFresh(t *testing.T) {
 	var hits atomic.Int32
 	var up atomic.Bool
 	up.Store(true)
-	srv := toggleServer(t, jwks(key), &up, &hits)
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithCacheTTL(time.Minute), intakegrant.WithMinRefresh(10*time.Second))
+	srv := toggleServer(t, jwksOf(key), &up, &hits)
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithCacheTTL(time.Minute), jwks.WithMinRefresh(10*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,24 +272,24 @@ func TestAFailedRefreshServesTheCacheOnlyWhileItIsFresh(t *testing.T) {
 	up.Store(false)
 
 	clk.advance(11 * time.Second) // past the gap, inside the cache time
-	if b, err := f.Refresh(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+	if b, err := f.Refresh(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) {
 		t.Fatalf("a failed refresh with a fresh cache = %q, %v; want the cache", b, err)
 	}
-	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) {
 		t.Fatalf("Keys after a failed refresh with a fresh cache = %q, %v", b, err)
 	}
 	clk.advance(time.Second) // inside the gap: no new request, still the fresh cache
 	before := hits.Load()
-	if b, err := f.Refresh(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) || hits.Load() != before {
+	if b, err := f.Refresh(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) || hits.Load() != before {
 		t.Fatalf("Refresh inside the gap after a failure = %q, %v, %d new requests", b, err, hits.Load()-before)
 	}
 
 	clk.advance(2 * time.Minute) // the cache is stale now
-	if b, err := f.Refresh(t.Context()); !errors.Is(err, intakegrant.ErrKeysUnavailable) || b != nil {
-		t.Errorf("a failed refresh with a stale cache = %q, %v; want ErrKeysUnavailable", b, err)
+	if b, err := f.Refresh(t.Context()); !errors.Is(err, jwks.ErrUnavailable) || b != nil {
+		t.Errorf("a failed refresh with a stale cache = %q, %v; want ErrUnavailable", b, err)
 	}
-	if b, err := f.Keys(t.Context()); !errors.Is(err, intakegrant.ErrKeysUnavailable) || b != nil {
-		t.Errorf("Keys with a stale cache and a down endpoint = %q, %v; want ErrKeysUnavailable", b, err)
+	if b, err := f.Keys(t.Context()); !errors.Is(err, jwks.ErrUnavailable) || b != nil {
+		t.Errorf("Keys with a stale cache and a down endpoint = %q, %v; want ErrUnavailable", b, err)
 	}
 }
 
@@ -302,8 +299,8 @@ func TestTheRateLimitBranchFailsClosedOnAStaleCache(t *testing.T) {
 	var hits atomic.Int32
 	var up atomic.Bool
 	up.Store(true)
-	srv := toggleServer(t, jwks(key), &up, &hits)
-	f, err := intakegrant.NewFetcher(srv.URL, intakegrant.WithFetchClock(clk.Now), intakegrant.WithCacheTTL(time.Minute), intakegrant.WithMinRefresh(30*time.Second))
+	srv := toggleServer(t, jwksOf(key), &up, &hits)
+	f, err := jwks.NewFetcher(srv.URL, jwks.WithFetchClock(clk.Now), jwks.WithCacheTTL(time.Minute), jwks.WithMinRefresh(30*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,13 +309,13 @@ func TestTheRateLimitBranchFailsClosedOnAStaleCache(t *testing.T) {
 	}
 	up.Store(false)
 	clk.advance(61 * time.Second)
-	if _, err := f.Keys(t.Context()); !errors.Is(err, intakegrant.ErrKeysUnavailable) { // this attempt fails and starts the gap
-		t.Fatalf("Keys = %v, want ErrKeysUnavailable", err)
+	if _, err := f.Keys(t.Context()); !errors.Is(err, jwks.ErrUnavailable) { // this attempt fails and starts the gap
+		t.Fatalf("Keys = %v, want ErrUnavailable", err)
 	}
 	clk.advance(time.Second) // inside the gap
 	before := hits.Load()
-	if b, err := f.Refresh(t.Context()); !errors.Is(err, intakegrant.ErrKeysUnavailable) || b != nil {
-		t.Errorf("Refresh inside the gap with a stale cache = %q, %v; want ErrKeysUnavailable", b, err)
+	if b, err := f.Refresh(t.Context()); !errors.Is(err, jwks.ErrUnavailable) || b != nil {
+		t.Errorf("Refresh inside the gap with a stale cache = %q, %v; want ErrUnavailable", b, err)
 	}
 	if hits.Load() != before {
 		t.Errorf("%d requests inside the gap, want 0", hits.Load()-before)
@@ -327,23 +324,23 @@ func TestTheRateLimitBranchFailsClosedOnAStaleCache(t *testing.T) {
 
 func TestNewFetcherValidatesItsOptions(t *testing.T) {
 	const addr = "https://control.example/.well-known/jwks.json"
-	bad := map[string][]intakegrant.FetcherOption{
-		"ttl zero":          {intakegrant.WithCacheTTL(0)},
-		"ttl negative":      {intakegrant.WithCacheTTL(-time.Second)},
-		"min gap zero":      {intakegrant.WithMinRefresh(0)},
-		"min gap negative":  {intakegrant.WithMinRefresh(-time.Second)},
-		"max body zero":     {intakegrant.WithMaxBody(0)},
-		"max body negative": {intakegrant.WithMaxBody(-1)},
-		"timeout zero":      {intakegrant.WithFetchTimeout(0)},
-		"timeout negative":  {intakegrant.WithFetchTimeout(-time.Second)},
-		"gap above ttl":     {intakegrant.WithCacheTTL(10 * time.Second), intakegrant.WithMinRefresh(11 * time.Second)},
+	bad := map[string][]jwks.FetcherOption{
+		"ttl zero":          {jwks.WithCacheTTL(0)},
+		"ttl negative":      {jwks.WithCacheTTL(-time.Second)},
+		"min gap zero":      {jwks.WithMinRefresh(0)},
+		"min gap negative":  {jwks.WithMinRefresh(-time.Second)},
+		"max body zero":     {jwks.WithMaxBody(0)},
+		"max body negative": {jwks.WithMaxBody(-1)},
+		"timeout zero":      {jwks.WithFetchTimeout(0)},
+		"timeout negative":  {jwks.WithFetchTimeout(-time.Second)},
+		"gap above ttl":     {jwks.WithCacheTTL(10 * time.Second), jwks.WithMinRefresh(11 * time.Second)},
 	}
 	for name, opts := range bad {
-		if _, err := intakegrant.NewFetcher(addr, opts...); err == nil {
+		if _, err := jwks.NewFetcher(addr, opts...); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := intakegrant.NewFetcher(addr, intakegrant.WithCacheTTL(10*time.Second), intakegrant.WithMinRefresh(10*time.Second)); err != nil {
+	if _, err := jwks.NewFetcher(addr, jwks.WithCacheTTL(10*time.Second), jwks.WithMinRefresh(10*time.Second)); err != nil {
 		t.Errorf("gap equal to ttl: %v", err)
 	}
 }
@@ -359,10 +356,10 @@ func TestACancelledCallerDoesNotPoisonTheSharedFetch(t *testing.T) {
 			close(started)
 			<-release
 		}
-		_, _ = w.Write(jwks(key))
+		_, _ = w.Write(jwksOf(key))
 	}))
 	t.Cleanup(srv.Close)
-	f, err := intakegrant.NewFetcher(srv.URL)
+	f, err := jwks.NewFetcher(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +375,7 @@ func TestACancelledCallerDoesNotPoisonTheSharedFetch(t *testing.T) {
 	close(release)
 	<-done
 	b, err := f.Keys(t.Context())
-	if err != nil || !bytes.Equal(b, jwks(key)) {
+	if err != nil || !bytes.Equal(b, jwksOf(key)) {
 		t.Fatalf("the next caller got %q, %v; a cancelled caller poisoned the cache", b, err)
 	}
 	if hits.Load() != 1 {
@@ -390,15 +387,15 @@ func TestACancelledCallerDoesNotPoisonTheSharedFetch(t *testing.T) {
 func TestAnAlreadyCancelledCallerLeavesNoFailureBehind(t *testing.T) {
 	key := newKey(t, "k1")
 	var hits atomic.Int32
-	srv := jwksServer(t, func() string { return string(jwks(key)) }, &hits)
-	f, err := intakegrant.NewFetcher(srv.URL)
+	srv := jwksServer(t, func() string { return string(jwksOf(key)) }, &hits)
+	f, err := jwks.NewFetcher(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, _ = f.Keys(ctx)
-	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwks(key)) {
+	if b, err := f.Keys(t.Context()); err != nil || !bytes.Equal(b, jwksOf(key)) {
 		t.Fatalf("the next caller got %q, %v", b, err)
 	}
 }
