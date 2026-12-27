@@ -79,7 +79,9 @@ func TestANoToTheSecondBookingBooksNothingMore(t *testing.T) {
 	if err := w.decide("REJECT", "evt_no_later"); err != nil {
 		t.Fatal(err)
 	}
-	w.eventually("the run to end", func() bool { return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING'`) == 0 })
+	w.eventually("the run to end", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING'`) == 0
+	})
 	if n, _ := w.rest.Counts(); n != 1 {
 		t.Errorf("%d tables after the no, want the first one only", n)
 	}
