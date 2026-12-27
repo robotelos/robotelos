@@ -38,6 +38,14 @@ A server version is the immutable contract and tool catalog of an MCP server. Wh
 agent, and a change of the server reaches an agent only through a **new agent version** that pins the new server version, rolled out through the usual promotion.
 The address and the credential of a server are a **binding per environment**, pinned by the deployment (6b), not by the agent.
 
+**Capabilities** (ADR 0058, robotelos/robotelos#954). `AgentSpec.capabilities` (18) is optional, `goal_task` only, one entry per capability:
+`{capability, server_id, tool, access: read|write, input: {ours: theirs}, output: {ours: theirs}}` (agent file: `spec.capabilities[]` with `server`; MCP tools:
+`capabilities`). The server and tool are ones in `mcp_servers`; the mappings only rename fields (a list element field is `busy.start`). The contracts are in
+`runtime/internal/domain/capabilitycontract` (today `calendar.busy`). A reading capability needs `access: read` and the pinned tool's `readOnlyHint`. Every required
+input of the contract and of the tool must be mapped; output fields are checked only when the tool states an output schema. A release with capabilities is
+**schema 5** and freezes contract version, tool version and hint; every other release stays schema 4, byte for byte. **Nothing executes them yet:** every
+runtime refuses schema 5 (`fleet.SupportedSchemaVersion` is 4). The console pages do not edit them; a save keeps them.
+
 **What a team agent pins.** Team prompts, personalities and skills only; a personal agent pins team ones and its **owner's own** personal ones. Enforced twice: in Go
 (a clear message that names the item) and by a trigger on `agent_versions`, `agent_version_skills` and `agent_version_prompts` (`SECURITY DEFINER`, because another
 member's personal prompt exists and must be refused all the same).

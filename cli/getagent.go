@@ -36,20 +36,21 @@ type agentDocMeta struct {
 
 // agentDocSpec holds the keys of agentFile.Spec, each left out when the draft does not set it.
 type agentDocSpec struct {
-	Model           string           `yaml:"model"`
-	Prompt          string           `yaml:"prompt,omitempty"`
-	Personality     string           `yaml:"personality,omitempty"`
-	Skills          []string         `yaml:"skills,omitempty"`
-	SubAgents       []string         `yaml:"subAgents,omitempty"`
-	Servers         []agentDocServer `yaml:"servers,omitempty"`
-	Temperature     *float64         `yaml:"temperature,omitempty"`
-	MaxSteps        *int32           `yaml:"maxSteps,omitempty"`
-	MaxOutputTokens *int32           `yaml:"maxOutputTokens,omitempty"`
-	ExecutionType   string           `yaml:"executionType,omitempty"`
-	Strategy        string           `yaml:"strategy,omitempty"`
-	InterruptOn     map[string]any   `yaml:"interruptOn,omitempty"`
-	RuntimeBehavior map[string]any   `yaml:"runtimeBehavior,omitempty"`
-	VoiceSettings   map[string]any   `yaml:"voiceSettings,omitempty"`
+	Model           string            `yaml:"model"`
+	Prompt          string            `yaml:"prompt,omitempty"`
+	Personality     string            `yaml:"personality,omitempty"`
+	Skills          []string          `yaml:"skills,omitempty"`
+	SubAgents       []string          `yaml:"subAgents,omitempty"`
+	Servers         []agentDocServer  `yaml:"servers,omitempty"`
+	Capabilities    []agentCapability `yaml:"capabilities,omitempty"`
+	Temperature     *float64          `yaml:"temperature,omitempty"`
+	MaxSteps        *int32            `yaml:"maxSteps,omitempty"`
+	MaxOutputTokens *int32            `yaml:"maxOutputTokens,omitempty"`
+	ExecutionType   string            `yaml:"executionType,omitempty"`
+	Strategy        string            `yaml:"strategy,omitempty"`
+	InterruptOn     map[string]any    `yaml:"interruptOn,omitempty"`
+	RuntimeBehavior map[string]any    `yaml:"runtimeBehavior,omitempty"`
+	VoiceSettings   map[string]any    `yaml:"voiceSettings,omitempty"`
 }
 
 // agentDocServer is one pin. A server a skill added is printed like any other: applied again, it stays pinned even when
@@ -97,6 +98,11 @@ func agentDocument(a *controlplanev1.Agent, d *controlplanev1.AgentDraft) (agent
 	// later still applies, while a name resolves among the active servers only.
 	for _, p := range s.GetMcpServers() {
 		spec.Servers = append(spec.Servers, agentDocServer{Server: p.GetServerId(), Version: p.GetServerVersionId(), Tools: p.GetTools()})
+	}
+	for _, c := range s.GetCapabilities() {
+		spec.Capabilities = append(spec.Capabilities, agentCapability{
+			Capability: c.GetCapability(), Server: c.GetServerId(), Tool: c.GetTool(), Access: c.GetAccess(), Input: c.GetInput(), Output: c.GetOutput(),
+		})
 	}
 	return agentDoc{
 		APIVersion: apiVersion, Kind: "Agent",
