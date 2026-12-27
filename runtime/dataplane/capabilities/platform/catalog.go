@@ -306,7 +306,7 @@ func (o Operation) def(md protoreflect.MethodDescriptor) (taskplanner.Capability
 	if o.Write {
 		// The Control API has no command id for these, so a repeat after an unknown outcome could do it twice: not retry-safe. The person is
 		// asked first, and the version they saw is the fence.
-		def.Kind, def.RetrySafe, def.RequiresApproval = taskplanner.KindAction, false, true
+		def.Kind, def.RetrySafe, def.Approval = taskplanner.KindAction, false, taskplanner.AskAlways
 	}
 	return def, nil
 }

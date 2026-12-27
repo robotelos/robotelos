@@ -129,8 +129,8 @@ func checkDef(d CapabilityDef) error {
 			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
 		}
 	}
-	if d.NotifyOnly && d.Kind != KindAction {
-		return errors.New("only an ACTION can be notify-only: a QUERY has no effect")
+	if err := checkApproval(d); err != nil {
+		return err
 	}
 	if d.Lasting != nil {
 		if err := checkLasting(d); err != nil {

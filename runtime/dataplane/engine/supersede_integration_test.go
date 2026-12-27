@@ -24,13 +24,13 @@ import (
 
 func supersedeCatalog(declare bool) staleCatalog {
 	book := taskplanner.CapabilityDef{
-		ID: "table.book", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true,
+		ID: "table.book", Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true,
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{"party_size": map[string]any{"type": "string"}}},
 		Outputs:     []string{"status", "reservation_id"}, Outcome: confirmedOutcome,
 		Makes: &taskplanner.Thing{Type: "reservation", ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"party_size", "restaurant_name"}},
 	}
 	cancel := taskplanner.CapabilityDef{
-		ID: "table.cancel", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, RequiresApproval: true,
+		ID: "table.cancel", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskAlways,
 		InputSchema: map[string]any{"type": "object"}, Outputs: []string{"status", "reservation_id"},
 	}
 	if declare {

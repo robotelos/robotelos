@@ -11,6 +11,56 @@ import (
 	"slices"
 )
 
+// ApprovalRule says when a step waits for the person's yes. It is a declaration of the capability's owner and is read by code only.
+type ApprovalRule string
+
+// The rules a capability can declare.
+const (
+	// AskAlways: every step waits for a yes, whoever started the run. It is for what commits the person or changes something outside of
+	// their own notes: a booking, an order, a message, a cancellation.
+	AskAlways ApprovalRule = "ALWAYS"
+	// AskUnattended: the request of the person is the yes, so a run that they started asks nothing; a run that nobody started waits for
+	// one (ADR 0052 decision 6). It is for a change of what the person keeps here, which binds nobody else, sends nothing and is not final.
+	AskUnattended ApprovalRule = "UNATTENDED"
+	// AskNever: no run asks. It is for an effect that only tells the person something later, such as a reminder.
+	AskNever ApprovalRule = "NEVER"
+)
+
+// AsksFirst says whether a step of the capability waits for the person's yes, in a run that they started or in one that nobody started
+// (unattended). An ACTION that declares nothing, or something unknown, asks: a slip of its owner never sends anything.
+func (d CapabilityDef) AsksFirst(unattended bool) bool {
+	switch d.Approval {
+	case AskNever:
+		return false
+	case AskUnattended:
+		return unattended
+	case "":
+		return d.Kind != KindQuery
+	default:
+		return true
+	}
+}
+
+// checkApproval refuses an ACTION that does not say whether it needs the person's yes, and a rule that is none.
+func checkApproval(d CapabilityDef) error {
+	switch d.Approval {
+	case AskAlways, AskUnattended, AskNever:
+		return nil
+	case "":
+		if d.Kind == KindQuery {
+			return nil
+		}
+		return fmt.Errorf("an ACTION declares when it needs the person's yes: %s, %s or %s", AskAlways, AskUnattended, AskNever)
+	}
+	return fmt.Errorf("the approval rule %q is none of %s, %s and %s", d.Approval, AskAlways, AskUnattended, AskNever)
+}
+
+// asksFirst is AsksFirst of a capability of defs in a run of the person. Without its definition a step takes nothing from it (Compile).
+func asksFirst(defs map[string]CapabilityDef, capability string) bool {
+	def, ok := defs[capability]
+	return ok && def.AsksFirst(false)
+}
+
 // The states of an approval: the person's yes to one step of a plan, asked for before the step
 // is sent. Only an open one can be decided, and a decision is final.
 const (
@@ -85,15 +135,14 @@ func ApprovalFingerprint(p Plan, s Step) string {
 	return "sha256:" + StepIdentity(p, s)
 }
 
-// Unattended returns the plan as a run that nobody started may carry it out, with its digest computed again: every step that has an
-// effect waits for the person's yes, whether or not its capability asks for one in a run of the person, except a step whose capability
-// only notifies them (ADR 0052 decision 6: unattended work is read-only unless the person said yes in advance). A capability that cat
-// does not have counts as one with an effect.
+// Unattended returns the plan as a run that nobody started may carry it out, with its digest computed again: a step waits for the
+// person's yes as its capability declares for such a run (ApprovalRule; ADR 0052 decision 6: unattended work is read-only unless the
+// person said yes in advance). A capability that cat does not have counts as one that asks.
 func (p Plan) Unattended(cat Catalog) (Plan, error) {
 	out := p
 	out.Steps = slices.Clone(p.Steps)
 	for i, s := range out.Steps {
-		if def, ok := cat.Lookup(s.Capability); !ok || (def.Kind != KindQuery && !def.NotifyOnly) {
+		if def, ok := cat.Lookup(s.Capability); !ok || def.AsksFirst(true) {
 			out.Steps[i].Approval = true
 		}
 	}

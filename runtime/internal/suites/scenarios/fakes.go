@@ -255,13 +255,23 @@ const ReserveProposal = `{
              "dependsOn": [], "produces": {"reservation.status": "status", "reservation.id": "reservation_id"}}]
 }`
 
-// RestaurantCatalog has the capabilities the scenarios use: a table and a taxi, as the product defines them (capabilities.Registry).
+// bookingOnRequest is a capability of the product as the scenarios about something else use it: a table and a taxi are booked on the
+// person's request, without the yes that the product asks for (robotelos/robotelos#874), so that a scenario about a crash, a lost answer
+// or a change of mind is about that and not about the question. The scenarios of the yes use the product's own (bookingyes_test.go).
+func bookingOnRequest(d taskplanner.CapabilityDef) taskplanner.CapabilityDef {
+	if d.ID == capabilities.RestaurantReserve || d.ID == capabilities.TaxiBook {
+		d.Approval = taskplanner.AskUnattended
+	}
+	return d
+}
+
+// RestaurantCatalog has the capabilities the scenarios use: a table and a taxi, booked on the person's request (bookingOnRequest).
 func RestaurantCatalog() Catalog {
 	reg := capabilities.Registry()
 	out := Catalog{}
 	for _, id := range []string{capabilities.RestaurantReserve, capabilities.TaxiBook} {
 		def, _ := reg.Lookup(id)
-		out[id] = def
+		out[id] = bookingOnRequest(def)
 	}
 	// The cancel exists for tests only, so it comes from the catalog for tests.
 	cancel, _ := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
@@ -894,13 +904,17 @@ func (m *ScriptedModel) Requests() []engine.ModelRequest {
 	return append([]engine.ModelRequest(nil), m.requests...)
 }
 
-// RestaurantRegistry is the catalog of the planner scenarios: the product's own, less the calendar, so that a scenario plans with what the agent has.
+// RestaurantRegistry is the catalog of the planner scenarios: the product's own, less the calendar, so that a scenario plans with what the
+// agent has, and with bookings made on the person's request (bookingOnRequest).
 func RestaurantRegistry() *taskplanner.Registry {
 	// The calendar's capabilities play no part in the suites built on this catalog; without them their catalogs stay under
 	// taskplanner.SelectionThreshold, so that the scripted planner answers in one call (the appointment scenarios use familyCatalog).
 	defs := slices.DeleteFunc(capabilities.Registry().List(), func(d taskplanner.CapabilityDef) bool {
 		return d.ID == capabilities.CalendarBusy || d.ID == capabilities.AppointmentRecord
 	})
+	for i := range defs {
+		defs[i] = bookingOnRequest(defs[i])
+	}
 	reg, err := taskplanner.NewRegistry(defs...)
 	if err != nil {
 		panic(err) // the product's catalog less two is well formed

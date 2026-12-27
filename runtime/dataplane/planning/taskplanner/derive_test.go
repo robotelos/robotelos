@@ -26,7 +26,7 @@ func readAndWrite() []CapabilityDef {
 		Outcome:     &Outcome{Field: "id", Op: "exists"},
 	}
 	write := CapabilityDef{
-		ID: "x.update", Version: "1", Description: "Changes a thing.", Kind: KindAction, RequiresApproval: true,
+		ID: "x.update", Version: "1", Description: "Changes a thing.", Kind: KindAction, Approval: AskAlways,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"id", "name", "expectedVersion"},
 			"properties": map[string]any{

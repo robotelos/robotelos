@@ -139,7 +139,7 @@ func officeCatalogWith(t *testing.T, edit func(*taskplanner.CapabilityDef)) *tas
 			OutputTypes: map[string]taskplanner.PortType{"claim_id": {Type: "claim.id"}},
 		},
 		{
-			ID: "claim.close", Version: "1", Description: "Records the remedy the seller gave for a claim the user sent.", Kind: taskplanner.KindAction,
+			ID: "claim.close", Version: "1", Description: "Records the remedy the seller gave for a claim the user sent.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 			InputSchema: object(map[string]any{
 				"claim_id": word, "submitted": described("When did you send the claim?"), "remedy": described("What remedy did you get?"),
 				"evidence": described("Which document shows it?"),
@@ -164,7 +164,7 @@ func officeCatalogWith(t *testing.T, edit func(*taskplanner.CapabilityDef)) *tas
 			Outputs:     []string{"guide"}, Outcome: &taskplanner.Outcome{Field: "guide", Op: "exists"},
 		},
 		{
-			ID: "reading.record", Version: "1", Description: "Records a blood pressure the user measured.", Kind: taskplanner.KindAction,
+			ID: "reading.record", Version: "1", Description: "Records a blood pressure the user measured.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 			InputSchema: object(map[string]any{
 				"arm":         map[string]any{"type": "string", "enum": []any{"left", "right"}, "description": "Which arm?"},
 				"measured_on": map[string]any{"type": "string", "format": "date", "description": "When did you measure?"},
@@ -174,11 +174,11 @@ func officeCatalogWith(t *testing.T, edit func(*taskplanner.CapabilityDef)) *tas
 			Handoff: &taskplanner.Handoff{WithinSeconds: seconds(day), RemindSeconds: seconds(4 * time.Hour), MaxReminders: 2, Past: []string{"measured_on"}},
 		},
 		{
-			ID: "visit.book", Version: "1", Description: "Books a visit of a craftsman at an address.", Kind: taskplanner.KindAction, RequiresApproval: true,
+			ID: "visit.book", Version: "1", Description: "Books a visit of a craftsman at an address.", Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
 			InputSchema: object(map[string]any{"address": word}, "address"), Outputs: []string{"visit"}, Outcome: &taskplanner.Outcome{Field: "visit", Op: "exists"},
 		},
 		{
-			ID: "permit.record", Version: "1", Description: "Records the permit the authority gave the user.", Kind: taskplanner.KindAction,
+			ID: "permit.record", Version: "1", Description: "Records the permit the authority gave the user.", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 			InputSchema: object(map[string]any{"notice": described("Which document is the notice?")}, "notice"),
 			Outputs:     []string{"status"}, Outcome: settled("granted"),
 			Handoff: &taskplanner.Handoff{WithinSeconds: seconds(90 * day), RemindSeconds: seconds(14 * day), MaxReminders: 2},

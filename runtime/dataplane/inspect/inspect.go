@@ -54,7 +54,8 @@ var groupings = []grouping{
 	{"runs", "robotelos_engine_runs", "status", true, []string{"RUNNING", "COMPLETED", "PAUSED", "CANCELLED"}, ""},
 	{"goals", "robotelos_goals", "status", true, []string{"PROPOSED", "ACTIVE", "BLOCKED", "SUSPENDED", "ACHIEVED", "ABANDONED"}, ""},
 	{"waits", "robotelos_engine_waits", "status", false, []string{"OPEN", "RESOLVED", "CANCELLED"}, ""},
-	{"waits_approval", "robotelos_engine_waits", "status", false, []string{"OPEN", "RESOLVED", "CANCELLED"}, "kind = 'APPROVAL'"},
+	// The number of all of them counts the questions asked so far: a scenario with two bookings says its second yes to the second question.
+	{"waits_approval", "robotelos_engine_waits", "status", true, []string{"OPEN", "RESOLVED", "CANCELLED"}, "kind = 'APPROVAL'"},
 	// A question the assistant has asked the person (kind INPUT), counted apart so that a scenario can wait for "a question is open".
 	{"waits_input", "robotelos_engine_waits", "status", false, []string{"OPEN", "RESOLVED", "CANCELLED"}, "kind = 'INPUT'"},
 	{"commands", "robotelos_engine_commands", "status", false, []string{"APPLIED", "REJECTED"}, ""},

@@ -226,7 +226,7 @@ func TestAStepWithoutAYesEndsNothing(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	w.booked("acct_1", luigiFriday, "R1")
 	def, _ := w.e.cfg.Catalog.Lookup("table.cancel")
-	def.RequiresApproval = false
+	def.Approval = taskplanner.AskUnattended
 	st := w.ending("acct_1", supersedeConv, "alice")
 	st.Plan.Steps[0].Approval = false
 	bare := w.run("acct_1")

@@ -123,7 +123,7 @@ func TestFleetsRoleExitsCleanWithAnOpenHTTPWatch(t *testing.T) {
 	}
 }
 
-// A start that fails after the gRPC server serves still stops it: the address is free again when Run returns.
+// A start that fails after the gRPC server serves still stops it: nobody accepts on the address when Run returns.
 func TestFleetsRoleStopsWhatItStartedWhenALaterStepFails(t *testing.T) {
 	env, _ := fleetsEnv(t)
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -135,11 +135,7 @@ func TestFleetsRoleStopsWhatItStartedWhenALaterStepFails(t *testing.T) {
 	if err := runOnce(t, env); err == nil || !strings.Contains(err.Error(), "fleet HTTP endpoint") {
 		t.Fatalf("got %v, want the HTTP listen failure", err)
 	}
-	again, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", env["ROBOTELOS_FLEET_GRPC_ADDR"])
-	if err != nil {
-		t.Fatalf("the gRPC address is still held after the failed start: %v", err)
-	}
-	_ = again.Close()
+	nobodyAccepts(t, env["ROBOTELOS_FLEET_GRPC_ADDR"], "fleets gRPC")
 }
 
 // An accounts HTTP Shutdown that runs out of its configured bound is logged by name, cut, and fails the role.

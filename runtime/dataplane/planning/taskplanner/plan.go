@@ -58,13 +58,10 @@ type CapabilityDef struct {
 	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
 	// reading made for one account serves another.
 	SharedAnswer bool `json:"sharedAnswer,omitempty"`
-	// RequiresApproval says that a step that uses the capability waits for the person's yes
-	// before anything is sent. The owner of the capability sets it; the model cannot.
-	RequiresApproval bool `json:"requiresApproval,omitempty"`
-	// NotifyOnly says that all an ACTION does is to tell the person something later, such as a reminder: a run that nobody started may
-	// use it without a yes. Any other ACTION of such a run waits for one, whatever RequiresApproval says (Plan.Unattended, ADR 0052
-	// decision 6). The owner of the capability sets it; the model cannot.
-	NotifyOnly bool `json:"notifyOnly,omitempty"`
+	// Approval says whether a step that uses the capability waits for the person's yes before anything is sent. The owner of the
+	// capability declares it; the model cannot. Every ACTION declares one, or the registry refuses it, so that nobody can forget it
+	// (robotelos/robotelos#874). A QUERY changes nothing and needs none.
+	Approval ApprovalRule `json:"approval,omitempty"`
 	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
 	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
 	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
@@ -368,7 +365,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		if len(in) == 0 {
 			in = json.RawMessage(`{}`)
 		}
-		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: defs[s.Capability].RequiresApproval, Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
+		plan.Steps = append(plan.Steps, Step{Key: s.Key, Capability: s.Capability, Input: compact(in), DependsOn: deps, Produces: s.Produces, Bindings: s.Bindings, Watch: s.Watch, Approval: asksFirst(defs, s.Capability), Handoff: defs[s.Capability].Handoff, InternalInputs: defs[s.Capability].InternalInputs, OptionalOutputs: defs[s.Capability].OptionalOutputs, Open: s.Open, Satisfies: s.Satisfies, SatisfiedWhen: s.SatisfiedWhen})
 	}
 	for _, a := range p.Alternatives {
 		plan.Alternatives = append(plan.Alternatives, Alternative{Key: a.Key, Branches: append([]string(nil), a.Branches...)})

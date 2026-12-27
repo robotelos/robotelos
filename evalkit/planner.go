@@ -445,7 +445,7 @@ func PlannerCatalog() *taskplanner.Registry {
 	// look-alikes that a request can be confused with.
 	defs = append(defs,
 		taskplanner.CapabilityDef{
-			ID: "calendar.add_event", Version: "1", Kind: taskplanner.KindAction, RetrySafe: true,
+			ID: "calendar.add_event", Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true,
 			Description: "Adds an event with a title, a start and an end to the user's calendar. Not for reminders.",
 			InputSchema: obj([]any{"title", "start", "end"}, map[string]any{
 				"title": str(200),

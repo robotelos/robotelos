@@ -61,9 +61,10 @@ func quotesRecord() taskplanner.CapabilityDef {
 		OutputTypes: map[string]taskplanner.PortType{"quote_id": {Type: QuoteIDType}, "provider": {Type: OfferProviderType}, "offered_local": {Type: OfferedTimeType}},
 		Spans:       map[string]taskplanner.Span{"slot": {Start: "start", Label: "label"}},
 		RetrySafe:   true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"recorded"`)},
-		Handoff: &taskplanner.Handoff{WithinSeconds: int64(quoteWithin / time.Second), RemindSeconds: int64(quoteRemind / time.Second), MaxReminders: quoteReminders},
-		Makes:   &taskplanner.Thing{Type: ThingQuote, ID: "quote_id", Starts: []string{"offered_at"}, Keeps: []string{"provider", "price", "currency"}},
+		Approval: taskplanner.AskUnattended, // what the person says a service answered them; it sends nothing
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"recorded"`)},
+		Handoff:  &taskplanner.Handoff{WithinSeconds: int64(quoteWithin / time.Second), RemindSeconds: int64(quoteRemind / time.Second), MaxReminders: quoteReminders},
+		Makes:    &taskplanner.Thing{Type: ThingQuote, ID: "quote_id", Starts: []string{"offered_at"}, Keeps: []string{"provider", "price", "currency"}},
 	}
 }
 

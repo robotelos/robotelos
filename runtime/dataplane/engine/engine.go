@@ -1249,6 +1249,11 @@ func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, g
 // attempt is counted before the call, in a commit fenced by the epoch, so a process
 // that lost the run cannot send; the result is recorded after the call.
 func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
+	if def, ok := e.capDef(o.Capability); ok && o.Attempt > 0 && lacksYes(st, o, def) {
+		// It was sent before its capability asked for a yes, so nobody can say that nothing was done: reconcile looks for evidence and
+		// does not send it again.
+		return e.setState(ctx, st, o, steps.StateUnknown, "sent before the capability asked for a yes")
+	}
 	code, err := e.fireGate(ctx, st, o)
 	if err != nil {
 		return err
@@ -1611,6 +1616,11 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
 		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
+	}
+	if known && lacksYes(st, o, def) {
+		// Sent before its capability asked for a yes: it is not sent again without one, and nothing shows that it did nothing.
+		_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and nobody said yes to sending it again", o.Key))
+		return err
 	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
