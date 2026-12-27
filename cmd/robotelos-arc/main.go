@@ -37,6 +37,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newAgentSkillsCommand(&rootDir))
 	root.AddCommand(newAgentDoctorCommand(&rootDir))
 	root.AddCommand(newSpecCommand(&rootDir))
+	root.AddCommand(newDeliveryCommand(&rootDir))
 	root.AddCommand(newIssueCommand(&rootDir))
 	root.AddCommand(&cobra.Command{
 		Use:   "verify-import",

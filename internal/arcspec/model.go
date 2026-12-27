@@ -4,6 +4,7 @@
 package arcspec
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -163,7 +164,22 @@ type Model struct {
 	deliveryStates      map[string][]string
 	deliveryValues      []string
 	legacyPublicRoutes  map[string]bool
+	sourceSnapshots     map[string][]byte
 	root                string
+}
+
+// RequirementSnapshot returns a copy of the exact source bytes parsed during
+// model loading. It lets callers validate and inspect one immutable snapshot
+// instead of reopening the path after whole-model validation.
+func (model *Model) RequirementSnapshot(id string) ([]byte, bool) {
+	if model == nil {
+		return nil, false
+	}
+	snapshot, ok := model.sourceSnapshots[id]
+	if !ok {
+		return nil, false
+	}
+	return bytes.Clone(snapshot), true
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
@@ -200,7 +216,14 @@ func LoadModel(root string) (*Model, error) {
 		return nil, err
 	}
 	root = absoluteRoot
-	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, requirementLevels: requirementLevels, implementableLevels: levels, deliveryStates: deliveryStates, deliveryValues: deliveryValues, root: root}
+	model := &Model{Entities: make(map[string]*Entity), Backlinks: make(map[string][]Backlink), aliases: make(map[string]string), aliasPaths: make(map[string]string), relations: relations, requirementLevels: requirementLevels, implementableLevels: levels, deliveryStates: deliveryStates, deliveryValues: deliveryValues, sourceSnapshots: make(map[string][]byte), root: root}
+	sourceBytes := make(map[string][]byte)
+	rooted, err := openArchitectureRoot(absoluteRoot)
+	if err != nil {
+		return nil, fmt.Errorf("open architecture source root: %w", err)
+	}
+	defer func() { _ = rooted.Close() }()
+	var sourceTotalBytes int64
 	for _, folder := range []string{"wiki", "raw/sources"} {
 		base := filepath.Join(absoluteRoot, filepath.FromSlash(folder))
 		err = filepath.WalkDir(base, func(filePath string, entry fs.DirEntry, walkErr error) error {
@@ -213,15 +236,16 @@ func LoadModel(root string) (*Model, error) {
 			if entry.IsDir() || !strings.EqualFold(filepath.Ext(entry.Name()), ".md") || strings.EqualFold(entry.Name(), "README.md") {
 				return nil
 			}
-			data, err := os.ReadFile(filePath)
-			if err != nil {
-				return fmt.Errorf("read %s: %w", filePath, err)
-			}
 			relative, err := filepath.Rel(root, filePath)
 			if err != nil {
 				return fmt.Errorf("relative path %s: %w", filePath, err)
 			}
-			entity, _, _, err := parseModelPage(filepath.ToSlash(relative), data)
+			relativeSlash := filepath.ToSlash(relative)
+			data, err := readRootedRegularFile(rooted, relativeSlash, &sourceTotalBytes)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", filePath, err)
+			}
+			entity, _, _, err := parseModelPage(relativeSlash, data)
 			if err != nil {
 				return err
 			}
@@ -229,6 +253,10 @@ func LoadModel(root string) (*Model, error) {
 				return fmt.Errorf("%s: duplicate id %s", entity.Path, entity.ID)
 			}
 			model.Entities[entity.ID] = entity
+			sourceBytes[entity.ID] = data
+			if entity.Type == "functional-requirement" {
+				model.sourceSnapshots[entity.ID] = data
+			}
 			for _, alias := range []string{entity.ID, filepath.Base(strings.TrimSuffix(entity.Path, filepath.Ext(entity.Path))), strings.TrimSuffix(entity.Path, filepath.Ext(entity.Path))} {
 				if err := model.addAlias(alias, entity.ID, entity.Path); err != nil {
 					return err
@@ -252,10 +280,7 @@ func LoadModel(root string) (*Model, error) {
 	sort.Strings(ids)
 	for _, id := range ids {
 		entity := model.Entities[id]
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(entity.Path)))
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", entity.Path, err)
-		}
+		data := sourceBytes[id]
 		_, node, body, err := parseModelPage(entity.Path, data)
 		if err != nil {
 			return nil, err

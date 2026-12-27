@@ -125,6 +125,43 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	}
 }
 
+func TestModelRequirementSnapshotUsesValidatedBoundedSourceBytes(t *testing.T) {
+	root := modelCorpusDirs(t)
+	original := "---\nid: FR-1\ntype: functional-requirement\ntitle: Before\n---\n\nOriginal body.\n"
+	writeModelFixture(t, root, "wiki/functional-requirements/FR-1.md", original)
+	model, err := LoadModel(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, ok := model.RequirementSnapshot("FR-1")
+	if !ok || !bytes.Equal(snapshot, []byte(original)) {
+		t.Fatalf("initial source snapshot = %q, present=%t", snapshot, ok)
+	}
+	snapshot[0] = '!'
+	path := filepath.Join(root, "wiki", "functional-requirements", "FR-1.md")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(original, "Before", "After")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, ok := model.RequirementSnapshot("FR-1")
+	if !ok || !bytes.Equal(second, []byte(original)) {
+		t.Fatalf("snapshot changed after caller or disk mutation: %q, present=%t", second, ok)
+	}
+}
+
+func TestLoadModelBoundsAggregateArchitectureSourceBytes(t *testing.T) {
+	root := modelCorpusDirs(t)
+	pageBytes := maxMetamodelFileBytes - 128
+	body := strings.Repeat("x", pageBytes-96)
+	for index := 0; index <= int(maxMetamodelTotalBytes)/pageBytes; index++ {
+		id := fmt.Sprintf("FR-%03d", index)
+		content := fmt.Sprintf("---\nid: %s\ntype: functional-requirement\ntitle: Requirement %s\n---\n\n%s\n", id, id, body)
+		writeModelFixture(t, root, "wiki/functional-requirements/"+id+".md", content)
+	}
+	if _, err := LoadModel(root); err == nil || !strings.Contains(err.Error(), "source files exceed") {
+		t.Fatalf("aggregate architecture source limit error = %v, want bounded-source rejection", err)
+	}
+}
+
 func TestLoadModelPreservesGoalFieldStateAndOrderedParents(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/G-1.md", "---\nid: G-1\ntype: goal\ntitle: Goal\n---\n# Goal\n")

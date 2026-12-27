@@ -1,0 +1,503 @@
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package arcspec
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	deliveryHistoryTimeout      = 5 * time.Second
+	deliveryHistoryTotalTimeout = 30 * time.Second
+	deliveryHistoryMaxBytes     = 4 << 20
+	deliveryHistoryMaxBlob      = 1 << 20
+	deliveryHistoryMaxCommits   = 10000
+)
+
+// DeliveryCheckState is the stable result of a read-only delivery history check.
+type DeliveryCheckState string
+
+const (
+	DeliveryCheckSkipped             DeliveryCheckState = "skipped"
+	DeliveryCheckClean               DeliveryCheckState = "clean"
+	DeliveryCheckDrift               DeliveryCheckState = "drift"
+	DeliveryCheckBaselineUnavailable DeliveryCheckState = "baseline-unavailable"
+)
+
+// DeliveryHistoryResult includes the immutable history ref and the baseline provenance.
+type DeliveryHistoryResult struct {
+	RequirementID    string             `json:"requirementId"`
+	State            DeliveryCheckState `json:"state"`
+	HistoryAuthority string             `json:"historyAuthority"`
+	HeadCommit       string             `json:"headCommit,omitempty"`
+	BaselineCommit   string             `json:"baselineCommit,omitempty"`
+	BaselinePath     string             `json:"baselinePath,omitempty"`
+	Reason           string             `json:"reason,omitempty"`
+}
+
+type deliveryHistoryCommit struct {
+	commit string
+	status string
+	before string
+	after  string
+}
+
+type deliveryHistoryMetadata struct {
+	id                   string
+	deliveryState        ScalarFieldState
+	delivery             string
+	deliveryCheckedState ScalarFieldState
+	deliveryChecked      string
+}
+
+// CheckDeliveryHistory compares one validated requirement with its most recent
+// committed active delivery baseline. It reads only local Git objects and the
+// supplied current bytes; it never writes the page or the Git repository.
+// Added paths are ambiguous with low-similarity renames and do not establish a baseline.
+func CheckDeliveryHistory(ctx context.Context, repositoryRoot, relativePath string, current []byte, ref string) (DeliveryHistoryResult, error) {
+	boundedContext, cancel := context.WithTimeout(ctx, deliveryHistoryTotalTimeout)
+	defer cancel()
+	ctx = boundedContext
+	result := DeliveryHistoryResult{}
+	entity, _, _, err := parseModelPage(relativePath, current)
+	if err != nil {
+		return result, err
+	}
+	if entity.Type != "functional-requirement" {
+		return result, fmt.Errorf("%s is not a functional requirement", entity.ID)
+	}
+	result.RequirementID = entity.ID
+	result.State = DeliveryCheckSkipped
+	if entity.DeliveryState != ScalarFieldValue || entity.DeliveryRawValue == "" || entity.DeliveryRawValue == "removed" {
+		result.Reason = "delivery is absent, null, empty, or removed"
+		return result, nil
+	}
+	if entity.DeliveryRawValue != "implemented" && entity.DeliveryRawValue != "partial" && entity.DeliveryRawValue != "outdated" {
+		return result, fmt.Errorf("%s has unsupported delivery state %q", entity.ID, entity.DeliveryRawValue)
+	}
+	if entity.DeliveryCheckedState != ScalarFieldValue {
+		result.State = DeliveryCheckBaselineUnavailable
+		result.Reason = "current active delivery record has no checked timestamp"
+		return result, nil
+	}
+	if strings.TrimSpace(ref) == "" {
+		return result, errors.New("delivery check requires an explicit Git ref")
+	}
+	if !isLocalSlashPath(relativePath) || strings.ContainsAny(relativePath, "\r\n\t") {
+		return result, fmt.Errorf("unsafe requirement path %q", relativePath)
+	}
+
+	root, err := filepath.Abs(repositoryRoot)
+	if err != nil {
+		return result, fmt.Errorf("resolve history authority: %w", err)
+	}
+	if err := rejectSymlinkAncestors(root); err != nil {
+		return result, fmt.Errorf("history authority: %w", err)
+	}
+	if err := requireRealDirectory(root); err != nil {
+		return result, fmt.Errorf("history authority: %w", err)
+	}
+	result.HistoryAuthority = root
+	resolved, err := deliveryGit(ctx, root, "rev-parse", "--verify", "--end-of-options", strings.TrimSpace(ref)+"^{commit}")
+	if err != nil {
+		return result, fmt.Errorf("resolve delivery history ref: %w", err)
+	}
+	result.HeadCommit = strings.TrimSpace(string(resolved))
+	if !gitCommitPattern.MatchString(result.HeadCommit) {
+		return result, errors.New("git returned an invalid delivery history commit")
+	}
+	shallow, err := deliveryGit(ctx, root, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return result, err
+	}
+	if strings.TrimSpace(string(shallow)) == "true" {
+		result.State = DeliveryCheckBaselineUnavailable
+		result.Reason = "history authority is shallow"
+		return result, nil
+	}
+	output, err := deliveryGit(ctx, root, "log", "--follow", "--first-parent", "--diff-merges=first-parent", "--no-ext-diff", "--no-textconv", "--find-renames=50%", "--format=commit %H%x00", "--name-status", "-z", fmt.Sprintf("--max-count=%d", deliveryHistoryMaxCommits+1), result.HeadCommit, "--", relativePath)
+	if err != nil {
+		return result, fmt.Errorf("read delivery history: %w", err)
+	}
+	commits, err := parseDeliveryHistoryLog(output)
+	if err != nil {
+		return result, err
+	}
+	if len(commits) > deliveryHistoryMaxCommits {
+		result.State = DeliveryCheckBaselineUnavailable
+		result.Reason = "delivery history exceeds the commit inspection limit"
+		return result, nil
+	}
+	if len(commits) == 0 {
+		result.State = DeliveryCheckBaselineUnavailable
+		result.Reason = "no committed history exists for the requirement path"
+		return result, nil
+	}
+
+	for _, entry := range commits {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "delivery history inspection exceeded the total time limit"
+			return result, nil
+		}
+		if entry.status != "A" && entry.status != "M" && entry.status != "R" && entry.status != "D" {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "delivery history contains an unsupported file-status transition"
+			return result, nil
+		}
+		if entry.after == "" {
+			continue
+		}
+		after, err := deliveryGit(ctx, root, "cat-file", "blob", entry.commit+":"+entry.after)
+		if err != nil {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "cannot read a required historical requirement blob"
+			return result, nil
+		}
+		if len(after) > deliveryHistoryMaxBlob {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "historical requirement blob exceeds the byte limit"
+			return result, nil
+		}
+		afterMetadata, err := parseDeliveryHistoryMetadata(after)
+		if err != nil {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "historical requirement metadata cannot be parsed safely"
+			return result, nil
+		}
+		if afterMetadata.id != entity.ID {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "historical path does not preserve the current requirement ID"
+			return result, nil
+		}
+		var beforeMetadata *deliveryHistoryMetadata
+		if entry.status != "A" && entry.before != "" {
+			parent, parentErr := deliveryGit(ctx, root, "rev-parse", "--verify", "--end-of-options", entry.commit+"^")
+			if parentErr != nil {
+				result.State = DeliveryCheckBaselineUnavailable
+				result.Reason = "cannot resolve the required parent commit for a historical requirement change"
+				return result, nil
+			}
+			before, showErr := deliveryGit(ctx, root, "cat-file", "blob", strings.TrimSpace(string(parent))+":"+entry.before)
+			if showErr != nil {
+				result.State = DeliveryCheckBaselineUnavailable
+				result.Reason = "cannot read a required previous requirement blob"
+				return result, nil
+			}
+			if len(before) > deliveryHistoryMaxBlob {
+				result.State = DeliveryCheckBaselineUnavailable
+				result.Reason = "historical requirement blob exceeds the byte limit"
+				return result, nil
+			}
+			previous, previousErr := parseDeliveryHistoryMetadata(before)
+			if previousErr != nil || previous.id != entity.ID {
+				result.State = DeliveryCheckBaselineUnavailable
+				result.Reason = "previous requirement metadata cannot be parsed safely or its ID changed"
+				return result, nil
+			}
+			beforeMetadata = &previous
+		}
+		if !deliveryFieldsChanged(beforeMetadata, afterMetadata) || (afterMetadata.delivery != "implemented" && afterMetadata.delivery != "partial") {
+			continue
+		}
+		if afterMetadata.deliveryCheckedState != ScalarFieldValue {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "committed active delivery record has no checked timestamp"
+			return result, nil
+		}
+		if entry.status == "A" {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "an added path may be an import or low-similarity rename; provide a later explicit delivery check"
+			return result, nil
+		}
+		result.BaselineCommit = entry.commit
+		result.BaselinePath = entry.after
+		baseline, err := deliveryGit(ctx, root, "cat-file", "blob", entry.commit+":"+entry.after)
+		if err != nil {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "cannot read the selected delivery baseline blob"
+			return result, nil
+		}
+		baselineComparable, err := stripDeliveryFrontmatter(baseline)
+		if err != nil {
+			result.State = DeliveryCheckBaselineUnavailable
+			result.Reason = "selected delivery baseline has invalid frontmatter"
+			return result, nil
+		}
+		currentComparable, err := stripDeliveryFrontmatter(current)
+		if err != nil {
+			return result, err
+		}
+		if bytes.Equal(baselineComparable, currentComparable) {
+			result.State = DeliveryCheckClean
+		} else {
+			result.State = DeliveryCheckDrift
+		}
+		return result, nil
+	}
+	result.State = DeliveryCheckBaselineUnavailable
+	result.Reason = "no committed change to delivery or delivery-checked records implemented or partial"
+	return result, nil
+}
+
+func parseDeliveryHistoryMetadata(data []byte) (deliveryHistoryMetadata, error) {
+	frontmatter, _, found := splitFrontmatter(data)
+	if !found {
+		return deliveryHistoryMetadata{}, errors.New("missing YAML frontmatter")
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(frontmatter, &document); err != nil {
+		return deliveryHistoryMetadata{}, fmt.Errorf("decode YAML frontmatter: %w", err)
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return deliveryHistoryMetadata{}, errors.New("YAML frontmatter must be a mapping")
+	}
+	metadata := deliveryHistoryMetadata{}
+	seen := make(map[string]bool, 3)
+	fields := document.Content[0]
+	for index := 0; index+1 < len(fields.Content); index += 2 {
+		key, value := fields.Content[index], fields.Content[index+1]
+		if key.Kind != yaml.ScalarNode {
+			continue
+		}
+		if key.Value != "id" && key.Value != "delivery" && key.Value != "delivery-checked" {
+			continue
+		}
+		if seen[key.Value] {
+			return deliveryHistoryMetadata{}, fmt.Errorf("duplicate top-level %s field", key.Value)
+		}
+		seen[key.Value] = true
+		switch key.Value {
+		case "id":
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" || value.Value == "" {
+				return deliveryHistoryMetadata{}, errors.New("requirement ID must be a non-empty string")
+			}
+			metadata.id = value.Value
+		case "delivery":
+			if value.Tag == "!!null" {
+				metadata.deliveryState = ScalarFieldNull
+				continue
+			}
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+				return deliveryHistoryMetadata{}, errors.New("delivery must be a string or null")
+			}
+			metadata.deliveryState = ScalarFieldValue
+			metadata.delivery = value.Value
+		case "delivery-checked":
+			if value.Tag == "!!null" {
+				metadata.deliveryCheckedState = ScalarFieldNull
+				continue
+			}
+			if value.Kind != yaml.ScalarNode || (value.Tag != "!!str" && value.Tag != "!!timestamp") {
+				return deliveryHistoryMetadata{}, errors.New("delivery-checked must be an ISO 8601 timestamp or null")
+			}
+			if _, err := time.Parse(time.RFC3339Nano, value.Value); err != nil {
+				return deliveryHistoryMetadata{}, errors.New("delivery-checked must include time and timezone")
+			}
+			metadata.deliveryCheckedState = ScalarFieldValue
+			metadata.deliveryChecked = value.Value
+		}
+	}
+	if metadata.id == "" {
+		return deliveryHistoryMetadata{}, errors.New("requirement ID is missing")
+	}
+	return metadata, nil
+}
+
+func deliveryFieldsChanged(before *deliveryHistoryMetadata, after deliveryHistoryMetadata) bool {
+	if before == nil {
+		return after.deliveryState != ScalarFieldAbsent || after.deliveryCheckedState != ScalarFieldAbsent
+	}
+	if before.deliveryState != after.deliveryState || before.delivery != after.delivery || before.deliveryCheckedState != after.deliveryCheckedState {
+		return true
+	}
+	if before.deliveryCheckedState != ScalarFieldValue {
+		return false
+	}
+	beforeTime, beforeErr := time.Parse(time.RFC3339Nano, before.deliveryChecked)
+	afterTime, afterErr := time.Parse(time.RFC3339Nano, after.deliveryChecked)
+	return beforeErr != nil || afterErr != nil || !beforeTime.Equal(afterTime)
+}
+
+func parseDeliveryHistoryLog(output []byte) ([]deliveryHistoryCommit, error) {
+	var commits []deliveryHistoryCommit
+	var current *deliveryHistoryCommit
+	finish := func() {
+		if current != nil {
+			commits = append(commits, *current)
+			current = nil
+		}
+	}
+	tokens := bytes.Split(output, []byte{0})
+	for index := 0; index < len(tokens); index++ {
+		token := strings.TrimLeft(string(tokens[index]), "\r\n")
+		if token == "" {
+			continue
+		}
+		if strings.HasPrefix(token, "commit ") {
+			finish()
+			commit := strings.TrimSpace(strings.TrimPrefix(token, "commit "))
+			if !gitCommitPattern.MatchString(commit) {
+				return nil, fmt.Errorf("delivery history contains invalid commit ID %q", commit)
+			}
+			current = &deliveryHistoryCommit{commit: commit}
+			continue
+		}
+		if current == nil {
+			return nil, errors.New("delivery history contains a file change without a commit")
+		}
+		status := strings.TrimSpace(token)
+		if status == "A" || status == "D" || status == "M" || status == "T" {
+			if index+1 >= len(tokens) {
+				return nil, fmt.Errorf("delivery history status %s has no path", status)
+			}
+			path := string(tokens[index+1])
+			index++
+			current.status = status
+			switch status {
+			case "A":
+				current.after = path
+			case "D":
+				current.before = path
+			default:
+				current.before, current.after = path, path
+			}
+			continue
+		}
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if index+2 >= len(tokens) {
+				return nil, fmt.Errorf("delivery history status %s has incomplete paths", status)
+			}
+			current.status = string(status[0])
+			current.before, current.after = string(tokens[index+1]), string(tokens[index+2])
+			index += 2
+			continue
+		}
+		return nil, fmt.Errorf("delivery history contains malformed file status %q", token)
+	}
+	finish()
+	return commits, nil
+}
+
+func stripDeliveryFrontmatter(data []byte) ([]byte, error) {
+	text := string(data)
+	withoutBOM := strings.TrimPrefix(text, "\ufeff")
+	bomBytes := len(text) - len(withoutBOM)
+	if !strings.HasPrefix(withoutBOM, "---\n") && !strings.HasPrefix(withoutBOM, "---\r\n") {
+		return nil, errors.New("missing YAML frontmatter")
+	}
+	openLineEnd := strings.IndexByte(withoutBOM, '\n') + 1
+	if openLineEnd <= 0 {
+		return nil, errors.New("missing YAML frontmatter opening delimiter")
+	}
+	closing := []string{"\n---\n", "\n---\r\n"}
+	closeAt, closeLen := -1, 0
+	for _, delimiter := range closing {
+		if offset := strings.Index(withoutBOM[openLineEnd:], delimiter); offset >= 0 && (closeAt < 0 || openLineEnd+offset < closeAt) {
+			closeAt, closeLen = openLineEnd+offset, len(delimiter)
+		}
+	}
+	if closeAt < 0 {
+		return nil, errors.New("missing YAML frontmatter closing delimiter")
+	}
+	frontmatter := withoutBOM[openLineEnd:closeAt]
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(frontmatter), &document); err != nil {
+		return nil, fmt.Errorf("decode YAML frontmatter for comparison: %w", err)
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, errors.New("YAML frontmatter for comparison must be a mapping")
+	}
+	if document.Content[0].Style&yaml.FlowStyle != 0 {
+		return nil, errors.New("flow-style frontmatter cannot be safely normalized for delivery comparison")
+	}
+	removedLines := make(map[int]struct{}, 2)
+	fields := document.Content[0]
+	for index := 0; index+1 < len(fields.Content); index += 2 {
+		key, value := fields.Content[index], fields.Content[index+1]
+		if key.Kind != yaml.ScalarNode || (key.Value != "delivery" && key.Value != "delivery-checked") {
+			continue
+		}
+		if value.Kind != yaml.ScalarNode || (value.Tag != "!!str" && value.Tag != "!!timestamp" && value.Tag != "!!null") ||
+			value.Line != key.Line || strings.ContainsAny(value.Value, "\r\n") || value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+			return nil, fmt.Errorf("top-level %s field has an unsupported multiline or non-scalar form", key.Value)
+		}
+		removedLines[key.Line] = struct{}{}
+	}
+	var filtered strings.Builder
+	filtered.Grow(len(frontmatter))
+	for lineNumber, line := range strings.SplitAfter(frontmatter, "\n") {
+		if _, remove := removedLines[lineNumber+1]; remove {
+			continue
+		}
+		filtered.WriteString(line)
+	}
+	result := make([]byte, 0, len(data))
+	result = append(result, text[:bomBytes+openLineEnd]...)
+	result = append(result, filtered.String()...)
+	result = append(result, withoutBOM[closeAt:closeAt+closeLen]...)
+	result = append(result, withoutBOM[closeAt+closeLen:]...)
+	return result, nil
+}
+
+type deliveryBoundedBuffer struct {
+	buffer   bytes.Buffer
+	maxBytes int
+	overflow bool
+}
+
+func (buffer *deliveryBoundedBuffer) Write(data []byte) (int, error) {
+	remaining := buffer.maxBytes - buffer.buffer.Len()
+	if remaining < len(data) {
+		if remaining > 0 {
+			_, _ = buffer.buffer.Write(data[:remaining])
+		}
+		buffer.overflow = true
+		return remaining, errors.New("git output exceeds the delivery-check byte limit")
+	}
+	return buffer.buffer.Write(data)
+}
+
+func deliveryGit(ctx context.Context, root string, args ...string) ([]byte, error) {
+	commandContext, cancel := context.WithTimeout(ctx, deliveryHistoryTimeout)
+	defer cancel()
+	command := exec.CommandContext(commandContext, "git", append([]string{"--no-replace-objects", "--no-pager", "-C", root}, args...)...)
+	command.Env = deliveryGitEnvironment(os.Environ())
+	command.WaitDelay = time.Second
+	stdout := &deliveryBoundedBuffer{maxBytes: deliveryHistoryMaxBytes}
+	stderr := &deliveryBoundedBuffer{maxBytes: 32 << 10}
+	command.Stdout = stdout
+	command.Stderr = stderr
+	if err := command.Run(); err != nil {
+		if stdout.overflow || stderr.overflow {
+			return nil, errors.New("git output exceeds the delivery-check byte limit")
+		}
+		if errors.Is(commandContext.Err(), context.DeadlineExceeded) {
+			return nil, errors.New("git delivery-history command exceeded the time limit")
+		}
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.buffer.String()))
+	}
+	return bytes.Clone(stdout.buffer.Bytes()), nil
+}
+
+func deliveryGitEnvironment(environment []string) []string {
+	filtered := make([]string, 0, len(environment)+2)
+	for _, entry := range environment {
+		if strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	return append(filtered, "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
+}

@@ -136,6 +136,21 @@ withdrawn from this check, while `removed` and `outdated` stories remain active
 and do not satisfy it. Every resolved parent edge participates, independent of
 the first-parent display projection.
 
+`robotelos-arc delivery check FR-ID --ref <git-ref>` is a read-only local
+history inspection. It reports `skipped`, `clean`, `drift`, or
+`baseline-unavailable`, including the resolved head commit and (when found) the
+baseline commit and path. It compares current page bytes with the latest
+committed `implemented` or `partial` delivery record after removing only the
+two top-level delivery fields; body text with the same spelling remains
+content. Git commands have per-command and total time limits, and history,
+stderr, and blob sizes are bounded. The check never writes delivery fields or
+Git state. A first-added path is ambiguous with an import or low-similarity
+rename, so it is not accepted as a delivery baseline; the check reports
+`baseline-unavailable` until a later committed delivery check is present.
+The upstream source commit graph remains the authority for records that were
+already delivered before import. Historical source-repository support and
+delivery migration automation remain separate follow-up work.
+
 The legacy req42 Supporting Models route is also inventory-gated. It lists
 reviewed public diagram pages and links to the entity diagram projection only
 when that route is present in the inventory. The current imported corpus has no
