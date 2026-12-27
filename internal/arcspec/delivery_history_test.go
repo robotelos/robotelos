@@ -76,6 +76,7 @@ func TestCheckStoryDeliveryHistoryReportsRechecksForDriftAndOutdatedStories(t *t
 	}
 
 	outdated := []byte(strings.ReplaceAll(string(baseline), "delivery: implemented", "delivery: outdated"))
+	model.Entities["UC-1"].Delivery = "partial"
 	model.Entities["FR-1"].Delivery = "outdated"
 	model.sourceSnapshots["FR-1"] = outdated
 	result, err = CheckStoryDeliveryHistory(context.Background(), root, model, "FR-1", head)
