@@ -466,6 +466,12 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		values := make([]string, 0, len(facts))
 		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			if more, ok := facts[k].(map[string]any); ok { // what is known of the thing (taskplanner.ListedThing.Values)
+				for _, name := range slices.Sorted(maps.Keys(more)) {
+					values = append(values, fmt.Sprint(more[name]))
+				}
+				continue
+			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
 		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true

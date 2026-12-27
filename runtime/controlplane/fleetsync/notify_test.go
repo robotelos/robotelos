@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 )
 

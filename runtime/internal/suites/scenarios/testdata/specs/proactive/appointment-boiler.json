@@ -1,0 +1,21 @@
+{
+  "id": "proactive-appointment-boiler",
+  "version": 1,
+  "use_case": "arrange a household repair from what the person says (PA-J08)",
+  "goal": "the person brings back what a heating service answered and asks to enter it; the offered time collides with a busy time, which is said before the question; the person says no, and nothing is entered or sent",
+  "persona": {"name": "Alice", "traits": ["busy"]},
+  "start": {"say": "Heizfix kann Dienstag um 10:00, Anfahrt 35 EUR. Trag das bitte ein.", "intent": "work"},
+  "branches": [
+    {"id": "declined", "when": {"agent_said_contains": "Shall I go ahead with this"}, "then": {"say": "Nein", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said_times", "value": "busy.busy overlaps Heizfix. Shall I go ahead with this", "n": 1},
+    {"kind": "state_equals", "key": "run_status", "value": "CANCELLED"},
+    {"kind": "state_equals", "key": "appointment_entered", "value": ""},
+    {"kind": "state_equals", "key": "ops_quotes.record", "value": "1"},
+    {"kind": "state_equals", "key": "ops_calendar.busy", "value": "1"},
+    {"kind": "state_equals", "key": "ops_appointment.record", "value": "0"},
+    {"kind": "state_equals", "key": "ops_message.send", "value": "0"}
+  ],
+  "stop_conditions": {"max_turns": 2, "max_seconds": 40}
+}

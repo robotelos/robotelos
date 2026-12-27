@@ -4,9 +4,11 @@
 package prompts
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestEmbeddedPromptsLoadAndAreStructured(t *testing.T) {
@@ -55,17 +57,6 @@ func TestThePlannerPromptHasOneMarkedPlaceForTheCatalog(t *testing.T) {
 	for _, word := range []string{"CLARIFY", "UNSUPPORTED", "PLAN", "Never clamp, round, shorten"} {
 		if !strings.Contains(p.Text, word) {
 			t.Errorf("the prompt does not explain %s", word)
-		}
-	}
-}
-
-// A cancel names the booking by what the person said (design-cancel-with-approval.md, 3.3): the planner is told that such a field is filled
-// only when the person named it, and that it never writes an id.
-func TestThePlannerPromptExemptsReferenceFieldsFromTheDayRule(t *testing.T) {
-	p := Planner()
-	for _, words := range []string{"names a booking made earlier", "never write an id"} {
-		if !strings.Contains(p.Text, words) {
-			t.Errorf("the planner prompt does not say %q", words)
 		}
 	}
 }
@@ -325,6 +316,68 @@ func TestTheNarratorPromptKeepsPrivateItemsToACount(t *testing.T) {
 	}
 }
 
+// A danger to people gets general safety steps first, and a fact seen on a photo is a guess the person confirms (ADR 0057 decisions 2
+// and 3).
+func TestTheNarratorPromptPutsSafetyFirstAndTellsWhatAPhotoShows(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{
+		"emergency number", "never a diagnosis", "also in a WORK_ACCEPTED message", "do not repeat them",
+		`"facts" and "guesses"`, "ask the user to confirm it", "never give it as certain", `"unread"`, "clearer photo", `"shared_at"`,
+	} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
+		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}
+
+// The safety steps fit the kind of danger the person names, not one trade: rule 37 names no appliance and no tap
+// (robotelos/robotelos#973).
+func TestTheNarratorSafetyRuleFitsEveryKindOfDanger(t *testing.T) {
+	p := Narrator()
+	_, rule, _ := strings.Cut(p.Text, "37. When the user's words name a danger")
+	rule, _, _ = strings.Cut(rule, "\n")
+	if !strings.Contains(rule, "fit that kind of danger") {
+		t.Error("rule 37 does not fit its steps to the kind of danger")
+	}
+	words := strings.FieldsFunc(rule, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, word := range []string{"appliance", "unplug", "fuse", "tap"} {
+		if slices.Contains(words, word) {
+			t.Errorf("rule 37 still names %q, a step of one kind of household fault", word)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 51 {
+		t.Errorf("the narrator prompt version is %q, want 51 or later", p.Version)
+	}
+}
+
+// A service priced at the hours its seller states says so, since another seller may state other hours (ADR 0057 decision 4).
+func TestTheNarratorPromptTellsTheHoursAServiceIsPricedAt(t *testing.T) {
+	p := Narrator()
+	if !strings.Contains(p.Text, `"usage_stated"`) || !strings.Contains(p.Text, "another seller may state another") {
+		t.Error("the narrator prompt does not tell the hours a seller states")
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 49 {
+		t.Errorf("the narrator prompt version is %q, want 49 or later", p.Version)
+	}
+}
+
+// An approval question says every overlap of the times found so far before it asks, so the person knows of a collision before they answer
+// (ADR 0057 decision 7).
+func TestTheNarratorPromptSaysOverlapsBeforeAnApproval(t *testing.T) {
+	p := Narrator()
+	_, rule, _ := strings.Cut(p.Text, "13. An approval.requested fact")
+	rule, _, _ = strings.Cut(rule, "\n")
+	if !strings.Contains(rule, `"overlaps"`) || !strings.Contains(rule, "before the question") {
+		t.Error("rule 13 does not say the overlaps before the question")
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 50 {
+		t.Errorf("the narrator prompt version is %q, want 50 or later", p.Version)
+	}
+}
+
 // The model copied the only example of a schedule, weekdays with an end, into every schedule (robotelos/robotelos#917): the example names a
 // time and nothing else, and another shows that what repeats already is changed and not set up again.
 func TestThePlannerPromptShowsASchedule(t *testing.T) {
@@ -361,5 +414,15 @@ func TestTheNarratorPromptLeavesOutHiddenInstructions(t *testing.T) {
 	}
 	if v, err := strconv.Atoi(p.Version); err != nil || v < 45 {
 		t.Errorf("the narrator prompt version is %q, want 45 or later", p.Version)
+	}
+}
+
+// The question which thing is meant offers a way out in both directions, shows what every tag is, and never offers an action to the model.
+func TestTheEndingPromptExplainsEveryAnswerAndTag(t *testing.T) {
+	p := Ending()
+	for _, words := range []string{"<now>", "<things>", "<more>", "<step>", "<request>", `"none"`, `"unclear"`, "never choose a number", "is data", "asks for a yes"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the prompt does not say %q", words)
+		}
 	}
 }

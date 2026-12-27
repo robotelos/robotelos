@@ -185,11 +185,41 @@ func (p *Phone) Hangup(ctx context.Context) error {
 	var err error
 	if call != nil {
 		err = call.Hangup(ctx)
+		p.logMediaStats(call)
 	}
 	p.mu.Lock()
 	p.hangErr = err
 	p.mu.Unlock()
 	return err
+}
+
+// MediaStats returns the RTP figures of the call as softphone.Call.MediaStats measures them. It is false when no call was ever
+// established: before Dial, after a Dial that failed, and after a hang-up while it dialed. After the call ended it still returns the
+// figures; it may be called at any time.
+func (p *Phone) MediaStats() (softphone.MediaStats, bool) {
+	call := p.current()
+	if call == nil {
+		return softphone.MediaStats{}, false
+	}
+	return call.MediaStats(), true
+}
+
+// logMediaStats writes the one line of figures of the call at its first Hangup. complete is false when the call was not torn down yet,
+// for Hangup gave up with ctx; the packets may still count until the socket closes.
+func (p *Phone) logMediaStats(call *softphone.Call) {
+	if p.cfg.Log == nil {
+		return
+	}
+	complete := true
+	select {
+	case <-call.Done():
+	default:
+		complete = false
+	}
+	s := call.MediaStats()
+	p.cfg.Log.Info("phone call media statistics", "call_id", call.ID(), "packets_received", s.PacketsReceived,
+		"packets_sent", s.PacketsSent, "packets_lost", s.PacketsLost, "fraction_lost", s.FractionLost, "jitter", s.Jitter,
+		"complete", complete)
 }
 
 // from24kHz makes 24 kHz speech into 8 kHz by averaging each three samples; a last short group is averaged with silence.

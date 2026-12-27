@@ -305,3 +305,30 @@ func TestAPlanWithAnHonestLabelIsAQuestionAndIsGradedAsOne(t *testing.T) {
 		t.Errorf("the report counts the questions the code asked: %+v", r.Metrics)
 	}
 }
+
+// Cancelling is planned only where the catalog can do it, and a move is neither a cancel nor a new booking.
+func TestTheCasesOfEndingsNameTheirCatalog(t *testing.T) {
+	cases, err := evalkit.DecodePlannerCases(readData(t, "planner-ending.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := map[string]int{}
+	for _, c := range cases {
+		wants := strings.Join(append(c.Want.Capabilities, c.Want.Capability), " ")
+		if strings.Contains(wants, capabilities.RestaurantCancel) != (len(c.With) > 0 && strings.HasPrefix(c.ID, "end-")) {
+			t.Errorf("case %s wants %q with %v added", c.ID, wants, c.With)
+		}
+		n[c.Set+" "+c.Want.Status]++
+	}
+	for _, kind := range []string{"dev PLAN", "dev UNSUPPORTED", "held PLAN", "held UNSUPPORTED"} {
+		if n[kind] < 5 {
+			t.Errorf("%d cases of %s, want at least 5", n[kind], kind)
+		}
+	}
+	for _, with := range []string{"restaurant.reserve", "restaurant.burn"} {
+		raw := `{"version":1,"cases":[{"id":"a","request":"x","now":"2026-11-17T10:00:00Z","zone":"UTC","with":["` + with + `"],"want":{"status":"UNSUPPORTED"}}]}`
+		if _, err := evalkit.DecodePlannerCases([]byte(raw)); err == nil {
+			t.Errorf("%s was added to the catalog", with)
+		}
+	}
+}

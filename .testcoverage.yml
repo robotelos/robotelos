@@ -80,7 +80,7 @@ exclude:
     - \.pb(\.gw)?\.go$                           # generated protobuf, gRPC and grpc-gateway code
     - ^api/robotelos/.*/v1$                         # generated protocol packages
     - (^|/)cmd(/|$)                              # command entry points: wiring, run end to end
-    - ^runtime/(internal/)?controlplane/(internal/)?(platformtest|e2e)(/|$)   # the Test SDK and the end-to-end tests
+    - ^runtime/(internal/testsupport/platformtest|controlplane/(internal/)?(platformtest|e2e))(/|$)   # the Test SDK and the end-to-end tests
     - ^runtime/controlplane/accounts(/|$)   # the one exclusion that stays for a package with a database: with the integration tests counted it is at 46%, because invitations.go has no test at all (0%) and members.go half of one. It is a missing-test gap, not a gate gap: it needs tests, and the exclusion goes when they exist
 
   # Error plumbing (`if err != nil { return err }`) is not worth a test of its own.

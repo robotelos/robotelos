@@ -107,14 +107,9 @@ func TestAskableInputsAreChecked(t *testing.T) {
 	}
 }
 
-// An input that names a booking made earlier, or that another step produces, is never asked, so it is not askable.
+// An input that another step produces is never asked, so it is not askable.
 func TestAnAskableInputIsTheOnesOwn(t *testing.T) {
 	d := compareDef()
-	d.Supersedes = []Supersede{{Capability: "offers.order", Field: "order_id", Reference: []string{"postal_code"}}}
-	if err := checkAskable(d); err == nil || !strings.Contains(err.Error(), "booking") {
-		t.Errorf("a reference: %v", err)
-	}
-	d = compareDef()
 	d.InputTypes = map[string]PortType{"postal_code": {Type: "place.postal_code"}}
 	if err := checkAskable(d); err == nil || !strings.Contains(err.Error(), "produced") {
 		t.Errorf("a produced input: %v", err)

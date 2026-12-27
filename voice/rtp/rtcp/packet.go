@@ -27,8 +27,8 @@
 // SOFTWARE.
 
 // Package rtcp builds and parses RTCP packets (RFC 3550, RFC 4585, RFC 5104) and keeps the
-// receiver and sender statistics of one RTP stream for its reports. It is not wired into a
-// transport yet. Nothing in it reads a clock: every time is passed in.
+// receiver and sender statistics of one RTP stream for its reports. voice/softphone sends and reads its
+// reports with it; the Transport of voice/rtp does not use it. Nothing in it reads a clock: every time is passed in.
 package rtcp
 
 import (

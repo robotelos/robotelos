@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/fakes"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // dataSite is a fleet whose data plane is a real database of its own: its agent activates every

@@ -180,6 +180,9 @@ func DecodeLookAlikes(raw []byte) ([]taskplanner.CapabilityDef, error) {
 			ID: c.ID, Version: "1", Kind: c.Kind, Description: c.Description, InputSchema: c.InputSchema, Outputs: c.Outputs, RetrySafe: true,
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"done"`)},
 		}
+		if c.Kind == taskplanner.KindAction {
+			defs[i].Approval = taskplanner.AskAlways // a rule for code, which no prompt shows
+		}
 	}
 	if _, err := taskplanner.NewRegistry(defs...); err != nil {
 		return nil, fmt.Errorf("evalkit: the look-alikes: %w", err)

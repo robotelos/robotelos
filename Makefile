@@ -155,7 +155,7 @@ ifeq ($(OS),Windows_NT)
 export DOCKER_HOST ?= npipe:////./pipe/docker_engine
 endif
 
-.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-substrate-e2e vet lint coverage coverage-tests coverage-gate coverage-shard-test coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
+.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-telemetry-participation test-substrate-e2e vet lint coverage coverage-tests coverage-gate coverage-shard-test coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
 
 # The root module includes headless console and voice tests. Native media and
 # the desktop entry point have their own build tags.
@@ -165,7 +165,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/suites/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationmetrics ./runtime/participation/participationapp ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/suites/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/suites/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationmetrics ./runtime/participation/participationapp ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/testsupport/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/suites/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -353,7 +353,12 @@ fuzz:
 # metrics and logs arrive in a Grafana stack (grafana/otel-lgtm, about 1 GB, takes
 # a minute). Needs Docker or Podman. Opt-in: it is slow and pulls a large image.
 test-telemetry:
-	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/dataplane/gateway -run '^TestTelemetryReachesGrafana$' -v
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/dataplane/gateway -run '^TestTelemetryReachesGrafana$$' -v
+
+# Starts the process robotelos-participation on PostgreSQL with a fake media server
+# and checks its dashboard and its alert rules in the same image. Opt-in as well.
+test-telemetry-participation:
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/participation/participationapp -run '^TestTheDashboardAndTheAlarmsAnswerOnARealStack$$' -v
 
 # Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
 # credentials, and ingress mTLS credentials. See features/local-development.md.

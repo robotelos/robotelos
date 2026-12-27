@@ -8,7 +8,7 @@ It supersedes [DESIGN-HTP-METHODS.md](DESIGN-HTP-METHODS.md) (now HISTORICAL; it
 
 **Goal.** Reduce what the product needs from the reasoning of a language model, so that smaller, faster, cheaper and edge models suffice. The means: what code can derive from declared contract data, code derives; the model keeps what needs language. **This goal is a hypothesis to be measured, not a result** (section 6).
 
-**Standing rule (owner decision O12).** No natural-language word of any language in Go code. Every mechanism below is keyed on declared contract data (`Outcome`, `InputTypes`, `OutputTypes`, `RequiresApproval`, `RetrySafe`, `Kind`, `Serves`) or on structure (a count, a digest, a version), never on words. Confirmations, questions, progress and results stay model-written.
+**Standing rule (owner decision O12).** No natural-language word of any language in Go code. Every mechanism below is keyed on declared contract data (`Outcome`, `InputTypes`, `OutputTypes`, `Approval`, `RetrySafe`, `Kind`, `Serves`) or on structure (a count, a digest, a version), never on words. Confirmations, questions, progress and results stay model-written.
 
 **Labels.** VERIFIED = read at the cited line on 2026-11-25. QUOTED = a number from the ledger or a baseline file, cited by row or file. INFERRED = a conclusion from verified facts, not observed in a run. TARGET = decided direction (owner decision or a default of the consolidation, marked DECIDED-BY-DEFAULT where the owner may reverse it). PROPOSED = this document's proposal, not yet decided. OPEN = a question for the owner.
 
@@ -172,7 +172,7 @@ Every "expected effect" below is a hypothesis with the measurement that can refu
   2. When the first planning call is created, the engine collects the **known values**: for each `FromPerson` port type of the offered catalog, the value of that type in the step inputs of earlier runs of the same conversation, started by the same principal, whose Goal is `ACHIEVED`; the newest wins. They are frozen into the planning Operation, so the decision stays a pure function of recorded data.
   3. After `planAsks` (`tp/next.go:302-323`), for each ask with reason `MISSING` whose field has such a type and a known value: validate the value against the capability's input contract, then
      - capability `Kind == QUERY`: fill;
-     - capability `RequiresApproval`: fill (the approval is asked for exactly this input: the fingerprint covers it);
+     - capability asks for approval (`Approval`): fill (the approval is asked for exactly this input: the fingerprint covers it);
      - any other `ACTION`: turn the ask into `CONFIRM` with the known value as the assumed value (`AskConfirm` exists: `tp/slots.go:117`).
   4. The source of every value survives admission.
 - **Interfaces and data model (PROPOSED).**
@@ -308,7 +308,7 @@ The threshold, the two-call form and the recall of the choice as the catalog gro
 
 | State | Lives in | Written by | Read by | Limit |
 |---|---|---|---|---|
-| Goal | `robotelos_goals`, `robotelos_goal_events` | Engine: adopt, achieve, revise, suspend, abandon | Engine each step; inspection; open work items | One Goal per run; no relations between goals; no shared facts |
+| Goal | `robotelos_goals`, `robotelos_goal_events` | Engine: adopt, achieve, revise, suspend, abandon | Engine each step; inspection; open work items | One Goal per run; no relations between goals; no shared facts (target for things that capabilities return: [ADR 0059](../../adr/0059-a-graph-of-the-things-capabilities-return.md)) |
 | Plan | JSON on `robotelos_engine_runs.plan`; older revisions in `robotelos_engine_plan_revisions` | adopt, replan, answers, changes | Engine; the digest is verified on load | The digest covers the model's goal statement (`tp/plan.go:189`, `:287-295`): two plans with the same steps and different wording differ. A determinism metric needs a digest of the structure only |
 | Task state | Not stored: derived from plan and Operations | | | Decided in [ADR 0026](../../adr/0026-persistence-of-task-and-effect.md) (owner decision O6): Task and Effect get no tables of their own; a Task is a step of an admitted plan, an Effect is a capability Operation; reads are projections over the ledger. Four gaps on the existing tables are its tasks T1 to T7 |
 | Behavior Tree | Not stored: `Lower(plan)` each step | | `Next(tree, outcomes)` | Reads outcomes, never facts |

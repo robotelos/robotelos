@@ -17,7 +17,7 @@ import (
 func transportRegistry(t *testing.T) *Registry {
 	t.Helper()
 	taxi := CapabilityDef{
-		ID: "taxi.book", Version: "1", Description: "Books a taxi.", Kind: KindAction, RetrySafe: true,
+		ID: "taxi.book", Version: "1", Description: "Books a taxi.", Kind: KindAction, Approval: AskUnattended, RetrySafe: true,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"time"},
 			"properties": map[string]any{"time": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 5.0}},

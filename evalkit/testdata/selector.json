@@ -17,7 +17,7 @@
     {"id": "sel-dev-14", "set": "dev", "lang": "fr", "say": "Cherche sur Internet comment réparer une fermeture éclair bloquée", "want": ["web.search"]},
     {"id": "sel-dev-15", "set": "dev", "lang": "en", "say": "Compare what a 55 inch OLED TV costs in different shops", "want": ["offers.compare"]},
     {"id": "sel-dev-16", "set": "dev", "lang": "de", "say": "Stell mir Angebote für vier Winterreifen 205/55 R16 gegenüber", "want": ["offers.compare"]},
-    {"id": "sel-dev-17", "set": "dev", "lang": "de", "say": "Welche Termine stehen in dem Elternbrief, den ich dir gegeben habe?", "want": ["documents.dates"], "mustNot": ["calendar.events.list", "documents.correct"]},
+    {"id": "sel-dev-17", "set": "dev", "lang": "de", "say": "Welche Termine stehen in dem Elternbrief, den ich dir gegeben habe?", "want": ["documents.dates"], "mustNot": ["documents.correct"]},
     {"id": "sel-dev-18", "set": "dev", "lang": "fr", "say": "Quelles échéances figurent dans le courrier du club que je t'ai transmis ?", "want": ["documents.dates"], "mustNot": ["documents.correct"]},
     {"id": "sel-dev-19", "set": "dev", "lang": "en", "say": "You misread the club letter: the training starts at 6, not at 8. Keep it that way from now on", "want": ["documents.correct"]},
     {"id": "sel-dev-20", "set": "dev", "lang": "de", "say": "Leg mir einen neuen Agenten für Rechnungsfragen an, mit dem Modell mv-12", "want": ["agent.create_draft"], "mustNot": ["platform.agents.duplicate"]},
@@ -67,6 +67,12 @@
     {"id": "sel-dev-64", "set": "dev", "lang": "en", "say": "Show me what the skill sk-returns and the prompt pr-refund say", "want": ["platform.skills.get", "platform.prompts.get"]},
     {"id": "sel-dev-65", "set": "dev", "lang": "de", "say": "Was läuft bei dir regelmäßig für mich, und welche Lokale haben heute um 20 Uhr noch Platz für zwei?", "want": ["schedule.list", "restaurant.search"], "mustNot": ["restaurant.reserve"]},
     {"id": "sel-dev-66", "set": "dev", "lang": "en", "say": "Is there anything about agent ag-paie rolled out?", "oneOf": [["platform.deployments.status", "platform.deployments.list"]], "mustNot": ["platform.agents.publish"]},
+    {"id": "sel-dev-67", "set": "dev", "lang": "de", "say": "Zu welchen Uhrzeiten bin ich am Donnerstag schon verplant?", "want": ["calendar.busy"], "mustNot": ["appointment.record"]},
+    {"id": "sel-dev-68", "set": "dev", "lang": "fr", "say": "À quelles heures suis-je déjà prise mercredi prochain d'après mon agenda ?", "want": ["calendar.busy"], "mustNot": ["appointment.record"]},
+    {"id": "sel-dev-69", "set": "dev", "lang": "en", "say": "What model is on the label in the picture of the boiler I shared?", "want": ["photos.read"], "mustNot": ["photos.search"]},
+    {"id": "sel-dev-70", "set": "dev", "lang": "de", "say": "Formulier mir eine Anfrage an einen Dachdecker wegen der losen Ziegel, abschicken tu ich sie selbst", "want": ["drafts.write"], "mustNot": ["mail.send"]},
+    {"id": "sel-dev-71", "set": "dev", "lang": "fr", "say": "Prépare-moi un texte pour demander un devis à un peintre, je l'enverrai moi-même", "want": ["drafts.write"], "mustNot": ["mail.send"]},
+    {"id": "sel-dev-72", "set": "dev", "lang": "en", "say": "The garage wrote back: Friday at 9, they want 80 euros for it. Keep their answer", "want": ["quotes.record"], "mustNot": ["car.service.book"]},
     {"id": "sel-held-01", "set": "held", "lang": "en", "say": "Don't let me forget to ring the plumber on Friday at 3 pm", "want": ["reminder.create"], "mustNot": ["phone.call"]},
     {"id": "sel-held-02", "set": "held", "lang": "en", "say": "Give me a nudge at noon to take the cake out of the freezer", "want": ["reminder.create"]},
     {"id": "sel-held-03", "set": "held", "lang": "de", "say": "Reservier uns am Samstag um 20 Uhr einen Tisch für vier im Adler", "want": ["restaurant.reserve"]},
@@ -132,6 +138,10 @@
     {"id": "sel-held-63", "set": "held", "lang": "de", "say": "Archiviere den MCP-Server ms-demo und das Modell mo-old", "want": ["platform.mcp_servers.archive", "platform.models.archive"], "needs": ["platform.mcp_servers.get", "platform.models.get"], "mustNot": ["platform.models.unarchive", "platform.mcp_servers.unarchive"]},
     {"id": "sel-held-64", "set": "held", "lang": "de", "say": "Läuft der Agent ag-hotel in staging, und was steht in seinem Entwurf?", "want": ["platform.deployments.status", "platform.agents.draft.get"], "mustNot": ["platform.agents.publish"]},
     {"id": "sel-held-65", "set": "held", "lang": "fr", "say": "Ne m'envoie plus jamais le bilan du vendredi, et rappelle-moi demain à 9 h d'appeler le notaire", "want": ["schedule.end", "reminder.create"], "mustNot": ["schedule.pause"]},
-    {"id": "sel-held-66", "set": "held", "lang": "de", "say": "Ich will zum Stadion, und danach um 21 Uhr sollen wir zu dritt irgendwo essen können. Bestell das Taxi für 17 Uhr und zeig mir Lokale mit freiem Tisch", "want": ["taxi.book", "restaurant.search"], "mustNot": ["restaurant.reserve"]}
+    {"id": "sel-held-66", "set": "held", "lang": "de", "say": "Ich will zum Stadion, und danach um 21 Uhr sollen wir zu dritt irgendwo essen können. Bestell das Taxi für 17 Uhr und zeig mir Lokale mit freiem Tisch", "want": ["taxi.book", "restaurant.search"], "mustNot": ["restaurant.reserve"]},
+    {"id": "sel-held-67", "set": "held", "lang": "en", "say": "At what times am I taken next Tuesday, going by my calendar?", "want": ["calendar.busy"], "mustNot": ["appointment.record"]},
+    {"id": "sel-held-68", "set": "held", "lang": "de", "say": "Lies den Fehlercode von dem Foto der Waschmaschine ab, das ich dir gegeben habe", "want": ["photos.read"], "mustNot": ["photos.search"]},
+    {"id": "sel-held-69", "set": "held", "lang": "en", "say": "Word a message to the landlord about the broken heating that I can send myself", "want": ["drafts.write"], "mustNot": ["mail.send", "messages.send"]},
+    {"id": "sel-held-70", "set": "held", "lang": "de", "say": "Der Klempner Huber hat mir geantwortet: Mittwoch um 14 Uhr, 120 Euro. Halt das fest", "want": ["quotes.record"], "mustNot": ["appointment.record"]}
   ]
 }

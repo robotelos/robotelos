@@ -432,3 +432,60 @@ func FuzzBuffer(f *testing.F) {
 		}
 	})
 }
+
+func TestPushReportsWhetherThePacketWasInserted(t *testing.T) {
+	check := func(t *testing.T, b *Buffer, seq uint16, want bool) {
+		t.Helper()
+		if got := b.Push(packet(seq)); got != want {
+			t.Fatalf("Push(%d) = %v, want %v", seq, got, want)
+		}
+	}
+	t.Run("in order and reordered are accepted", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 3, Capacity: 10})
+		check(t, b, 1, true)
+		check(t, b, 3, true)
+		check(t, b, 2, true)
+	})
+	t.Run("nil is not accepted", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 1, Capacity: 1})
+		if b.Push(nil) {
+			t.Fatal("Push(nil) = true")
+		}
+	})
+	t.Run("a duplicate of a held packet is not accepted", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 3, Capacity: 10})
+		check(t, b, 1, true)
+		check(t, b, 1, false)
+	})
+	t.Run("a late packet after release is not accepted", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 1, Capacity: 10})
+		check(t, b, 5, true)
+		popAll(b)
+		check(t, b, 5, false)
+		check(t, b, 4, false)
+	})
+	t.Run("the first outlier is not accepted, the second restarts and is", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 5, Capacity: 10, MaxMisorder: 2, MaxDropout: 100})
+		check(t, b, 1, true)
+		check(t, b, 5000, false)
+		check(t, b, 5001, true)
+	})
+	t.Run("an overflow that drops the oldest accepts the new packet", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 2, Capacity: 2})
+		check(t, b, 10, true)
+		check(t, b, 11, true)
+		check(t, b, 12, true)
+		if b.Stats().Overflowed != 1 {
+			t.Fatalf("stats %+v", b.Stats())
+		}
+	})
+	t.Run("an overflow where the new packet is the oldest does not accept it", func(t *testing.T) {
+		b := newBuffer(t, Config{Depth: 2, Capacity: 2, MaxMisorder: 5, MaxDropout: 100})
+		check(t, b, 12, true) // the virtual reference is 6, so 8 is still ahead of it
+		check(t, b, 13, true)
+		check(t, b, 8, false) // 8 sorts before both held packets and is the one dropped
+		if b.Stats().Overflowed != 1 || b.Len() != 2 {
+			t.Fatalf("len %d, stats %+v", b.Len(), b.Stats())
+		}
+	})
+}

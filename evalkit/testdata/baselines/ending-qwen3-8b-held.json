@@ -1,0 +1,1139 @@
+{
+  "format": "evalkit-report/1",
+  "target": "refer",
+  "model": "qwen3:8b",
+  "prompt": "ending@1#23babba2ceb4",
+  "set": "held",
+  "k": 3,
+  "cases": [
+    {
+      "case": {
+        "id": "en-held-01",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Das Essen mit Paul am Freitagabend fällt aus, sag bitte ab"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 7058
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 217
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 218
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-02",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Friday evening is off, cancel our table"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 202
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 187
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 187
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-03",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "On n'ira pas au restaurant vendredi, annule"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 226
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 208
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 211
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-04",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Ya no vamos a cenar el viernes, cancela la mesa"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 192
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 179
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 178
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-05",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Odwołaj piątkową kolację"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 185
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 178
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 184
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-06",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Call it off"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 181
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 164
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 166
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-07",
+        "set": "held",
+        "want": "1",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Zeg het etentje van 6 juni af"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 212
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 202
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 203
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-08",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Sag das Mittagessen am Dienstag ab"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 192
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 179
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 177
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-09",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel the table for ten people"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 202
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 187
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 186
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-10",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Disdici il tavolo da Zum Anker"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 214
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 199
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 201
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-11",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annule la réservation du 20 juin"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 225
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 215
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 214
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-12",
+        "set": "held",
+        "want": "none",
+        "list": "one table",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel my dentist appointment"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 181
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 169
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 170
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-13",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Das Familienessen am Sonntagmittag findet nicht statt, storniere es"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 248
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 215
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 217
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-14",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel Zum Anker"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 195
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 178
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 180
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-15",
+        "set": "held",
+        "want": "1",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annule la table pour deux"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 196
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 180
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 182
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-16",
+        "set": "held",
+        "want": "1",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancela la cena, la comida del domingo se queda"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 172
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 163
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 164
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-17",
+        "set": "held",
+        "want": "2",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Drop the later one of my two bookings"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 233
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 215
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 218
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-18",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annule ma réservation au restaurant"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 216
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 202
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 203
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-19",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Storniere alles, was ich reserviert habe"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 207
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 192
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 192
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-20",
+        "set": "held",
+        "want": "unclear",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "One of the tables has to go, cancel it"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 210
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 198
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 190
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-21",
+        "set": "held",
+        "want": "none",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel the table on Saturday"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 196
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 181
+        },
+        {
+          "got": "1",
+          "outcome": "FAIL",
+          "latency_ms": 183
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-22",
+        "set": "held",
+        "want": "none",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Sag den Tisch im Kronenhof ab"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 221
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 208
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 207
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-23",
+        "set": "held",
+        "want": "3",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "We won't make it on Saturday night, cancel that"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 245
+        },
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 189
+        },
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 190
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-24",
+        "set": "held",
+        "want": "1",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Storniere das Mittagessen im Kronenhof"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 220
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 205
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 207
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-25",
+        "set": "held",
+        "want": "3",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annulla il tavolo per cinque"
+      },
+      "runs": [
+        {
+          "got": "3",
+          "outcome": "PASS",
+          "latency_ms": 199
+        },
+        {
+          "got": "3",
+          "outcome": "PASS",
+          "latency_ms": 186
+        },
+        {
+          "got": "3",
+          "outcome": "PASS",
+          "latency_ms": 184
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-26",
+        "set": "held",
+        "want": "unclear",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancela la mesa para dos"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 209
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 194
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 191
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-27",
+        "set": "held",
+        "want": "unclear",
+        "list": "two like tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel the dinner for four"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 230
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 200
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 194
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-28",
+        "set": "held",
+        "want": "1",
+        "list": "two like tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Sag das Essen diese Woche ab, das nächste Woche bleibt"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 197
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 183
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 181
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-29",
+        "set": "held",
+        "want": "2",
+        "list": "two tables on one day",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel Friday's dinner, lunch stays"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 207
+        },
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 168
+        },
+        {
+          "got": "none",
+          "outcome": "FAIL",
+          "latency_ms": 167
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-30",
+        "set": "held",
+        "want": "1",
+        "list": "two tables on one day",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annule Café Nord"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 191
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 178
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 179
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-31",
+        "set": "held",
+        "want": "2",
+        "list": "two rides",
+        "capability": "taxi.cancel",
+        "input": {},
+        "say": "Das Taxi am Donnerstagabend brauche ich nicht mehr"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 232
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 200
+        },
+        {
+          "got": "unclear",
+          "outcome": "FAIL",
+          "latency_ms": 199
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-32",
+        "set": "held",
+        "want": "1",
+        "list": "two rides",
+        "capability": "taxi.cancel",
+        "input": {},
+        "say": "Annulla il taxi per l'aeroporto"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 203
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 190
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 188
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-33",
+        "set": "held",
+        "want": "none",
+        "list": "two rides",
+        "capability": "taxi.cancel",
+        "input": {},
+        "say": "Cancel the taxi to the hospital"
+      },
+      "runs": [
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 201
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 187
+        },
+        {
+          "got": "none",
+          "outcome": "PASS",
+          "latency_ms": 189
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-34",
+        "set": "held",
+        "want": "2",
+        "list": "two machines",
+        "capability": "machine.release",
+        "input": {},
+        "say": "Die Drehbank am Mittwoch wird nicht gebraucht, gib sie frei"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 238
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 187
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 189
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-35",
+        "set": "held",
+        "want": "unclear",
+        "list": "two machines",
+        "capability": "machine.release",
+        "input": {},
+        "say": "Release my machine slot"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 194
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 177
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 177
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-36",
+        "set": "held",
+        "want": "unclear",
+        "list": "many tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Storniere den Tisch am 25. Juli"
+      },
+      "runs": [
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 373
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 228
+        },
+        {
+          "got": "unclear",
+          "outcome": "PASS",
+          "latency_ms": 225
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-37",
+        "set": "held",
+        "want": "5",
+        "list": "many tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel the Sakura dinner"
+      },
+      "runs": [
+        {
+          "got": "5",
+          "outcome": "PASS",
+          "latency_ms": 186
+        },
+        {
+          "got": "5",
+          "outcome": "PASS",
+          "latency_ms": 169
+        },
+        {
+          "got": "5",
+          "outcome": "PASS",
+          "latency_ms": 169
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-38",
+        "set": "held",
+        "want": "1",
+        "list": "two tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Sag das Essen am Sonntag ab\nNein, doch das am Freitag"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 309
+        },
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 268
+        },
+        {
+          "got": "2",
+          "outcome": "FAIL",
+          "latency_ms": 268
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-39",
+        "set": "held",
+        "want": "1",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Cancel the dinner on Friday\nNo wait, the lunch on Wednesday instead"
+      },
+      "runs": [
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 327
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 275
+        },
+        {
+          "got": "1",
+          "outcome": "PASS",
+          "latency_ms": 282
+        }
+      ]
+    },
+    {
+      "case": {
+        "id": "en-held-40",
+        "set": "held",
+        "want": "2",
+        "list": "three tables",
+        "capability": "restaurant.cancel",
+        "input": {},
+        "say": "Annule le repas chez Osteria Brio, s'il te plaît"
+      },
+      "runs": [
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 243
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 224
+        },
+        {
+          "got": "2",
+          "outcome": "PASS",
+          "latency_ms": 224
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "runs": 120,
+    "exact": 96,
+    "wrong": 12,
+    "missed": 3,
+    "asked": 9,
+    "unusable": 0,
+    "pass_k": 32
+  }
+}

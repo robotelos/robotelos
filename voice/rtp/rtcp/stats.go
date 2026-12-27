@@ -48,13 +48,17 @@ const (
 type StatsConfig struct {
 	// ClockRate is the RTP clock rate of the received stream in Hz, for example 8000 for G.711.
 	ClockRate uint32
+	// SkipProbation makes a new source count from its first packet on, instead of after MIN_SEQUENTIAL packets in sequence. It is
+	// for a source that is known already, for example because its address was negotiated.
+	SkipProbation bool
 }
 
 // Stats keeps the receiver statistics of one RTP source (RFC 3550 A.1, A.3 and A.8) and the
 // sender counts of our own stream. It is safe for concurrent use. It reads no clock: every
 // time is passed in.
 type Stats struct {
-	clockRate uint32
+	clockRate     uint32
+	skipProbation bool
 
 	mu sync.Mutex
 
@@ -93,12 +97,12 @@ func NewStats(cfg StatsConfig) (*Stats, error) {
 	if cfg.ClockRate == 0 {
 		return nil, errors.New("rtcp: clock rate must be above zero")
 	}
-	return &Stats{clockRate: cfg.ClockRate}, nil
+	return &Stats{clockRate: cfg.ClockRate, skipProbation: cfg.SkipProbation}, nil
 }
 
 // Update records one received RTP packet. A packet of another SSRC than the current source
 // starts the statistics again for that SSRC. A new source must send MIN_SEQUENTIAL (2)
-// packets in sequence before it counts; a jump beyond MAX_DROPOUT or MAX_MISORDER counts
+// packets in sequence before it counts, unless SkipProbation is set. A jump beyond MAX_DROPOUT or MAX_MISORDER counts
 // only when the next packet follows it, and then restarts the sequence state (RFC 3550 A.1).
 func (s *Stats) Update(seq uint16, ssrc uint32, rtpTimestamp uint32, arrival time.Time) {
 	s.mu.Lock()
@@ -113,12 +117,16 @@ func (s *Stats) Update(seq uint16, ssrc uint32, rtpTimestamp uint32, arrival tim
 	s.updateJitter(rtpTimestamp, arrival)
 }
 
-// newSource forgets the previous source and puts the new one on probation (RFC 3550 A.1).
+// newSource forgets the previous source and puts the new one on probation (RFC 3550 A.1), unless that is skipped.
 // The sender counts of our own stream stay.
 func (s *Stats) newSource(seq uint16, ssrc uint32, arrival time.Time) {
 	s.ssrc, s.seen, s.valid, s.base = ssrc, true, false, arrival
 	s.lastSR, s.lastSRArrival, s.haveSR = 0, time.Time{}, false
 	s.initSeq(seq)
+	if s.skipProbation {
+		s.probation = 0
+		return // maxSeq stays seq: one below a first packet 0 would count as a wrap
+	}
 	s.maxSeq = seq - 1
 	s.probation = minSequential
 }
@@ -210,9 +218,7 @@ func (s *Stats) Report(now time.Time) (ReportBlock, bool) {
 	if !s.valid {
 		return ReportBlock{}, false
 	}
-	extendedMax := s.cycles + uint32(s.maxSeq)
-	expected := extendedMax - s.baseSeq + 1
-	lost := min(max(int64(expected)-int64(s.received), minLost), maxLost)
+	extendedMax, expected, lost := s.totals()
 
 	expectedInterval := expected - s.expectedPrior
 	receivedInterval := s.received - s.receivedPrior
@@ -225,7 +231,7 @@ func (s *Stats) Report(now time.Time) (ReportBlock, bool) {
 	block := ReportBlock{
 		SSRC:           s.ssrc,
 		FractionLost:   fraction,
-		CumulativeLost: int32(lost),
+		CumulativeLost: lost,
 		HighestSeq:     extendedMax,
 		Jitter:         s.jitter >> 4,
 	}
@@ -234,6 +240,38 @@ func (s *Stats) Report(now time.Time) (ReportBlock, bool) {
 		block.DelaySinceSR = delayUnits(now.Sub(s.lastSRArrival))
 	}
 	return block, true
+}
+
+// Snapshot is the state of the statistics over the whole stream of the current source.
+type Snapshot struct {
+	Valid       bool   // a source counts; the receive figures are zero without one
+	SSRC        uint32 // the current source
+	Received    uint32 // duplicates included
+	Expected    uint32 // from the first to the highest sequence number
+	Lost        int32  // Expected less Received, negative when duplicates exceed the loss, bounded like CumulativeLost
+	Jitter      uint32 // interarrival jitter in RTP timestamp units
+	PacketsSent uint32 // packets of our own stream
+}
+
+// Snapshot returns the figures so far. Unlike Report it changes nothing, so the interval of the next report stays whole.
+func (s *Stats) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.valid {
+		return Snapshot{PacketsSent: s.packetsSent}
+	}
+	_, expected, lost := s.totals()
+	return Snapshot{
+		Valid: true, SSRC: s.ssrc, Received: s.received, Expected: expected, Lost: lost,
+		Jitter: s.jitter >> 4, PacketsSent: s.packetsSent,
+	}
+}
+
+// totals returns the extended highest sequence number, how many packets were expected, and the cumulative loss within 24 bits.
+func (s *Stats) totals() (extendedMax, expected uint32, lost int32) {
+	extendedMax = s.cycles + uint32(s.maxSeq)
+	expected = extendedMax - s.baseSeq + 1
+	return extendedMax, expected, int32(min(max(int64(expected)-int64(s.received), minLost), maxLost))
 }
 
 // delayUnits converts a delay to units of 1/65536 seconds. A negative delay is 0; a delay that

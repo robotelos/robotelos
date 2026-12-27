@@ -95,10 +95,16 @@ type EngineConfig struct {
 	// ReleaseTimeout and AnswerGrace are the engine's shutdown bounds (engine.Config); zero selects the engine defaults.
 	ReleaseTimeout, AnswerGrace time.Duration
 	// MaxCrashes and WatchJitter are the quarantine bound and the spread of watch readings (engine.Config); zero selects the defaults.
-	MaxCrashes    int
-	WatchJitter   time.Duration
-	Conversations store.Store // where results are posted
-	Models        Models
+	MaxCrashes int
+	// KeepThings is engine.Config.KeepThings: for simulated data only.
+	KeepThings bool
+	// Known is engine.Config.Known.
+	Known taskplanner.Catalog
+	// TrustReferences is engine.Config.TrustReferences.
+	TrustReferences bool
+	WatchJitter     time.Duration
+	Conversations   store.Store // where results are posted
+	Models          Models
 	// StepModel answers the model steps of ReAct runs; nil leaves react off. A ReAct run also needs Agents.
 	StepModel engine.StepModel
 	Catalog   taskplanner.Catalog
@@ -197,8 +203,8 @@ func Engine(c EngineConfig) (*Built, error) {
 	e, err := engine.New(engine.Config{
 		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, MaxCrashes: c.MaxCrashes, WatchJitter: c.WatchJitter, Model: c.Models.Planner, Catalog: c.Catalog,
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Joined: goalagent.Joined(c.Conversations), Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
-		MaxModelCalls: c.MaxModelCalls,
-		Releases:      c.Releases, Environment: c.Environment,
+		MaxModelCalls: c.MaxModelCalls, KeepThings: c.KeepThings, Known: c.Known, TrustReferences: c.TrustReferences,
+		Releases: c.Releases, Environment: c.Environment,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose: build the engine: %w", err)

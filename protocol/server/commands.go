@@ -372,6 +372,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 		if err := part.Validate(); err != nil {
 			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
 		}
+		if err := protocol.CheckPhoto(part); err != nil {
+			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
+		}
 	}
 	if len(in.Mentions) > s.limits.MaxMentions {
 		return bad(protocol.CodeInvalidCommand, "too many mentions")

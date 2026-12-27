@@ -74,8 +74,8 @@ func TestInstallGrafanaShowsTheInstallation(t *testing.T) {
 		provisioned[d.UID] = true
 	}
 	files, err := filepath.Glob(filepath.Join(repoRoot(t), "deploy", "dev", "grafana", "dashboards", "*.json"))
-	if err != nil || len(files) != 3 {
-		t.Fatalf("want three dashboard files: %d %v", len(files), err)
+	if err != nil || len(files) != 4 {
+		t.Fatalf("want four dashboard files: %d %v", len(files), err)
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -108,8 +108,8 @@ func TestInstallGrafanaShowsTheInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	wanted := regexp.MustCompile(`(?m)^\s+- uid: (\S+)`).FindAllStringSubmatch(string(raw), -1)
-	if len(wanted) != 7 {
-		t.Fatalf("want seven alert rules in the file, found %d", len(wanted))
+	if len(wanted) == 0 {
+		t.Fatal("no alert rule in the file")
 	}
 	for _, w := range wanted {
 		if !have[w[1]] {

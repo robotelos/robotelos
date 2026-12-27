@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/k8s"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // clusterFleet is one fleet that lives in one kind cluster: a real fleet agent process with that

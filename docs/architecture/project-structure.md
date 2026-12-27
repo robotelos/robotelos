@@ -160,7 +160,7 @@ one pull request without a change of behaviour, and adds its package to the tabl
 | Accounts and administration | `accounts`, `audit`, `platformadmin`, `keycloakadmin`, `conversationaccess` |
 | Secrets | `secretstore`, `secretintake` (ADR 0005, 0016), `credentialseal` (AES-256-GCM sealing of tenant credentials with a key from a file; development key provider of ADR 0005) |
 | Moved out | `apiidentity`, `delegation` (ADR-MA-009) and `executions` are in `runtime/internal/domain/`; `dispatch` is in `runtime/dataplane/internal/dispatch` (section 10; repository-structure-plan step 3) |
-| Tests | `platformtest/stack` (public), `internal/platformtest/{fakes,k8s,oracle}`, `runtime/internal/controlplane/platformtest` (the Test SDK root on a real PostgreSQL, section 4.5), `e2e` (control plane end to end), `obstest` |
+| Tests | `platformtest/stack` (public), `internal/platformtest/{fakes,k8s,oracle}`, `runtime/internal/testsupport/platformtest` (the Test SDK root on a real PostgreSQL, section 4.5), `e2e` (control plane end to end), `obstest` |
 
 Besides these: `web/auth` (browser OIDC login), `promptcontract` and `entityname` are in `runtime/controlplane/internal/`; `client/apiclient` (narrow-scope tokens for CLI and MCP) is outside `runtime/`.
 The MCP adapter of the Control API is `mcpserver/mcpapi`; `cliauth` and `cliconfig` are in `cli/internal/` (section 2).
@@ -184,7 +184,7 @@ Most of this left `runtime/` in robotelos/robotelos#690. Paths are from the repo
 | `runtime/internal/testsupport/{pgtest,testkit,obstest}` | PostgreSQL for integration tests, the test kit, and the bounded-attribute checks of ADR 0006 (moved by PR 825 of #690). `runtime/controlplane/internal/obstest` is a different, control-plane helper and stays. |
 | `runtime/internal/suites/{dashboards,pgtap,migraterace}` | The dashboard checks, the pgTAP runner and the migration race test (moved by PR 820 of #690). |
 | `runtime/internal/suites/scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. Moved by step 9b of robotelos/robotelos#690. PR 561 is still open and must move its new file when it rebases. |
-| `runtime/internal/controlplane/platformtest` | The Test SDK root on a real PostgreSQL. It is built and in use. The open target is only the move of this root (step 10b), blocked because `cli/platformcmds_integration_test.go` imports `platformtest/stack` from outside `runtime/`. Its family, also built, is `runtime/controlplane/platformtest/stack`, `runtime/controlplane/internal/platformtest/{fakes,k8s,oracle}`. |
+| `runtime/internal/testsupport/platformtest` | The Test SDK root on a real PostgreSQL. It is built and in use (moved here by step 10b of robotelos/robotelos#690). Its family, also built, is `runtime/controlplane/platformtest/stack`, `runtime/controlplane/internal/platformtest/{fakes,k8s,oracle}`; `stack` stays outside `runtime/internal/` because `cli/platformcmds_integration_test.go` imports it. |
 | `runtime/internal/migrate`, `runtime/internal/retention`, `runtime/app/migratecmd` | The migration runner, its command logic and the retention pass. They stay under `runtime/` by owner decision (step 8b, robotelos/robotelos#690, comment 7892872906). |
 | `runtime/internal/obs` | Shared OpenTelemetry attribute names (ADR 0006). |
 | `runtime/internal/platform/{config,httpserver,roles,shutdown}` | Process configuration, HTTP server with graceful shutdown, the role runner (ADR 0011). |

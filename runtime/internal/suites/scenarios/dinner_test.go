@@ -120,21 +120,8 @@ func (s *venueSource) sent() []research.VenueQuery {
 
 var errSourceDown = errors.New("connection reset")
 
-// dinnerCatalog is the product's catalog, with a booking that waits for the owner's yes (as withApproval does for the taxi).
-func dinnerCatalog(t *testing.T) *taskplanner.Registry {
-	t.Helper()
-	defs := capabilities.Registry().List()
-	for i := range defs {
-		if defs[i].ID == capabilities.RestaurantReserve {
-			defs[i].RequiresApproval = true
-		}
-	}
-	reg, err := taskplanner.NewRegistry(defs...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return reg
-}
+// dinnerCatalog is the product's catalog: a booking waits for the owner's yes.
+func dinnerCatalog(*testing.T) *taskplanner.Registry { return capabilities.Registry() }
 
 // dinnerProviders are the real search over src, with the budget in the world's database, and the fake restaurant that books.
 func dinnerProviders(w *world, src research.VenueSource) map[string]engine.Provider {

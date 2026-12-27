@@ -133,6 +133,17 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			return true, e.reportPlanless(ctx, st, reportBlocked, narratorFact("plan.blocked", data))
 		}
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
+			// What a step is for is asked before there is a plan, together with the first values that nobody gave. A guess is not asked here:
+			// the answer is planned anew, and a plain yes would leave it a guess. The step waits for it in the next plan.
+			held, which, err := e.references(ctx, st, d, first.Input)
+			if held || err != nil {
+				return true, err
+			}
+			if len(which) > 0 {
+				some := d
+				some.Asks = slices.DeleteFunc(firstRoundAsks(d.Asks), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
+				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(needsInput(some, seen), which)))
+			}
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
 			plan, err := e.admit(ctx, st, d.Proposal)
@@ -174,6 +185,13 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		}
 		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
+		held, which, err := e.references(ctx, st, d, first.Input)
+		if held || err != nil {
+			return true, err
+		}
+		if len(which) > 0 {
+			return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(map[string]any{}, which)))
+		}
 		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
 		if err != nil {
 			if errors.Is(err, taskplanner.ErrNotAuthorized) {
@@ -230,10 +248,21 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 // it in advance (coverByAllowance).
 func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
 	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
-	if err != nil || !st.Request.unattended() {
+	if err != nil {
 		return plan, err
 	}
-	return plan.Unattended(e.cfg.Catalog)
+	if st.Request.unattended() {
+		if plan, err = plan.Unattended(e.cfg.Catalog); err != nil {
+			return plan, fmt.Errorf("engine: %w", err)
+		}
+	}
+	if st.Replan != nil {
+		return plan, nil // marked with what the change keeps (replanning)
+	}
+	if plan, err = plan.WithEndings(e.cfg.Catalog, nil, nil, ""); err != nil {
+		return plan, fmt.Errorf("engine: %w", err)
+	}
+	return plan, nil
 }
 
 // planningCallFor is the planning call over the given capabilities.
@@ -242,17 +271,9 @@ func (e *Engine) planningCallFor(_ context.Context, st *runState, allowed []task
 	if err != nil {
 		return planCall{}, fmt.Errorf("engine: %w", err)
 	}
-	now := time.Now
-	if e.cfg.Now != nil {
-		now = e.cfg.Now
-	}
-	zone := e.cfg.Zone
-	if zone == "" {
-		zone = "UTC"
-	}
 	return planCall{
 		Kind: "plan", PromptVersion: prompts.Planner().Ref(), CatalogDigest: digest,
-		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
+		Input: taskplanner.PlanningInput{Catalog: allowed, Now: e.now().UTC(), Zone: e.zone(), Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
 	}, nil
 }
 

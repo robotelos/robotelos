@@ -46,14 +46,7 @@ func checkLasting(d CapabilityDef) error {
 			return fmt.Errorf("the key of the lasting effect names %q, which is not an output", m[1])
 		}
 	}
-	formats := make([]string, len(l.Until))
-	for i, name := range l.Until {
-		formats[i] = inputFormat(d.InputSchema, name)
-	}
-	switch {
-	case len(formats) == 1 && formats[0] == "local-date-time":
-	case len(formats) == 2 && formats[0] == "date" && formats[1] == "local-time":
-	default:
+	if !timeInputs(d.InputSchema, l.Until) {
 		return errors.New("the lasting effect needs its time from one local-date-time input, or from a date input and a local-time input, in that order")
 	}
 	switch l.Undone.Op {
@@ -74,6 +67,17 @@ func checkLasting(d CapabilityDef) error {
 	return nil
 }
 
+// timeInputs says whether the named inputs give one time: one local-date-time input, or a date input and a local-time input, in that order.
+func timeInputs(schema map[string]any, names []string) bool {
+	switch len(names) {
+	case 1:
+		return inputFormat(schema, names[0]) == "local-date-time"
+	case 2:
+		return inputFormat(schema, names[0]) == "date" && inputFormat(schema, names[1]) == "local-time"
+	}
+	return false
+}
+
 func inputFormat(schema map[string]any, name string) string {
 	props, _ := schema["properties"].(map[string]any)
 	p, _ := props[name].(map[string]any)
@@ -90,24 +94,34 @@ func (l Lasting) EffectKey(result json.RawMessage) (string, bool) {
 	}
 	ok := true
 	key := keyPart.ReplaceAllStringFunc(l.Key, func(part string) string {
-		raw := fields[part[1:len(part)-1]]
-		var s string
-		if json.Unmarshal(raw, &s) == nil && s != "" {
-			return s
-		}
-		var n json.Number
-		if json.Unmarshal(raw, &n) == nil && n != "" {
-			return n.String()
-		}
-		ok = false
-		return ""
+		v, plain := plainValue(fields[part[1:len(part)-1]])
+		ok = ok && plain
+		return v
 	})
 	return key, ok && len(key) <= 200
+}
+
+// plainValue is a JSON string or number as text; false for anything else and for an empty string.
+func plainValue(raw json.RawMessage) (string, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) == nil && s != "" {
+		return s, true
+	}
+	var n json.Number
+	if json.Unmarshal(raw, &n) == nil && n != "" {
+		return n.String(), true
+	}
+	return "", false
 }
 
 // EffectUntil is the time the effect matters until, from the input of the step in the zone of the account; false when the input does
 // not give it.
 func (l Lasting) EffectUntil(input json.RawMessage, zone string) (time.Time, bool) {
+	return inputTime(input, l.Until, zone)
+}
+
+// inputTime is the time that the named inputs (timeInputs) give in the zone; false when the input does not give it.
+func inputTime(input json.RawMessage, names []string, zone string) (time.Time, bool) {
 	loc, err := time.LoadLocation(zone)
 	if err != nil {
 		return time.Time{}, false
@@ -117,18 +131,18 @@ func (l Lasting) EffectUntil(input json.RawMessage, zone string) (time.Time, boo
 		return time.Time{}, false
 	}
 	fields := map[string]string{}
-	for _, name := range l.Until {
+	for _, name := range names {
 		var v string
 		if json.Unmarshal(raw[name], &v) == nil {
 			fields[name] = v
 		}
 	}
 	var text, layout string
-	switch len(l.Until) {
+	switch len(names) {
 	case 1:
-		text, layout = fields[l.Until[0]], "2006-01-02T15:04"
+		text, layout = fields[names[0]], "2006-01-02T15:04"
 	case 2:
-		text, layout = fields[l.Until[0]]+"T"+fields[l.Until[1]], "2006-01-02T15:04"
+		text, layout = fields[names[0]]+"T"+fields[names[1]], "2006-01-02T15:04"
 	default:
 		return time.Time{}, false
 	}

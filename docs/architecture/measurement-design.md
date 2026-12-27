@@ -221,7 +221,7 @@ TARGET (owner decision O9 and the defaults E-Q4 to E-Q6 of 2026-11-25). No run h
 |---|---|---|
 | P-small | `planner.json`, 79 cases, the small catalog, one planning call | exists (A2) |
 | P-large | the same cases with a catalog above the selection threshold (the 31 capabilities of the product and the platform), through selection and then planning | **to build**: the planner evaluation renders one planning call over its whole catalog and has no selection stage |
-| SEL | selection cases with the sets needed, either-of and must-not; dev and held; at least 40 | built (robotelos/robotelos#962): `evalkit/testdata/selector.json`, 132 cases (66 dev, 66 held; German, English, French; 21 need several capabilities), and `selector-catalog.json`, 163 look-alikes that exist only in the evaluation and fill the product's 41 capabilities up to 100 or 200. Run it with `robotelos-eval selector`. Not measured yet |
+| SEL | selection cases with the sets needed, either-of and must-not; dev and held; at least 40 | built (robotelos/robotelos#962): `evalkit/testdata/selector.json`, 142 cases (72 dev, 70 held; German, English, French; 21 need several capabilities), and `selector-catalog.json`, 159 look-alikes that exist only in the evaluation and fill the product's capabilities (46 on 2026-12-27) up to 100 or 200. Run it with `robotelos-eval selector`. Not measured yet |
 | DER | requests whose plan needs a derived read (rename, archive, publish, bring back: ledger E19); grader `right-derivation` | **to build** |
 | I, N, C | interpreter 191, narrator 68, chooser 38 cases | exist (A2) |
 | E2E-live | the 16 specs and the 26 edge specs with `--profile live`, effects read back | exists (A9); owned by the eval platform work |

@@ -91,8 +91,8 @@ func NextPlanningFor(answers []json.RawMessage, cat Catalog, w When) Decision {
 		if err != nil {
 			return Decision{Kind: DecideStop, Reason: "the answer is not a proposal: " + err.Error()}
 		}
-		// A proposal has no labels: a step that names a booking by reference keeps nothing the model wrote for it (references.go).
-		return Decision{Kind: DecideLegacy, Proposal: StripReferences(p, cat)}
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		return Decision{Kind: DecideLegacy, Proposal: proposalWithoutNamedThing(p, cat)}
 	}
 	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) { return judge(raw, cat, w, retried) })
 }
@@ -170,6 +170,7 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 			return judge(raw, cat, w, retried)
 		}
 		leaveOpen(a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request))
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go). A fact change's
@@ -183,8 +184,8 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		*a.Plan, modelOrder = orderBranches(*a.Plan, request)
 		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
-		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
-		GroundReferences(w, a.Plan, cat)
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		withoutNamedThing(a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -261,6 +262,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	switch a.Status {
 	case StatusPlan:
 		leaveOpen(a.Plan, cat, w.Request)
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go).
@@ -268,8 +270,8 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 		*a.Plan, modelOrder = orderBranches(*a.Plan, w.Request)
 		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
-		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
-		GroundReferences(w, a.Plan, cat)
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		withoutNamedThing(a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}

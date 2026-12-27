@@ -168,7 +168,7 @@ func TestTheProtocolHarnessWithScriptedModels(t *testing.T) {
 				return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"ANSWER_INPUT"}]}`
 			case strings.Contains(user, "<input>Forget it</input>"):
 				return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"CANCEL_WORK"}]}`
-			case strings.Contains(user, "<input>Yes, please book the taxi</input>"):
+			case strings.Contains(user, "<input>Yes, please book the taxi</input>"), strings.Contains(user, "<input>Yes, please book it.</input>"):
 				return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"APPROVE"}]}`
 			case strings.Contains(user, "<input>No, I do not want a taxi</input>"):
 				return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"REJECT"}]}`

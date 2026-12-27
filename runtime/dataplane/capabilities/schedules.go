@@ -57,7 +57,7 @@ func scheduleList() taskplanner.CapabilityDef {
 	}
 }
 
-func scheduleChange(id, description, done string, more bool) taskplanner.CapabilityDef {
+func scheduleChange(id, description, done string, approval taskplanner.ApprovalRule, more bool) taskplanner.CapabilityDef {
 	props := map[string]any{
 		"task":      scheduleWords,
 		scheduleRef: map[string]any{"type": "string", "maxLength": 200.0, "description": "The schedule itself, filled by a button of the list."},
@@ -77,7 +77,8 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 		ID: id, Version: "1", Description: description,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef},
 		Outputs: outputs, OptionalOutputs: optional, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
+		Approval: approval,
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
 	}
 }
 
@@ -85,15 +86,16 @@ func scheduleChange(id, description, done string, more bool) taskplanner.Capabil
 const roundWords = "A round under way goes on and can be cancelled on its own: current_round running, or waiting for the person's answer. current_round stopped is a round that did not work: nobody was asked anything."
 
 func schedulePause() taskplanner.CapabilityDef {
-	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. "+roundWords, "paused", false)
+	return scheduleChange(SchedulePause, "Pauses something that repeats on a schedule, until the person resumes it. "+roundWords, "paused", taskplanner.AskUnattended, false)
 }
 
 func scheduleResume() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, because its rounds were used up, or because the person had left its conversation. It goes on at its next time; missed rounds are not made.", "active", true)
+	return scheduleChange(ScheduleResume, "Resumes something that repeats on a schedule and was paused: by the person, after a round that did not work, because its rounds were used up, or because the person had left its conversation. It goes on at its next time; missed rounds are not made.", "active", taskplanner.AskUnattended, true)
 }
 
+// scheduleEnd always asks: a pause and a resume can be taken back, an end cannot (the owner's decision, robotelos/robotelos#874).
 func scheduleEnd() taskplanner.CapabilityDef {
-	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. "+roundWords, "ended", false)
+	return scheduleChange(ScheduleEnd, "Ends something that repeats on a schedule, for good. "+roundWords, "ended", taskplanner.AskAlways, false)
 }
 
 // Schedules is the provider of the schedule capabilities. It acts only on the schedules of the call's account: those of its conversation,

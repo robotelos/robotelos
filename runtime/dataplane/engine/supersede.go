@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +37,7 @@ func (h *supersedeHeld) Error() string { return errSupersedeUnknown.Error() }
 func (h *supersedeHeld) Unwrap() error { return errSupersedeUnknown }
 
 // releasedKey is what is added to the key of a capability step (idemKeyFor) when an earlier step with the same name and input made a
-// resource that a step of a superseding capability, done since, ended: "" for none, otherwise "/<n>" with n the number of distinct resources
+// resource that a step that ends such things, done since, ended: "" for none, otherwise "/<n>" with n the number of distinct resources
 // released. It reads the ledger of the conversation's lineage (the segments of a rollover share one root, runState.Lineage; a row without
 // a root counts as its own conversation), across runs, in the transaction of the decision that makes the Operation, and only rows of the
 // run's account.
@@ -43,31 +45,19 @@ func (h *supersedeHeld) Unwrap() error { return errSupersedeUnknown }
 // A superseding step that is not done and not refused (AUTHORIZED, DISPATCHING, UNKNOWN) for a resource that is not released yet gives
 // errSupersedeUnknown: the caller stops the run as for any outcome that is not known.
 func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op) (string, error) {
-	supers := taskplanner.Superseders(e.cfg.Catalog, o.Capability)
-	declares := false
-	if d, ok := e.cfg.Catalog.Lookup(o.Capability); ok {
-		declares = len(d.Supersedes) > 0
-	}
-	if len(supers) == 0 && !declares {
+	def, ok := e.cfg.Catalog.Lookup(o.Capability)
+	if !ok || (def.Ends == nil && def.Makes == nil) {
 		return "", nil
 	}
-	// A step that supersedes and a step that is superseded are decided one after the other in a conversation: the cancel that committed is
-	// seen by the rebooking, or the rebooking is keyed before the cancel exists. The lock ends with the transaction. The run row is locked
-	// first by commit, so two runs cannot wait for each other. The lock is the lineage's, so it holds across a rollover.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "supersede/"+st.Account+"/"+st.lineage()); err != nil {
-		return "", fmt.Errorf("lock the conversation: %w", err)
-	}
-	if len(supers) == 0 {
+	source := e.sourceOf(o.Capability)
+	if def.Ends == nil && len(e.enders(def.Makes.Type, source)) == 0 {
 		return "", nil
 	}
-	// field[capability] is the input field of the superseding capability that names the resource, and the output field of o.Capability.
-	field := map[string]string{}
-	for _, s := range supers {
-		for _, d := range s.Supersedes {
-			if d.Capability == o.Capability {
-				field[s.ID] = d.Field
-			}
-		}
+	if err := lockEndings(ctx, tx, st.Account); err != nil {
+		return "", err
+	}
+	if def.Ends != nil {
+		return "", nil
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT o.created_at, o.result::text
@@ -78,89 +68,47 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 	if err != nil {
 		return "", fmt.Errorf("read the earlier steps: %w", err)
 	}
-	type earlier struct {
-		created time.Time
-		result  json.RawMessage
-	}
-	var before []earlier
+	made := map[string]time.Time{} // when each thing was made first
+	var ids []string
 	for rows.Next() {
-		var b earlier
+		var created time.Time
 		var result sql.NullString
-		if err := rows.Scan(&b.created, &result); err != nil {
+		if err := rows.Scan(&created, &result); err != nil {
 			_ = rows.Close()
 			return "", fmt.Errorf("read the earlier steps: %w", err)
 		}
-		b.result = json.RawMessage(result.String)
-		before = append(before, b)
+		id, ok := def.Makes.Identifier(json.RawMessage(result.String))
+		if _, known := made[id]; ok && !known {
+			made[id] = created
+			ids = append(ids, id)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
 		return "", fmt.Errorf("read the earlier steps: %w", err)
 	}
 	_ = rows.Close()
-	if len(before) == 0 {
+	if len(ids) == 0 {
 		return "", nil
 	}
-	// The steps of the superseding capabilities in this conversation, with the resource each names.
-	type superseding struct {
-		created                           time.Time
-		capability, state, resource, code string
-		attempt                           int
-	}
-	rows, err = tx.QueryContext(ctx, `
-		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
-		FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
-		WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2 AND o.kind = 'capability' AND o.capability = ANY($3)`,
-		st.lineage(), st.Account, supersederIDs(supers))
+	ending, err := e.endingSteps(ctx, tx, st.Account, def.Makes.Type, source, ids)
 	if err != nil {
-		return "", fmt.Errorf("read the superseding steps: %w", err)
+		return "", err
 	}
-	var after []superseding
-	for rows.Next() {
-		var s superseding
-		var input string
-		if err := rows.Scan(&s.created, &s.capability, &s.state, &s.attempt, &input, &s.code); err != nil {
-			_ = rows.Close()
-			return "", fmt.Errorf("read the superseding steps: %w", err)
-		}
-		s.resource = stringField(json.RawMessage(input), field[s.capability])
-		after = append(after, s)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return "", fmt.Errorf("read the superseding steps: %w", err)
-	}
-	_ = rows.Close()
-
 	released, held := map[string]bool{}, newHolds()
-	for _, b := range before {
-		for _, s := range after {
-			if s.resource == "" || !s.created.After(b.created) {
-				continue
-			}
-			id := stringField(b.result, field[s.capability])
-			if id == "" || id != s.resource {
-				continue
-			}
-			switch steps.OpState(s.state) {
-			case steps.StateSucceeded:
-				released[id] = true
-			case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
-				held.add(id, steps.OpState(s.state), s.code)
-			case steps.StateFailed:
-				// A FAILED row blocks whether it is a refusal with evidence (outcome_code NOT_APPLIED) or a plain failure (owner
-				// decision, design-cancel-with-approval.md, 3.8): nothing is released by itself. The code is carried only so that the
-				// person can be told that the provider refused.
-				held.add(id, steps.OpState(s.state), s.code)
-			case steps.StateCancelled:
-				// Cancelled before it was ever sent (attempt 0): it did nothing, it neither blocks nor releases. Sent, it may have
-				// taken effect.
-				if s.attempt > 0 {
-					held.add(id, steps.OpState(s.state), s.code)
-				}
-			default:
-				return "", fmt.Errorf("a superseding step is in the state %q, which the release rule does not know", s.state)
-			}
+	for _, s := range ending {
+		if !s.created.After(made[s.thing]) {
+			continue
+		}
+		done, holding, err := s.effect()
+		if err != nil {
+			return "", err
+		}
+		if done {
+			released[s.thing] = true
+		}
+		if holding {
+			held.add(s.thing, s.state, s.code)
 		}
 	}
 	var holding []string
@@ -176,6 +124,70 @@ func (e *Engine) releasedKey(ctx context.Context, tx *sql.Tx, st *runState, o op
 		return "", nil
 	}
 	return "/" + strconv.Itoa(len(released)), nil
+}
+
+// enders are the capabilities of the source that end things of the type, with the input that each takes the identifier in. One that has no
+// provider any more counts too (endedAt): the old key would bring a cancelled booking back.
+func (e *Engine) enders(thing, source string) map[string]string {
+	out := map[string]string{}
+	for _, d := range taskplanner.Enders(e.known(), thing) {
+		if at := e.endedAt(d.ID); at == "" || at == source {
+			out[d.ID] = d.Ends.Input
+		}
+	}
+	return out
+}
+
+// endingStep is a step that ends, or tried to end, the thing with the identifier.
+type endingStep struct {
+	thing, code string
+	state       steps.OpState
+	attempt     int
+	created     time.Time
+}
+
+// endingSteps are the steps of the account that end one of the things of the type and the source, whichever conversation they are of.
+func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, source string, ids []string) ([]endingStep, error) {
+	field := e.enders(thing, source)
+	rows, err := q.QueryContext(ctx, `
+		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
+		FROM robotelos_engine_operations o
+		WHERE o.account_id = $1 AND o.kind = 'capability' AND o.capability = ANY($2)`, account, slices.Sorted(maps.Keys(field)))
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []endingStep
+	for rows.Next() {
+		var s endingStep
+		var capability, state, input string
+		if err := rows.Scan(&s.created, &capability, &state, &s.attempt, &input, &s.code); err != nil {
+			return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
+		}
+		s.thing, s.state = stringField(json.RawMessage(input), field[capability]), steps.OpState(state)
+		if slices.Contains(ids, s.thing) {
+			out = append(out, s)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
+	}
+	return out, nil
+}
+
+// effect says what the step means for its thing: done, it is ended; holding, it may be. A FAILED step holds whether it is a refusal with
+// evidence (outcome_code NOT_APPLIED) or a plain failure (owner decision, design-cancel-with-approval.md, 3.8): nothing is released by itself.
+// A step cancelled before it was ever sent (attempt 0) did nothing; sent, it may have taken effect.
+func (s endingStep) effect() (done, holding bool, err error) {
+	switch s.state {
+	case steps.StateSucceeded:
+		return true, false, nil
+	case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown, steps.StateFailed:
+		return false, true, nil
+	case steps.StateCancelled:
+		return false, s.attempt > 0, nil
+	}
+	return false, false, fmt.Errorf("engine: a step that ends a thing is in the state %q, which the rule does not know", s.state)
 }
 
 // holds collects, by resource id, the superseding steps that hold a resource back. refused[id] stays true while every such step of id is
@@ -202,14 +214,6 @@ func (h holds) err(ids []string) error {
 		refused = refused && h.refused[id]
 	}
 	return &supersedeHeld{refused: refused}
-}
-
-func supersederIDs(defs []taskplanner.CapabilityDef) []string {
-	ids := make([]string, 0, len(defs))
-	for _, d := range defs {
-		ids = append(ids, d.ID)
-	}
-	return ids
 }
 
 // stringField reads one string field of a JSON object; "" when it is missing or not a string.
@@ -250,7 +254,7 @@ func (e *Engine) ownCancelRefused(st *runState) bool {
 			continue
 		}
 		d, ok := e.cfg.Catalog.Lookup(o.Capability)
-		if !ok || len(d.Supersedes) == 0 {
+		if !ok || d.Ends == nil {
 			continue
 		}
 		if o.OutcomeCode != codeNotApplied {

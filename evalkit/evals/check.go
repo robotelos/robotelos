@@ -71,6 +71,15 @@ type Finding struct {
 // deterministic checks of the plan (layer 1); they gate a build. Model-judged checks
 // come later and are advisory until calibrated.
 func Evaluate(spec Spec, res Result) []Finding {
+	return evaluate(spec, res, "")
+}
+
+// EvaluateFor is Evaluate with only the criteria meant for the profile, such as ProfileLive for a run against a real model.
+func EvaluateFor(spec Spec, res Result, profile string) []Finding {
+	return evaluate(spec, res, profile)
+}
+
+func evaluate(spec Spec, res Result, profile string) []Finding {
 	agent := res.Transcript.Agent()
 	said := func(v string) bool {
 		for _, e := range agent {
@@ -82,6 +91,9 @@ func Evaluate(spec Spec, res Result) []Finding {
 	}
 	var out []Finding
 	for _, c := range spec.Success {
+		if profile != "" && !c.AppliesTo(profile) {
+			continue
+		}
 		if c.Kind == CritJudge {
 			continue // a model answers it, and its answer is advisory: it is never a finding
 		}

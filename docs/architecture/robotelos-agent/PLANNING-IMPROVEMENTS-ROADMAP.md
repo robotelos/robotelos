@@ -63,7 +63,7 @@ Shared edits with other tracks, to agree before the slice starts:
 - Telemetry of the trace shape (one trace per run with attempt links, ADR 0024 decision 10) is built by ReAct tasks 34a and 34b for both strategies; this roadmap builds nothing of it.
 - `runtime/dataplane/goalagent/agent.go` has uncommitted edits of another session (seen 2026-11-25); PI-6 and PI-9 touch it.
 - `runtime/dataplane/prompts/files/interpreter.md` (PI-9) and `selector.md` (PI-10) are prompts that another session also tunes.
-- New scenario tests go into new files `runtime/internal/scenarios/consolidation_*_test.go`; `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry foreign edits, and the ReAct plan reserves `react_*_test.go`.
+- New scenario tests go into new files `runtime/internal/suites/scenarios/consolidation_*_test.go`; `fact_changed_test.go`, `live_edge_test.go` and `purpose_test.go` carry foreign edits, and the ReAct plan reserves `react_*_test.go`.
 
 ## 4. Decision gates: what moves a prototype to ADOPT
 

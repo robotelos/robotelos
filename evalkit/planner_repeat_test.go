@@ -278,7 +278,21 @@ func TestThePlannerPromptDoesNotHoldTheHeldOutCases(t *testing.T) {
 			}
 		}
 	}
-	for _, file := range []string{"planner.json", "planner-proactive.json"} {
+	for _, file := range []string{"refer.json", "ending.json"} {
+		refer, err := evalkit.DecodeRefer(readData(t, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range refer.Select(evalkit.SetHeld).Cases {
+			w := words(c.Say)
+			for i := 0; i+run <= len(w); i++ {
+				if part := strings.Join(w[i:i+run], " "); strings.Contains(padded(refer.Prompt().Text), " "+part+" ") {
+					t.Errorf("%s: the prompt of %s holds %q", c.ID, file, part)
+				}
+			}
+		}
+	}
+	for _, file := range []string{"planner.json", "planner-proactive.json", "planner-ending.json"} {
 		cases, err := evalkit.DecodePlannerCases(readData(t, file))
 		if err != nil {
 			t.Fatal(err)

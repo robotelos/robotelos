@@ -10,7 +10,7 @@ Check this page before the [Quickstart](/docs/getting-started/quickstart/). It l
 
 | To do this | You need |
 |---|---|
-| Run the local instance with `robotelos dev` | Go 1.27 and a running Docker engine. `robotelos dev doctor` checks the machine |
+| Run the local instance with `robotelos dev` | A running Docker engine, and Go 1.27 when you build from source. `robotelos dev doctor` checks the machine. To run published binaries instead, see [Install from published artifacts](/docs/getting-started/install/) |
 | Build from source | The Go toolchain pinned in `go.mod`, currently `go1.27.5`. Go 1.21 or newer downloads the pinned toolchain itself while `GOTOOLCHAIN` is at its default |
 | Run the gateway yourself | PostgreSQL, two database roles (an application role and a worker role) and a token file. See [Run the gateway](/docs/deploy/run-the-gateway/) |
 | Install on Kubernetes | Docker, `kind`, `kubectl` and `helm` for the guided two-cluster trial; a Kubernetes cluster, an OIDC provider and PostgreSQL for your own installation. See [Fleets](/docs/concepts/fleets/) |
