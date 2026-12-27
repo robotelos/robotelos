@@ -1626,23 +1626,28 @@ booked again? Naming them is all that happens. They are cancelled only when the 
 
 - **Tracing** is code (`engine/affected.go`): from the thing, the relations of section 3.59 are followed backwards, over at most three of them and to at
   most 50 things. A set of (thing, distance) ends a cycle and names each thing once. Not named are things that are over, undone, ended, of another person or
-  of another agent; what rests on such a thing still is. A message names ten at most, the first to take place, because it may have
-  1000 characters. Whatever a limit leaves out is said to exist.
+  of another agent; what rests on such a thing still is. Of the newest 50, a message names ten at most, the first to take place, and fewer when their texts are
+  long, because it may have 1000 characters. Whatever a limit leaves out is said to exist.
 - **One message.** The run that follows an undone effect (section 3.26) carries the thing in its request. Its first message names what rests on it, whichever
   that is: the question for the yes, a missing value, or that nothing can be planned. Later messages of the run do not. The things are read when the message is made.
 - **Once.** A report that is repeated starts no second run. When two goals hold an effect of the same thing, only the first of their runs names what rests on it.
 - **The person's own cancellation** (section 3.60) names them in the question before the yes. After it succeeded, the effects of that thing no longer
   matter: the restaurant's report of it is no news, and nobody asks whether to book it again.
 - **Where others read along**, what was made in another conversation is counted and not named (the rule of robotelos/robotelos#597, `engine.Config.Alone`).
+  When somebody joins before the question is repeated, the repeat counts them.
+- **Without a model** the fixed words of the question name them by type and time.
 - **The narrator** (prompt 54, rule 40) says what was made for the thing and that nothing was changed about it, and asks nothing about it.
 
 **Limits.** The narrator's rule has four new cases in `evalkit/testdata/narrator-proactive.json` and was not measured with a real model. When the person books
 the table again, the taxi stays related to the old one. A report that arrives before the result of the person's own cancellation is recorded still
-starts the question whether to book again. Things of one request have no relation to each other (section 3.59), so they are not named. Relations exist only where
+starts the question whether to book again. A cancellation that the provider answered without confirming it counts as an end here, as in section 3.60. When two goals of one
+thing report to different conversations, only one of them hears it. Things of one request have no relation to each other (section 3.59), so they are not named. Relations exist only where
 `ROBOTELOS_ENGINE_KEEP_THINGS` is on (`local` and `dev`).
 
 Scenarios (`affected_test.go`): **TC1**, one message names the table, the ride and the reminder and not the ride home, the same report again tells nothing,
 and after a yes, a no or no answer nothing that rests on the table was cancelled; **TC2**, what is over, undone, no longer related or of another agent is
 not named, a cycle ends, and a limit is said; **TC3**, a message that is no question names them too; **TC4**, two goals of one table name them once;
 **TC5**, in a group they are counted; **TC6**, the person's own cancellation names them before the yes, and the report that follows starts nothing;
-**TC7**, a machine slot and the visit of a technician need their declarations and no change to the engine.
+**TC7**, a machine slot and the visit of a technician need their declarations and no change to the engine; **TC8**, neither long texts nor a model
+that fails keep the question from being asked; **TC9**, who joins before the question is repeated does not hear them; **TC10**, a table that was given up
+before its goal was achieved is not asked about again.

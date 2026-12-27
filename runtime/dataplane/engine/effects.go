@@ -58,10 +58,17 @@ func (e *Engine) recordEffects(ctx context.Context, tx *sql.Tx, st *runState, go
 		}
 		// The thing that the same Operation made, if it was kept: another goal may have recorded it first.
 		made, _ := e.thingOf(st, o, o.Result)
+		if made.id != "" {
+			// What the person ended before the goal was achieved no longer matters (closeEffects). The lock is the one its result is recorded under.
+			if err := lockEndings(ctx, tx, st.Account); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO robotelos_goal_effects (account_id, key, goal_id, run_id, capability, valid_until, undone_when, thing_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT thing_id FROM robotelos_things WHERE thing_id = $8)) ON CONFLICT DO NOTHING`,
-			st.Account, key, goalID, st.ID, o.Capability, until, string(when), made.id); err != nil {
+			SELECT $1, $2, $3, $4, $5, $6, $7, (SELECT thing_id FROM robotelos_things WHERE thing_id = $8)
+			 WHERE NOT EXISTS (SELECT 1 FROM robotelos_things t WHERE t.thing_id = $8 AND NOT `+notEnded(9)+`) ON CONFLICT DO NOTHING`,
+			append([]any{st.Account, key, goalID, st.ID, o.Capability, until, string(when), made.id}, e.endedArgs([]string{made.def.Type})...)...); err != nil {
 			return fmt.Errorf("engine: keep the effect %s of %s: %w", key, goalID, pglock.Classify(err))
 		}
 	}

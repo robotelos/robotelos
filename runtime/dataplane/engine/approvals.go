@@ -540,13 +540,14 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
 	endDef, ending := e.ends(step.Capability)
 	concerns := st.Affected
-	if ending {
+	if ending && (concerns == nil || len(concerns.things)+concerns.private == 0) {
 		// The person hears what was made for the thing before they give it up. The question itself names the thing.
 		a, err := e.affectedBy(ctx, e.cfg.DB, st, thing)
 		if err != nil {
 			return err
 		}
 		a.thing, concerns = nil, &a
+		st.Affected = nil // the question names one set of things
 	}
 	err := e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
@@ -583,6 +584,9 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {
 			return err
+		}
+		if concerns != nil && concerns.alone {
+			stored[DataMadeForAlone] = true
 		}
 		maps.Copy(stored, told) // with its mark: the question is told from here when it is asked again (goalagent.askAgain)
 		payload, err := json.Marshal(stored)

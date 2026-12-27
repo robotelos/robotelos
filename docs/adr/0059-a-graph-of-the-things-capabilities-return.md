@@ -71,7 +71,7 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
    - Things and links are written in the transaction that records the operation's result. A repeated result changes nothing. A result that is `UNKNOWN` or unreadable writes nothing.
    - The ledger stays the record of what happened. If a table disagrees with the ledger, the ledger wins.
    - A link is ended, not overwritten, so that "what did this rest on when it was decided" can be answered.
-   - "What rests on this?" is one recursive query, with a depth of three, a limit of 50 things and a guard against cycles. A result that hits a limit says so. (As built, a message names at most ten of them, the first to take place, because it may have 1000 characters.)
+   - "What rests on this?" is one recursive query, with a depth of three, a limit of 50 things and a guard against cycles. A result that hits a limit says so. (As built, a message names at most ten of them, because it may have 1000 characters.)
    - *Alternative:* Apache AGE or a graph database. Rejected: another system to run for queries of depth three. Property graph queries (SQL/PGQ) were removed from PostgreSQL 19 before its release.
 
 7. **A change to a thing leads to a question, not to an action.** When an effect is undone, or a new reading of a thing differs, code finds the things that rest on it and that still matter by their time.

@@ -15,6 +15,7 @@ import (
 	robotelos "github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -353,4 +354,101 @@ func TestTC7_AMachineAndTheVisitForItNeedOnlyTheirDeclarations(t *testing.T) {
 	w.eventually("the slot to be kept", func() bool { return w.count(`SELECT count(*) FROM robotelos_goal_effects`) == 1 })
 	w.goes("slot/M-1")
 	w.wantConcerned("machine_slot 2030-06-15T06:00 gone: visit 2030-06-15T07:00")
+}
+
+// Ten reminders with long texts would make a message that is too long to post. The question is asked all the same, with less in it, and when no
+// model can write it the fixed words name them too.
+func TestTC8_TheQuestionIsAskedWhateverIsMadeForIt(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*world)
+		says string
+	}{
+		{"long texts", func(*world) {}, "no longer stands"},
+		{"no model", func(w *world) { w.narr.FailFor(narrator.KindApprovalRequested) }, "Made for it earlier, and not changed: reminder 2030-06-15T17:00"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, _ := tableEvening(t, ReserveAnswer)
+			for i := range 9 {
+				id := fmt.Sprintf("L-%d", i)
+				w.exec(`INSERT INTO robotelos_things (thing_id, account_id, owner_id, agent_id, source, type, external_id, starts_at, run_id, op_key)
+					SELECT 'thing_' || md5($1), account_id, owner_id, agent_id, source, type, $1, starts_at, run_id, op_key FROM robotelos_things WHERE type = 'reminder' LIMIT 1`, id)
+				w.exec(`INSERT INTO robotelos_thing_links (account_id, owner_id, from_thing_id, relation, to_thing_id, basis, run_id, op_key)
+					SELECT account_id, owner_id, 'thing_' || md5($1), 'for', thing_id, 'chosen', run_id, op_key FROM robotelos_things WHERE external_id = 'R-1'`, id)
+				w.exec(`INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
+					SELECT account_id, 'resource', thing_id, 'text', to_json(repeat('long ', 40)), 'x' FROM robotelos_things WHERE external_id = $1`, id)
+			}
+			c.set(w)
+			if got := w.observe(cancelled("booking/R-1", 1)); got.Followed != 1 {
+				t.Fatalf("the report: %+v", got)
+			}
+			w.eventually("the person to be asked", func() bool { return w.saidTimes(nil, c.says) == 1 })
+			got := w.approvalFacts()
+			raw, _ := json.Marshal(got["made_for_it"])
+			if list, _ := got["made_for_it"].([]any); len(list) < 2 || len(raw) > 1200 || got["made_for_it_more"] != true {
+				t.Errorf("the question names %d things in %d bytes, more: %v", len(list), len(raw), got["made_for_it_more"])
+			}
+		})
+	}
+}
+
+// The person was alone when they were asked, and somebody joined before they asked to hear it again: what they made elsewhere is counted now.
+func TestTC9_WhoJoinsMeanwhileDoesNotHearThem(t *testing.T) {
+	w, _ := tableEvening(t, planNoDinner)
+	w.interp.On("Say that again", InterpretRepeat)
+	group, err := w.client.StartGroup(w.ctx, "Evening", "concierge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agent string
+	for _, p := range group.Participants() {
+		if p.Kind == "agent" {
+			agent = p.ID
+		}
+	}
+	if err := group.Send(w.ctx, askNoDinner, robotelos.Mention(agent)); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the question", func() bool { return w.saidTimes(nil, "yes or no") == 1 })
+	w.wantConcerned("reminder 2030-06-15T17:00 ride 2030-06-15T18:00")
+	if err := group.Invite(w.ctx, bob.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := telephoneScenarioClient(t, w, bob, "text").Join(w.ctx, group.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := group.Send(w.ctx, "Say that again", robotelos.Mention(agent)); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the question again", func() bool { return len(w.concerned()) == 2 })
+	w.wantConcerned("reminder 2030-06-15T17:00 ride 2030-06-15T18:00", "2 private")
+}
+
+// The table is given up while the goal that booked it still waits for the yes to a taxi. When that goal is achieved, the table is no effect
+// of it that matters: the restaurant's report starts nothing.
+func TestTC10_WhatWasGivenUpBeforeItsGoalWasAchievedIsNotKept(t *testing.T) {
+	const both = "Book a table for two at 19:00 and a taxi for 18:00"
+	w := newWorld(t, tableThenTaxi, planNoDinner)
+	taxi := w.catalog.(Catalog)[capabilities.TaxiBook]
+	taxi.RequiresApproval = true
+	w.catalog.(Catalog)[capabilities.TaxiBook] = taxi
+	w.providers = map[string]engine.Provider{
+		capabilities.RestaurantReserve: numbering{&Restaurant{}, "bistro.example", "R"},
+		capabilities.TaxiBook:          numbering{&Restaurant{}, "taxi.example", "T"},
+		capabilities.RestaurantCancel:  &ender{source: "bistro.example", result: `{"status":"cancelled","reservation_id":"R-1"}`},
+	}
+	w.interp.On(both, InterpretWork).On(askNoDinner, InterpretWork).On("go ahead", InterpretApprove)
+	w.model.Refer("1")
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	first := w.converse()
+	first.say(both, "yes or no")
+	c := w.converse()
+	c.say(askNoDinner, "yes or no")
+	w.decideOpen("APPROVE", "evt_yes")
+	c.hear("Done:")
+	first.say("go ahead", "Done:")
+	w.eventually("the taxi to be kept as an effect", func() bool { return w.count(`SELECT count(*) FROM robotelos_goal_effects`) == 1 })
+	if got := w.observe(cancelled("booking/R-1", 1)); got.Followed != 0 {
+		t.Errorf("the report of the table: %+v, want nothing started", got)
+	}
 }

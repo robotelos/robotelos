@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -30,6 +31,8 @@ const (
 	// maxAffected bounds how many things are looked for. A message has room for fewer (taskplanner.MaxListedThings) and names the first to take
 	// place. What goes beyond any of the limits is said to exist.
 	maxAffected = 50
+	// maxKeptRunes bounds a value of a named thing, and maxAffectedRunes the values of all of them: a message that is too long is never posted.
+	maxKeptRunes, maxAffectedRunes = 60, 500
 )
 
 // The members of a fact that name them.
@@ -38,6 +41,9 @@ const (
 	dataMadeForIt      = "made_for_it"         // what rests on the thing
 	dataMadeForMore    = "made_for_it_more"    // there is more than is listed
 	dataMadeForPrivate = "made_for_it_private" // how many more are kept back, because others read along
+	// DataMadeForAlone marks the stored question of an approval that names things of other conversations, because the person was the only reader:
+	// who asks it again looks who reads along by then (WithoutPrivate).
+	DataMadeForAlone = "made_for_it_alone"
 )
 
 // affected are the things that rest on a thing that changed or is about to, as the person is told of them.
@@ -46,6 +52,7 @@ type affected struct {
 	things  []taskplanner.ListedThing
 	more    bool
 	private int
+	alone   bool // something is named only because nobody else reads along
 }
 
 // addTo is the data of a fact with what is affected. The data given is not changed.
@@ -68,6 +75,20 @@ func (a *affected) addTo(data map[string]any) map[string]any {
 	if a.private > 0 {
 		out[dataMadeForPrivate] = a.private
 	}
+	return out
+}
+
+// WithoutPrivate is the data of a stored question as others may read it: when it names things because the person was alone, they are counted.
+func WithoutPrivate(data map[string]any) map[string]any {
+	if marked, _ := data[DataMadeForAlone].(bool); !marked {
+		return data
+	}
+	out := maps.Clone(data)
+	named, _ := out[dataMadeForIt].([]any)
+	kept, _ := out[dataMadeForPrivate].(float64)
+	delete(out, dataMadeForIt)
+	delete(out, dataUndoneThing)
+	out[dataMadeForPrivate] = float64(len(named)) + kept
 	return out
 }
 
@@ -128,21 +149,20 @@ func (e *Engine) affectedBy(ctx context.Context, q querier, st *runState, thing 
 		out.more = len(deeper) > len(all)
 	}
 	all = all[:min(len(all), maxAffected)]
-	told := all
-	if !alone {
-		here, err := e.restingOn(ctx, q, by, thing, maxAffectedDepth, st.lineage(), maxAffected)
-		if err != nil {
-			return out, err
-		}
-		told, out.private = here, max(0, len(all)-len(here))
+	here, err := e.restingOn(ctx, q, by, thing, maxAffectedDepth, st.lineage(), maxAffected)
+	if err != nil {
+		return out, err
 	}
-	slices.SortStableFunc(told, func(a, b KeptThing) int { return cmp.Or(a.Starts.Compare(b.Starts), cmp.Compare(a.ID, b.ID)) })
-	if len(told) > taskplanner.MaxListedThings {
-		told, out.more = told[:taskplanner.MaxListedThings], true
+	told := here
+	if elsewhere := max(0, len(all)-len(here)); alone {
+		told, out.alone = all, elsewhere > 0
+	} else {
+		out.private = elsewhere
 	}
-	for _, t := range told {
-		out.things = append(out.things, listed(t, e.zone()))
-	}
+	slices.SortStableFunc(told, inOrder)
+	var cut bool
+	out.things, cut = e.namable(told)
+	out.more = out.more || cut
 	root, err := readThings(ctx, q, by, 1, `t.thing_id = $5 AND ($6::boolean OR `+madeIn(7)+`)`, thing, alone, st.lineage())
 	if err != nil {
 		return out, err
@@ -152,6 +172,46 @@ func (e *Engine) affectedBy(ctx context.Context, q querier, st *runState, thing 
 		out.thing = &l
 	}
 	return out, nil
+}
+
+// inOrder puts things in the order in which they take place, those without a time last.
+func inOrder(a, b KeptThing) int {
+	if a.Starts.IsZero() != b.Starts.IsZero() {
+		if a.Starts.IsZero() {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Or(a.Starts.Compare(b.Starts), cmp.Compare(a.ID, b.ID))
+}
+
+// namable are the things that a message has room for, with long values shortened; cut says that some are left out.
+func (e *Engine) namable(things []KeptThing) (out []taskplanner.ListedThing, cut bool) {
+	room := maxAffectedRunes
+	for i, t := range things {
+		l := listed(t, e.zone())
+		l.Values = shortened(l.Values)
+		room -= utf8.RuneCount(mustJSON(l.Values))
+		if i == taskplanner.MaxListedThings || (i > 0 && room < 0) {
+			return out, true
+		}
+		out = append(out, l)
+	}
+	return out, false
+}
+
+func shortened(values map[string]json.RawMessage) map[string]json.RawMessage {
+	out := maps.Clone(values)
+	for k, v := range out {
+		var s string
+		if json.Unmarshal(v, &s) != nil {
+			continue
+		}
+		if r := []rune(s); len(r) > maxKeptRunes {
+			out[k] = mustJSON(string(r[:maxKeptRunes]) + "...")
+		}
+	}
+	return out
 }
 
 // readsAlone says whether the person whose things they are is the only one who reads the conversation. Without a way to know, others may.
@@ -207,6 +267,9 @@ func (e *Engine) closeEffects(ctx context.Context, tx *sql.Tx, st *runState, o o
 		return nil
 	}
 	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
+	if err := lockEndings(ctx, tx, st.Account); err != nil { // recordEffects may be keeping such an effect right now
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_goal_effects SET valid_until = now()
 		 WHERE account_id = $1 AND thing_id = $2 AND undone_at IS NULL AND valid_until > now()`, st.Account, id); err != nil {
