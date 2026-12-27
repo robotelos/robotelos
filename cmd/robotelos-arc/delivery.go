@@ -23,6 +23,7 @@ func newDeliveryCommand(rootDir *string) *cobra.Command {
 
 func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 	var ref string
+	var sourceRoot string
 	var includeRefinements bool
 	command := &cobra.Command{
 		Use:   "check FR-ID|UC-ID",
@@ -54,7 +55,12 @@ func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 			}
 			relativePath := filepath.ToSlash(filepath.Join("architecture", "arc", filepath.FromSlash(entity.Path)))
 			var result arcspec.DeliveryHistoryResult
+			if sourceRoot != "" && includeRefinements {
+				return errors.New("--source cannot be combined with --include-refinements")
+			}
 			switch {
+			case sourceRoot != "":
+				result, err = arcspec.CheckDeliveryHistoryFromSource(cmd.Context(), model, sourceRoot, entity.ID, ref)
 			case includeRefinements:
 				result, err = arcspec.CheckUseCaseDeliveryHistory(cmd.Context(), repositoryRoot, model, entity.ID, ref)
 			case entity.Stereotype == "agile" && entity.Level == "story" && entity.Status != "deprecated":
@@ -71,6 +77,7 @@ func newDeliveryCheckCommand(rootDir *string) *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&ref, "ref", "", "explicit Git commit or ref used as the current history boundary")
+	command.Flags().StringVar(&sourceRoot, "source", "", "local reviewed origin checkout used as read-only history authority (requires a full --ref commit ID)")
 	command.Flags().BoolVar(&includeRefinements, "include-refinements", false, "for a use case, include active refining story delivery checks")
 	return command
 }

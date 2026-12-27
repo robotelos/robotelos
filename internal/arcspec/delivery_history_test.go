@@ -91,6 +91,141 @@ func TestCheckStoryDeliveryHistoryReportsRechecksForDriftAndOutdatedStories(t *t
 	}
 }
 
+func TestCheckDeliveryHistoryUsesExplicitOriginCheckoutAndPinnedCommit(t *testing.T) {
+	originRoot, _ := deliveryHistoryRepo(t)
+	sourcePath := "wiki/functional-requirements/FR-1-deliver-work.md"
+	initial := []byte(strings.ReplaceAll(strings.ReplaceAll(deliveryHistoryPage, "delivery: implemented", "delivery: null"), "delivery-checked: 2026-10-28T10:00:00Z", "delivery-checked: null"))
+	writeDeliveryHistoryCommit(t, originRoot, sourcePath, initial)
+	active := []byte(deliveryHistoryPage)
+	originBaseline := writeDeliveryHistoryCommit(t, originRoot, sourcePath, active)
+
+	monorepoRoot, monorepoPath := deliveryHistoryRepo(t)
+	current := []byte(strings.ReplaceAll(string(active), "delivers work.", "delivers work safely."))
+	writeDeliveryHistoryFile(t, monorepoRoot, monorepoPath, current)
+	createdCommit := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD~1"))
+	architectureRoot := filepath.Join(monorepoRoot, "architecture")
+	modelRoot := filepath.Join(architectureRoot, "arc")
+	index := "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit\n" +
+		"FR-1\tactive\t" + sourcePath + "\t" + createdCommit + "\t" + sourcePath + "\t<none>\n"
+	if err := os.MkdirAll(modelRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(architectureRoot, "arc-history-index.tsv"), []byte(index), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	model := &Model{
+		Entities:        map[string]*Entity{"FR-1": {ID: "FR-1", Type: "functional-requirement", Stereotype: "agile", Level: "story", Delivery: "implemented", Path: sourcePath}},
+		sourceSnapshots: map[string][]byte{"FR-1": current},
+		root:            modelRoot,
+	}
+	shallowRoot := filepath.Join(t.TempDir(), "shallow-origin")
+	clone := exec.CommandContext(context.Background(), "git", "clone", "--depth", "1", "--no-local", originRoot, shallowRoot)
+	if output, err := clone.CombinedOutput(); err != nil {
+		t.Fatalf("clone shallow origin: %v: %s", err, output)
+	}
+	fixtureDeliveryGit(t, monorepoRoot, "add", "-A")
+	fixtureDeliveryGit(t, monorepoRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "import current requirement")
+
+	originHeadBefore := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD"))
+	originStatusBefore := fixtureDeliveryGit(t, originRoot, "status", "--porcelain")
+	monorepoHeadBefore := strings.TrimSpace(fixtureDeliveryGit(t, monorepoRoot, "rev-parse", "HEAD"))
+	monorepoStatusBefore := fixtureDeliveryGit(t, monorepoRoot, "status", "--porcelain")
+	result, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", originBaseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.State != DeliveryCheckDrift || result.BaselineCommit != originBaseline || result.BaselinePath != sourcePath || result.HistoryAuthority != originRoot {
+		t.Fatalf("origin history result = %+v, want drift from pinned origin %s:%s", result, originBaseline, sourcePath)
+	}
+	model.sourceSnapshots["FR-1"] = active
+	clean, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", originBaseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clean.State != DeliveryCheckClean || clean.BaselineCommit != originBaseline || clean.BaselinePath != sourcePath {
+		t.Fatalf("matching origin history result = %+v, want clean from pinned origin baseline", clean)
+	}
+	missingBaseline, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", createdCommit)
+	if err != nil || missingBaseline.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("origin commit without delivery record = %+v, err=%v; want baseline-unavailable", missingBaseline, err)
+	}
+	if _, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", originBaseline[:12]); err == nil {
+		t.Fatal("abbreviated origin commit ID was accepted")
+	}
+	shallow, err := CheckDeliveryHistoryFromSource(context.Background(), model, shallowRoot, "FR-1", originBaseline)
+	if err != nil || shallow.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("shallow origin history = %+v, err=%v; want baseline-unavailable", shallow, err)
+	}
+	unknown, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-404", originBaseline)
+	if err != nil || unknown.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("unknown origin ID = %+v, err=%v; want baseline-unavailable", unknown, err)
+	}
+	if afterHead := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD")); afterHead != originHeadBefore {
+		t.Fatalf("pinned origin checks changed source HEAD from %s to %s", originHeadBefore, afterHead)
+	}
+	if afterStatus := fixtureDeliveryGit(t, originRoot, "status", "--porcelain"); afterStatus != originStatusBefore {
+		t.Fatalf("pinned origin checks changed source status from %q to %q", originStatusBefore, afterStatus)
+	}
+	wrongID := []byte(strings.Replace(string(active), "id: FR-1", "id: FR-2", 1))
+	wrongIDCommit := writeDeliveryHistoryCommit(t, originRoot, sourcePath, wrongID)
+	pinnedHistory, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", originBaseline)
+	if err != nil || pinnedHistory.State != DeliveryCheckClean || pinnedHistory.HeadCommit != originBaseline {
+		t.Fatalf("pinned non-HEAD source commit = %+v, err=%v; want clean at explicit origin OID", pinnedHistory, err)
+	}
+	wrongHeadBefore := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD"))
+	wrongStatusBefore := fixtureDeliveryGit(t, originRoot, "status", "--porcelain")
+	wrongPathID, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", wrongIDCommit)
+	if err != nil || wrongPathID.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("wrong ID at pinned source path = %+v, err=%v; want baseline-unavailable", wrongPathID, err)
+	}
+	if afterHead := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD")); afterHead != wrongHeadBefore {
+		t.Fatalf("wrong-ID check changed source HEAD from %s to %s", wrongHeadBefore, afterHead)
+	}
+	if afterStatus := fixtureDeliveryGit(t, originRoot, "status", "--porcelain"); afterStatus != wrongStatusBefore {
+		t.Fatalf("wrong-ID check changed source status from %q to %q", wrongStatusBefore, afterStatus)
+	}
+	deprecated := model.Entities["FR-1"]
+	deprecated.Status = "deprecated"
+	deprecated.Delivery = "outdated"
+	model.sourceSnapshots["FR-1"] = current
+	deprecatedResult, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", originBaseline)
+	if err != nil || deprecatedResult.State != DeliveryCheckDrift || len(deprecatedResult.RecheckUseCaseIDs) != 0 {
+		t.Fatalf("deprecated story origin check = %+v, err=%v; want drift without use-case advisory", deprecatedResult, err)
+	}
+	model.Entities["FR-1"].Status = ""
+	model.Entities["FR-1"].Delivery = "implemented"
+
+	symlink := filepath.Join(originRoot, filepath.FromSlash(sourcePath))
+	if err := os.Remove(symlink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target-with-id-FR-1", symlink); err != nil {
+		t.Fatal(err)
+	}
+	fixtureDeliveryGit(t, originRoot, "add", "-A")
+	fixtureDeliveryGit(t, originRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "replace requirement with symlink")
+	symlinkHead := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD"))
+	symlinkStatus := fixtureDeliveryGit(t, originRoot, "status", "--porcelain")
+	symlinkResult, err := CheckDeliveryHistoryFromSource(context.Background(), model, originRoot, "FR-1", symlinkHead)
+	if err != nil || symlinkResult.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("symlink at reviewed origin path = %+v, err=%v; want baseline-unavailable", symlinkResult, err)
+	}
+	if afterHead := strings.TrimSpace(fixtureDeliveryGit(t, originRoot, "rev-parse", "HEAD")); afterHead != symlinkHead || fixtureDeliveryGit(t, originRoot, "status", "--porcelain") != symlinkStatus {
+		t.Fatal("symlink check changed origin HEAD or worktree")
+	}
+
+	unrelatedRoot, _ := deliveryHistoryRepo(t)
+	writeDeliveryHistoryCommit(t, unrelatedRoot, "unrelated-origin.txt", []byte("separate origin identity\n"))
+	unrelatedHead := writeDeliveryHistoryActiveBaseline(t, unrelatedRoot, sourcePath, active)
+	unrelated, err := CheckDeliveryHistoryFromSource(context.Background(), model, unrelatedRoot, "FR-1", unrelatedHead)
+	if err != nil || unrelated.State != DeliveryCheckBaselineUnavailable {
+		t.Fatalf("unrelated source history = %+v, err=%v; want baseline-unavailable", unrelated, err)
+	}
+	if strings.TrimSpace(fixtureDeliveryGit(t, monorepoRoot, "rev-parse", "HEAD")) != monorepoHeadBefore || fixtureDeliveryGit(t, monorepoRoot, "status", "--porcelain") != monorepoStatusBefore {
+		t.Fatal("origin delivery check changed monorepo HEAD or worktree")
+	}
+}
+
 func TestCheckUseCaseDeliveryHistoryIncludesUniqueDirectAndFeatureStories(t *testing.T) {
 	root, _ := deliveryHistoryRepo(t)
 	useCasePath := "architecture/arc/wiki/functional-requirements/UC-1-order.md"

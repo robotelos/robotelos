@@ -148,6 +148,59 @@ func TestDeliveryCheckStoryReportsUseCasesForRecheckAfterDrift(t *testing.T) {
 	}
 }
 
+func TestDeliveryCheckCanReadFromExplicitPinnedOriginCheckout(t *testing.T) {
+	root := t.TempDir()
+	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
+	writeDeliveryMetamodelFixture(t, root)
+	currentPath := "architecture/arc/wiki/functional-requirements/FR-1.md"
+	current := []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Ship order\nstereotype: agile\nlevel: story\ndelivery: implemented\ndelivery-checked: 2026-10-28T10:00:00Z\n---\n\nShip it safely.\n")
+	writeCommandFixture(t, root, currentPath, current)
+	originRoot := t.TempDir()
+	originPath := "wiki/functional-requirements/FR-1.md"
+	writeCommandFixture(t, originRoot, originPath, []byte(strings.ReplaceAll(strings.ReplaceAll(string(current), "delivery: implemented", "delivery: null"), "delivery-checked: 2026-10-28T10:00:00Z", "delivery-checked: null")))
+	fixtureGit(t, originRoot, "init", "-q")
+	fixtureGit(t, originRoot, "config", "user.name", "Robotelos test")
+	fixtureGit(t, originRoot, "config", "user.email", "robotelos-test@example.invalid")
+	fixtureGit(t, originRoot, "add", "-A")
+	fixtureGit(t, originRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add source requirement")
+	createdCommit := fixtureGitOutput(t, originRoot, "rev-parse", "HEAD")
+	writeCommandFixture(t, originRoot, originPath, []byte(strings.ReplaceAll(strings.ReplaceAll(string(current), "Ship it safely.", "Ship it."), "delivery-checked: 2026-10-28T10:00:00Z", "delivery-checked: 2026-10-28T10:00:00Z")))
+	fixtureGit(t, originRoot, "add", "-A")
+	fixtureGit(t, originRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "record source delivery")
+	originCommit := fixtureGitOutput(t, originRoot, "rev-parse", "HEAD")
+
+	index := "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit\n" + "FR-1\tactive\t" + originPath + "\t" + createdCommit + "\t" + originPath + "\t<none>\n"
+	writeCommandFixture(t, root, "architecture/arc-history-index.tsv", []byte(index))
+	fixtureGit(t, root, "init", "-q")
+	fixtureGit(t, root, "config", "user.name", "Robotelos test")
+	fixtureGit(t, root, "config", "user.email", "robotelos-test@example.invalid")
+	fixtureGit(t, root, "add", "-A")
+	fixtureGit(t, root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "import current requirement and reviewed history index")
+	beforeHead := fixtureGitOutput(t, root, "rev-parse", "HEAD")
+	beforeStatus := fixtureGitOutput(t, root, "status", "--porcelain")
+
+	output := new(bytes.Buffer)
+	command := newDeliveryCheckCommand(&root)
+	command.SetOut(output)
+	command.SetArgs([]string{"FR-1", "--source", originRoot, "--ref", originCommit})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var result arcspec.DeliveryHistoryResult
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.State != arcspec.DeliveryCheckDrift || result.BaselinePath != originPath || result.HistoryAuthority != originRoot {
+		t.Fatalf("pinned origin CLI result = %+v, want drift from %s:%s", result, originRoot, originPath)
+	}
+	if afterHead := fixtureGitOutput(t, root, "rev-parse", "HEAD"); afterHead != beforeHead {
+		t.Fatalf("origin CLI check changed monorepo HEAD from %s to %s", beforeHead, afterHead)
+	}
+	if afterStatus := fixtureGitOutput(t, root, "status", "--porcelain"); afterStatus != beforeStatus {
+		t.Fatalf("origin CLI check changed monorepo index/worktree from %q to %q", beforeStatus, afterStatus)
+	}
+}
+
 func writeDeliveryMetamodelFixture(t *testing.T, root string) {
 	t.Helper()
 	writeCommandFixture(t, root, "architecture/arc/_system/metamodel/types/type.functional-requirement.md", []byte("---\ntype: metamodel\nconstruct: type\nname: functional-requirement\nfields:\n  - {name: stereotype, kind: scalar}\n  - {name: level, kind: scalar}\n  - {name: parent, kind: link-list, relation: parent}\n  - {name: delivery, kind: enum, values: [partial, implemented, outdated, removed]}\n  - {name: delivery-checked, kind: timestamp}\n---\n"))

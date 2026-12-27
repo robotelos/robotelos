@@ -158,8 +158,20 @@ path is ambiguous with an import or low-similarity rename, so it is not accepted
 as a delivery baseline; the check reports `baseline-unavailable` until a later
 committed delivery check is present.
 The upstream source commit graph remains the authority for records that were
-already delivered before import. Historical source-repository support and
-delivery migration automation remain separate follow-up work.
+already delivered before import. Automatic delivery-status migration remains
+separate follow-up work.
+
+For one requirement, `delivery check FR-ID --source <local-origin-checkout>
+--ref <full-commit-id>` reads current validated page bytes from the monorepo
+but reads history only from the explicitly named local source checkout. The
+reviewed historical ID index maps the requirement to its source-relative path;
+the command requires the pinned commit to descend from the ID's recorded
+creation commit on the source's first-parent lineage, and verifies that the
+reviewed path is a regular file containing that same ID before comparing
+history. A shallow checkout, unrelated source history, retired or unknown ID,
+missing object, symlink, or ID/path mismatch reports `baseline-unavailable`.
+The source mode requires a full lowercase commit ID and performs no fetch,
+checkout, or Git mutation. It does not combine with `--include-refinements`.
 
 The legacy req42 Supporting Models route is also inventory-gated. It lists
 reviewed public diagram pages and links to the entity diagram projection only

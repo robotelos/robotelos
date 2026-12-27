@@ -105,6 +105,132 @@ func CheckDeliveryHistory(ctx context.Context, repositoryRoot, relativePath stri
 	return checkDeliveryHistory(ctx, repositoryRoot, relativePath, current, ref, "")
 }
 
+// CheckDeliveryHistoryFromSource checks one imported requirement against an
+// explicitly selected commit in a local reviewed origin checkout. Current
+// bytes come from the validated monorepo snapshot; Git history comes only from
+// sourceRoot at the full commit object ID.
+func CheckDeliveryHistoryFromSource(ctx context.Context, model *Model, sourceRoot, requirementID, ref string) (DeliveryHistoryResult, error) {
+	boundedContext, cancel := context.WithTimeout(ctx, deliveryHistoryTotalTimeout)
+	defer cancel()
+	if model == nil {
+		return DeliveryHistoryResult{}, errors.New("architecture model is nil")
+	}
+	if !gitCommitPattern.MatchString(ref) {
+		return DeliveryHistoryResult{}, errors.New("origin delivery check requires a full lowercase commit ID")
+	}
+	entity := model.Entities[requirementID]
+	if entity == nil || entity.Type != "functional-requirement" {
+		return unavailableDeliveryHistory(requirementID, sourceRoot, ref, "requirement is not present in the validated current architecture model"), nil
+	}
+	current, ok := model.RequirementSnapshot(requirementID)
+	if !ok {
+		return unavailableDeliveryHistory(requirementID, sourceRoot, ref, "validated requirement source snapshot is unavailable"), nil
+	}
+	if model.root == "" {
+		return DeliveryHistoryResult{}, errors.New("architecture model has no repository root for the historical ID index")
+	}
+	architectureRoot := filepath.Dir(model.root)
+	rooted, err := openArchitectureRoot(architectureRoot)
+	if err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("open historical ID index root: %w", err)
+	}
+	var indexBytesTotal int64
+	indexBytes, err := readRootedRegularFile(rooted, "arc-history-index.tsv", &indexBytesTotal)
+	closeErr := rooted.Close()
+	if err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("read historical ID index: %w", err)
+	}
+	if closeErr != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("close historical ID index root: %w", closeErr)
+	}
+	records, err := ReadHistoricalIDIndex(bytes.NewReader(indexBytes))
+	if err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("parse historical ID index: %w", err)
+	}
+	var record *HistoricalID
+	for index := range records {
+		if records[index].ID == requirementID {
+			record = &records[index]
+			break
+		}
+	}
+	if record == nil || record.State != "active" {
+		return unavailableDeliveryHistory(requirementID, sourceRoot, ref, "requirement has no active reviewed source-history path"), nil
+	}
+	if !strings.HasPrefix(record.CurrentPath, "wiki/functional-requirements/") || entity.Path != record.CurrentPath {
+		return unavailableDeliveryHistory(requirementID, sourceRoot, ref, "reviewed source path does not match the current requirement path"), nil
+	}
+	root, err := filepath.Abs(sourceRoot)
+	if err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("resolve source history authority: %w", err)
+	}
+	if err := rejectSymlinkAncestors(root); err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("source history authority: %w", err)
+	}
+	if err := requireRealDirectory(root); err != nil {
+		return DeliveryHistoryResult{}, fmt.Errorf("source history authority: %w", err)
+	}
+	resolved, err := resolveDeliveryHistoryRef(boundedContext, root, ref)
+	if err != nil || resolved != ref {
+		return unavailableDeliveryHistory(requirementID, root, ref, "pinned source commit is unavailable or does not resolve to the requested full object ID"), nil
+	}
+	lineage, err := deliveryGit(boundedContext, root, "rev-list", "--first-parent", fmt.Sprintf("--max-count=%d", deliveryHistoryMaxCommits+1), ref)
+	if err != nil || !containsLine(string(lineage), record.CreatedCommit) {
+		return unavailableDeliveryHistory(requirementID, root, ref, "pinned source commit is not on the reviewed requirement's recorded first-parent origin lineage"), nil
+	}
+	entry, err := deliveryGit(boundedContext, root, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", ref, "--", record.CurrentPath)
+	if err != nil || !isRegularGitTreeEntry(entry, record.CurrentPath) {
+		return unavailableDeliveryHistory(requirementID, root, ref, "pinned source path is not a regular requirement file"), nil
+	}
+	blob, err := deliveryGit(boundedContext, root, "cat-file", "blob", ref+":"+record.CurrentPath)
+	if err != nil || len(blob) > deliveryHistoryMaxBlob {
+		return unavailableDeliveryHistory(requirementID, root, ref, "pinned source commit does not contain a bounded requirement blob at the reviewed path"), nil
+	}
+	metadata, err := parseDeliveryHistoryMetadata(blob)
+	if err != nil || metadata.id != requirementID {
+		return unavailableDeliveryHistory(requirementID, root, ref, "pinned source path does not preserve the reviewed requirement ID"), nil
+	}
+	result, err := checkDeliveryHistory(boundedContext, root, record.CurrentPath, current, ref, ref)
+	if err != nil {
+		return result, err
+	}
+	if entity.Status != "deprecated" && entity.Level == "story" && entity.Stereotype == "agile" && (entity.Delivery == "outdated" || result.State == DeliveryCheckDrift) {
+		useCaseIDs, err := model.RefiningUseCaseIDs(requirementID)
+		if err != nil {
+			return DeliveryHistoryResult{}, err
+		}
+		for _, useCaseID := range useCaseIDs {
+			useCase := model.Entities[useCaseID]
+			if useCase.Delivery == "implemented" || useCase.Delivery == "partial" {
+				result.RecheckUseCaseIDs = append(result.RecheckUseCaseIDs, useCaseID)
+			}
+		}
+	}
+	return result, nil
+}
+
+func containsLine(output, wanted string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if line == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func isRegularGitTreeEntry(output []byte, expectedPath string) bool {
+	if len(output) == 0 || output[len(output)-1] != 0 || bytes.Count(output, []byte{0}) != 1 {
+		return false
+	}
+	entry := strings.TrimSuffix(string(output), "\x00")
+	metadata, path, ok := strings.Cut(entry, "\t")
+	if !ok || path != expectedPath {
+		return false
+	}
+	fields := strings.Fields(metadata)
+	return len(fields) == 3 && (fields[0] == "100644" || fields[0] == "100755") && fields[1] == "blob" && gitCommitPattern.MatchString(fields[2])
+}
+
 func checkDeliveryHistory(ctx context.Context, repositoryRoot, relativePath string, current []byte, ref, resolvedHead string) (DeliveryHistoryResult, error) {
 	boundedContext, cancel := context.WithTimeout(ctx, deliveryHistoryTotalTimeout)
 	defer cancel()
