@@ -12,7 +12,7 @@ import (
 // madeDef and endDef are a pair of capabilities that know nothing of each other: one makes a thing of the type, the other ends one.
 func madeDef(id, thing, output string) CapabilityDef {
 	return CapabilityDef{
-		ID: id, Version: "1", Kind: KindAction, RetrySafe: true, Description: "Makes one.",
+		ID: id, Version: "1", Kind: KindAction, Approval: AskUnattended, RetrySafe: true, Description: "Makes one.",
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"date"},
 			"properties": map[string]any{"date": map[string]any{"type": "string", "format": "date"}},
@@ -24,7 +24,7 @@ func madeDef(id, thing, output string) CapabilityDef {
 
 func endDef(id, thing, input string) CapabilityDef {
 	return CapabilityDef{
-		ID: id, Version: "1", Kind: KindAction, RetrySafe: true, RequiresApproval: true, Description: "Ends one.",
+		ID: id, Version: "1", Kind: KindAction, RetrySafe: true, Approval: AskAlways, Description: "Ends one.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
 		Outputs:     []string{"status"}, Outcome: &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
 		Ends: &Ending{Type: thing, Input: input},
@@ -69,7 +69,7 @@ func TestADeclarationOfWhatIsEndedIsChecked(t *testing.T) {
 	book := madeDef("table.book", "reservation", "reservation_id")
 	for name, tune := range map[string]func(*CapabilityDef){
 		"a query":                 func(d *CapabilityDef) { d.Kind = KindQuery },
-		"no approval":             func(d *CapabilityDef) { d.RequiresApproval = false },
+		"no approval":             func(d *CapabilityDef) { d.Approval = AskUnattended },
 		"no input":                func(d *CapabilityDef) { d.Ends.Input = "" },
 		"no type":                 func(d *CapabilityDef) { d.Ends.Type = "" },
 		"a type nothing makes":    func(d *CapabilityDef) { d.Ends.Type = "parcel" },

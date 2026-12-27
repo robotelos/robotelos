@@ -22,9 +22,9 @@ func reminderDef() CapabilityDef {
 				"at":   map[string]any{"type": "string", "format": "local-date-time"},
 			},
 		},
-		Outputs:   []string{"status", "reminder_id"},
-		Outcome:   &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
-		Kind:      KindAction,
+		Outputs: []string{"status", "reminder_id"},
+		Outcome: &Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Kind:    KindAction, Approval: AskUnattended,
 		RetrySafe: true,
 	}
 }
@@ -39,7 +39,7 @@ func restaurantDef() CapabilityDef {
 		},
 		Outputs: []string{"status", "reservation_id"},
 		Outcome: &Outcome{Field: "reservation_id", Op: "exists"},
-		Kind:    KindAction,
+		Kind:    KindAction, Approval: AskUnattended,
 	}
 }
 

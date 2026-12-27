@@ -15,7 +15,7 @@ import (
 // handoffDef is a capability whose required input the person comes back with: a claim's evidence or a permit's notice.
 func handoffDef(id, field string, h *Handoff) CapabilityDef {
 	return CapabilityDef{
-		ID: id, Version: "1", Description: "Records what the user got.", Kind: KindAction,
+		ID: id, Version: "1", Description: "Records what the user got.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{field},
 			"properties": map[string]any{field: map[string]any{"type": "string", "minLength": 1.0}},

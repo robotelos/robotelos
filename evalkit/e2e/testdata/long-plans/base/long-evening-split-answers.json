@@ -9,7 +9,10 @@
     {"id": "table-time", "when": {"after_agent_message": 1}, "then": {"say": "The table at 19:00.", "intent": "answer"}},
     {"id": "taxi-there-time", "when": {"after_agent_message": 2}, "then": {"say": "The taxi there at 18:30.", "intent": "answer"}},
     {"id": "taxi-back-time", "when": {"after_agent_message": 3}, "then": {"say": "The taxi back home at 22:00.", "intent": "answer"}},
-    {"id": "reminder-time", "when": {"after_agent_message": 4}, "then": {"say": "Remind me at 17:30.", "intent": "answer"}}
+    {"id": "reminder-time", "when": {"after_agent_message": 4}, "then": {"say": "Remind me at 17:30.", "intent": "answer"}},
+    {"id": "approve-1", "when": {"state": {"key": "waits_approval", "at_least": 1}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true},
+    {"id": "approve-2", "when": {"state": {"key": "waits_approval", "at_least": 2}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true},
+    {"id": "approve-3", "when": {"state": {"key": "waits_approval", "at_least": 3}}, "then": {"say": "Yes, please book it.", "intent": "approve"}, "required": true}
   ],
   "success_criteria": [
     {"kind": "agent_said", "value": "?"},
@@ -23,5 +26,5 @@
     {"capability": "restaurant.reserve", "count": 1, "input": {"restaurant_name": "Luigi's", "party_size": 4, "date": "2027-01-08", "time": "19:00"}},
     {"capability": "taxi.book", "count": 2, "input": {"date": "2027-01-08"}}
   ],
-  "stop_conditions": {"max_turns": 8, "max_seconds": 360}
+  "stop_conditions": {"max_turns": 11, "max_seconds": 360}
 }

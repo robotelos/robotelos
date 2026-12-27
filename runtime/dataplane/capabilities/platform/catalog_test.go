@@ -31,7 +31,7 @@ func TestEveryReadOperationBecomesACapabilityThePlannerCanUse(t *testing.T) {
 			t.Errorf("%s: id is duplicated or outside platform.*", d.ID)
 		}
 		seen[d.ID] = true
-		if !operations[i].Write && (d.Kind != taskplanner.KindQuery || !d.RetrySafe || d.RequiresApproval) {
+		if !operations[i].Write && (d.Kind != taskplanner.KindQuery || !d.RetrySafe || d.AsksFirst(true)) {
 			t.Errorf("%s: a read is a QUERY that may be repeated and needs no approval: %+v", d.ID, d)
 		}
 		props, _ := d.InputSchema["properties"].(map[string]any)
@@ -99,7 +99,7 @@ func TestEveryWriteWaitsForTheYesIsFencedAndHasANarrowScope(t *testing.T) {
 		}
 		writes++
 		d := byID[op.ID]
-		if d.Kind != taskplanner.KindAction || !d.RequiresApproval || d.RetrySafe {
+		if d.Kind != taskplanner.KindAction || d.Approval != taskplanner.AskAlways || d.RetrySafe {
 			t.Errorf("%s: a write is an ACTION that needs the yes and is not blindly repeated: %+v", op.ID, d)
 		}
 		props, _ := d.InputSchema["properties"].(map[string]any)

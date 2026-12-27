@@ -36,7 +36,7 @@ func checkEnds(d CapabilityDef) error {
 		return fmt.Errorf("the type %q of the thing it ends must be a lowercase word", d.Ends.Type)
 	case d.Ends.Input == "":
 		return errors.New("a capability that ends a thing names the input that its identifier goes into")
-	case !d.RequiresApproval:
+	case d.Approval != AskAlways:
 		return errors.New("a capability that ends a thing requires the person's approval: the question shows which thing was understood")
 	case len(props) > 0:
 		return errors.New("a capability that ends a thing has no other input: the question to the person would not show it")

@@ -12,7 +12,7 @@ import (
 
 func lastingDef(l *Lasting) CapabilityDef {
 	return CapabilityDef{
-		ID: "table.book", Version: "1", Description: "Books a table.", Kind: KindAction,
+		ID: "table.book", Version: "1", Description: "Books a table.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"date": map[string]any{"type": "string", "format": "date"},
 			"time": map[string]any{"type": "string", "format": "local-time"},

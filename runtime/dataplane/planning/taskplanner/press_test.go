@@ -25,7 +25,7 @@ func hallCatalog(t *testing.T) *Registry {
 			{ID: "stop", Icon: "stop", Capability: "hall.stop", Input: map[string]string{"machine": "name"}, When: []string{"RUNNING"}},
 		}},
 	}, CapabilityDef{
-		ID: "hall.stop", Version: "1", Description: "Stops a machine.", Kind: KindAction, RetrySafe: true, InputSchema: input("machine"),
+		ID: "hall.stop", Version: "1", Description: "Stops a machine.", Kind: KindAction, Approval: AskUnattended, RetrySafe: true, InputSchema: input("machine"),
 		Outputs: []string{"state", "since"}, Outcome: &Outcome{Field: "state", Op: "equals", Value: json.RawMessage(`"STOPPED"`)},
 	})
 	if err != nil {
