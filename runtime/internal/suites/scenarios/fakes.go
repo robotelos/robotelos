@@ -701,14 +701,14 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	}
 	if ap, ok := by[narrator.KindApprovalRequested]; ok {
 		if reported, _ := ap.Data["reported_undone"].(bool); reported {
-			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+			return answer("I was told that it no longer stands, unchecked. "+madeForWords(ap.Data)+"Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 		}
 		// Overlaps are said before the question, as the real one does (narrator rule 13).
 		before := ""
 		if o := overlapWords(ap.Data["overlaps"]); o != "" {
 			before = o + " "
 		}
-		return answer(before+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		return answer(before+madeForWords(ap.Data)+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
@@ -776,7 +776,7 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	}
 	if un, ok := by[narrator.KindPlanUnsupported]; ok {
 		reason, _ := un.Data["reason"].(string)
-		return answer("I cannot do that: "+reason, narrator.AssertCannotDo, un.ID), nil
+		return answer(madeForWords(un.Data)+"I cannot do that: "+reason, narrator.AssertCannotDo, un.ID), nil
 	}
 	if st, ok := by[narrator.KindProgressStep]; ok {
 		step, _ := st.Data["step"].(string)
@@ -1067,4 +1067,22 @@ func overlapWords(v any) string {
 		parts = append(parts, name("a")+" overlaps "+name("b")+on+".")
 	}
 	return strings.Join(parts, " ")
+}
+
+// madeForWords names what was made for a thing that is gone or would go, as the narrator's rule 40 asks.
+func madeForWords(data map[string]any) string {
+	list, _ := data["made_for_it"].([]any)
+	var parts []string
+	for _, x := range list {
+		m, _ := x.(map[string]any)
+		parts = append(parts, fmt.Sprintf("%v at %v", m["type"], m["starts"]))
+	}
+	text := ""
+	if len(parts) > 0 {
+		text = "Made for it: " + strings.Join(parts, ", ") + ". "
+	}
+	if n, _ := data["made_for_it_private"].(float64); n > 0 {
+		text += fmt.Sprintf("Private ones: %v. ", n)
+	}
+	return text
 }

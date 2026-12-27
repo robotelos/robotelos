@@ -423,7 +423,7 @@ func (e *Engine) reportInput(st *runState, key, said, kind string, data map[stri
 		"event_id": reportEventID(st.ID, key),
 		"facts": []map[string]any{
 			{"id": "f1", "kind": "user.message", "data": map[string]any{"text": said}},
-			{"id": "f2", "kind": kind, "data": data},
+			{"id": "f2", "kind": kind, "data": st.Affected.addTo(data)},
 		},
 	})
 	if err != nil {

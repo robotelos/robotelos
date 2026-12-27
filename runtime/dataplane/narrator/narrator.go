@@ -58,6 +58,8 @@ const (
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
 	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
+	// This fact, and the first fact of any other kind in a run that follows an undone effect, may carry what was made for the thing it is
+	// about (engine/affected.go): "undone_thing", "made_for_it", "made_for_it_more" and "made_for_it_private".
 	KindApprovalRequested = "approval.requested"
 	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
@@ -458,6 +460,7 @@ func Fallback(f Fact) (text string, ok bool) {
 	if reported, _ := f.Data["reported_undone"].(bool); reported {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
+	what = madeForIt(f.Data) + what
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -477,6 +480,33 @@ func Fallback(f Fact) (text string, ok bool) {
 		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
+}
+
+// madeForIt says in fixed words what was made for the thing that a question is about, so that a yes is never given without it.
+func madeForIt(data map[string]any) string {
+	list, _ := data["made_for_it"].([]any)
+	var things []string
+	for _, x := range list {
+		if m, ok := x.(map[string]any); ok {
+			thing := fmt.Sprint(m["type"])
+			if starts, ok := m["starts"].(string); ok {
+				thing += " " + starts
+			}
+			things = append(things, thing)
+		}
+	}
+	private, _ := data["made_for_it_private"].(float64)
+	more, _ := data["made_for_it_more"].(bool)
+	if private > 0 {
+		things = append(things, fmt.Sprintf("%v that I do not name here", private))
+	}
+	if more {
+		things = append(things, "more")
+	}
+	if len(things) == 0 {
+		return ""
+	}
+	return "Made for it earlier, and not changed: " + strings.Join(things, ", ") + ". "
 }
 
 // listed is the length of a list in the data of a fact, as the engine writes it or as it travels as JSON; nothing is an empty list.
