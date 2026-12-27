@@ -415,8 +415,8 @@ func (e *Engine) askAbout(ctx context.Context, st *runState, aw behavior.AwaitRe
 	}
 	// A person who said yes in advance to this kind of step, within bounds, is not asked again (allowance.go). Work that a standing
 	// goal made is unattended: only an allowance that names that goal covers it, and otherwise it asks.
-	// What is made in place of a thing that the plan ends needs a yes of its own.
-	if !step.Instead {
+	// What is made in place of a thing that the plan ends needs a yes of its own, and so does what is made beside one that stays.
+	if !step.Instead && len(step.Beside) == 0 {
 		if covered, err := e.coverByAllowance(ctx, st, step, aw); covered || err != nil {
 			return true, err
 		}
