@@ -5,7 +5,7 @@
 
 BEGIN;
 
-SELECT plan(10);
+SELECT plan(11);
 
 SELECT has_table('robotelos_assistant_instances');
 SELECT col_is_pk('robotelos_assistant_instances', ARRAY['account_id', 'environment', 'agent_id', 'principal']);
@@ -41,6 +41,12 @@ SELECT throws_ok(
      VALUES ('acct_b', 'prod', 'assistant', 'bob', 'conv_d') $$,
   '42501', NULL, 'an account cannot record an assistant of another'
 );
+RESET ROLE;
+
+SET LOCAL ROLE robotelos_retention;
+UPDATE robotelos_assistant_instances SET conversation_id = 'conv_next' WHERE conversation_id = 'conv_b';
+SELECT results_eq($$ SELECT conversation_id FROM robotelos_assistant_instances WHERE account_id = 'acct_b' $$, ARRAY['conv_next'],
+  'retention moves an assistant of any account to the next segment');
 RESET ROLE;
 
 SELECT * FROM finish();

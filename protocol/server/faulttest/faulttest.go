@@ -188,17 +188,27 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	return rec, err
 }
 
-// CreatePrimary implements store.Primaries with the faults of "create", when the wrapped store keeps conversations of personal agents.
+// CreatePrimary implements store.Primaries with the faults of "create". It returns store.ErrNoPrimaries when the wrapped store keeps
+// no primary conversations.
 func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	return s.primary(ctx, func(p store.Primaries) (string, bool, error) { return p.CreatePrimary(ctx, inst, id, fn) })
+}
+
+// ReplacePrimary implements store.Primaries as CreatePrimary does.
+func (s *Store) ReplacePrimary(ctx context.Context, inst store.Instance, stale, id string, fn func(store.Tx) error) (string, bool, error) {
+	return s.primary(ctx, func(p store.Primaries) (string, bool, error) { return p.ReplacePrimary(ctx, inst, stale, id, fn) })
+}
+
+func (s *Store) primary(ctx context.Context, call func(store.Primaries) (string, bool, error)) (string, bool, error) {
 	inner, ok := s.Store.(store.Primaries)
 	if !ok {
-		return "", false, errors.New("faulttest: the wrapped store keeps no conversations of personal agents")
+		return "", false, store.ErrNoPrimaries
 	}
 	var primary string
 	var created bool
 	err := s.run(ctx, "create", func() error {
 		var err error
-		primary, created, err = inner.CreatePrimary(ctx, inst, id, fn)
+		primary, created, err = call(inner)
 		return err
 	})
 	return primary, created, err

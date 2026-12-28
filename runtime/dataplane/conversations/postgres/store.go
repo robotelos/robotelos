@@ -893,13 +893,27 @@ func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id strin
 		created bool
 	)
 	err := s.observe(ctx, "create_primary", func(ctx context.Context) (e error) {
-		primary, created, e = s.createPrimary(ctx, inst, id, fn)
+		primary, created, e = s.createPrimary(ctx, inst, "", id, fn)
 		return e
 	})
 	return primary, created, err
 }
 
-func (s *Store) createPrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+// ReplacePrimary implements store.Primaries.
+func (s *Store) ReplacePrimary(ctx context.Context, inst store.Instance, stale, id string, fn func(store.Tx) error) (string, bool, error) {
+	var (
+		primary string
+		created bool
+	)
+	err := s.observe(ctx, "replace_primary", func(ctx context.Context) (e error) {
+		primary, created, e = s.createPrimary(ctx, inst, stale, id, fn)
+		return e
+	})
+	return primary, created, err
+}
+
+// createPrimary returns inst's primary conversation, or creates id as it when there is none, it was purged, or it is stale.
+func (s *Store) createPrimary(ctx context.Context, inst store.Instance, stale, id string, fn func(store.Tx) error) (string, bool, error) {
 	account := store.AccountFrom(ctx)
 	if account == "" {
 		return "", false, store.ErrNoAccount
@@ -925,12 +939,12 @@ func (s *Store) createPrimary(ctx context.Context, inst store.Instance, id strin
 		WHERE i.account_id = $1 AND i.environment = $2 AND i.agent_id = $3 AND i.principal = $4`,
 		account, inst.Environment, inst.AgentID, inst.Principal).Scan(&primary, &alive)
 	switch {
-	case err == nil && alive:
+	case err == nil && alive && (stale == "" || primary != stale):
 		return primary, false, nil
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return "", false, fmt.Errorf("read assistant: %w", err)
 	}
-	// None yet, or its conversation was purged: this call makes the primary.
+	// None yet, its conversation was purged, or it is stale: this call makes the primary.
 	record := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO robotelos_assistant_instances (account_id, environment, agent_id, principal, conversation_id) VALUES ($1, $2, $3, $4, $5)

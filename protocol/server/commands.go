@@ -306,7 +306,12 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 	if in.Kind == "direct" && specs[0].Personal {
 		var ok bool
 		if primaries, ok = s.store.(store.Primaries); !ok {
-			return reject(cmd, protocol.CodeInvalidCommand, "this server keeps no conversations of personal agents"), nil
+			return reject(cmd, protocol.CodeInvalidCommand, noPrimaries), nil
+		}
+		// A personal agent is one per verified principal. A connection whose principal stands for others (a gateway credential
+		// acting for its end users) would give all of them one conversation.
+		if p.CallerClass == CallerGateway {
+			return reject(cmd, protocol.CodeNotAuthorized, "a personal agent is reached by its person, not through a gateway credential"), nil
 		}
 	}
 
@@ -340,7 +345,7 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		return nil
 	}
 	if primaries != nil {
-		return s.createPrimary(ctx, p, cmd, primaries, specs[0], convID, create, &rcp)
+		return s.createPrimary(ctx, p, cmd, digest, primaries, specs[0], convID, create, &rcp)
 	}
 	// A conversation belongs to the account of the principal that creates it.
 	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, create)

@@ -1772,13 +1772,18 @@ with the assistant", and all of them are in that one: the request from the phone
 
 - **No new kind of conversation and no protocol change.** `create_conversation` of a direct conversation with a personal agent
   (`AgentSpec.Personal`) answers with the person's conversation. The first call creates it. Every later call, from any device and with
-  any command id, gets the same id, or its latest segment once it rolled over (ADR 0004). The title of a later call is ignored.
+  any command id, gets the same id, or its latest segment once it rolled over (ADR 0004), and its receipt is stored like any other. The
+  title of a later call is ignored.
 - **The assistant is the instance of ADR 0063**: account, environment, agent and verified principal. Another person of the account, and
   the same person in staging, have assistants of their own. The store keeps one row per instance (`robotelos_assistant_instances`); two
-  first calls at once create one conversation (an advisory lock per instance). A conversation that retention removed is replaced by a new
-  one on the next call.
-- **Opt-in per agent.** The gateway makes its goal agent personal with `ROBOTELOS_GATEWAY_PERSONAL_GOAL_AGENT` (off by default).
-  Conversations that exist when it is turned on stay ordinary conversations. A store without the instance table refuses such a create.
+  first calls at once create one conversation (an advisory lock per instance). A connection through a gateway credential that acts for
+  its end users is refused: all of them would share one conversation.
+- **When the conversation no longer serves the person.** A conversation the agent is no longer in is replaced by a new one at the next
+  start. When retention removes a segment, the assistant moves on to its successor, or is forgotten when there is none, and the next
+  start creates a new conversation. A successor that is gone ends the walk at the last segment that exists.
+- **Opt-in per agent.** The gateway names its personal agents by id in `ROBOTELOS_GATEWAY_PERSONAL_AGENTS` (none by default), for its
+  goal agent and for released agents alike; it needs `ROBOTELOS_GATEWAY_ENVIRONMENT`. Conversations that exist when an agent is added
+  stay ordinary conversations. A store without the instance table refuses such a create.
 - **Not in this slice**: moving running goals to a new release at the next safe point, the canary per assistant, the release on the
   Operation row and revocation (the later slices of ADR 0063); goals shown as activities (#594); memory the person sees and edits (#596).
 
@@ -1789,4 +1794,6 @@ Scenarios (`assistant_test.go`, with the gateway replicas of `scale_test.go`): *
 and her laptop, through another, starts a conversation with the assistant and is in the same one, with the request and the result in its
 history; **AS2**, Bob of the same account and Alice in staging have conversations of their own, Bob cannot open Alice's, and a concierge
 that is not personal still starts a new conversation each time. The store's conformance suite (`storetest`) checks a race of thirty
-first calls, one conversation per part of the instance, and that a failed create leaves no assistant.
+first calls, one conversation per part of the instance, that a failed create leaves no assistant, and that a stale one is replaced
+once. Server tests cover the receipt of a later create, a gateway credential, an agent that left, a missing successor and two
+environments on one store; the retention test moves an assistant to the successor of a purged segment.

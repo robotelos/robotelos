@@ -128,3 +128,25 @@ func testPrimaryRollback(t *testing.T, s store.Store) {
 		t.Fatalf("the create after a failure got %s (new %v, %v); want conv_after, new", got, isNew, err)
 	}
 }
+
+// A stale primary is replaced once: the call that names it creates the new one, a call that names a primary that was already replaced
+// gets the new one, and a call that names nothing keeps it.
+func testPrimaryReplace(t *testing.T, s store.Store) {
+	t.Helper()
+	p := primaries(t, s)
+	inst := store.Instance{Environment: "env", AgentID: "agent", Principal: "par_owner"}
+	old, _, err := p.CreatePrimary(ctx(t), inst, "conv_old", createWith("conv_old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, isNew, err := p.ReplacePrimary(ctx(t), inst, old, "conv_new", createWith("conv_new"))
+	if err != nil || !isNew || got != "conv_new" {
+		t.Fatalf("replacing the stale primary got %s (new %v, %v); want conv_new", got, isNew, err)
+	}
+	if got, isNew, err := p.ReplacePrimary(ctx(t), inst, old, "conv_third", createWith("conv_third")); err != nil || isNew || got != "conv_new" {
+		t.Fatalf("replacing it again got %s (new %v, %v); want conv_new, not new", got, isNew, err)
+	}
+	if got, isNew, err := p.CreatePrimary(ctx(t), inst, "conv_fourth", createWith("conv_fourth")); err != nil || isNew || got != "conv_new" {
+		t.Fatalf("a later create got %s (new %v, %v); want conv_new", got, isNew, err)
+	}
+}

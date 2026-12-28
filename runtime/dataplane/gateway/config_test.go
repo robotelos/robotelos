@@ -665,7 +665,7 @@ func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
 	}
 }
 
-// ADR 0047, decision 1 (issue #482): the boolean settings are trimmed before strconv.ParseBool; unset, empty or
+// ADR 0047, decision 1 (issue #482): the four boolean settings are trimmed before strconv.ParseBool; unset, empty or
 // only spaces keeps the default (off); a value that does not parse is refused by the name of the variable.
 func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 	read := map[string]func(Config) bool{
@@ -673,7 +673,6 @@ func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 		"ROBOTELOS_GATEWAY_INSPECT":                    func(c Config) bool { return c.Inspect },
 		"ROBOTELOS_GATEWAY_A2A":                        func(c Config) bool { return c.A2A },
 		"ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE":          func(c Config) bool { return c.DiagAllowRemote },
-		"ROBOTELOS_GATEWAY_PERSONAL_GOAL_AGENT":        func(c Config) bool { return c.PersonalGoalAgent },
 	}
 	for name, get := range read {
 		for v, want := range map[string]bool{" true ": true, "\tTRUE": true, "1 ": true, " t": true, " false ": false, " 0": false, "   ": false, "": false} {
@@ -706,5 +705,34 @@ func TestTheObservationIngressIsOffUnlessAKeysFileIsNamed(t *testing.T) {
 	m["ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE"] = "/run/secrets/observation-keys.json"
 	if cfg, err = LoadConfig(env(m)); err != nil || cfg.ObservationKeysFile != "/run/secrets/observation-keys.json" {
 		t.Errorf("%q %v", cfg.ObservationKeysFile, err)
+	}
+}
+
+// ADR 0063, robotelos/robotelos#593: the personal agents are named by id, and they need the environment, which is part of an assistant.
+func TestPersonalAgentsAreNamedAndNeedTheEnvironment(t *testing.T) {
+	m := valid()
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+	m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = " concierge , 6f1c2b8e-0000-4000-8000-000000000001"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.personal("concierge") || !cfg.personal("6f1c2b8e-0000-4000-8000-000000000001") || cfg.personal("mock") {
+		t.Errorf("personal agents %q", cfg.PersonalAgents)
+	}
+	if cfg, err := LoadConfig(env(valid())); err != nil || len(cfg.PersonalAgents) != 0 {
+		t.Errorf("unset: %q, %v; want none", cfg.PersonalAgents, err)
+	}
+	for name, change := range map[string]func(map[string]string){
+		"an empty id":        func(m map[string]string) { m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge,," },
+		"no environment set": func(m map[string]string) { delete(m, "ROBOTELOS_GATEWAY_ENVIRONMENT") },
+	} {
+		m := valid()
+		m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+		m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge"
+		change(m)
+		if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_PERSONAL_AGENTS") {
+			t.Errorf("%s: %v; want a refusal that names the variable", name, err)
+		}
 	}
 }

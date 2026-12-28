@@ -186,7 +186,14 @@ type Primaries interface {
 	// one instance create one conversation. It returns the id of the primary and whether this call created it. A failing fn creates
 	// nothing.
 	CreatePrimary(ctx context.Context, inst Instance, id string, fn func(Tx) error) (primary string, created bool, err error)
+	// ReplacePrimary is CreatePrimary for an instance whose primary conversation stale can no longer serve it (the person left it, or
+	// its agent did): when stale is still inst's primary, or inst has none, it creates id as the new primary. When another call
+	// replaced stale first, it returns that primary and false.
+	ReplacePrimary(ctx context.Context, inst Instance, stale, id string, fn func(Tx) error) (primary string, created bool, err error)
 }
+
+// ErrNoPrimaries is returned by a store that wraps another and finds that it keeps no primary conversations.
+var ErrNoPrimaries = errors.New("store: no primary conversations are kept")
 
 // ReceiptKey identifies a command: command_id is unique per (sender, conversation).
 // Conversation is empty for create_conversation.

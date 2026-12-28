@@ -255,6 +255,17 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 
 // CreatePrimary implements store.Primaries.
 func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	return s.primary(ctx, inst, "", id, fn)
+}
+
+// ReplacePrimary implements store.Primaries.
+func (s *Store) ReplacePrimary(ctx context.Context, inst store.Instance, stale, id string, fn func(store.Tx) error) (string, bool, error) {
+	return s.primary(ctx, inst, stale, id, fn)
+}
+
+// primary returns inst's primary conversation, or creates id as it when there is none, it no longer exists (deleted by retention), or
+// it is stale.
+func (s *Store) primary(ctx context.Context, inst store.Instance, stale, id string, fn func(store.Tx) error) (string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
@@ -265,8 +276,7 @@ func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id strin
 	s.createMu.Lock()
 	defer s.createMu.Unlock()
 	k := primaryKey{account: account, inst: inst}
-	// A conversation that no longer exists (deleted by retention) is replaced by a new one.
-	if primary, ok := s.primaries[k]; ok && s.get(primary) != nil {
+	if primary, ok := s.primaries[k]; ok && s.get(primary) != nil && (stale == "" || primary != stale) {
 		return primary, false, nil
 	}
 	if err := s.createLocked(account, id, fn); err != nil {

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
@@ -41,8 +42,11 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 	if err != nil {
 		return nil, nil, fmt.Errorf("build the goal agent: %w", err)
 	}
-	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger), Personal: cfg.PersonalGoalAgent}}, ms, nil
+	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger), Personal: cfg.personal(GoalAgentID)}}, ms, nil
 }
+
+// personal reports whether the configuration makes the agent personal (ADR 0063).
+func (c Config) personal(agentID string) bool { return slices.Contains(c.PersonalAgents, agentID) }
 
 // guard puts a circuit breaker in front of the goal agent. Its models run on a server that can be down;
 // without the breaker every turn waits for that server to fail and adds its call to the load of a server

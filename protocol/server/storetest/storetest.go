@@ -122,6 +122,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"an assistant's conversation is created once under a race", testPrimaryRace},
 		{"every assistant instance has a conversation of its own", testPrimaryPerInstance},
 		{"a failed create leaves no assistant's conversation", testPrimaryRollback},
+		{"a stale assistant's conversation is replaced once", testPrimaryReplace},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore()) })

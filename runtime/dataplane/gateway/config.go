@@ -141,10 +141,11 @@ type Config struct {
 	// database, so it needs DataDatabaseURL, PublicURL (cards carry the address) and a released Environment.
 	// Off unless the operator asks for it.
 	A2A bool
-	// PersonalGoalAgent makes the goal agent personal (ADR 0063): each person has one conversation with it in this
-	// Environment, and every direct conversation they start with it, from any device, is that one. Off unless the
-	// operator asks for it; conversations that exist when it is turned on stay ordinary conversations.
-	PersonalGoalAgent bool
+	// PersonalAgents are the ids of the agents that are personal (ADR 0063): each person has one conversation with
+	// such an agent in this Environment, and every direct conversation they start with it, from any device, is that
+	// one. It needs Environment, so that staging and production assistants stay apart. Empty: none; conversations
+	// that exist when an agent is added stay ordinary conversations.
+	PersonalAgents []string
 	// ObservationKeysFile switches on POST /v1/observations/{source}/{account}: the signed door through which a source tells
 	// Robotelos that something changed (ADR 0052 decision 3). The file holds the secret of each source per account
 	// (observeingress.FileKeys) and is read again when it changes. Empty switches the door off.
@@ -311,7 +312,6 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	cfg.AllowUnsafeDatabaseRole = boolean("ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE")
 	cfg.Inspect = boolean("ROBOTELOS_GATEWAY_INSPECT")
 	cfg.A2A = boolean("ROBOTELOS_GATEWAY_A2A")
-	cfg.PersonalGoalAgent = boolean("ROBOTELOS_GATEWAY_PERSONAL_GOAL_AGENT")
 	cfg.ObservationKeysFile = getenv("ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE")
 	cfg.DiagAllowRemote = boolean("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE")
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")
@@ -358,6 +358,18 @@ func loadConfig(getenv func(string) string) (Config, error) {
 			problems = append(problems, "ROBOTELOS_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
 		}
 		cfg.Environment = v
+	}
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PERSONAL_AGENTS")); v != "" {
+		for id := range strings.SplitSeq(v, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				problems = append(problems, "ROBOTELOS_GATEWAY_PERSONAL_AGENTS: an agent id is empty")
+				break
+			}
+			cfg.PersonalAgents = append(cfg.PersonalAgents, id)
+		}
+		if cfg.Environment == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_PERSONAL_AGENTS needs ROBOTELOS_GATEWAY_ENVIRONMENT: an assistant is one per environment")
+		}
 	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_EFFECTS")); v != "" {
 		if !protocol.ValidEffectsMode(v) {
