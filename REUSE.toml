@@ -192,3 +192,10 @@ SPDX-License-Identifier = "BSD-2-Clause"
 path = ["runtime/dataplane/capabilities/research/cldr/names.json"]
 SPDX-FileCopyrightText = "2001-2026 Unicode, Inc."
 SPDX-License-Identifier = "Unicode-3.0"
+
+# The JSON schema of the Apache Ossie ontology is copied unchanged from github.com/apache/ossie (ontology/ontology.json at
+# edc3a0ce7f2320af3d0364fc95d8895374cbfc17). A test reads it; no binary holds it.
+[[annotations]]
+path = ["runtime/dataplane/terms/testdata/ossie-ontology.schema.json"]
+SPDX-FileCopyrightText = "2026-2027 The Apache Software Foundation"
+SPDX-License-Identifier = "Apache-2.0"

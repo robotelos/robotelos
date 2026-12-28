@@ -743,10 +743,16 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	if ww, ok := by[narrator.KindWhichWork]; ok {
 		return answer("Which one do you mean?", narrator.AssertWhichWork, ww.ID), nil
 	}
+	if wr, ok := by[narrator.KindWorkRequested]; ok {
+		text, _ := narrator.Fallback(wr)
+		return answer(text, narrator.AssertWorkRequested, wr.ID), nil
+	}
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {
 		case narrator.StopDeclined:
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopUnanswered:
+			return answer("I asked for it and got no answer in time, so it is not confirmed.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUndone:
 			return answer("The other side cancelled what I had arranged, so I stopped here.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopExpired:

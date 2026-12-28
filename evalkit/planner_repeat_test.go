@@ -254,14 +254,17 @@ func readData(t *testing.T, name string) []byte {
 	return raw
 }
 
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// padded is the words of a prompt with a space on either side, so that a run of words is found only as whole words.
+func padded(prompt string) string { return " " + strings.Join(words(prompt), " ") + " " }
+
 // A held-out case says how the model does with words it was not shown. So no example or rule of the prompt may hold five words in a row of
 // one.
 func TestThePlannerPromptDoesNotHoldTheHeldOutCases(t *testing.T) {
 	const run = 5
-	words := func(s string) []string {
-		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	}
-	padded := func(prompt string) string { return " " + strings.Join(words(prompt), " ") + " " }
 	shown := padded(prompts.Planner().Text)
 	rhythms, err := evalkit.DecodeRhythmCases(readData(t, "rhythm.json"))
 	if err != nil {

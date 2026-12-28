@@ -78,7 +78,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 		// no step is reported as done with a next one. A set that recovered from a refused branch is no failed unit.
 		for i := n - 2; i >= 0; i-- { // the last step is reported by the result, not as progress
 			done, ok := stepOp(i)
-			if !ok || done.State != steps.StateSucceeded {
+			if !ok || done.State != steps.StateSucceeded || st.notDone(done) {
 				continue
 			}
 			if _, nextStarted := stepOp(i + 1); nextStarted {

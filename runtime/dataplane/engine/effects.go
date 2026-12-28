@@ -35,8 +35,7 @@ func (e *Engine) keepEffect(ctx context.Context, tx *sql.Tx, st *runState, goalI
 	if !ok || def.Lasting == nil {
 		return nil
 	}
-	var fields map[string]json.RawMessage
-	if def.Outcome != nil && (json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields)) {
+	if !made(def, result) {
 		return nil // the provider answered without doing it, such as a declined booking: there is nothing that could be undone
 	}
 	zone := e.cfg.Zone

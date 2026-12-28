@@ -48,6 +48,9 @@ const (
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
+	// KindWorkRequested says that the provider took a request and has not answered it (ADR 0061): data {"objective"}. Nothing is booked
+	// yet, and the person hears the answer later.
+	KindWorkRequested = "work.requested"
 	// KindWorkPaused and KindWorkResumed say that the person asked the work to wait, and to go on: data {"objective"}.
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
@@ -95,8 +98,10 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	// StopUndone: what the work had arranged was undone by the other side (a booking cancelled) before the goal was reached.
-	StopUndone  = "UNDONE"
-	StopExpired = "EXPIRED" // the person did not answer in time
+	StopUndone = "UNDONE"
+	// StopUnanswered: the provider took a request and gave no answer in the time it had. It may still be confirmed.
+	StopUnanswered = "UNANSWERED"
+	StopExpired    = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -163,12 +168,14 @@ const (
 	AssertCancelled       = "CANCELLED"
 	AssertNothingToCancel = "NOTHING_TO_CANCEL"
 	AssertWorkStopped     = "WORK_STOPPED"
-	AssertAsksApproval    = "ASKS_APPROVAL"
-	AssertWorkRevised     = "WORK_REVISED"
-	AssertWorkPaused      = "WORK_PAUSED"
-	AssertWorkResumed     = "WORK_RESUMED"
-	AssertWorkLimit       = "WORK_LIMIT"
-	AssertWhichWork       = "WHICH_WORK"
+	// AssertWorkRequested: the message says that something was only requested.
+	AssertWorkRequested = "WORK_REQUESTED"
+	AssertAsksApproval  = "ASKS_APPROVAL"
+	AssertWorkRevised   = "WORK_REVISED"
+	AssertWorkPaused    = "WORK_PAUSED"
+	AssertWorkResumed   = "WORK_RESUMED"
+	AssertWorkLimit     = "WORK_LIMIT"
+	AssertWhichWork     = "WHICH_WORK"
 	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
 	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
 	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
@@ -274,6 +281,7 @@ var needs = map[string][]string{
 	AssertWorkStopped:     {KindWorkStopped},
 	AssertAsksApproval:    {KindApprovalRequested},
 	AssertWorkRevised:     {KindWorkRevised},
+	AssertWorkRequested:   {KindWorkRequested},
 	AssertWorkPaused:      {KindWorkPaused},
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
@@ -293,7 +301,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -356,6 +364,12 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopBudgetSpent:
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
+	case StopUnanswered:
+		offer := ""
+		if can, _ := f.Data["canCancel"].(bool); can {
+			offer = " I can cancel it if you want."
+		}
+		return "I asked for it and got no answer in time, so it is not confirmed." + done + offer, true
 	case StopUndone:
 		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
@@ -410,6 +424,12 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 func Fallback(f Fact) (text string, ok bool) {
 	if text, ok := StoppedFallback(f); ok {
 		return text, true
+	}
+	if f.Kind == KindWorkRequested {
+		if cancel, _ := f.Data["cancel"].(bool); cancel {
+			return "I asked for it to be cancelled, but that is not accepted yet, so the booking may still stand.", true
+		}
+		return "I asked for it, but it is not confirmed yet.", true
 	}
 	if f.Kind == KindWorkRevised {
 		return "Something changed, so I am planning the rest again.", true
@@ -473,6 +493,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		values := make([]string, 0, len(facts))
 		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			if k == "cancel" { // what the cancel costs is said on its own
+				continue
+			}
 			if more, ok := facts[k].(map[string]any); ok { // what is known of the thing (taskplanner.ListedThing.Values)
 				for _, name := range slices.Sorted(maps.Keys(more)) {
 					values = append(values, fmt.Sprint(more[name]))
@@ -481,9 +504,25 @@ func Fallback(f Fact) (text string, ok bool) {
 			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
-		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
+}
+
+// cancelCost says in fixed words what the cancel in the details of a question costs; a fee nobody stated is never called free.
+func cancelCost(details map[string]any) string {
+	terms, ok := details["cancel"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	if terms["fee"] == "unknown" {
+		return " What cancelling costs is not known."
+	}
+	cost := fmt.Sprintf(" Cancelling costs %v.", terms["fee"])
+	if until, ok := terms["freeUntil"]; ok {
+		cost = fmt.Sprintf(" Cancelling is free until %v, after that it costs %v.", until, terms["fee"])
+	}
+	return cost
 }
 
 // madeForIt says in fixed words what was made for the thing that a question is about, so that a yes is never given without it.

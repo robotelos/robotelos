@@ -144,15 +144,24 @@ type endingStep struct {
 	state       steps.OpState
 	attempt     int
 	created     time.Time
+	done        bool // it succeeded and did what it promises
 }
 
 // endingSteps are the steps of the account that end one of the things of the type and the source, whichever conversation they are of.
 func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, source string, ids []string) ([]endingStep, error) {
 	field := e.enders(thing, source)
+	enders := slices.Sorted(maps.Keys(field))
+	promised, values := make([]string, len(enders)), make([]string, len(enders))
+	for i, id := range enders {
+		def, _ := e.known().Lookup(id)
+		promised[i], values[i] = promiseArgs(def)
+	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
+		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, ''),
+		       COALESCE(o.state = 'SUCCEEDED' AND `+showsPromise+`, false)
 		FROM robotelos_engine_operations o
-		WHERE o.account_id = $1 AND o.kind = 'capability' AND o.capability = ANY($2)`, account, slices.Sorted(maps.Keys(field)))
+		  JOIN unnest($2::text[], $3::text[], $4::text[]) AS d (capability, field, value) ON d.capability = o.capability
+		WHERE o.account_id = $1 AND o.kind = 'capability'`, account, enders, promised, values)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
 	}
@@ -161,7 +170,7 @@ func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, sou
 	for rows.Next() {
 		var s endingStep
 		var capability, state, input string
-		if err := rows.Scan(&s.created, &capability, &state, &s.attempt, &input, &s.code); err != nil {
+		if err := rows.Scan(&s.created, &capability, &state, &s.attempt, &input, &s.code, &s.done); err != nil {
 			return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
 		}
 		s.thing, s.state = stringField(json.RawMessage(input), field[capability]), steps.OpState(state)
@@ -181,7 +190,8 @@ func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, sou
 func (s endingStep) effect() (done, holding bool, err error) {
 	switch s.state {
 	case steps.StateSucceeded:
-		return true, false, nil
+		// One that was only taken, and not accepted yet or refused later, holds like one whose outcome is not known.
+		return s.done, !s.done, nil
 	case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown, steps.StateFailed:
 		return false, true, nil
 	case steps.StateCancelled:

@@ -1,7 +1,7 @@
 # ADR 0061: A booking that the provider confirms later
 
 - **Status:** Accepted, 2026-12-28. The owner chose decision 1, asked that a cancel is not assumed to succeed or to be free, and accepted decisions 1 to 5 as written.
-- **Implemented:** no.
+- **Implemented:** slice 1 (robotelos/robotelos#1033): the declaration (`CapabilityDef.AnsweredLater`), the provider contract (`TakingRequests`, the statuses of `restaurant.status`), and a requested booking that is kept while what depends on it is not sent. Slice 2 (robotelos/robotelos#1034): the derived wait (`engine/later.go`; `AnsweredLater` also says how often the booking is read), confirmed, declined and no answer, and the two messages. No capability of the product catalog declares it yet: that needs a provider that takes requests and a reading that the planner is not shown. Slice 3, first part (robotelos/robotelos#1035): the three answers to a cancel (`cancel_requested` while the provider has not answered, a refusal as before), a booking that ends only when the cancel is accepted, the terms in the question (`Thing.CancelTerms`), and the offer to cancel when no answer came. A declined booking is kept as a thing that is undone, so nothing offers it. Still open: the follow-up cancel after a refusal, and a confirmation that arrives after a cancel.
 - **Date:** 2026-12-28
 - **Scope:** How the `goal_task` strategy represents an action whose provider takes a request now and answers it minutes or hours later.
   - Out of scope: a provider adapter; stopping a goal offering to cancel (robotelos/robotelos#1007, robotelos/robotelos#300).

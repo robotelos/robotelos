@@ -205,6 +205,11 @@ func (e *Engine) thingFacts(t KeptThing) map[string]any {
 	}
 	var facts map[string]any
 	_ = json.Unmarshal(mustJSON(shown), &facts)
+	values, _ := facts["values"].(map[string]any)
+	facts["cancel"] = cancelTermsOf(values)
+	if values != nil && len(values) == 0 {
+		delete(facts, "values")
+	}
 	return facts
 }
 

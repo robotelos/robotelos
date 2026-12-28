@@ -29,6 +29,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -102,9 +103,11 @@ type EngineConfig struct {
 	Known taskplanner.Catalog
 	// TrustReferences is engine.Config.TrustReferences.
 	TrustReferences bool
-	WatchJitter     time.Duration
-	Conversations   store.Store // where results are posted
-	Models          Models
+	// Terms is engine.Config.Terms.
+	Terms         *terms.Graph
+	WatchJitter   time.Duration
+	Conversations store.Store // where results are posted
+	Models        Models
 	// StepModel answers the model steps of ReAct runs; nil leaves react off. A ReAct run also needs Agents.
 	StepModel engine.StepModel
 	Catalog   taskplanner.Catalog
@@ -203,7 +206,7 @@ func Engine(c EngineConfig) (*Built, error) {
 	e, err := engine.New(engine.Config{
 		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, MaxCrashes: c.MaxCrashes, WatchJitter: c.WatchJitter, Model: c.Models.Planner, Catalog: c.Catalog,
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Joined: goalagent.Joined(c.Conversations), Alone: goalagent.Alone(c.Conversations), Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
-		MaxModelCalls: c.MaxModelCalls, KeepThings: c.KeepThings, Known: c.Known, TrustReferences: c.TrustReferences,
+		MaxModelCalls: c.MaxModelCalls, KeepThings: c.KeepThings, Known: c.Known, TrustReferences: c.TrustReferences, Terms: c.Terms,
 		Releases: c.Releases, Environment: c.Environment,
 	})
 	if err != nil {

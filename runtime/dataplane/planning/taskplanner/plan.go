@@ -79,6 +79,8 @@ type CapabilityDef struct {
 	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
 	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
 	Ends *Ending `json:"ends,omitempty"`
+	// AnsweredLater says that the provider may take a request and answer it later (later.go).
+	AnsweredLater *AnsweredLater `json:"answeredLater,omitempty"`
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
