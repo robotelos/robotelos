@@ -289,6 +289,8 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			}
 		}
 		return fmt.Errorf("unknown evidence %q", mutation.TargetID)
+	case "evidence.prune":
+		return pruneRemoteAccessEvidence(payload)
 	case "acceptance.state":
 		for i := range payload.Acceptance {
 			criterion := &payload.Acceptance[i]
@@ -403,6 +405,34 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 	default:
 		return fmt.Errorf("unsupported plan mutation kind %q", mutation.Kind)
 	}
+}
+
+// pruneRemoteAccessEvidence drops the records that an earlier checkpoint commit
+// was reachable. Only the current checkpoint needs such a record. Records that
+// a task or criterion names, and all other kinds of evidence, stay.
+func pruneRemoteAccessEvidence(payload *Payload) error {
+	used := map[string]bool{payload.Checkpoint.RemoteAccessEvidenceID: true}
+	for _, task := range payload.Tasks {
+		for _, id := range task.EvidenceIDs {
+			used[id] = true
+		}
+	}
+	for _, criterion := range payload.Acceptance {
+		for _, id := range criterion.EvidenceIDs {
+			used[id] = true
+		}
+	}
+	kept := make([]Evidence, 0, len(payload.Evidence))
+	for _, evidence := range payload.Evidence {
+		if evidence.Kind != "remote_commit_access" || used[evidence.ID] {
+			kept = append(kept, evidence)
+		}
+	}
+	if len(kept) == len(payload.Evidence) {
+		return errors.New("plan has no superseded remote access evidence")
+	}
+	payload.Evidence = kept
+	return Validate(*payload)
 }
 
 func validateMutationReceiptEpoch(payload Payload, mutation Mutation) error {

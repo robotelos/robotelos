@@ -672,3 +672,52 @@ func TestUpdateCanonicalPersistsEvidenceReferenceOnlyMutation(t *testing.T) {
 		t.Fatalf("canonical update changed immutable evidence fields: %+v", got)
 	}
 }
+
+func TestEvidencePruneDropsOnlySupersededRemoteAccessRecords(t *testing.T) {
+	store, payload, _ := mutationFixture(t)
+	payload.Checkpoint.Commit = strings.Repeat("d", 40)
+	payload.Checkpoint.ObservedAt = "2026-12-19T12:00:00Z"
+	payload.Checkpoint.CommitRemotelyAccessible = true
+	payload.Checkpoint.RemoteAccessEvidenceID = "E-CURRENT"
+	record := func(id, kind, commit string) Evidence {
+		return Evidence{ID: id, Kind: kind, Reference: "origin/feature", Result: "verified", CodeRevision: strings.Repeat(commit, 40), ObservedAt: "2026-12-19T12:00:00Z"}
+	}
+	payload.Evidence = []Evidence{
+		record("E-OLD", "remote_commit_access", "a"), record("E-TASK", "remote_commit_access", "b"),
+		record("E-CRITERION", "remote_commit_access", "b"), record("E-TEST", "test", "c"),
+		record("E-CURRENT", "remote_commit_access", "d"),
+	}
+	payload.Tasks[0].EvidenceIDs = []string{"E-TASK"}
+	payload.Acceptance[0].EvidenceIDs = []string{"E-CRITERION"}
+	body, err := Render(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.comment.Body = body
+	digest, err := PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutation := Mutation{OperationID: "prune", Kind: "evidence.prune"}
+	result, err := UpdateCanonical(context.Background(), store, payload.Repository, payload.IssueNumber, payload.Revision, digest, mutation, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, evidence := range result.Payload.Evidence {
+		kept = append(kept, evidence.ID)
+	}
+	if got := strings.Join(kept, " "); got != "E-TASK E-CRITERION E-TEST E-CURRENT" {
+		t.Errorf("kept evidence %q", got)
+	}
+	if err := applyMutation(&result.Payload, mutation); err == nil || !strings.Contains(err.Error(), "no superseded") {
+		t.Errorf("second prune error = %v", err)
+	}
+	cache, err := NewOfflineCache(payload, time.Now(), store.comment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := QueueOfflineOperation(cache, mutation, time.Now()); err == nil || !strings.Contains(err.Error(), "online-only") {
+		t.Errorf("offline prune error = %v", err)
+	}
+}

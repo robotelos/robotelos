@@ -88,6 +88,9 @@ func QueueOfflineOperation(cache OfflineCache, mutation Mutation, now time.Time)
 	if mutation.Kind == "operations.rotate" {
 		return OfflineCache{}, errors.New("receipt rotation is an online-only plan operation")
 	}
+	if mutation.Kind == "evidence.prune" {
+		return OfflineCache{}, errors.New("evidence pruning is an online-only plan operation")
+	}
 	working, err := clonePayload(cache.BasePayload)
 	if err != nil {
 		return OfflineCache{}, err

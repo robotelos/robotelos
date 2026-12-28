@@ -178,7 +178,7 @@ func newPlanApplyCommandWithStore(newStore func() plan.Store, clock func() time.
 	command := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply one revision-checked structured issue-plan operation",
-		Long:  "Apply one revision-checked operation. For schema v5 and later, include the current receiptEpoch from plan show or plan next in the mutation JSON; retries must reuse the original epoch. Use kind=operations.rotate for an explicit online-only bounded receipt rotation.",
+		Long:  "Apply one revision-checked operation. For schema v5 and later, include the current receiptEpoch from plan show or plan next in the mutation JSON; retries must reuse the original epoch. Use kind=operations.rotate for an explicit online-only bounded receipt rotation, and kind=evidence.prune to drop superseded remote access evidence.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 || expectedRevision < 1 || strings.TrimSpace(expectedDigest) == "" {
