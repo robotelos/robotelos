@@ -4,9 +4,9 @@ type: functional-requirement
 title: "Research current information with verifiable sources"
 status: draft
 created: 2026-12-19
-updated: 2026-12-19
-sources: ["[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]"]
-related: ["[[FR-132-inspect-and-control-persistent-assistant-memory]]","[[FR-111-enforce-disclosure-rules-on-data-from-untrusted-sources]]"]
+updated: 2026-12-27
+sources: ["[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
+related: ["[[FR-132-inspect-and-control-persistent-assistant-memory]]","[[FR-111-enforce-disclosure-rules-on-data-from-untrusted-sources]]","[[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]]"]
 tags: [functional-requirement]
 stereotype: agile
 level: story
@@ -41,3 +41,13 @@ Tracker: [robotelos#779](https://github.com/robotelos/robotelos/issues/779).
 - **Children:** none.
 
 > [!note] Target requirement; see [[SOL-016-persistent-agent-centric-interaction-and-proactive-communication]] and [[CON-013-personal-assistant-communicates-only-with-its-owner]].
+
+## Realization and evidence
+
+Derived from [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]; the robotelos documents are the authority (`custom/conventions.md`).
+
+- **Decisions:** [[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]].
+- **Scenario plan:** sections 3.30, 3.38 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](https://github.com/robotelos/robotelos/blob/main/docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md).
+- **Tests:** `TestResearchSpecs`, `TestPAJ13_AFailedReadingTellsNoPlanAsFound` in [runtime/internal/suites/scenarios](https://github.com/robotelos/robotelos/tree/main/runtime/internal/suites/scenarios).
+
+No delivery state is recorded here: that is set by an Implement run with a criterion table (decisions while grilling, 4).

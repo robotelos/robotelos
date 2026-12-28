@@ -99,6 +99,13 @@ DR-041	active	wiki/decisions/DR-041-release-versioning-and-publishing.md	aa6cb6d
 DR-042	active	wiki/decisions/DR-042-voice-barge-in-heard-state-v3b-and-turn-detection-v3c.md	aa6cb6d82af7e2dc0f73f0cb16daddf241e977a0	wiki/decisions/DR-042-voice-barge-in-heard-state-v3b-and-turn-detection-v3c.md	<none>
 DR-043	active	wiki/decisions/DR-043-web-console-distribution-next-js-server-static-export-or-go.md	aa6cb6d82af7e2dc0f73f0cb16daddf241e977a0	wiki/decisions/DR-043-web-console-distribution-next-js-server-static-export-or-go.md	<none>
 DR-044	active	wiki/decisions/DR-044-test-call-audio-is-recorded-only-at-the-simulated-caller-and.md	aa6cb6d82af7e2dc0f73f0cb16daddf241e977a0	wiki/decisions/DR-044-test-call-audio-is-recorded-only-at-the-simulated-caller-and.md	<none>
+DR-045	active	wiki/decisions/DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u.md	<none>
+DR-046	active	wiki/decisions/DR-046-read-state-per-person-shared-by-their-devices-and-notificati.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-046-read-state-per-person-shared-by-their-devices-and-notificati.md	<none>
+DR-047	active	wiki/decisions/DR-047-widgets-generated-from-capability-results-and-buttons-that-a.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-047-widgets-generated-from-capability-results-and-buttons-that-a.md	<none>
+DR-048	active	wiki/decisions/DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa.md	<none>
+DR-049	active	wiki/decisions/DR-049-dates-read-from-documents-the-owner-shares.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-049-dates-read-from-documents-the-owner-shares.md	<none>
+DR-050	active	wiki/decisions/DR-050-a-repair-arranged-from-voice-text-and-a-photo.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-050-a-repair-arranged-from-voice-text-and-a-photo.md	<none>
+DR-051	active	wiki/decisions/DR-051-a-graph-of-the-things-that-capabilities-return.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/decisions/DR-051-a-graph-of-the-things-that-capabilities-return.md	<none>
 DT-001	active	wiki/domain-terms/DT-001-agentexecution.md	5506555afd32cd619082b73d59bf482ff62c49f7	wiki/domain-terms/DT-001-run.md	<none>
 DT-002	active	wiki/domain-terms/DT-002-effect.md	5506555afd32cd619082b73d59bf482ff62c49f7	wiki/domain-terms/DT-002-effect.md	<none>
 DT-003	active	wiki/domain-terms/DT-003-task.md	5506555afd32cd619082b73d59bf482ff62c49f7	wiki/domain-terms/DT-003-task.md	<none>
@@ -321,6 +328,7 @@ GOAL-024	active	wiki/goals/GOAL-024-reliable-external-human-handover.md	79e0f785
 GOAL-025	active	wiki/goals/GOAL-025-make-informed-everyday-decisions-with-trustworthy-research.md	e764f6decd15fd374111867e5f877e4dae504421	wiki/goals/GOAL-025-make-informed-everyday-decisions-with-trustworthy-research.md	<none>
 ISS-001	active	wiki/issues/ISS-001-align-agent-delivery-adrs-with-owner-direction.md	e4c2d3f1ce2ab52e3b42edfe37473619eaf01f23	wiki/issues/ISS-001-align-agent-delivery-adrs-with-owner-direction.md	<none>
 ISS-002	active	wiki/issues/ISS-002-confirm-effective-revision-and-quality-targets.md	e4c2d3f1ce2ab52e3b42edfe37473619eaf01f23	wiki/issues/ISS-002-confirm-effective-revision-and-quality-targets.md	<none>
+ISS-003	active	wiki/issues/ISS-003-mirror-adrs-0041-to-0051-and-0058.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	wiki/issues/ISS-003-mirror-adrs-0041-to-0051-and-0058.md	<none>
 QR-001	active	wiki/quality-requirements/QR-001-accepted-work-survives-restarts-and-lost-clients.md	e1d0040e048d70335f02d50dbb810980b3794109	wiki/quality-requirements/QR-001-accepted-work-survives-restarts-and-lost-clients.md	<none>
 QR-002	active	wiki/quality-requirements/QR-002-no-duplicated-or-guessed-external-effects.md	e1d0040e048d70335f02d50dbb810980b3794109	wiki/quality-requirements/QR-002-no-duplicated-or-guessed-external-effects.md	<none>
 QR-003	active	wiki/quality-requirements/QR-003-tenant-isolation.md	e1d0040e048d70335f02d50dbb810980b3794109	wiki/quality-requirements/QR-003-tenant-isolation.md	<none>
@@ -421,6 +429,7 @@ SRC-014	active	raw/sources/SRC-014-persistent-personal-assistant-experience.md	0
 SRC-015	active	raw/sources/SRC-015-principal-aware-shared-agent-definitions.md	d7f16e4673dc1b19929b3e02d49cb5658f986e0b	raw/sources/SRC-015-principal-aware-shared-agent-definitions.md	<none>
 SRC-016	active	raw/sources/SRC-016-carrier-multimedia-communications.md	79e0f785ea368b58f01be78a80f5440ebefc9f42	raw/sources/SRC-016-carrier-multimedia-communications.md	<none>
 SRC-017	active	raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys.md	e764f6decd15fd374111867e5f877e4dae504421	raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys.md	<none>
+SRC-018	active	raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12.md	0d9159168ab6c84f2269890299fe3a4c4f15d446	raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12.md	<none>
 STK-001	active	wiki/stakeholders/STK-001-core-maintainer.md	5506555afd32cd619082b73d59bf482ff62c49f7	wiki/stakeholders/STK-001-core-maintainer.md	<none>
 STK-002	active	wiki/stakeholders/STK-002-customer-or-represented-party.md	e1d0040e048d70335f02d50dbb810980b3794109	wiki/stakeholders/STK-002-customer-or-represented-party.md	<none>
 STK-003	active	wiki/stakeholders/STK-003-agent-builder.md	e1d0040e048d70335f02d50dbb810980b3794109	wiki/stakeholders/STK-003-agent-builder.md	<none>

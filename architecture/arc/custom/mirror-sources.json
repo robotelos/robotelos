@@ -360,6 +360,62 @@
       "commit_date": "2026-12-07T10:00:27+01:00",
       "verified": true,
       "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-adrs-2026-12-08.md"
+    },
+    {
+      "page": "wiki/decisions/DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u.md",
+      "file": "docs/adr/0052-unattended-work-observations-standing-goals-and-successors.md",
+      "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+      "commit_date": "2026-12-23T02:34:47+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-046-read-state-per-person-shared-by-their-devices-and-notificati.md",
+      "file": "docs/adr/0053-read-state-and-stale-notifications.md",
+      "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+      "commit_date": "2026-12-23T02:34:47+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-047-widgets-generated-from-capability-results-and-buttons-that-a.md",
+      "file": "docs/adr/0054-widgets-generated-from-capability-results.md",
+      "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+      "commit_date": "2026-12-23T02:34:47+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa.md",
+      "file": "docs/adr/0055-offers-read-by-a-browser-agent.md",
+      "commit": "53c5a4534b81dbf1ea3f78faa6d4823d94abaece",
+      "commit_date": "2026-12-22T21:35:49+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-049-dates-read-from-documents-the-owner-shares.md",
+      "file": "docs/adr/0056-dates-read-from-documents-the-owner-shares.md",
+      "commit": "e438d3b7bc4d75494c475a45de4e435ca82dd94d",
+      "commit_date": "2026-12-25T21:57:03+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-050-a-repair-arranged-from-voice-text-and-a-photo.md",
+      "file": "docs/adr/0057-a-repair-arranged-from-voice-text-and-a-photo.md",
+      "commit": "afbc5656fb13894c845fe3c5a6eb9b4737afc314",
+      "commit_date": "2026-12-26T01:43:02+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-051-a-graph-of-the-things-that-capabilities-return.md",
+      "file": "docs/adr/0059-a-graph-of-the-things-capabilities-return.md",
+      "commit": "460537d11ec956865162718a0cfa39987d45ecb4",
+      "commit_date": "2026-12-26T13:40:43+00:00",
+      "verified": true,
+      "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
     }
   ],
   "sources": [
@@ -770,6 +826,67 @@
           "commit_date": "2026-12-07T16:35:22+01:00",
           "verified": true,
           "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-quality-docs-2026-12-08.md"
+        }
+      ]
+    },
+    {
+      "source": "raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12.md",
+      "files": [
+        {
+          "file": "docs/adr/0052-unattended-work-observations-standing-goals-and-successors.md",
+          "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+          "commit_date": "2026-12-23T02:34:47+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0053-read-state-and-stale-notifications.md",
+          "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+          "commit_date": "2026-12-23T02:34:47+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0054-widgets-generated-from-capability-results.md",
+          "commit": "52e5a7ab3e66e9e5460733aaff21f3b3148bb7fa",
+          "commit_date": "2026-12-23T02:34:47+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0055-offers-read-by-a-browser-agent.md",
+          "commit": "53c5a4534b81dbf1ea3f78faa6d4823d94abaece",
+          "commit_date": "2026-12-22T21:35:49+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0056-dates-read-from-documents-the-owner-shares.md",
+          "commit": "e438d3b7bc4d75494c475a45de4e435ca82dd94d",
+          "commit_date": "2026-12-25T21:57:03+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0057-a-repair-arranged-from-voice-text-and-a-photo.md",
+          "commit": "afbc5656fb13894c845fe3c5a6eb9b4737afc314",
+          "commit_date": "2026-12-26T01:43:02+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/adr/0059-a-graph-of-the-things-capabilities-return.md",
+          "commit": "460537d11ec956865162718a0cfa39987d45ecb4",
+          "commit_date": "2026-12-26T13:40:43+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+        },
+        {
+          "file": "docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md",
+          "commit": "cdfdd7be1af7a157bc3c3e32d5f829b380860444",
+          "commit_date": "2026-12-27T15:03:40+00:00",
+          "verified": true,
+          "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
         }
       ]
     }

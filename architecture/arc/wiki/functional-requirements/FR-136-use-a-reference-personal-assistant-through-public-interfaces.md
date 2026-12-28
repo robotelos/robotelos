@@ -4,9 +4,9 @@ type: functional-requirement
 title: "Use a reference personal assistant through public interfaces"
 status: draft
 created: 2026-12-16
-updated: 2026-12-19
-sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]"]
-related: ["[[FR-009-work-and-inspect-in-the-web-console]]","[[FR-059-add-an-execution-explorer-backed-by-authoritative-execution]]","[[FR-061-build-a-reusable-agent-activity-transcript-and-execution-tim]]","[[FR-065-expose-execution-artifacts-and-evidence-in-a-secure-workspac]]","[[FR-067-compose-a-resizable-conversation-and-execution-workspace]]","[[FR-018-decompose-a-goal-into-tasks-and-delegate-within-an-attenuate]]","[[FR-148-research-current-information-with-verifiable-sources]]","[[FR-149-compare-eligible-offers-and-their-total-costs]]","[[FR-150-prepare-owner-controlled-handoffs-for-external-tasks]]","[[CON-013-personal-assistant-communicates-only-with-its-owner]]","[[CON-014-first-personal-assistant-journeys-use-goal-task]]"]
+updated: 2026-12-27
+sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
+related: ["[[FR-009-work-and-inspect-in-the-web-console]]","[[FR-059-add-an-execution-explorer-backed-by-authoritative-execution]]","[[FR-061-build-a-reusable-agent-activity-transcript-and-execution-tim]]","[[FR-065-expose-execution-artifacts-and-evidence-in-a-secure-workspac]]","[[FR-067-compose-a-resizable-conversation-and-execution-workspace]]","[[FR-018-decompose-a-goal-into-tasks-and-delegate-within-an-attenuate]]","[[FR-148-research-current-information-with-verifiable-sources]]","[[FR-149-compare-eligible-offers-and-their-total-costs]]","[[FR-150-prepare-owner-controlled-handoffs-for-external-tasks]]","[[CON-013-personal-assistant-communicates-only-with-its-owner]]","[[CON-014-first-personal-assistant-journeys-use-goal-task]]","[[DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u]]","[[DR-046-read-state-per-person-shared-by-their-devices-and-notificati]]","[[DR-047-widgets-generated-from-capability-results-and-buttons-that-a]]","[[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]]","[[DR-049-dates-read-from-documents-the-owner-shares]]","[[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]","[[DR-051-a-graph-of-the-things-that-capabilities-return]]"]
 tags: [functional-requirement, issue-598]
 stereotype: agile
 level: story
@@ -33,6 +33,7 @@ Issue: [robotelos#598](https://github.com/robotelos/robotelos/issues/598).
 - Reference UI has primary conversation, activities, approvals, artifacts, memory, responsibilities, schedules and notification settings using documented public APIs and SDKs.
 - A deterministic multi-day journey exercises concurrent tasks, offline updates, memory correction, authorized event activation, channel handover and release continuity; failures, duplicate events and access denials are covered.
 - Developer playground, session, group and task/A2A flows retain their existing semantics; no private UI-only execution path.
+- Dates in documents the owner shares are read only from folders the owner allowed, each one written in the document text; the owner's correction is kept and used by the next read. (added from [[DR-049-dates-read-from-documents-the-owner-shares]]; see [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Decisions while grilling]])
 
 ## Hierarchy
 
@@ -63,3 +64,13 @@ These IDs are product journey identifiers, not replacements for the existing S-s
 | [PA-J14: Energy renewal watch](https://github.com/robotelos/robotelos/issues/793) | P1 | Notify when verified savings exceed threshold; stop on expiry/pause; no switch. | FR-131/149/130 |
 
 **Cross-journey acceptance.** The owner uses the same assistant without manual thread management. Concurrent work is independent; results and requests for decisions survive disconnection. The assistant does not contact third parties, fabricate completed actions, expose private data or perform unauthorized effects. The integrated week exercises the individual journeys with restart, duplicate event, revocation, release and cross-device tests. Separate deterministic platform checks from live-model usefulness evaluations. Unimplemented or gated cases remain explicitly blocked. See [[SOL-016-persistent-agent-centric-interaction-and-proactive-communication]] for implementation ordering.
+
+## Realization and evidence
+
+Derived from [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]; the robotelos documents are the authority (`custom/conventions.md`).
+
+- **Decisions:** [[DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u]], [[DR-046-read-state-per-person-shared-by-their-devices-and-notificati]], [[DR-047-widgets-generated-from-capability-results-and-buttons-that-a]], [[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]], [[DR-049-dates-read-from-documents-the-owner-shares]], [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]], [[DR-051-a-graph-of-the-things-that-capabilities-return]].
+- **Scenario plan:** sections 3.36 to 3.43, 3.52 to 3.58 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](https://github.com/robotelos/robotelos/blob/main/docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md).
+- **Tests:** `TestProactiveSpecs`, `TestResearchSpecs`, `TestSpecs` in [runtime/internal/suites/scenarios](https://github.com/robotelos/robotelos/tree/main/runtime/internal/suites/scenarios).
+
+No delivery state is recorded here: that is set by an Implement run with a criterion table (decisions while grilling, 4).

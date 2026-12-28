@@ -4,8 +4,8 @@ type: functional-requirement
 title: "Provide a persistent personal assistant interaction profile"
 status: draft
 created: 2026-12-16
-updated: 2026-12-19
-sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-015-principal-aware-shared-agent-definitions]]","[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]"]
+updated: 2026-12-27
+sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-015-principal-aware-shared-agent-definitions]]","[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
 related: ["[[FR-099-reliable-goal-outcomes]]","[[FR-107-run-trusted-agent-work-in-shared-pools-without-per-user-workloads]]","[[CON-013-personal-assistant-communicates-only-with-its-owner]]","[[CON-014-first-personal-assistant-journeys-use-goal-task]]"]
 tags: [functional-requirement, issue-592]
 stereotype: agile
@@ -41,3 +41,7 @@ Tracker: [robotelos#592](https://github.com/robotelos/robotelos/issues/592).
 
 > [!note] Open points
 > Target only. Resolve identity and release pinning with #593 and #450, and proactive activation with the existing #294 decision gate before implementing affected slices.
+
+## Acceptance evidence
+
+Which tests show each acceptance criterion of the epic, or which issue blocks it, is kept in the table "Acceptance evidence" of [robotelos#592](https://github.com/robotelos/robotelos/issues/592), not copied here ([[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Closing round]], Q1).

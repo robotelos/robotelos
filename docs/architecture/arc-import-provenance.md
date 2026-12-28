@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Robotelos-arc import provenance
 
-> Status: IMPLEMENTED | 2026-12-19 | Source snapshot, per-path import manifest, 428-entry historical ID index, and legacy custom-domain artifact inventory were checked against pinned revisions.
+> Status: IMPLEMENTED | 2026-12-28 | Source snapshot, per-path import manifest, 437-entry historical ID index, and legacy custom-domain artifact inventory were checked against pinned revisions.
 
 ## Source snapshot
 
@@ -14,7 +14,15 @@ The architecture source tree was imported verbatim in commit
 [`robotelos/robotelos-arc` revision `e764f6decd15fd374111867e5f877e4dae504421`](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421).
 Its source Git tree is `cfde883b2ae664b95565804c280fa0cd1d80cb70`. The imported
 tree in that commit matched that object exactly: 714 tracked entries, including
-600 Markdown files and seven symbolic links. Reviewed follow-up
+600 Markdown files and seven symbolic links. On 2026-12-28 the import moved to
+revision
+[`0d9159168ab6c84f2269890299fe3a4c4f15d446`](https://github.com/robotelos/robotelos-arc/tree/0d9159168ab6c84f2269890299fe3a4c4f15d446),
+which adds ten files (DR-045 to DR-051, ISS-003, SRC-018 and its captured
+source) and changes 13. The manifest and the ID index refer to that revision and
+cover 724 entries. In ISS-003 the import corrects a `category` and a `raised-by`
+value that the metamodel does not allow. The public inventory below is older, so
+the site does not publish DR-045 to DR-051 and ISS-003 yet. The inventory needs a
+refresh before the cutover. Reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
@@ -81,9 +89,9 @@ history import is reviewed.
 ## Historical ID index
 
 [`arc-history-index.tsv`](../../architecture/arc-history-index.tsv) records all
-428 IDs with a YAML `id` field found across the source wiki and `raw/sources`
-in the 36-commit first-parent history, ending at the pinned source revision
-above. This comprises 411 wiki IDs and 17 raw source IDs. All 428 are active at
+437 IDs with a YAML `id` field found across the source wiki and `raw/sources`
+in the 37-commit first-parent history, ending at the pinned source revision
+above. This comprises 419 wiki IDs and 18 raw source IDs. All 437 are active at
 the pinned head; the inspected history has no duplicate IDs or reuse after
 retirement. Each row records the first source path and commit containing the ID
 and its path at the pinned head. The scanner reads `id:` directly from
@@ -101,12 +109,12 @@ history entry. Reviewed renames and retirements must update the index
 explicitly. The source Git graph remains available as the authority for
 creation and retirement commits.
 Regenerate the index from the pinned source checkout with
-`go run ./cmd/robotelos-arc --root . history-index --source <origin-checkout> --ref e764f6decd15fd374111867e5f877e4dae504421`;
-the generated TSV is byte-identical to the checked-in 428-row index. Site builds
+`go run ./cmd/robotelos-arc --root . history-index --source <origin-checkout> --ref 0d9159168ab6c84f2269890299fe3a4c4f15d446`;
+the generated TSV is byte-identical to the checked-in 437-row index. Site builds
 run `verify-history` before publishing generated pages. The current workflow
 tracks changes to both the corpus and this registry.
 
-The Go architecture model indexes all 411 wiki entities and all 17 raw source
+The Go architecture model indexes all 419 wiki entities and all 18 raw source
 records before resolving relationships. Raw source frontmatter participates in
 ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
@@ -241,7 +249,7 @@ the keyboard-accessible textual view. Hugo CI watches both `_system/metamodel/`
 and `_system/anchors/` so changes to either source rebuild the site.
 
 The Go linter reads all 26 relation definitions from the imported metamodel and
-resolves 1,434 additional typed edges, including each raw source's reverse
+resolves 1,493 additional typed edges, including each raw source's reverse
 `ingested-pages` references. The existing relation specs produced 21 findings
 because solution-strategy pages already linked FRs in `drivers` while the
 metamodel omitted that edge. The imported relation and type definitions now
@@ -281,7 +289,7 @@ manifest/license-notice tests, and `robotelos-arc lint` for the metamodel and al
 pages, before any Hugo build or artifact upload. Changes
 under the imported tree, its manifest, or the retained Systems42 MIT notice
 trigger this gate on pull requests and pushes. The gate verifies the pinned
-714-entry snapshot; local Hugo previews remain available for unlisted drafts.
+724-entry snapshot; local Hugo previews remain available for unlisted drafts.
 
 `site/scripts/assert-architecture-publication.sh`
 scans every emitted artifact path, rejects a symlinked output root and all
@@ -355,14 +363,14 @@ a keyboard-accessible textual reference.
 
 ## Verification
 
-At the pinned source revision, compare `git rev-parse HEAD^{tree}` with the
+At the first source revision, compare `git rev-parse HEAD^{tree}` with the
 tree object at `0d892199:architecture/arc`. The equality proves the initial
 snapshot commit preserved the source paths, bytes, modes, and symlink targets.
 Run `go run ./cmd/robotelos-arc verify-import` from the monorepo root to verify
 the current files against the imported blob IDs, modes, and symlink targets.
 The source blob IDs retain the origin's per-file evidence. Re-run both checks
 after any source update. To rebuild the manifest from an origin checkout, run
-`go run ./cmd/robotelos-arc --root . inventory --source <origin-checkout> --ref e764f6decd15fd374111867e5f877e4dae504421`.
+`go run ./cmd/robotelos-arc --root . inventory --source <origin-checkout> --ref 0d9159168ab6c84f2269890299fe3a4c4f15d446`.
 Inventory fails if a source file is missing, an adaptation has no note, a
 symlink escapes the imported tree, or the destination differs from the
 manifest. For an intentional new adaptation, add a reviewed

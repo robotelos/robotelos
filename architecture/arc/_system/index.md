@@ -459,10 +459,18 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[DR-042-voice-barge-in-heard-state-v3b-and-turn-detection-v3c]] Voice barge-in, heard state (V3b) and turn detection (V3c)
 - [[DR-043-web-console-distribution-next-js-server-static-export-or-go]] Web console distribution: Next.js server, static export or Go-served SPA
 - [[DR-044-test-call-audio-is-recorded-only-at-the-simulated-caller-and]] Test-call audio is recorded only at the simulated caller and never stored in the product
+- [[DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u]] Unattended work: observations wake, standing goals repeat, an undone goal gets a successor
+- [[DR-046-read-state-per-person-shared-by-their-devices-and-notificati]] Read state per person, shared by their devices, and notifications that are no longer needed
+- [[DR-047-widgets-generated-from-capability-results-and-buttons-that-a]] Widgets generated from capability results, and buttons that act through the conversation
+- [[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]] Offers read by a browser agent where a source has no interface
+- [[DR-049-dates-read-from-documents-the-owner-shares]] Dates read from documents the owner shares
+- [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]] A repair arranged from voice, text and a photo
+- [[DR-051-a-graph-of-the-things-that-capabilities-return]] A graph of the things that capabilities return
 
 ## Issues
 - [[ISS-001-align-agent-delivery-adrs-with-owner-direction]] Align agent delivery ADRs with owner direction
 - [[ISS-002-confirm-effective-revision-and-quality-targets]] Confirm effective revision and quality targets
+- [[ISS-003-mirror-adrs-0041-to-0051-and-0058]] Mirror ADRs 0041 to 0051 and 0058
 
 ## Sources
 
@@ -483,3 +491,4 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[SRC-015-principal-aware-shared-agent-definitions]] Principal-aware shared agent definitions and owner direction
 - [[SRC-016-carrier-multimedia-communications]] Carrier multimedia communications and numberless access
 - [[SRC-017-personal-assistant-product-epic-and-daily-life-journeys]] Personal assistant product epic and daily life acceptance journeys
+- [[SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]] Robotelos personal assistant ADRs and scenario plan (2026-12-26)

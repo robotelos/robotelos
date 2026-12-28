@@ -30,7 +30,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := len(model.Entities), 428; got != want {
+	if got, want := len(model.Entities), 437; got != want {
 		t.Fatalf("indexed %d wiki and source entities, want %d", got, want)
 	}
 	frCount, nullDeliveryCount, nullDeliveryCheckedCount := 0, 0, 0
@@ -80,8 +80,8 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 			}
 		}
 	}
-	if typedEdgeCount != 1434 || !strategyDriver || !sourceIngestedPage {
-		t.Fatalf("whole relation graph coverage: typed edges=%d want 1434, strategy driver=%t, source reverse edge=%t", typedEdgeCount, strategyDriver, sourceIngestedPage)
+	if typedEdgeCount != 1493 || !strategyDriver || !sourceIngestedPage {
+		t.Fatalf("whole relation graph coverage: typed edges=%d want 1493, strategy driver=%t, source reverse edge=%t", typedEdgeCount, strategyDriver, sourceIngestedPage)
 	}
 	inventory, err := os.ReadFile(filepath.Join(root, "..", "legacy-public-inventory.tsv"))
 	if err != nil {

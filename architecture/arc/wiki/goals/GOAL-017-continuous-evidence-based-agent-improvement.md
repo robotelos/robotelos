@@ -4,8 +4,8 @@ type: goal
 title: "Continuous evaluation and improvement of customer-defined agents"
 status: draft
 created: 2026-12-15
-updated: 2026-12-15
-sources: ["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]"]
+updated: 2026-12-27
+sources: ["[[raw/sources/SRC-011-purposeful-autonomy-platform-vision]]","[[raw/sources/SRC-012-goal-readability-and-architecture-review]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
 related: ["[[FR-011-keep-the-platform-verifiably-correct]]","[[GOAL-007-planner-quality-proven-with-small-models]]","[[SOL-011-architecture-rules-enforced-by-tests-and-gates]]"]
 tags: [goal]
 stereotype: objective
@@ -37,3 +37,7 @@ horizon:
 
 > [!note] Open points
 > Define the evaluation and promotion policy, suite and denominator. Platform CI tests are separate from customer-agent evaluation; FR-011 covers the former. Dedicated customer-agent evaluation requirements still need refinement. Baseline, target and horizon remain open.
+
+## Evidence
+
+The personal assistant journeys are measured in two lanes: a live-model evaluation of usefulness (section 3.57) and baselines of the success measures (section 3.58) of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](https://github.com/robotelos/robotelos/blob/main/docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md). Numerical targets follow once the live lane has a result ([[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Closing round]], Q3).
