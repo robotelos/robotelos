@@ -1,0 +1,40 @@
+# Supertypes and relations of the terms in this directory, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). What a term means is in its own file and not repeated here.
+version: 0.3.0.dev0
+name: robotelos
+prefixes: { schema: "https://schema.org/" }
+concepts:
+  - name: booking
+    type: EntityType
+  - name: reservation
+    type: EntityType
+    extends: [booking]
+    iri: schema:FoodEstablishmentReservation
+    relationships:
+      - name: takes_place_at
+        roles: [{ concept: restaurant }]
+        multiplicity: ManyToOne
+        verbalizes: ["{reservation} takes place at {restaurant}"]
+  - name: ride
+    type: EntityType
+    extends: [booking]
+    iri: schema:TaxiReservation
+    relationships:
+      - name: for
+        roles: [{ concept: reservation }]
+        multiplicity: ManyToOne
+        verbalizes: ["{ride} can be for {reservation}"]
+  - name: reminder
+    type: EntityType
+    relationships:
+      - name: for
+        roles: [{ concept: booking }]
+        multiplicity: ManyToOne
+        verbalizes: ["{reminder} can be for {booking}"]
+  - name: appointment
+    type: EntityType
+  - name: quote
+    type: EntityType
+  - name: restaurant
+    type: EntityType
+    iri: schema:Restaurant
