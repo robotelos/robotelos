@@ -20,8 +20,10 @@ func TestAnAnswerThatComesLaterNeedsAReading(t *testing.T) {
 			AnsweredLater: &AnsweredLater{Requested: Outcome{Field: "status", Op: "equals", Value: value("requested")}, Read: "table.read", WithinSeconds: 60},
 		}
 	}
-	read := CapabilityDef{ID: "table.read", Version: "1", Kind: KindQuery, RetrySafe: true, Description: "Reads.", InputSchema: object, Outputs: []string{"status"},
-		Outcome: &Outcome{Field: "status", Op: "exists"}}
+	read := CapabilityDef{
+		ID: "table.read", Version: "1", Kind: KindQuery, RetrySafe: true, Description: "Reads.", InputSchema: object, Outputs: []string{"status"},
+		Outcome: &Outcome{Field: "status", Op: "exists"},
+	}
 	if _, err := NewRegistry(book(), read); err != nil {
 		t.Fatal(err)
 	}
