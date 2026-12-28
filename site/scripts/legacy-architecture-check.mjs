@@ -5,8 +5,9 @@
 // Every page and fragment of the former architecture site must exist in the built
 // site, or have a reviewed entry with a reason in the mapping.
 //
-//   node scripts/legacy-architecture-check.mjs [buildDir] [inventory.tsv] [mapping.tsv]
+//   node scripts/legacy-architecture-check.mjs [buildDir] [inventory.tsv] [mapping.tsv] [additions.tsv]
 //
+// architecture/legacy-public-additions.tsv names pages that the former site published later.
 // architecture/legacy-public-inventory.tsv is the baseline and is not edited.
 // architecture/legacy-route-mapping.tsv lists the differences. An entry that no
 // longer describes a difference fails, so the mapping cannot go stale.
@@ -19,6 +20,8 @@ const architecture = join(here, "..", "..", "architecture");
 const build = resolve(process.argv[2] || join(here, "..", "public"));
 const inventoryPath = resolve(process.argv[3] || join(architecture, "legacy-public-inventory.tsv"));
 const mappingPath = resolve(process.argv[4] || join(architecture, "legacy-route-mapping.tsv"));
+
+const additionsPath = process.argv[3] ? process.argv[5] : join(architecture, "legacy-public-additions.tsv");
 
 const PAGE = "<page>";
 const NONE = "<none>";
@@ -45,7 +48,8 @@ function idsOf(html) {
 }
 
 const failures = [];
-const pages = readTSV(inventoryPath, ["public_route_custom_domain", "artifact_path", "file_kind", "fragment_ids"]).filter(
+const columns = ["public_route_custom_domain", "artifact_path", "file_kind", "fragment_ids"];
+const pages = [...readTSV(inventoryPath, columns), ...(additionsPath ? readTSV(additionsPath, [...columns, "evidence"]) : [])].filter(
   (row) => row.file_kind === "html",
 );
 if (pages.length === 0) throw new Error(`${inventoryPath}: no HTML pages`);

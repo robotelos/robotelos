@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,7 +167,12 @@ func useLegacyPublicRoutes(root string, model *arcspec.Model) error {
 		return fmt.Errorf("open legacy public route inventory: %w", err)
 	}
 	defer func() { _ = inventory.Close() }()
-	return model.UseLegacyPublicRoutes(inventory)
+	// Pages that the former site published after the inventory was taken.
+	additions, err := os.ReadFile(filepath.Join(root, "architecture", "legacy-public-additions.tsv"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read added legacy public routes: %w", err)
+	}
+	return model.UseLegacyPublicRoutes(io.MultiReader(inventory, strings.NewReader("\n"), bytes.NewReader(additions)))
 }
 
 func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapshotPath, asOf string) error {

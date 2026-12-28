@@ -165,6 +165,7 @@ SPDX-License-Identifier = "MIT"
 path = [
   "architecture/arc-import-manifest.tsv",
   "architecture/arc-history-index.tsv",
+  "architecture/legacy-public-additions.tsv",
   "architecture/legacy-public-inventory.tsv",
   "architecture/legacy-route-mapping.tsv",
 ]

@@ -20,9 +20,10 @@ revision
 which adds ten files (DR-045 to DR-051, ISS-003, SRC-018 and its captured
 source) and changes 13. The manifest and the ID index refer to that revision and
 cover 724 entries. In ISS-003 the import corrects a `category` and a `raised-by`
-value that the metamodel does not allow. The public inventory below is older, so
-the site does not publish DR-045 to DR-051 and ISS-003 yet. The inventory needs a
-refresh before the cutover. Reviewed follow-up
+value that the metamodel does not allow. The public inventory below is older.
+[`legacy-public-additions.tsv`](../../architecture/legacy-public-additions.tsv)
+adds the nine pages that the former site published since then, with the
+deployment that published them. Reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
@@ -334,17 +335,17 @@ against all 20,614 internal `href` links in the published HTML: zero routes or
 fragments were missing. The inventory is the pre-migration URL and fragment
 baseline. Empty inventory cells use `<empty>` explicitly.
 
-`site/scripts/legacy-architecture-check.mjs` compares all 458 legacy pages and
-their fragments with the built site; the Hugo Pages workflow runs it for the
-root and the `/robotelos/` build. 437 pages exist at their legacy path. The
-other 21, and every fragment that has no element in the new page, are listed
+`site/scripts/legacy-architecture-check.mjs` compares all 458 legacy pages,
+their fragments and the nine added pages with the built site; the Hugo Pages
+workflow runs it for the root and the `/robotelos/` build. 445 pages exist at
+their legacy path. The other 22, and every fragment that has no element in the new page, are listed
 with a reason in
 [`legacy-route-mapping.tsv`](../../architecture/legacy-route-mapping.tsv):
 
 - Four dashboard pages (`/changes/`, `/help/`, `/method/`, `/search/`) name a
   redirect target. The targets are a proposal for the reviewed cutover; no
   redirect is deployed.
-- The 17 raw source pages (`/source/SRC-NNN-…/`) are excluded, because raw
+- The 18 raw source pages (`/source/SRC-NNN-…/`) are excluded, because raw
   source records stay outside the public site. The owner reviews this before
   cutover.
 - Retired fragments belong to the dashboard page frame, its filter controls and

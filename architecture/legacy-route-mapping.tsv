@@ -20,6 +20,7 @@ legacy_route	fragment	disposition	target	reason
 /source/SRC-015-principal-aware-shared-agent-definitions/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
 /source/SRC-016-carrier-multimedia-communications/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
 /source/SRC-017-personal-assistant-product-epic-and-daily-life-journeys/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
 *	menu	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
 *	my-nickname	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
 *	my-nickname-label	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.

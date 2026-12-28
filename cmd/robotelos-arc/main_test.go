@@ -153,7 +153,8 @@ func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 
 func TestGenerateCommandWritesHugoViewsToNewDirectory(t *testing.T) {
 	root := t.TempDir()
-	writeCommandFixture(t, root, "architecture/legacy-public-inventory.tsv", []byte("public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-1/\tpage/goals/GOAL-1/index.html\n/functional-requirements/FR-1/\tfunctional-requirements/FR-1/index.html\n"))
+	writeCommandFixture(t, root, "architecture/legacy-public-inventory.tsv", []byte("public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-1/\tpage/goals/GOAL-1/index.html"))
+	writeCommandFixture(t, root, "architecture/legacy-public-additions.tsv", []byte("public_route_custom_domain\tartifact_path\n/functional-requirements/FR-1/\tfunctional-requirements/FR-1/index.html\n"))
 	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
 	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\nstatus: draft\nparent: []\n---\n# Goal\n"))
 	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\nstatus: draft\ngoal: ['[[GOAL-1]]']\nparent: []\n---\n# Requirement\n"))
