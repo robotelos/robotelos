@@ -1,7 +1,7 @@
 # ADR 0061: A booking that the provider confirms later
 
 - **Status:** Accepted, 2026-12-28. The owner chose decision 1, asked that a cancel is not assumed to succeed or to be free, and accepted decisions 1 to 5 as written.
-- **Implemented:** no.
+- **Implemented:** slice 1 (robotelos/robotelos#1033): the declaration (`CapabilityDef.AnsweredLater`), the provider contract (`TakingRequests`, the statuses of `restaurant.status`), and a requested booking that is kept while what depends on it is not sent. No capability of the product catalog declares it yet: without the wait of slice 2 (robotelos/robotelos#1034) such a run would rest until the person stops it.
 - **Date:** 2026-12-28
 - **Scope:** How the `goal_task` strategy represents an action whose provider takes a request now and answers it minutes or hours later.
   - Out of scope: a provider adapter; stopping a goal offering to cancel (robotelos/robotelos#1007, robotelos/robotelos#300).
