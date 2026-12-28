@@ -58,14 +58,23 @@ func made(def taskplanner.CapabilityDef, result json.RawMessage) bool {
 // an answer, and no longer than the booking matters.
 func (e *Engine) pendingOf(o op) (*pending, bool) {
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)
-	if !ok || !asked(def, o.Result) || def.Makes == nil || def.Outcome == nil {
+	if !ok || !asked(def, o.Result) || def.Outcome == nil {
 		return nil, false
 	}
-	id, ok := def.Makes.Identifier(o.Result)
-	if !ok {
+	// A booking is read by the identifier its result names, a cancel by the one it was sent with.
+	var field, id string
+	switch {
+	case def.Makes != nil:
+		field = def.Makes.ID
+		id, _ = def.Makes.Identifier(o.Result)
+	case def.Ends != nil:
+		field = def.Ends.Input
+		id = stringField(o.Input, field)
+	}
+	if id == "" {
 		return nil, false
 	}
-	input, err := json.Marshal(map[string]string{def.Makes.ID: id})
+	input, err := json.Marshal(map[string]string{field: id})
 	if err != nil {
 		return nil, false
 	}
@@ -138,12 +147,61 @@ func requestedOutcome(st *runState, opKey string, ob observation) (behavior.Outc
 	return ob.Outcome, true
 }
 
+// cancelRefusedLater says whether the run holds a cancel that was taken and then refused.
+func (e *Engine) cancelRefusedLater(st *runState) bool {
+	for _, o := range st.Ops {
+		if _, ends := e.ends(o.Capability); !ends {
+			continue
+		}
+		if how, ok := st.standing(o.Key); ok && how == requestRefused {
+			return true
+		}
+	}
+	return false
+}
+
+// cancellable says whether what the capability makes can be cancelled here: a capability that is served ends things of its type.
+func (e *Engine) cancellable(capability string) (taskplanner.Thing, bool) {
+	def, ok := e.cfg.Catalog.Lookup(capability)
+	if !ok || def.Makes == nil {
+		return taskplanner.Thing{}, false
+	}
+	for _, d := range taskplanner.Enders(e.cfg.Catalog, def.Makes.Type) {
+		if _, served := e.cfg.Providers[d.ID]; served {
+			return *def.Makes, true
+		}
+	}
+	return taskplanner.Thing{}, false
+}
+
+// cancelTermsOf says what a cancel costs, from what a thing keeps (ADR 0061 decision 3). A fee nobody stated is unknown, never free.
+// The terms are taken out of the values.
+func cancelTermsOf(values map[string]any) map[string]any {
+	terms := map[string]any{"fee": "unknown"}
+	if fee, ok := values[taskplanner.KeptFee]; ok {
+		terms["fee"] = fee
+	}
+	if until, ok := values[taskplanner.KeptFreeUntil]; ok {
+		terms["freeUntil"] = until
+	}
+	delete(values, taskplanner.KeptFee)
+	delete(values, taskplanner.KeptFreeUntil)
+	return terms
+}
+
 // openRequests lists, in the words of the capabilities, what was asked for and is neither confirmed nor refused: it may still happen.
+// What can be cancelled here says at what terms.
 func (e *Engine) openRequests(st *runState) []map[string]any {
 	open := []map[string]any{}
 	for _, o := range orderedOps(st) {
 		if how, ok := st.standing(o.Key); ok && how == requestOpen {
-			open = append(open, e.whatOf(o))
+			entry := e.whatOf(o)
+			if thing, ok := e.cancellable(o.Capability); ok {
+				var kept map[string]any
+				_ = json.Unmarshal(mustJSON(thing.Kept(o.Input, o.Result)), &kept)
+				entry["cancel"] = cancelTermsOf(kept)
+			}
+			open = append(open, entry)
 		}
 	}
 	return open
@@ -173,7 +231,11 @@ func (e *Engine) tellRequested(ctx context.Context, st *runState, objective stri
 		rep, made := st.Ops[key]
 		switch {
 		case !made:
-			in, err := e.reportInput(st, key, st.Request.Text, "work.requested", map[string]any{"objective": objective})
+			data := map[string]any{"objective": objective}
+			if _, ends := e.ends(st.Ops[opKey].Capability); ends {
+				data["cancel"] = true // what was asked for is that something is cancelled
+			}
+			in, err := e.reportInput(st, key, st.Request.Text, "work.requested", data)
 			if err != nil {
 				return false, err
 			}
@@ -203,8 +265,12 @@ func (e *Engine) settleRequest(ctx context.Context, tx *sql.Tx, st *runState, o 
 		return nil
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(result, &fields) != nil || promiseHolds(p.confirmed, fields) {
+	if json.Unmarshal(result, &fields) != nil {
 		return nil
+	}
+	if promiseHolds(p.confirmed, fields) {
+		// A cancel that is accepted now ends what a report could have undone, as one accepted at once does.
+		return e.closeEffects(ctx, tx, st, st.Ops[parent], result)
 	}
 	if holds, err := p.watch.Holds(result, nil); err != nil || !holds {
 		return nil

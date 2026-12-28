@@ -365,7 +365,11 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
 	case StopUnanswered:
-		return "I asked for it and got no answer in time, so it is not confirmed." + done, true
+		offer := ""
+		if can, _ := f.Data["canCancel"].(bool); can {
+			offer = " I can cancel it if you want."
+		}
+		return "I asked for it and got no answer in time, so it is not confirmed." + done + offer, true
 	case StopUndone:
 		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
@@ -422,6 +426,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		return text, true
 	}
 	if f.Kind == KindWorkRequested {
+		if cancel, _ := f.Data["cancel"].(bool); cancel {
+			return "I asked for it to be cancelled, but that is not accepted yet, so the booking may still stand.", true
+		}
 		return "I asked for it, but it is not confirmed yet.", true
 	}
 	if f.Kind == KindWorkRevised {
@@ -486,6 +493,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		values := make([]string, 0, len(facts))
 		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			if k == "cancel" { // what the cancel costs is said on its own
+				continue
+			}
 			if more, ok := facts[k].(map[string]any); ok { // what is known of the thing (taskplanner.ListedThing.Values)
 				for _, name := range slices.Sorted(maps.Keys(more)) {
 					values = append(values, fmt.Sprint(more[name]))
@@ -494,9 +504,25 @@ func Fallback(f Fact) (text string, ok bool) {
 			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
-		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + " Please answer yes or no.", true
+}
+
+// cancelCost says in fixed words what the cancel in the details of a question costs; a fee nobody stated is never called free.
+func cancelCost(details map[string]any) string {
+	terms, ok := details["cancel"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	if terms["fee"] == "unknown" {
+		return " What cancelling costs is not known."
+	}
+	cost := fmt.Sprintf(" Cancelling costs %v.", terms["fee"])
+	if until, ok := terms["freeUntil"]; ok {
+		cost = fmt.Sprintf(" Cancelling is free until %v, after that it costs %v.", until, terms["fee"])
+	}
+	return cost
 }
 
 // madeForIt says in fixed words what was made for the thing that a question is about, so that a yes is never given without it.

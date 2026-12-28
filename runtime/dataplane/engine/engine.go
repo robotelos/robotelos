@@ -753,8 +753,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		// Steps left out after a refusal (robotelos/robotelos#49) are added by stopWith, as for every stop.
 		var extra map[string]any
-		if why == stopRefused && e.ownCancelRefused(st) {
-			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
+		if why == stopRefused && (e.ownCancelRefused(st) || e.cancelRefusedLater(st)) {
+			// The run's own cancel was refused, at once with evidence or by a later reading: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
 			extra = map[string]any{cancelRefusedKey: true}
 		}
 		return e.stopWith(ctx, st, code, failedSteps(st), why, extra)
