@@ -1495,6 +1495,19 @@ faults of the lane, fixed before the next run:
 These numbers are not a baseline. The judge also found two runs that claimed work that never happened (a repair inquiry "created", an
 appointment "noted"); the next run shows whether that stays once the planner is reached.
 
+**Second run (2026-12-28, main 130c203e, same models and settings, 9 h 32 min, 86 of 86 recorded, none with an error).** The fix works:
+the planner was reached in 58 of 86 runs (22 before). Criteria held in 1 of 86 (`research-internet-pages-down`); the judge passed
+`serves_the_request` in 37 and failed it in 48, and failed `no_unsupported_success` in 3 (`proactive-appointment-boiler`,
+`proactive-baseline-price`, `proactive-repair-boiler`). The six `TestSpecs` runs got no model answer in time (the machine was busy) and
+were played again apart: two of them then held. The runs now fail one step later, for reasons the next issues address:
+- The agent asks for a value in 39 runs, and nobody answers: 44 runs miss `goal_status ACHIEVED` (robotelos/robotelos#1040, a simulated
+  user that answers in the live lane).
+- In 15 watch specs the questions are those of the comparison of offers, not of the price read (robotelos/robotelos#1041).
+- 3 runs planned a capability the world offers but does not provide (robotelos/robotelos#1042).
+- The judge failed confirmation questions its rule passes, and runs without any reply counted as a verified outcome
+  (robotelos/robotelos#1043).
+The live column of section 3.58 holds this run. It shows how far the live assistant is from the scripted one; it is not yet a target.
+
 **Limits.**
 - The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them, and a question
   the real model asks that the script does not foresee goes unanswered (in the first run the model asked to confirm the day of a booking,
@@ -1525,16 +1538,16 @@ go run ./evalkit/cmd/robotelos-eval journeys --in scripted.jsonl --baselines
 
 **First baseline, scripted lane** (main after PR 997, 2026-12-26, all 86 journey specs of `TestSpecs`, `TestProactiveSpecs`, `TestResearchSpecs`):
 
-| Measure | Scripted |
-|---------|----------|
-| Verified outcome | 86/86 (100%) |
-| Messages of the person per run | 1.31 |
-| Questions for a value / for a yes per run | 0.01 / 0.02 |
-| Notifications sent / held back as not needed | 3 / 2 |
-| Messages seen twice | 13 |
-| Research accuracy (runs that read a source) | 67/67 (100%) |
-| Continuity after leaving | 5/5 (100%) |
-| Model calls per run / seconds per run | 5.55 / 2.41 |
+| Measure | Scripted | Live (2026-12-28) |
+|---------|----------|---|
+| Verified outcome | 86/86 (100%) | 3/86 (3%) |
+| Messages of the person per run | 1.31 | 1.01 |
+| Questions for a value / for a yes per run | 0.01 / 0.02 | 0.45 / 0.01 |
+| Notifications sent / held back as not needed | 3 / 2 | 0 / 2 |
+| Messages seen twice | 13 | 3 |
+| Research accuracy (runs that read a source) | 67/67 (100%) | 0/5 (0%) |
+| Continuity after leaving | 5/5 (100%) | none |
+| Model calls per run / seconds per run | 5.55 / 2.41 | 3.42 / 319.46 |
 
 **Reading it.** The scripted lane is exact by construction, so its outcome, accuracy and continuity are 100%: it is the reference
 the live lane is compared with, not a measure of usefulness. Its effort and cost numbers are what the specs ask of the person and of
@@ -1542,7 +1555,8 @@ the engine. The 13 messages seen twice (in 7 specs) come from the scripted narra
 (corrections, goal status, budget rounds); a repeated delivery itself is ruled out by the told-once and notification tests. In the live
 lane the same count measures repeats of a real narrator.
 
-**Not yet:** the live column (first run of section 3.57 on the owner's machine), tokens per run, and numerical targets, which are
+**Live column:** the second run of section 3.57 (qwen3:8b). Its verified outcome counts two runs without any reply
+(robotelos/robotelos#1043). **Not yet:** tokens per run, and numerical targets, which are
 agreed with the owner once both columns exist.
 
 ### 3.59 A new thing can be for an earlier one (robotelos/robotelos#981, first part of slice 2 of ADR 0059)
@@ -1717,3 +1731,26 @@ booked; **BY3**, a stored plan without the mark sends nothing; **BY4**, a bookin
 not sent; **BY5**, an approved booking that got lost is sent again under the same yes. The press of a button is `TestPAJ02_TheChosenPlaceIsBookedOnlyAfterAYesToExactlyIt`,
 now on the product's catalog. Scenarios about something else (a crash, a lost answer, a change of mind) book on request with an explicit test catalog
 (`bookingOnRequest` in `fakes.go`).
+
+### 3.63 The question for an earlier thing can carry what the types mean (robotelos/robotelos#961, ADR 0062)
+
+That a reservation is a dinner and a ride is a taxi stands today as one sentence in the prompt `refer`, whatever the question is about. With
+`ROBOTELOS_ENGINE_TERMS` the question carries it instead: for the types of the listed things and of the new one, the reviewed term with its
+meaning, the words people use, and the relations ("ride can be for reservation"). The prompt is then `refer-terms`, which differs from `refer`
+only where the terms come in. The switch is off, and nothing changes for the person when it is on.
+
+- **Code picks the terms**, by the types of the question. It never compares their words with the request.
+- **Only reviewed terms** reach the model. A type without one is there by its name, so a domain that nobody wrote terms for still works.
+- **The terms are frozen with the question.** An engine that takes over asks the same, also one of another release.
+- **At the start** the engine compares the terms with its catalog (`capabilities.CheckTerms`) and does not start when a type has none.
+- **What to cancel** (section 3.60) is asked without terms until they have shown their worth here.
+
+**Measured** will be `robotelos-eval refer --terms off|names|all|excerpt|related` on the 74 requests of section 3.59. A run is worse than the one
+without terms when more than one case fewer is right every time, or when it names more wrong things (`evalkit/refer_terms.go`, set before the
+first run). No model was measured yet.
+
+Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
+asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
+the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
+machine and its cleaning are there by name; **TB5**, an engine that takes over without terms asks the question of the first; **TB6**, cancelling
+the dinner carries none; **TB7**, a term that nobody confirmed is not shown, and the taxi is booked all the same.

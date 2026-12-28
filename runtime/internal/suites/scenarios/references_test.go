@@ -328,8 +328,11 @@ func TestTR8_AGuessIsAskedAfterTheThing(t *testing.T) {
 	w.wantRelations("T-1 for R-1 confirmed")
 }
 
-// The engine knows no kind of thing: a cleaning is for a reserved machine because their declarations say so.
-func TestTR7_AnUnrelatedDomainNeedsOnlyItsDeclaration(t *testing.T) {
+const askMachineSlot, askCleaning = "Reserve press-2 from 06:00 to 08:00", "Order a cleaning at 08:00 after the press run"
+
+// machineWorld offers a machine that can be reserved and a cleaning that can be for it, and nothing else.
+func machineWorld(t *testing.T) *world {
+	t.Helper()
 	when, name := map[string]any{"type": "string", "format": "local-date-time"}, map[string]any{"type": "string"}
 	def := func(id string, inputs map[string]any, makes taskplanner.Thing, refers *taskplanner.Reference) taskplanner.CapabilityDef {
 		var required []any
@@ -353,19 +356,24 @@ func TestTR7_AnUnrelatedDomainNeedsOnlyItsDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const machine, cleaning = "Reserve press-2 from 06:00 to 08:00", "Order a cleaning at 08:00 after the press run"
 	w := newWorld(t,
-		`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+machine+`"},"steps":[{"key":"it","capability":"machine.reserve","input":{"machine":"press-2","from":"2030-06-15T06:00:00","until":"2030-06-15T08:00:00"}}]}`,
-		`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+cleaning+`"},"steps":[{"key":"it","capability":"cleaning.order","input":{"at":"2030-06-15T08:00:00"}}]}`)
-	w.interp.On(machine, InterpretWork).On(cleaning, InterpretWork)
+		`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+askMachineSlot+`"},"steps":[{"key":"it","capability":"machine.reserve","input":{"machine":"press-2","from":"2030-06-15T06:00:00","until":"2030-06-15T08:00:00"}}]}`,
+		`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"`+askCleaning+`"},"steps":[{"key":"it","capability":"cleaning.order","input":{"at":"2030-06-15T08:00:00"}}]}`)
+	w.interp.On(askMachineSlot, InterpretWork).On(askCleaning, InterpretWork)
 	w.catalog, w.trustReferences, w.zone = catalog, true, "Europe/Berlin"
 	w.model.Refer("1")
 	w.providers = map[string]engine.Provider{
 		"machine.reserve": numbering{&Restaurant{}, "plant.example", "M"}, "cleaning.order": numbering{&Restaurant{}, "clean.example", "C"},
 	}
+	return w
+}
+
+// The engine knows no kind of thing: a cleaning is for a reserved machine because their declarations say so.
+func TestTR7_AnUnrelatedDomainNeedsOnlyItsDeclaration(t *testing.T) {
+	w := machineWorld(t)
 	w.start(w.engine("engine-1", engine.Hooks{}))
-	w.ask(machine, "Done:")
-	w.ask(cleaning, "Done:")
+	w.ask(askMachineSlot, "Done:")
+	w.ask(askCleaning, "Done:")
 	w.wantRelations("C-1 for M-1 chosen")
 	if in, _ := w.referAsked(0); len(in.Things) != 1 || in.Things[0].Starts != "2030-06-15T06:00" || in.Things[0].Ends != "2030-06-15T08:00" {
 		t.Errorf("the list is %+v, want the times of the zone", in.Things)

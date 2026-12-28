@@ -26,7 +26,7 @@ var dataplaneLayers = map[string][]string{
 	"narrator":                   {"foreign", "prompts"},
 	"internal/goals":             {},
 	"planning/inputschema":       {},
-	"planning/taskplanner":       {"internal/goals", "planning/inputschema", "prompts", protocolLayer}, // protocol: ValidSurfaceID, see below
+	"planning/taskplanner":       {"internal/goals", "planning/inputschema", "prompts", "terms", protocolLayer}, // protocol: ValidSurfaceID, see below
 	"internal/planning/behavior": {"planning/taskplanner"},
 	"react":                      {"steps"},
 	"steps":                      {},
@@ -35,6 +35,7 @@ var dataplaneLayers = map[string][]string{
 	"widgets":                    {"foreign", "planning/taskplanner", protocolLayer},
 	"engine": {
 		"foreign", "internal/goals", "internal/planning/behavior", "planning/inputschema", "planning/taskplanner", "prompts", "react", "steps",
+		"terms",   // the question what a new thing is for can carry them (ADR 0062)
 		"widgets", // the report of a run carries the widgets made from its results (ADR 0054, decision 3)
 		protocolLayer,
 	},
