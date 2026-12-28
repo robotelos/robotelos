@@ -1,6 +1,6 @@
 # ADR 0063: One assistant address and the release it follows
 
-- **Status:** Proposed, 2026-12-28 (robotelos/robotelos#774). The owner chose decisions 1 to 4 one by one on 2026-12-28.
+- **Status:** Proposed, 2026-12-28 (robotelos/robotelos#774). The owner chose decisions 1 to 4 one by one on 2026-12-28; decision 5 and the revocation and migration rules were added after review and wait for the owner.
 - **Implemented:** no. The resolver and the primary conversation are robotelos/robotelos#593; the personalization of an instance is
   robotelos/robotelos#642.
 - **Date:** 2026-12-28
@@ -12,8 +12,14 @@
   [ADR 0023](0023-agent-visibility-addressing-and-tenant-isolation.md) (directory, owner-only agents),
   [ADR 0049](0049-effective-revision-of-a-release-and-its-connections.md) (effective revision of a pin, Proposed),
   [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md) (the engine owns progression; steps and Operations).
-- **Amends:** ADR 0018 decision 3 (a release is chosen once per conversation) for assistant conversations only; requirement FR-134
-  of the requirements wiki (no silent repinning). Both are named in decision 1; nothing else is overridden.
+- **Amends**, for assistant conversations only (ordinary conversations keep every rule as it is):
+  - ADR 0018 decision 16: a release is chosen once, when a conversation starts, and `pinned: keep | drain`;
+  - ADR 0023 decision 1: "conversations already pinned keep their release";
+  - ADR 0049 (Proposed) slice S3b and decision 5: the first pin keeps its effective revision whatever the pointer does later;
+  - requirement FR-134 of the requirements wiki and the acceptance of robotelos/robotelos#593, which ask that accepted runs keep their
+    exact pinned configuration.
+  - Not affected: ADR 0025 (per-user credentials) and ADR 0029, which robotelos/robotelos#642 names: they decide how a call is
+    authorized, not which release serves it, and an instance changes neither.
 - **Evidence:** the code on `main` at f9d943fa, read on 2026-12-28, not run: `db/data/migrations/20261118200000_conversation_releases.sql`
   (pin key account, conversation, agent, environment), `runtime/dataplane/internal/split/router.go` and `pins.go` (first admission
   pins), `runtime/dataplane/engine/types.go` (`AgentAdmitter`: a run reads its conversation's pin at every call, not frozen with the
@@ -42,15 +48,21 @@ not the release they started on.
   is settled as today, and its lookup uses the release that sent it.
 - The engine reads the release at each safe point, as it already reads the conversation's pin at each call (`AgentAdmitter`). For an
   assistant, the admitter answers the eligible release instead of the first pin, and records the release each step ran on.
-- A yes holds only for what was asked. The approval fingerprint already includes the capability's version and the values the step will
-  send (`approvalFingerprint`). If the new release changes either, the yes no longer matches and the person is asked again. A release
-  that changes only instructions or the model does not change what an approved step sends, and asks nothing again.
-- A plan made under the old release stays the plan; a step whose capability the new release no longer offers stops the run with the
-  existing reason (`capability_changed`), and the goal is replanned as today.
+- A yes holds only for what was asked. The approval fingerprint holds the values a step will send (`approvalFingerprint`): if they
+  change, the person is asked again. A release that changes only instructions or the model does not change what an approved step sends,
+  and asks nothing again.
+- Today a release carries no capabilities: the catalog belongs to the engine (`Config.Catalog`), and a capability's version is pinned in
+  the plan. A plan made under the old release stays the plan. When a capability's version changed, the existing gate refuses the send
+  (`CAPABILITY_CHANGED`, `fireGate`), the run stops with `capability_changed`, and the goal is planned again, with a new yes where the new
+  plan needs one. Once releases carry capabilities (ADR 0058), the same gate applies.
+- A revoke wins over the safe point. A step in flight on a release that is revoked sends nothing more (`ReleaseChecker`, as today); its
+  next safe point uses the eligible release. When no release is eligible, the goal pauses and the person is told.
 - **FR-134** changes from "no silent repinning" to "no silent change of what the person agreed to": moving work is allowed, changing
   an approved action without a new yes is not.
 - ADR 0018's `pinned: keep | drain` does not apply to assistant conversations; ordinary conversations keep the first pin and the policy
   exactly as today.
+- The Operation row records the release digest and effective revision that sent it, so that the lookup of an `UNKNOWN` Operation uses
+  the release that sent it, after any number of moves.
 
 ### 2. The environment is part of the assistant's identity
 
@@ -60,9 +72,13 @@ data out of real conversations.
 
 ### 3. A canary is decided per assistant
 
-When a rollout has a candidate, an assistant is in it or not as a whole: its chat turns and all its goals run on the same release. The
-canary share counts assistants (a stable hash of the instance id against `candidate_percent`, the match evaluated over the instance's
-principal), not conversations or goals. A rollback moves the assistant back at its next safe point under decision 1.
+When a rollout has a candidate, an assistant is in it or not as a whole. Its chat turns and all its goals run on the same release.
+
+- The share counts assistants. The bucket is today's `split.Bucket`, salted with the candidate's release id as now, over the instance id
+  instead of the conversation id.
+- The match is evaluated over labels of the instance and its principal (account, environment, principal), not over labels of the client
+  a turn came from, so the answer does not change from one device to the next.
+- A rollback moves the assistant back at its next safe point under decision 1.
 
 ### 4. One instance record for personal and shared agents
 
@@ -74,9 +90,21 @@ same definition and release. This is the only registry of assistants; robotelos/
   devices get the same instance and the same conversation; a restart or a cleared browser finds them again.
 - Every read is scoped to the caller's account and verified principal. An instance of another principal of the same account is unknown,
   never forbidden (as ADR 0023 decision 4).
-- An instance is opt-in per agent (a personal profile). Ordinary sessions, group conversations, task conversations and agent-to-agent
-  calls keep working as today, with the first-pin rule.
+- An instance is opt-in per agent (a personal profile). Every goal the instance's principal starts with it, in the primary conversation
+  or in another conversation of the instance, follows decision 1. Ordinary sessions, group conversations, task conversations of other
+  agents and agent-to-agent calls keep working as today, with the first-pin rule.
+- A principal who leaves the account, or an owner-only agent whose `AllowedSubject` changes, loses the instance at once: its goals stop
+  with the existing reason for a revoked authority, nothing more is sent, and the instance answers "unknown". Its rows are kept for the
+  account's retention, not handed to the new owner.
 - No process per person: an instance is rows, served by the shared gateway and engine.
+
+### 5. Migration when an agent opts in
+
+- Conversations that exist when an agent opts in stay ordinary conversations with their first pin; none is moved into an instance.
+- The primary conversation is created on the first resolve after the opt-in. The browser's list of threads (`threads.ts`) stays a list
+  of ordinary conversations; the client shows the primary conversation first.
+- An agent that opts out keeps its instances' rows; their goals finish on the release they are on at that moment, under the first-pin
+  rule, and no new goal starts in the instance.
 
 ## Alternatives considered
 
@@ -108,7 +136,12 @@ same definition and release. This is the only registry of assistants; robotelos/
 - A principal of the same account gets "unknown" for another principal's instance.
 - A release promoted while a goal waits: the goal's next step runs on the new release; a step in flight finishes on the old one; the
   ledger records both.
-- A new release that changes the version of an approved step's capability asks again; one that changes only instructions does not.
+- A capability whose version changed stops the run with `capability_changed` and the goal is planned again with a new yes; a release
+  that changes only instructions asks nothing again.
+- A revoke during a step sends nothing more; with no eligible release the goal pauses and the person is told.
+- A rollback moves the assistant back at its next safe point; a withdrawn effective revision gives no MCP call; a stale client resolves
+  the same instance and sees the steps of the new release.
+- The lookup of an `UNKNOWN` Operation uses the release recorded on its row after the assistant moved.
 - A canary at 50 % puts whole assistants on one release: every goal and turn of an assistant names the same release.
 - A staging and a production instance of the same principal and agent are separate.
 - Ordinary sessions, group conversations and agent-to-agent calls keep the first pin (the existing tests stay unchanged).
