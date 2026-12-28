@@ -1,6 +1,6 @@
 # ADR 0061: A booking that the provider confirms later
 
-- **Status:** Proposed, 2026-12-28. The owner chose decision 1 on 2026-12-28; decisions 2 to 5 are recommendations.
+- **Status:** Proposed, 2026-12-28. The owner chose decision 1 on 2026-12-28 and asked that a cancel is not assumed to succeed or to be free (decisions 2 and 3); the details of decisions 2 to 5 are recommendations.
 - **Implemented:** no.
 - **Date:** 2026-12-28
 - **Scope:** How the `goal_task` strategy represents an action whose provider takes a request now and answers it minutes or hours later.
@@ -27,19 +27,36 @@ Steps that depend on the booking wait until it is confirmed.
 - *Alternative:* a watch that the planner's model writes. Rejected: whether a booking is confirmed must not depend on the model remembering to ask.
 - *Consequence:* the engine needs a wait it derives itself (decision 5).
 
-### 2. A requested booking is a thing that can be cancelled
+### 2. A requested booking can be cancelled, and a cancel is a request too
 
-It has an identifier, so it is recorded and can be ended like a confirmed one. The cancel is a normal step and waits for a yes (robotelos/robotelos#874).
+It has an identifier, so it is recorded and can be ended like a confirmed one. There is no general rule that a cancel takes effect: the provider decides. A cancel answers like a booking, with one of three known results.
 
-- *Alternative:* cancellable only once confirmed. Rejected: the person would watch a request they no longer want and could do nothing.
-- *Consequence:* a provider that takes requests must accept a cancel of one. A refused cancel is told to the person and the wait goes on.
+| Answer to the cancel | What it means | What the person hears |
+|---|---|---|
+| `cancelled` | the booking is gone | that it is cancelled, and what it cost if it cost anything |
+| `requested` | the provider answers later (decision 5) | that the cancel is sent and not accepted yet, so the booking may still stand |
+| `refused` | the booking stands, or the provider does not know it yet | that it was not cancelled, and the provider's reason |
 
-### 3. The cancel is sent at once and wins
+The booking ends only on `cancelled`. Until then it is kept, watched, and counted as something the person may still have to attend or pay.
 
-A cancel that succeeded ends the thing and its wait. A confirmation that arrives after it starts nothing: no step, no successor. The provider contract requires that a successful cancel is final. A provider that reports the booking as confirmed afterwards breaks the contract; the engine records the report and tells the person once that the two disagree.
+- *Alternative:* treat a sent cancel as done. Rejected: the restaurant may refuse it, and the person would be charged for a table they believe is gone.
+- *Consequence:* a provider that declares `requested` for a booking must say which of the three answers its cancel can give.
 
-- *Alternative:* hold the cancel until the answer is there. Rejected: it can take hours, and the restaurant keeps a table for nobody.
-- *Alternative:* ignore a late confirmation without a word. Rejected: the person would not learn that a table may still be held.
+### 3. The terms of a cancel belong to the booking, and the yes covers them
+
+What a cancel costs, and until when it is free, differs between providers and between bookings. The provider returns these terms with the booking and with each reading of it; no rule in code assumes them. The question for the yes states them. A provider that cannot say what a cancel costs is said to the person as "cost unknown", never as free.
+
+A yes covers the cancel at the terms it was asked with. A cancel is sent again only when both hold:
+
+1. there is evidence that the first one had no effect, for example `refused` because the request was not processed yet, followed by a reading that says `confirmed`;
+2. the terms are no worse than the ones the person said yes to.
+
+It is then a new Operation, not a retry. If the terms became worse, the person is asked again. A cancel whose answer is lost is `UNKNOWN` and is not sent again without evidence (ADR 0002).
+
+A confirmation that arrives after a cancel is never ignored. If the cancel is still open, or was refused as not known yet, the booking exists and the rule above applies. If the provider had answered `cancelled`, the two disagree; the person is told, and the booking is shown as possibly still standing. In both cases nothing new is booked.
+
+- *Alternative:* "the cancel wins", with the late confirmation starting nothing. Rejected by the owner on 2026-12-28: the restaurant has to accept a cancel, and it may cost money.
+- *Alternative:* ask again before every follow-up cancel. Rejected: the person has already decided, and waiting for a second yes can turn a free cancel into a paid one. Asking again is kept for worse terms.
 
 ### 4. The wait has an end, and the person hears twice
 
@@ -49,7 +66,7 @@ The capability declares how long an answer may take. The wait ends at that time 
 |---|---|
 | confirmed | the step is done, its dependents run, the person is told as today |
 | declined | as a refusal today: the next alternative may be tried, and it asks for its own yes |
-| none in time | the goal is not achieved; the person is told that the request is still open and is offered to cancel it |
+| none in time | the goal is not achieved; the person is told that the request is still open and is offered to cancel it, with the terms |
 
 Nothing is cancelled and nothing is booked elsewhere without a yes.
 
@@ -72,6 +89,6 @@ A request whose answer is lost is `UNKNOWN`. It is not sent again without eviden
 
 1. The provider contract and the declaration: `requested`, the reading of one booking, the maximum wait. Thing and effect are kept for a requested booking.
 2. The derived wait: dependents wait, confirmed, declined, expired, with the two messages.
-3. Cancel while requested, and a confirmation after a cancel.
+3. Cancel: the three answers, the terms in the question, the follow-up cancel, and a confirmation after a cancel. The product has no cancel capability yet (`restaurant.cancel` exists for tests only).
 
 Each gets an issue with a deterministic scenario (scripted model, real PostgreSQL, provider stub) and is built test first.
