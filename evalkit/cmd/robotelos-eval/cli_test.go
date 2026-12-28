@@ -58,6 +58,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 			"sizes": "[0,100,200]", "approaches": "[index,contracts]", "baseline": "", "tol-incomplete": "0",
 		},
 		"refer": {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
+		"terms": {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -71,6 +72,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["rhythm"], common)
 	merge(want["selector"], common, pace)
 	merge(want["refer"], common)
+	merge(want["terms"], common)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -334,5 +336,37 @@ func TestTheSelectorTargetComparesTheSizesAndFindsARegression(t *testing.T) {
 	}
 	if code, _, stderr = execEnv(t, nil, append(args, "--approaches", "graph")...); code != 2 || !strings.Contains(stderr, "graph") {
 		t.Errorf("an unknown approach ends with %d: %s", code, stderr)
+	}
+}
+
+// The terms target measures the variants on the same questions and says of each bar whether it is met.
+func TestTheTermsTargetComparesTheVariants(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"because":"","option":"1"}}`) // the same for every variant, so nothing helps
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "terms.json")
+	args := []string{"terms", "--url", url, "--model", "fake", "--data", dataset(t, "terms.json"), "--terms", dataset(t, "terms"), "--set", "held", "--k", "3", "--out", out}
+	code, stdout, stderr := execEnv(t, nil, args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"terms, model fake, prompt terms-eval@1#", `set "held", k=3`, "names    exact", "excerpt  exact", "the meanings help: no (+0.0 points)", "the relations help: no (+0.0 points)", "differs: related"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	if _, stdout, _ := execEnv(t, nil, append(args, "--variants", "names,all")...); strings.Count(stdout, "not judged") != 2 {
+		t.Errorf("two of the variants are judged:\n%s", stdout)
+	}
+	for variants, want := range map[string]string{"off": `"off"`, "names,names": "there twice", "": "none of"} {
+		if code, _, stderr := execEnv(t, nil, append(args, "--variants", variants)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("--variants %q: exit %d, %s", variants, code, stderr)
+		}
+	}
+	if code, _, stderr := execEnv(t, nil, append(args, "--terms", t.TempDir())...); code != 2 || !strings.Contains(stderr, "read the terms") {
+		t.Errorf("a directory without terms: exit %d, %s", code, stderr)
 	}
 }
