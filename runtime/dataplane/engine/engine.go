@@ -283,6 +283,8 @@ type runState struct {
 	PauseCmds []pauseCmd
 	// ChangeCmds are the person's changes of values that the engine has not decided on yet.
 	ChangeCmds []changeCmd
+	// Unanswered are the Operations whose provider took the request and has not answered it (later.go): their steps are not done.
+	Unanswered map[string]bool
 	// Affected is what rests on the thing whose undoing the run follows, until the person was told something (affected.go).
 	Affected *affected
 }
@@ -333,6 +335,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if err := rows.Err(); err != nil {
 		return st, err
 	}
+	e.markUnanswered(&st)
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
 		return st, err
 	}
@@ -771,6 +774,10 @@ func nextDecision(st *runState) (behavior.Decision, error) {
 		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
 			switch o.State {
 			case steps.StateSucceeded:
+				if st.Unanswered[o.Key] {
+					outcomes[nodeKey] = behavior.Started
+					continue
+				}
 				outcomes[nodeKey] = behavior.Succeeded
 			case steps.StateFailed:
 				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
