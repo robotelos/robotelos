@@ -210,7 +210,7 @@ func TestTheRunRecordsTheFeedbackCodesAndThoseOfTheLastAnswer(t *testing.T) {
 		return `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"A table"},"steps":[
 	 {"key":"early","capability":"restaurant.reserve","input":{"date":"2026-11-20","time":"19:00","party_size":2},"dependsOn":["` + dep + `"]}]}`
 	}
-	p = &planner{by: map[string][]string{c.Request: {dependsOn("nope"), dependsOn("early"), oneBranch}}}
+	p = &planner{by: map[string][]string{c.Request: {dependsOn("nope"), dependsOn(`nope","neither`), oneBranch}}}
 	r = evalkit.RunPlanner(context.Background(), p, evalkit.PlannerCatalog(), []evalkit.PlannerCase{c}, evalkit.Options{K: 1}, evalkit.PlannerGraders()...)
 	run = r.Cases[0].Runs[0]
 	if run.Error == "" || run.Calls != 3 || !slices.Contains(run.Feedback, "ALTERNATIVE_BRANCHES") {
@@ -221,7 +221,7 @@ func TestTheRunRecordsTheFeedbackCodesAndThoseOfTheLastAnswer(t *testing.T) {
 	}
 }
 
-// The split of the recorded baseline: k=2 on the alt-* cases, prompt 1bd6940691c0.
+// The split of the recorded baseline: k=2 on the alt-* cases, prompt bc0c6f0c4c57 (task-planner@21).
 func TestTheSplitOfTheRecordedBaseline(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "baselines", "planner-qwen3-8b.json"))
 	if err != nil {
@@ -232,21 +232,27 @@ func TestTheSplitOfTheRecordedBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := evalkit.ClassifyFallback(r)
-	if s.Runs != 18 || s.Failed != 14 {
-		t.Fatalf("18 runs, 14 failed: %+v", s)
+	if s.Runs != 18 || s.Failed != 16 {
+		t.Fatalf("18 runs, 16 failed: %+v", s)
 	}
-	want := map[evalkit.FallbackClass]int{evalkit.FallbackNoSet: 1, evalkit.FallbackOther: 13}
+	want := map[evalkit.FallbackClass]int{evalkit.FallbackSetRefused: 3, evalkit.FallbackNoSet: 7, evalkit.FallbackOther: 6}
 	for _, cl := range []evalkit.FallbackClass{evalkit.FallbackSetRefused, evalkit.FallbackNoUsablePlan, evalkit.FallbackWrongOrder, evalkit.FallbackNoSet, evalkit.FallbackOther} {
 		if s.Counts[cl] != want[cl] {
 			t.Errorf("%s: %d, want %d", cl, s.Counts[cl], want[cl])
 		}
 	}
-	if len(s.Other) != 1 || !s.Other[0].ViaSlots || s.Other[0].Runs != 13 || !strings.Contains(s.Other[0].Text, "not recorded") {
-		t.Errorf("the other runs are 13 questions of the labels whose plan was not recorded: %+v", s.Other)
+	asked := 0
+	for _, o := range s.Other {
+		if o.ViaSlots {
+			asked += o.Runs
+		}
+	}
+	if asked != 6 {
+		t.Errorf("6 of the other runs are needless questions of the labels of a plan with the wanted sets, got %d: %+v", asked, s.Other)
 	}
 	for _, f := range s.Failures {
-		if f.Class == evalkit.FallbackNoSet && f.Case != "alt-means-held-en" {
-			t.Errorf("only alt-means-held-en has no set: %+v", f)
+		if f.Class == evalkit.FallbackNoSet && !slices.Contains([]string{"alt-table-held-de", "alt-means-taxi-walk-en", "alt-means-held-en", "alt-means-held-de"}, f.Case) {
+			t.Errorf("only four cases have no set: %+v", f)
 		}
 	}
 }

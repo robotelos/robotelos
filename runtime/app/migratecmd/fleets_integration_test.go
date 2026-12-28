@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 const (

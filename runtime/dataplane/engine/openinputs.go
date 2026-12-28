@@ -100,16 +100,17 @@ func (e *Engine) fieldDescription(capability, field string) string {
 // loadOpenInputs reads the steps of the run that wait for input.
 func (e *Engine) loadOpenInputs(ctx context.Context, st *runState) error {
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT task_key, status, expires_at FROM robotelos_engine_waits
+		SELECT task_key, status, expires_at, wait_id, untold_since IS NOT NULL FROM robotelos_engine_waits
 		 WHERE run_id = $1 AND kind = 'INPUT' AND status IN ('OPEN', 'EXPIRED') AND task_key <> ''`, st.ID)
 	if err != nil {
 		return fmt.Errorf("engine: read the open questions of %s: %w", st.ID, err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var step, status string
+		var step, status, wait string
 		var until time.Time
-		if err := rows.Scan(&step, &status, &until); err != nil {
+		var untold bool
+		if err := rows.Scan(&step, &status, &until, &wait, &untold); err != nil {
 			return fmt.Errorf("engine: scan an open question: %w", err)
 		}
 		if status == waitExpired {
@@ -117,9 +118,9 @@ func (e *Engine) loadOpenInputs(ctx context.Context, st *runState) error {
 			continue
 		}
 		if st.OpenInputs == nil {
-			st.OpenInputs, st.InputUntil = map[string]bool{}, map[string]time.Time{}
+			st.OpenInputs, st.InputUntil, st.InputWait, st.InputUntold = map[string]bool{}, map[string]time.Time{}, map[string]string{}, map[string]bool{}
 		}
-		st.OpenInputs[step], st.InputUntil[step] = true, until
+		st.OpenInputs[step], st.InputUntil[step], st.InputWait[step], st.InputUntold[step] = true, until, wait, untold
 	}
 	return rows.Err()
 }

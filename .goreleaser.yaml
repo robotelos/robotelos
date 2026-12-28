@@ -257,6 +257,7 @@ archives:
         formats: [zip]
     files:
       - src: LICENSE
+      - src: THIRD_PARTY_NOTICES.md
       - src: build/licenses/robotelos-control-plane/third-party
         dst: third-party/robotelos-control-plane
       - src: build/licenses/robotelos-data-plane/third-party

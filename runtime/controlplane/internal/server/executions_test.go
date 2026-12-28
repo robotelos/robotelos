@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/testkit"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 )
 
 func freeAddr(t *testing.T) string {

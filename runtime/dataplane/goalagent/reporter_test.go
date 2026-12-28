@@ -70,10 +70,10 @@ func TestAReportOfAHangingModelEndsAtItsLimit(t *testing.T) {
 func TestTheFixedQuestionForABookingStatesItsFacts(t *testing.T) {
 	booking := narrator.Fact{ID: "f2", Kind: narrator.KindApprovalRequested, Data: map[string]any{
 		"what": "Cancels a table.", "booking": true,
-		"details": map[string]any{"date": "2030-06-15", "party_size": float64(2), "time": "19:00"},
+		"details": map[string]any{"type": "reservation", "starts": "2030-06-15T19:00", "values": map[string]any{"party_size": float64(2), "restaurant_name": "Lindenhof"}},
 	}}
 	text, ok := fixedSentence([]narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage}, booking})
-	if !ok || !strings.Contains(text, "19:00") || !strings.Contains(text, "2030-06-15") {
+	if !ok || !strings.Contains(text, "2030-06-15T19:00, reservation, 2, Lindenhof") {
 		t.Errorf("the fixed question is %q, %v; want the booking's facts", text, ok)
 	}
 	booking.Data["details"] = map[string]any{}

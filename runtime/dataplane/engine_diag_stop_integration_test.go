@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // syncBuffer is a log sink the closes left behind may still write to.

@@ -42,7 +42,7 @@ func TestTheCallCarriesTheCalendarAndNoDaysResolvedByCode(t *testing.T) {
 func dateCatalog(t *testing.T) *Registry {
 	t.Helper()
 	def := CapabilityDef{
-		ID: "x.do", Version: "1", Description: "Does it.", Kind: KindAction,
+		ID: "x.do", Version: "1", Description: "Does it.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"d"},
 			"properties": map[string]any{
@@ -156,7 +156,7 @@ func TestAFrenchTimeIsAskedBackBecauseTheMarkerListIsEnglishOnly(t *testing.T) {
 func bookCatalogWithDay(t *testing.T) *Registry {
 	t.Helper()
 	def := CapabilityDef{
-		ID: "x.book", Version: "1", Description: "Books it.", Kind: KindAction,
+		ID: "x.book", Version: "1", Description: "Books it.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"date", "time"},
 			"properties": map[string]any{

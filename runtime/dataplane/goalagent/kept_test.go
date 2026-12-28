@@ -13,7 +13,7 @@ import (
 
 // Issue 41: the facts about an open question list, beside what is asked, the values it keeps; a question that keeps nothing has no
 // kept member. The DB-backed paths (a partial answer, a turn that answers nothing, a question that moved on) are in
-// runtime/internal/scenarios/kept_facts_test.go.
+// runtime/internal/suites/scenarios/kept_facts_test.go.
 
 func TestKeptEntriesNameTheFieldValueAndMeaning(t *testing.T) {
 	got := keptEntries([]keptOf{{asks("reserve", "date"), []engine.KeptField{{Field: "time", Description: "the time", Value: "20:00"}}}})

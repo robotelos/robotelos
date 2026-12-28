@@ -55,12 +55,14 @@ func (e *NetworkDeregistered) Error() string {
 	return "softphone: the network ended the registration: " + e.Event
 }
 
-// outcomeKind is what a NOTIFY means for the registration, from least to most severe.
+// outcomeKind is what a NOTIFY, or the keep-alive, means for the registration, from least to most severe. What the network said
+// outranks a failure of the flow that the phone found itself.
 type outcomeKind int
 
 const (
 	outcomeNone        outcomeKind = iota // the binding of the phone is unchanged (registered, created, refreshed, ...)
 	outcomeShortened                      // the binding ends earlier (TS 24.229 5.1.1.5A)
+	outcomeFlow                           // the keep-alive found the flow to the proxy broken: register again now (RFC 5626 4.4)
 	outcomeProbation                      // the binding was removed; register again after retry-after (RFC 3680 4.7.1 and 5.1)
 	outcomeDeactivated                    // the binding was removed; register again now (TS 24.229 5.1.1.7)
 	outcomeEnded                          // the binding was removed: unregistered, expired, or the registration terminated

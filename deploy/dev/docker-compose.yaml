@@ -41,7 +41,7 @@ services:
   # and open http://127.0.0.1:3330 (3300 is the web console). The image lets anyone who can reach
   # it act as administrator (also admin / admin), so it is published on loopback only.
   # The image is pinned by tag and digest; change it together with dashboards.Image
-  # (runtime/internal/dashboards), a test requires both to be equal.
+  # (runtime/internal/suites/dashboards), a test requires both to be equal.
   otel-lgtm:
     profiles: ["telemetry"]
     image: grafana/otel-lgtm:0.41.0@sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6

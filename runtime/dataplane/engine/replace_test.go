@@ -39,7 +39,7 @@ func keptTimeEight(t *testing.T, unshown bool) Obligation {
 
 func TestACorrectionReplacesAKeptValueWithItsInstantAndMessage(t *testing.T) {
 	o := keptTimeEight(t, false)
-	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"21:00"`}), correctedAt, "evt_2", "no, at 21:00")
+	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"21:00"`}), nil, correctedAt, "evt_2", "no, at 21:00")
 	if !slices.Equal(replaced, []string{"time"}) || len(refused) != 0 {
 		t.Fatalf("replaced %v, refused %v", replaced, refused)
 	}
@@ -60,7 +60,7 @@ func TestACorrectionReplacesAKeptValueWithItsInstantAndMessage(t *testing.T) {
 
 func TestAnInvalidCorrectionKeepsTheOldValueAndSaysWhy(t *testing.T) {
 	o := keptTimeEight(t, false)
-	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"late"`}), correctedAt, "evt_2", "no, late")
+	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"late"`}), nil, correctedAt, "evt_2", "no, late")
 	if len(replaced) != 0 || len(refused) != 1 {
 		t.Fatalf("replaced %v, refused %v", replaced, refused)
 	}
@@ -77,11 +77,11 @@ func TestAnInvalidCorrectionKeepsTheOldValueAndSaysWhy(t *testing.T) {
 func TestTheSameValueAgainReplacesNothing(t *testing.T) {
 	o := keptQuestion(t, `{"time":{"value":"20:00","at":"`+keptAt+`","trigger":"evt_1"},`+
 		`"date":{"value":{"day":{"weekday":"friday"}},"at":"`+keptAt+`","trigger":"evt_1"}}`)
-	_, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"20:00"`, "date": friday}), correctedAt, "evt_2", "20:00 on Friday")
+	_, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"20:00"`, "date": friday}), nil, correctedAt, "evt_2", "20:00 on Friday")
 	if len(replaced) != 0 || len(refused) != 0 {
 		t.Errorf("replaced %v, refused %v", replaced, refused)
 	}
-	out, replaced, _ := o.replaceKept(raws(map[string]string{"date": `{"day":{"weekday":"saturday"}}`}), correctedAt, "evt_3", "Saturday")
+	out, replaced, _ := o.replaceKept(raws(map[string]string{"date": `{"day":{"weekday":"saturday"}}`}), nil, correctedAt, "evt_3", "Saturday")
 	if !slices.Equal(replaced, []string{"date"}) {
 		t.Fatalf("replaced %v", replaced)
 	}
@@ -101,7 +101,7 @@ func TestACorrectionIsJudgedOnItsOwnWords(t *testing.T) {
 		{"not shown now, shown before", "no, later", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, replaced, _ := keptTimeEight(t, tc.wasUnshown).replaceKept(raws(map[string]string{"time": `"21:00"`}), correctedAt, "evt_2", tc.words)
+			out, replaced, _ := keptTimeEight(t, tc.wasUnshown).replaceKept(raws(map[string]string{"time": `"21:00"`}), nil, correctedAt, "evt_2", tc.words)
 			if len(replaced) != 1 || out.kept["time"].Unshown != tc.unshown {
 				t.Errorf("replaced %v, unshown %v; want %v", replaced, out.kept["time"].Unshown, tc.unshown)
 			}
@@ -132,7 +132,7 @@ func TestAHalfCorrectionOfAKeptDateAndTimeKeepsTheOtherHalf(t *testing.T) {
 		{"both", `{"day":{"weekday":"saturday"},"time":"21:00"}`, "2026-11-28T21:00:00"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, replaced, refused := reminderKept(t).replaceKept(raws(map[string]string{"at": tc.value}), correctedAt, "evt_2", "21:00")
+			out, replaced, refused := reminderKept(t).replaceKept(raws(map[string]string{"at": tc.value}), nil, correctedAt, "evt_2", "21:00")
 			if !slices.Equal(replaced, []string{"at"}) || len(refused) != 0 {
 				t.Fatalf("replaced %v, refused %v", replaced, refused)
 			}
@@ -141,7 +141,7 @@ func TestAHalfCorrectionOfAKeptDateAndTimeKeepsTheOtherHalf(t *testing.T) {
 			}
 		})
 	}
-	out, replaced, refused := reminderKept(t).replaceKept(raws(map[string]string{"at": `{"time":"25:00"}`}), correctedAt, "evt_2", "25:00")
+	out, replaced, refused := reminderKept(t).replaceKept(raws(map[string]string{"at": `{"time":"25:00"}`}), nil, correctedAt, "evt_2", "25:00")
 	if len(replaced) != 0 || len(refused) != 1 || refused[0].Path != "/at" || out.Kept()[0].Value != "2026-11-27T20:00:00" {
 		t.Errorf("an invalid half: replaced %v, refused %v, kept %+v", replaced, refused, out.Kept())
 	}
@@ -195,7 +195,7 @@ func TestAFieldCannotBeGivenAndCorrectedAtOnce(t *testing.T) {
 func TestACorrectionNothingCanCheckReplacesNothing(t *testing.T) {
 	o := keptTimeEight(t, false)
 	o.Schema = nil
-	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"21:00"`}), correctedAt, "evt_2", "at 21:00")
+	out, replaced, refused := o.replaceKept(raws(map[string]string{"time": `"21:00"`}), nil, correctedAt, "evt_2", "at 21:00")
 	if len(replaced) != 0 || len(refused) != 1 || refused[0].Code != "UNCHECKED" || refused[0].Path != "/time" {
 		t.Fatalf("replaced %v, refused %+v", replaced, refused)
 	}

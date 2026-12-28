@@ -37,6 +37,11 @@ const (
 	EventResumed   = "goal.resumed"
 	// EventCriteriaRevised says that the plan changed and with it the way the goal is shown to be reached.
 	EventCriteriaRevised = "goal.criteria_revised"
+	// EventRestated says that the person changed what they want: the goal has new words, and new criteria with them.
+	EventRestated = "goal.restated"
+	// EventUndone says that the world undid an effect that an achieved goal reached, before the time it mattered until (ADR 0052
+	// decision 4). The goal stays ACHIEVED: it was reached, and a successor goal names it.
+	EventUndone = "goal.undone"
 )
 
 // Errors a command can return. They are the caller's to handle; none is a database error.
@@ -58,8 +63,10 @@ type Goal struct {
 	Status             Status
 	Revision           int64 // counts every event
 	DefinitionRevision int64 // counts changes of objective, criteria or constraints
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// Follows is the achieved goal whose effect was undone and that this goal does again; empty for a goal a person asked for.
+	Follows   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Event is a fact about a Goal. Data is the JSON of the event's details.
@@ -75,7 +82,9 @@ type ProposeInput struct {
 	ConversationID string
 	Objective      string
 	Criteria       []Criterion
-	Now            time.Time
+	// Follows names the achieved goal that this one follows (ADR 0052 decision 4).
+	Follows string
+	Now     time.Time
 }
 
 // Propose creates a Goal in state PROPOSED.
@@ -100,10 +109,14 @@ func Propose(in ProposeInput) (Goal, []Event, error) {
 	}
 	g := Goal{
 		ID: in.ID, AccountID: in.AccountID, ConversationID: in.ConversationID, Objective: in.Objective,
-		Criteria: append([]Criterion(nil), in.Criteria...), Status: Proposed,
+		Criteria: append([]Criterion(nil), in.Criteria...), Status: Proposed, Follows: in.Follows,
 		Revision: 1, DefinitionRevision: 1, CreatedAt: in.Now, UpdatedAt: in.Now,
 	}
-	data, err := json.Marshal(map[string]any{"objective": g.Objective, "criteria": g.Criteria})
+	proposed := map[string]any{"objective": g.Objective, "criteria": g.Criteria}
+	if g.Follows != "" {
+		proposed["follows"] = g.Follows
+	}
+	data, err := json.Marshal(proposed)
 	if err != nil {
 		return Goal{}, nil, fmt.Errorf("goals: encode event: %w", err)
 	}
@@ -135,6 +148,41 @@ func (g Goal) Achieve(ev Evaluation, now time.Time) (Goal, []Event, error) {
 	}
 	g.Status, g.Revision, g.UpdatedAt = Achieved, g.Revision+1, now
 	return g, []Event{{Type: EventAchieved, Data: data}}, nil
+}
+
+// Undo records that the world undid an effect of an achieved Goal, named by its observation key. The Goal stays ACHIEVED: it was
+// reached, and what is done again is a successor that follows it (ADR 0052 decision 4), so every reader of ACHIEVED keeps its meaning.
+func (g Goal) Undo(effect string, now time.Time) (Goal, []Event, error) {
+	if g.Status != Achieved {
+		return Goal{}, nil, fmt.Errorf("%w: an effect of a %s goal cannot be undone", ErrWrongStatus, g.Status)
+	}
+	if strings.TrimSpace(effect) == "" {
+		return Goal{}, nil, fmt.Errorf("%w: the undone effect needs its key", ErrInvalid)
+	}
+	data, err := json.Marshal(map[string]string{"effect": effect})
+	if err != nil {
+		return Goal{}, nil, fmt.Errorf("goals: encode event: %w", err)
+	}
+	g.Revision, g.UpdatedAt = g.Revision+1, now
+	return g, []Event{{Type: EventUndone, Data: data}}, nil
+}
+
+// Lose records that the world undid an effect that a Goal reached before the Goal was achieved, named by its observation key. The status
+// stays: the engine stops the work. The new revision keeps a run that was about to achieve the Goal from doing so on what is gone
+// (robotelos/robotelos#1006). A Goal that is over holds nothing to lose: an achieved one is Undone.
+func (g Goal) Lose(effect string, now time.Time) (Goal, []Event, error) {
+	if g.Status != Proposed && g.Status != Active && g.Status != Blocked && g.Status != Suspended {
+		return Goal{}, nil, fmt.Errorf("%w: a %s goal loses nothing", ErrWrongStatus, g.Status)
+	}
+	if strings.TrimSpace(effect) == "" {
+		return Goal{}, nil, fmt.Errorf("%w: the undone effect needs its key", ErrInvalid)
+	}
+	data, err := json.Marshal(map[string]string{"effect": effect})
+	if err != nil {
+		return Goal{}, nil, fmt.Errorf("goals: encode event: %w", err)
+	}
+	g.Revision, g.UpdatedAt = g.Revision+1, now
+	return g, []Event{{Type: EventUndone, Data: data}}, nil
 }
 
 // ReviseCriteria replaces the criteria of an active Goal after its plan was revised. What the person
@@ -220,4 +268,23 @@ func (g Goal) moveTo(to Status, event, reason string, now time.Time) (Goal, []Ev
 	}
 	g.Status, g.Revision, g.UpdatedAt = to, g.Revision+1, now
 	return g, []Event{{Type: event, Data: data}}, nil
+}
+
+// Restate gives an active Goal the words of what the person wants now, after they changed it, with the criteria of the revised plan
+// (robotelos/robotelos#1013). It is the same Goal with another definition: who asks how the work goes is told what was last asked for. The
+// journal records the words and the criteria in one entry.
+func (g Goal) Restate(objective string, criteria []Criterion, now time.Time) (Goal, []Event, error) {
+	if strings.TrimSpace(objective) == "" || len(objective) > 4000 {
+		return Goal{}, nil, fmt.Errorf("%w: the objective must be 1 to 4000 characters", ErrInvalid)
+	}
+	revised, _, err := g.ReviseCriteria(criteria, now)
+	if err != nil {
+		return Goal{}, nil, err
+	}
+	data, err := json.Marshal(map[string]any{"objective": objective, "criteria": criteria})
+	if err != nil {
+		return Goal{}, nil, fmt.Errorf("goals: encode event: %w", err)
+	}
+	revised.Objective, revised.DefinitionRevision = objective, g.DefinitionRevision+1
+	return revised, []Event{{Type: EventRestated, Data: data}}, nil
 }

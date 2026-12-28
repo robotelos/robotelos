@@ -72,7 +72,9 @@ export function ClientTab({session, visible, conversations, forcedConv, onCursor
     const renderSurface = (s: Surface) => renderUi && view
         ? <A2uiSurface key={s.id + ':' + s.revision} messages={s.messages}
                        onAction={async (name, ctx) => {
-                           const r = await SurfaceAction(session.id, view.conversationId, name, ctx)
+                           // A widget's button sends its action id; the press names the widget and the revision shown (ADR 0054).
+                           const sent = name === 'robotelos.surface_action' ? {...ctx, surface_id: s.id, revision: s.revision} : ctx
+                           const r = await SurfaceAction(session.id, view.conversationId, name, sent)
                            return r.disposition + (r.error ? ' · ' + r.error.code : '')
                        }}/>
         : <div key={s.id} className="a2-fallback">{s.fallback}</div>

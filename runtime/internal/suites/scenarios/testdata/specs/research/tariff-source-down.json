@@ -1,0 +1,56 @@
+{
+  "id": "research-tariff-source-down",
+  "version": 1,
+  "use_case": "electricity tariff (PA-J12)",
+  "goal": "a source of tariffs that keeps failing achieves nothing: the run stops after its retries, nothing is told as found, and nothing is switched",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Find a cheaper electricity tariff for my home in 60311. Compare offers with my current contract.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "operation_failed"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_failed",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_tariffs",
+      "value": ""
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

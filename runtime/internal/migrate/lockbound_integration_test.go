@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // boundConn opens a connection of a fresh schema, with its backend pid, and an observer pool.

@@ -16,8 +16,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/intakegrants"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/signingkeys"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // The accounts role wires the configured issuer into the intake grants it signs (buildPlatform): a grant issued through

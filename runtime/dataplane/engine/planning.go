@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +39,9 @@ type planCall struct {
 const (
 	reportNeedsInput   = "r/plan/needs_input"
 	reportUnsupported  = "r/plan/unsupported"
-	reportBlocked      = "r/plan/blocked" // the person was asked as often as allowed and still did not give the values
+	reportNotice       = "r/plan/notice"   // a standing goal tells the person that a slot was skipped, or that the goal stopped
+	reportBlocked      = "r/plan/blocked"  // the person was asked as often as allowed and still did not give the values
+	reportStanding     = "r/plan/standing" // a standing schedule was set up: the person is told what, when and until when
 	planningKeyPrefix  = "m"
 	planningReportRoot = "r/plan/"
 )
@@ -52,6 +56,30 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if done, err := e.finishPlanless(ctx, st); done || err != nil {
 		return done, err
 	}
+	if n := st.Request.Notice; n != nil {
+		rep, made := st.Ops[reportNotice]
+		switch {
+		case !made:
+			data := map[string]any{"objective": st.Request.Text, "reason": n.Reason, "code": n.Reason, "effects": []any{}, "uncertain": []any{}}
+			return true, e.reportPlanless(ctx, st, reportNotice, narratorFact("work.stopped", data))
+		case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
+			return true, e.advanceOp(ctx, st, rep)
+		}
+		// A notice is best effort: a run that cannot post it ends, so that it does not hold one of the open places of the conversation.
+		err := e.decide(ctx, st, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID); err != nil {
+				return fmt.Errorf("engine: complete %s: %w", st.ID, err)
+			}
+			return nil
+		})
+		if err == nil {
+			e.runEnded(ctx, st, "completed")
+		}
+		return true, err
+	}
+	if st.Request.Press != nil {
+		return e.pressed(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)
@@ -61,9 +89,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		// With many capabilities the model first chooses from an index of one line each, and the planning call holds the contracts of what it
 		// chose and of what their typed inputs need, and nothing else (DESIGN-HTP-METHODS.md 3.4).
 		if taskplanner.NeedsSelection(allowed) {
-			done, narrowed, err := e.selection(ctx, st, allowed)
-			if done || err != nil {
-				return done, err
+			held, again, narrowed, err := e.selection(ctx, st, allowed)
+			if held || err != nil {
+				return again, err
 			}
 			allowed = narrowed
 		}
@@ -84,7 +112,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	}
 	// Decide on the catalog the model was shown, not on today's.
 	seen := frozenCatalog(first.Input.Catalog)
-	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone}
+	when := taskplanner.When{Request: first.Input.Request, Now: first.Input.Now, Zone: first.Input.Zone, Answers: first.Input.Answers}
 	d := taskplanner.NextPlanningFor(answers, seen, when)
 
 	switch d.Kind {
@@ -105,9 +133,20 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			return true, e.reportPlanless(ctx, st, reportBlocked, narratorFact("plan.blocked", data))
 		}
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
+			// What a step is for is asked before there is a plan, together with the first values that nobody gave. A guess is not asked here:
+			// the answer is planned anew, and a plain yes would leave it a guess. The step waits for it in the next plan.
+			held, which, err := e.references(ctx, st, d, first.Input)
+			if held || err != nil {
+				return true, err
+			}
+			if len(which) > 0 {
+				some := d
+				some.Asks = slices.DeleteFunc(firstRoundAsks(d.Asks), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
+				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(needsInput(some, seen), which)))
+			}
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
-			plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+			plan, err := e.admit(ctx, st, d.Proposal)
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -137,8 +176,23 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
 	case taskplanner.DecideUnsupported:
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": d.Reason}))
+	case taskplanner.DecideStanding:
+		// A round cannot set up a schedule at all (standUp), so it is not asked about the rhythm of one.
+		if d.Standing.NeedsRhythm() && st.Request.Slot == nil {
+			if held, again, err := e.otherRhythm(ctx, st, first.Input.Request); held || err != nil {
+				return again, err
+			}
+		}
+		return true, e.standUp(ctx, st, *d.Standing)
 	case taskplanner.DecidePlan, taskplanner.DecideLegacy:
-		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+		held, which, err := e.references(ctx, st, d, first.Input)
+		if held || err != nil {
+			return true, err
+		}
+		if len(which) > 0 {
+			return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(map[string]any{}, which)))
+		}
+		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
 		if err != nil {
 			if errors.Is(err, taskplanner.ErrNotAuthorized) {
 				return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -189,23 +243,37 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 	return allowed, nil
 }
 
+// admit admits a proposal as the plan of the run: every plan of the engine, a first one, a changed one and that of a press, passes here.
+// In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
+// it in advance (coverByAllowance).
+func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	if err != nil {
+		return plan, err
+	}
+	if st.Request.unattended() {
+		if plan, err = plan.Unattended(e.cfg.Catalog); err != nil {
+			return plan, fmt.Errorf("engine: %w", err)
+		}
+	}
+	if st.Replan != nil {
+		return plan, nil // marked with what the change keeps (replanning)
+	}
+	if plan, err = plan.WithEndings(e.cfg.Catalog, nil, nil, ""); err != nil {
+		return plan, fmt.Errorf("engine: %w", err)
+	}
+	return plan, nil
+}
+
 // planningCallFor is the planning call over the given capabilities.
 func (e *Engine) planningCallFor(_ context.Context, st *runState, allowed []taskplanner.CapabilityDef) (planCall, error) {
 	digest, err := taskplanner.CatalogDigest(allowed)
 	if err != nil {
 		return planCall{}, fmt.Errorf("engine: %w", err)
 	}
-	now := time.Now
-	if e.cfg.Now != nil {
-		now = e.cfg.Now
-	}
-	zone := e.cfg.Zone
-	if zone == "" {
-		zone = "UTC"
-	}
 	return planCall{
 		Kind: "plan", PromptVersion: prompts.Planner().Ref(), CatalogDigest: digest,
-		Input: taskplanner.PlanningInput{Catalog: allowed, Now: now().UTC(), Zone: zone, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)},
+		Input: taskplanner.PlanningInput{Catalog: allowed, Now: e.now().UTC(), Zone: e.zone(), Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), Answers: st.Request.Answers},
 	}, nil
 }
 
@@ -253,7 +321,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Now: now,
+		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)
@@ -315,6 +383,10 @@ func (e *Engine) reportPlanless(ctx context.Context, st *runState, key string, f
 // planlessReportInput is the input of the report Operation of key: the request and the fact that says why the person is told.
 func planlessReportInput(st *runState, key string, fact map[string]any) (json.RawMessage, error) {
 	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	if data, ok := fact["data"].(map[string]any); ok {
+		fact = maps.Clone(fact)
+		fact["data"] = st.Affected.addTo(data)
+	}
 	in, err := json.Marshal(map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": "evt_" + hex.EncodeToString(sum[:12]),
@@ -410,6 +482,24 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 	return out
 }
 
+// ownWords names the facts of the outputs that hold what the person wrote themselves, for narrator.Shield.
+func (e *Engine) ownWords(plan *taskplanner.Plan, outputs map[string]any) []string {
+	if plan == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range plan.Steps {
+		def, _ := e.cfg.Catalog.Lookup(s.Capability)
+		for fact, field := range s.Produces {
+			if _, told := outputs[fact]; told && slices.Contains(def.OwnWords, field) {
+				out = append(out, fact)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // needsInput is the data of the fact that tells the narrator what to ask. It lists the values the
 // person is to be asked for, as data: which capability and field, why, what the field means, and
 // the guess when there is one to confirm. The words are the narrator's, in the person's
@@ -417,7 +507,7 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 func needsInput(d taskplanner.Decision, cat taskplanner.Catalog) map[string]any {
 	asks := make([]map[string]any, 0, len(d.Asks))
 	for _, a := range d.Asks {
-		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": a.Field}
+		entry := map[string]any{"capability": a.Capability, "field": a.Field, "reason": a.Reason, "description": cmp.Or(a.Description, a.Field)}
 		if def, ok := cat.Lookup(a.Capability); ok {
 			props, _ := def.InputSchema["properties"].(map[string]any)
 			if spec, ok := props[a.Field].(map[string]any); ok {
@@ -459,38 +549,74 @@ type selectCall struct {
 	Input         taskplanner.SelectionInput `json:"input"`
 }
 
-// selection asks the model which capabilities the request needs, once, and returns the narrowed catalog when the choice is made. done is true
-// when the engine has something else to wait for or has stopped the run.
-func (e *Engine) selection(ctx context.Context, st *runState, allowed []taskplanner.CapabilityDef) (done bool, narrowed []taskplanner.CapabilityDef, err error) {
+// selection asks the model which capabilities the request needs, once, and returns the narrowed catalog when the choice is made. held is true
+// when the engine has something else to wait for or has stopped the run; again is then what planning returns.
+func (e *Engine) selection(ctx context.Context, st *runState, allowed []taskplanner.CapabilityDef) (held, again bool, narrowed []taskplanner.CapabilityDef, err error) {
 	o, asked := st.Ops[selectionKey]
 	if !asked {
 		digest, derr := taskplanner.CatalogDigest(allowed)
 		if derr != nil {
-			return false, nil, fmt.Errorf("engine: %w", derr)
+			return false, false, nil, fmt.Errorf("engine: %w", derr)
 		}
 		in, merr := json.Marshal(selectCall{
 			Kind: "select", PromptVersion: prompts.Selector().Ref(), CatalogDigest: digest,
 			Input: taskplanner.SelectionInput{Catalog: allowed, Request: taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)},
 		})
 		if merr != nil {
-			return false, nil, fmt.Errorf("engine: encode the selection call: %w", merr)
+			return false, false, nil, fmt.Errorf("engine: encode the selection call: %w", merr)
 		}
-		return true, nil, e.createOp(ctx, st, op{Key: selectionKey, Kind: "model", Capability: "planner", Input: in})
+		return true, true, nil, e.createOp(ctx, st, op{Key: selectionKey, Kind: "model", Capability: "planner", Input: in})
 	}
 	if o.State != steps.StateSucceeded {
-		return true, nil, nil // an Operation that is not finished is handled before planning is reached
+		return true, true, nil, nil // an Operation that is not finished is handled before planning is reached
 	}
 	// Decide on the catalog the model was shown, not on today's.
 	var call selectCall
 	if uerr := json.Unmarshal(o.Input, &call); uerr != nil {
 		stopped, serr := e.stop(ctx, st, "selection_unreadable", "the recorded selection call cannot be read: "+uerr.Error(), stopInternal)
-		return stopped, nil, serr
+		return true, stopped, nil, serr
 	}
 	seen := frozenCatalog(call.Input.Catalog)
 	ids, derr := taskplanner.DecodeSelection(o.Result, seen)
 	if derr != nil {
 		stopped, serr := e.stop(ctx, st, "selection_unusable", derr.Error(), stopInternal)
-		return stopped, nil, serr
+		return true, stopped, nil, serr
 	}
-	return false, taskplanner.NarrowCatalog(ids, call.Input.Catalog), nil
+	return false, false, taskplanner.NarrowCatalog(ids, call.Input.Catalog), nil
+}
+
+// rhythmKey is the Operation of the question for the rhythm, after the planning calls of a schedule.
+const rhythmKey = "rhythm"
+
+// rhythmCall is what the model is asked about the rhythm of a schedule, as it is frozen into the Operation.
+type rhythmCall struct {
+	Kind          string                  `json:"kind"`
+	PromptVersion string                  `json:"promptVersion"`
+	Input         taskplanner.RhythmInput `json:"input"`
+}
+
+// otherRhythm asks once, before a schedule of every day or every week is set up, whether the request names such a rhythm at all
+// (taskplanner.NeedsRhythm). held is false only when it does: else the engine has something to wait for, has told the person that the
+// rhythm cannot be had, or has stopped the run, and again is what planning returns. Nothing is set up without an answer.
+func (e *Engine) otherRhythm(ctx context.Context, st *runState, request string) (held, again bool, err error) {
+	o, asked := st.Ops[rhythmKey]
+	if !asked {
+		in, merr := json.Marshal(rhythmCall{Kind: "rhythm", PromptVersion: prompts.Rhythm().Ref(), Input: taskplanner.RhythmInput{Request: request}})
+		if merr != nil {
+			return false, false, fmt.Errorf("engine: encode the rhythm call: %w", merr)
+		}
+		return true, true, e.createOp(ctx, st, op{Key: rhythmKey, Kind: "model", Capability: "planner", Input: in})
+	}
+	if o.State != steps.StateSucceeded {
+		return true, true, nil // an Operation that is not finished is handled before planning is reached
+	}
+	rhythm, derr := taskplanner.DecodeRhythm(o.Result)
+	if derr != nil {
+		again, err = e.stop(ctx, st, "rhythm_unusable", derr.Error(), stopInternal)
+		return true, again, err
+	}
+	if rhythm == taskplanner.RhythmOther {
+		return true, true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": taskplanner.UnsupportedRhythm}))
+	}
+	return false, false, nil
 }

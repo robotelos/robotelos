@@ -51,6 +51,17 @@ func (p *memProvider) Attach(_ context.Context, _, id string) error {
 	return nil
 }
 
+// Members are the two people, and the assistant from its attach to its removal.
+func (p *memProvider) Members(context.Context, string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	members := []string{"person a", "person b"}
+	if p.state.attached() {
+		members = append(members, p.id)
+	}
+	return members, nil
+}
+
 // Exists is true from Create on, before the resource is in the call.
 func (p *memProvider) Exists(_ context.Context, id string) (bool, error) {
 	p.mu.Lock()

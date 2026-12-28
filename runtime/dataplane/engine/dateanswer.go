@@ -50,7 +50,7 @@ func composeDates(o Obligation, a ObligationAnswer, def taskplanner.CapabilityDe
 			continue
 		}
 		// A time of day is judged in every format that holds one, a local time too; only a date is composed.
-		doubt = doubt || o.timeInDoubt(ask, format, raw, a.Words)
+		doubt = doubt || o.timeInDoubt(ask, format, raw, a.Values, a.Words, at)
 		if !isDateFormat(format) {
 			continue
 		}
@@ -86,10 +86,10 @@ func composeDates(o Obligation, a ObligationAnswer, def taskplanner.CapabilityDe
 func isDateFormat(format string) bool { return format == "date" || format == "local-date-time" }
 
 // timeInDoubt says that the time of day an answer gives for a field needs the person's yes (design-time-nobody-said.md, section 4): the
-// words of the message do not show it (taskplanner.TimeShown), and it is not the time of the guess on offer, which a yes turns into. Only
+// words of the message do not show it (taskplanner.TimeSaid, with the numbers of the other values given as taken), and it is not the time of the guess on offer, which a yes turns into. Only
 // the time part of the guess counts: "yes, but Saturday" keeps its time on another day. Without words no time is judged, as before they
 // were kept: a command an older gateway recorded, or a value kept before.
-func (o Obligation) timeInDoubt(ask taskplanner.Ask, format string, raw json.RawMessage, words string) bool {
+func (o Obligation) timeInDoubt(ask taskplanner.Ask, format string, raw json.RawMessage, given map[string]json.RawMessage, words string, at time.Time) bool {
 	if strings.TrimSpace(words) == "" {
 		return false
 	}
@@ -100,7 +100,45 @@ func (o Obligation) timeInDoubt(ask taskplanner.Ask, format string, raw json.Raw
 	if guess := o.guessedClock(ask); guess != "" && clockOf(value) == guess {
 		return false
 	}
-	return !taskplanner.TimeShown(value, words)
+	return !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, given, at))
+}
+
+// takenBeside are the numbers of an answer that belong to a value other than the time of field: its day, and all that is given for the
+// other fields. The same time given for another field takes nothing: it is one time said once.
+func (o Obligation) takenBeside(field, value string, given map[string]json.RawMessage, at time.Time) taskplanner.Taken {
+	var out taskplanner.Taken
+	other := func(clock string) bool { return clockOf(clock) == "" || clockOf(clock) != clockOf(value) }
+	for f, raw := range given {
+		var spoken spokenWhen
+		if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) && json.Unmarshal(raw, &spoken) == nil {
+			if spoken.Day != nil {
+				date := ""
+				if loc, err := time.LoadLocation(o.Zone); err == nil {
+					date, _ = spoken.Day.Resolve(at.In(loc))
+				}
+				out.AddDay(spoken.Day, date)
+			}
+			if f != field && other(spoken.Time) {
+				out.Times = append(out.Times, spoken.Time)
+			}
+			continue
+		}
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			text = string(raw)
+		} else if day := writtenDay(raw); day != "" {
+			out.AddDay(nil, day)
+			text = text[len(time.DateOnly):]
+		}
+		switch {
+		case f == field || !other(text):
+		case clockOf(text) != "":
+			out.Times = append(out.Times, text)
+		default:
+			out.AddNumbers(text)
+		}
+	}
+	return out
 }
 
 // answeredTime is the time of day a value gives for a field of a format that holds one, as written, with its date when it has one; ""
@@ -247,7 +285,7 @@ func (o Obligation) composeDate(ask taskplanner.Ask, format string, raw []byte, 
 			return "", "", "the day cannot be worked out"
 		}
 		var ok bool
-		if day, ok = spoken.Day.Resolve(at.In(loc)); !ok {
+		if day, ok = spoken.Day.ResolveIn(at.In(loc), ask.Past); !ok {
 			return "", "", "the day is not a real or unambiguous day"
 		}
 		said = day
@@ -291,7 +329,7 @@ func guessedDay(ask taskplanner.Ask) string {
 // full. values are by field, as the engine takes them (an answer, or a correction of a kept value); at is the instant of the answer. A
 // value is judged as the engine takes it:
 //   - a date or a local date-time is composed as composeDates does; the day of the guess is never shown by words (a day kept as a half
-//     before was judged when it was kept), and the time of the guess is shown only when the words write it (taskplanner.TimeShown). A half
+//     before was judged when it was kept), and the time of the guess is shown only when the words write it (taskplanner.TimeSaid). A half
 //     that is kept on its own is judged as that half;
 //   - a local time is the guess when its time of day is, and shown only when the words write it;
 //   - any other value is the guess when it is equal to it as the contract takes it (typed), and shown only when the words hold it as
@@ -313,7 +351,7 @@ func (o Obligation) UnshownGuesses(values map[string]json.RawMessage, words stri
 		if json.Unmarshal(ask.Assumed, &guess) != nil || guess == nil {
 			continue
 		}
-		if o.takesGuessUnshown(ask, bytes.TrimSpace(raw), words, at) {
+		if o.takesGuessUnshown(ask, bytes.TrimSpace(raw), values, words, at) {
 			out = append(out, ask)
 		}
 	}
@@ -321,14 +359,14 @@ func (o Obligation) UnshownGuesses(values map[string]json.RawMessage, words stri
 }
 
 // takesGuessUnshown judges one value of UnshownGuesses.
-func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, words string, at time.Time) bool {
+func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, values map[string]json.RawMessage, words string, at time.Time) bool {
 	if len(raw) == 0 {
 		return false
 	}
 	format := o.formatOf(ask.Field)
 	clock := o.guessedClock(ask)
 	unshownClock := func(value string) bool {
-		return clock != "" && clockOf(value) == clock && !taskplanner.TimeShown(value, words)
+		return clock != "" && clockOf(value) == clock && !taskplanner.TimeSaid(value, words, words, o.takenBeside(ask.Field, value, values, at))
 	}
 	switch {
 	case isDateFormat(format):
@@ -353,7 +391,7 @@ func (o Obligation) takesGuessUnshown(ask taskplanner.Ask, raw json.RawMessage, 
 			}
 			if p.Day != nil {
 				loc, _ := time.LoadLocation(o.Zone) // half resolved it in this zone
-				said, _ := p.Day.Resolve(at.In(loc))
+				said, _ := p.Day.ResolveIn(at.In(loc), ask.Past)
 				return day != "" && said == day
 			}
 			return unshownClock(p.Time)
@@ -487,7 +525,8 @@ func willRefuse(ctx context.Context, tx *sql.Tx, runID string, o Obligation, a O
 	}
 	for _, s := range plan.Steps {
 		if s.Key == o.Task {
-			_, _, err := o.take(a, taskplanner.CapabilityDef{ID: o.Asks[0].Capability, InputSchema: o.Schema}, s.Input, at)
+			def := withoutBound(taskplanner.CapabilityDef{ID: o.Asks[0].Capability, InputSchema: o.Schema}, s.Bindings)
+			_, _, err := o.take(a, def, s.Input, at)
 			return errors.Is(err, ErrAnswerInvalid), nil
 		}
 	}

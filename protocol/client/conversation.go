@@ -5,6 +5,7 @@ package client
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -40,6 +41,9 @@ type Message struct {
 	PlayedMs    int    `json:"playedMs,omitempty"`
 	TotalMs     int    `json:"totalMs,omitempty"`
 	HeardText   string `json:"heardText,omitempty"`
+	// Unread is true on a message of another participant that comes after the reader's own read state (ADR 0053): what arrived
+	// since they last read, on any of their devices.
+	Unread bool `json:"unread,omitempty"`
 	// AsksApproval is true on an agent message that asks for an approval (protocol.MessageContent.AsksApproval).
 	AsksApproval bool `json:"asksApproval,omitempty"`
 	// AsksConfirmation are the keys of the guessed values an agent message asks to confirm (protocol.MessageContent.AsksConfirmation).
@@ -92,6 +96,8 @@ type Surface struct {
 	AnchorEventID string            `json:"anchorEventId,omitempty"`
 	Messages      []json.RawMessage `json:"messages"`
 	Fallback      string            `json:"fallback"`
+	// Actions are the action ids its buttons may send (ADR 0054); none for the surface of an obligation.
+	Actions []string `json:"actions,omitempty"`
 }
 
 // Obligation is an approval request as a UI shows it.
@@ -121,6 +127,8 @@ type Conversation struct {
 	Messages       []Message     `json:"messages"`
 	Surfaces       []Surface     `json:"surfaces"`
 	Obligations    []Obligation  `json:"obligations"`
+	// ReadUpTo is the latest event the reader has read, on any of their devices (ADR 0053); empty if they never marked one.
+	ReadUpTo string `json:"readUpTo,omitempty"`
 }
 
 // Project builds the Conversation a reader sees from a View. self is the
@@ -149,7 +157,7 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 			if json.Unmarshal(e.Content, &sc) == nil {
 				out.Surfaces = append(out.Surfaces, Surface{
 					ID: k.Key, ObligationID: sc.ObligationID,
-					Revision: sc.Revision, AnchorEventID: sc.AnchorEventID, Messages: sc.Messages, Fallback: firstText(sc.Fallback),
+					Revision: sc.Revision, AnchorEventID: sc.AnchorEventID, Messages: sc.Messages, Fallback: firstText(sc.Fallback), Actions: sc.Actions,
 				})
 			}
 		case protocol.TypeObligation:
@@ -193,11 +201,23 @@ func Project(conversationID, self string, v protocol.View) Conversation {
 			}
 		}
 	}
+	if e, ok := v.State[protocol.StateKey{Type: protocol.TypeRead, Key: self}]; ok {
+		var rc protocol.ReadContent
+		if json.Unmarshal(e.Content, &rc) == nil {
+			out.ReadUpTo = rc.EventID
+		}
+	}
+	// What comes after the read event in the timeline is unread; with no read state, or a read event no longer in the timeline that the
+	// view holds, every message of others is.
+	past := out.ReadUpTo == "" || !slices.ContainsFunc(v.Timeline, func(e protocol.Event) bool { return e.EventID == out.ReadUpTo })
 	for _, e := range v.Timeline {
-		if e.Type == protocol.TypeHeard {
-			continue // a fact about a message, not a line of the conversation
+		if e.Type == protocol.TypeHeard || e.Type == protocol.TypeRead {
+			past = past || e.EventID == out.ReadUpTo
+			continue // a fact about a message or a reader, not a line of the conversation
 		}
 		m := messageOf(self, names[e.Sender], e)
+		m.Unread = past && !m.Mine
+		past = past || e.EventID == out.ReadUpTo
 		if h, ok := heard[e.EventID]; ok {
 			m.Interrupted, m.PlayedMs, m.TotalMs, m.HeardText = h.Interrupted, h.PlayedMs, h.TotalMs, h.HeardText
 		}

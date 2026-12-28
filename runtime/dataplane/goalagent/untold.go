@@ -13,13 +13,21 @@ import (
 // A question that could not be told (docs/architecture/design-lost-question.md, L1b): the engine marks it untold when the report that
 // asks gives up, and the agent's turn for the person's next message asks it.
 
-// untoldObligations are the questions the turn for the message trigger is to ask (engine.Obligation.Untold).
+// untoldObligations are the questions the turn for the message trigger is to ask (engine.Obligation.Untold). A handoff is told alone, with
+// what was prepared for it, so one comes at a time and after the ordinary questions; the others stay untold for a later turn.
 func untoldObligations(obligations []engine.Obligation, trigger string) []engine.Obligation {
-	var out []engine.Obligation
+	var out, handoffs []engine.Obligation
 	for _, o := range obligations {
-		if o.Untold(trigger) {
+		switch {
+		case !o.Untold(trigger):
+		case o.Handoff:
+			handoffs = append(handoffs, o)
+		default:
 			out = append(out, o)
 		}
+	}
+	if len(out) == 0 && len(handoffs) > 0 {
+		return handoffs[:1]
 	}
 	return out
 }

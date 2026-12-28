@@ -93,6 +93,7 @@ type Obligation struct {
 	// OtherDays are the days the person had named for any field of the plan, by "step.field", against which a date that is changed
 	// beside the answer is judged.
 	OtherDays map[string]string
+	handedOver
 	// UntoldSince is when the report that asks this question gave up (design-lost-question.md, L1b); zero when the question was told.
 	// UntoldTrigger is the message whose reply told it last. Both are set by OpenObligations, from the columns of the wait, never from
 	// the payload.

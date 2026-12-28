@@ -903,6 +903,10 @@ has "${engdeploy}" 'ROBOTELOS_ENGINE_PASS_LIMIT' && fail "without engine.passLim
 limited="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set engine.passLimit=45m -s templates/engine.yaml)"
 has "${limited}" 'name: ROBOTELOS_ENGINE_PASS_LIMIT, value: "45m"' || fail "engine.passLimit is ignored"
 pass "engine.passLimit reaches the engine, and only when it is set"
+has "${eng}" 'ROBOTELOS_MODELS_NUM_CTX' && fail "without engine.models.numCtx the chart sets a context window instead of leaving the binary's default"
+windowed="$(helm template robotelos-data "${data}" "${eng_args[@]}" --set engine.models.numCtx=32768)"
+[ "$(grep -c 'name: ROBOTELOS_MODELS_NUM_CTX, value: "32768"' <<<"${windowed}")" = 2 ] || fail "engine.models.numCtx does not reach both the gateway and the engine"
+pass "engine.models.numCtx reaches the gateway and the engine, and only when it is set"
 profiled robotelos-engine ROBOTELOS_ENGINE_DIAG_ADDR "${data}" engine.yaml "${eng_args[@]}"
 pass "with profiling.enabled the engine serves pprof on loopback only, to the same hardened sidecar"
 

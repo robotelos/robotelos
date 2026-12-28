@@ -47,9 +47,11 @@ type ProgressEmitter struct {
 	stopCtx   context.Context
 	stopLines context.CancelFunc
 
-	mu     sync.Mutex
-	seq    uint64
-	closed map[string]uint64 // conversation -> sequence at which its result was posted
+	mu  sync.Mutex
+	seq uint64
+	// Both maps are keyed by the run a line belongs to (progressScope): a conversation holds several open goals, and the
+	// result of one closes only its own lines (robotelos/robotelos#770).
+	closed map[string]uint64 // run -> sequence at which its result was posted
 	live   map[string]map[uint64]context.CancelFunc
 }
 
@@ -88,18 +90,28 @@ func (p *ProgressEmitter) Invoke(ctx context.Context, c engine.Call) (json.RawMe
 	}
 	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	unlink := context.AfterFunc(p.parent(), cancel)
-	id := p.register(in.ConversationID, cancel)
+	scope := progressScope(c.RunID, in.ConversationID)
+	id := p.register(scope, cancel)
 	p.wg.Go(func() {
 		defer unlink()
-		defer p.unregister(in.ConversationID, id)
-		if err := p.emit(gctx, in, id); err != nil {
+		defer p.unregister(scope, id)
+		if err := p.emit(gctx, in, scope, id); err != nil {
 			p.log().Warn("progress: line dropped", "conversation", in.ConversationID, "key", in.FrameKey, "error", err)
 		}
 	})
 	return json.RawMessage(`{"queued":true}`), nil
 }
 
-func (p *ProgressEmitter) emit(ctx context.Context, in progressInput, id uint64) error {
+// progressScope is the key under which the lines of a run are tracked: the run, or the conversation for a caller that
+// names no run (each such caller then shares one scope per conversation, as before runs were told apart).
+func progressScope(runID, conversationID string) string {
+	if runID != "" {
+		return "run:" + runID
+	}
+	return "conversation:" + conversationID
+}
+
+func (p *ProgressEmitter) emit(ctx context.Context, in progressInput, scope string, id uint64) error {
 	msg, err := p.Narrator.Compose(ctx, narrator.Input{Facts: in.Facts})
 	if err != nil {
 		return fmt.Errorf("write the line: %w", err)
@@ -112,7 +124,7 @@ func (p *ProgressEmitter) emit(ctx context.Context, in progressInput, id uint64)
 	// same lock Close takes, so a line is either sent before the result is posted or not at all.
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed[in.ConversationID] > id {
+	if p.closed[scope] > id {
 		return nil
 	}
 	return p.Publisher.Publish(ctx, protocol.EphemeralFrame{
@@ -120,7 +132,7 @@ func (p *ProgressEmitter) emit(ctx context.Context, in progressInput, id uint64)
 	})
 }
 
-func (p *ProgressEmitter) register(conv string, cancel context.CancelFunc) uint64 {
+func (p *ProgressEmitter) register(scope string, cancel context.CancelFunc) uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.seq++
@@ -128,41 +140,42 @@ func (p *ProgressEmitter) register(conv string, cancel context.CancelFunc) uint6
 		p.live = map[string]map[uint64]context.CancelFunc{}
 		p.closed = map[string]uint64{}
 	}
-	if p.live[conv] == nil {
-		p.live[conv] = map[uint64]context.CancelFunc{}
+	if p.live[scope] == nil {
+		p.live[scope] = map[uint64]context.CancelFunc{}
 	}
-	p.live[conv][p.seq] = cancel
+	p.live[scope][p.seq] = cancel
 	return p.seq
 }
 
-func (p *ProgressEmitter) unregister(conv string, id uint64) {
+func (p *ProgressEmitter) unregister(scope string, id uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if c := p.live[conv][id]; c != nil {
+	if c := p.live[scope][id]; c != nil {
 		c()
 	}
-	delete(p.live[conv], id)
-	if len(p.live[conv]) == 0 {
-		delete(p.live, conv)
-		delete(p.closed, conv)
+	delete(p.live[scope], id)
+	if len(p.live[scope]) == 0 {
+		delete(p.live, scope)
+		delete(p.closed, scope)
 	}
 }
 
-// Close is called when the result of a run is posted. Lines still being written for the
-// conversation are cancelled and dropped; a line that was already sent stays sent. Lines of
-// a later run are not affected.
-func (p *ProgressEmitter) Close(conversationID string) {
+// Close is called when the result of a run is posted, with the run and its conversation. Lines still being written for
+// that run are cancelled and dropped; a line that was already sent stays sent. Lines of every other run are not affected,
+// whether it started earlier and is still open (another goal of the same conversation) or starts later.
+func (p *ProgressEmitter) Close(runID, conversationID string) {
 	if p == nil {
 		return
 	}
+	scope := progressScope(runID, conversationID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.live[conversationID]) == 0 {
+	if len(p.live[scope]) == 0 {
 		return // nothing is being written, so there is nothing to hold back
 	}
 	p.seq++
-	p.closed[conversationID] = p.seq
-	for _, c := range p.live[conversationID] {
+	p.closed[scope] = p.seq
+	for _, c := range p.live[scope] {
 		c()
 	}
 }

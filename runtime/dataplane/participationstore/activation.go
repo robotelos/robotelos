@@ -88,6 +88,28 @@ type Activation struct {
 func (a Activation) final() bool { return a.State == StateEnded || a.State == StateWrittenOff }
 
 func (r Request) check() error {
+	if err := r.checkDigested(); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name, value string
+		most        int
+	}{
+		{"the provider", r.Provider, 64},
+		{"the resource name", r.Resource, 255},
+	} {
+		if err := checkText(f.name, f.value, f.most); err != nil {
+			return err
+		}
+	}
+	if name, ours := strings.CutPrefix(r.Resource, "rbt-"); !ours || name == "" {
+		return fmt.Errorf("%w: the resource name starts with rbt-", ErrInvalid)
+	}
+	return nil
+}
+
+// checkDigested checks the ID and the fields that the digest covers.
+func (r Request) checkDigested() error {
 	for _, f := range []struct {
 		name, value string
 		most        int
@@ -98,15 +120,10 @@ func (r Request) check() error {
 		{"the agent", r.Agent, 255},
 		{"the audience", r.Audience, 255},
 		{"the grant", r.Grant, 255},
-		{"the provider", r.Provider, 64},
-		{"the resource name", r.Resource, 255},
 	} {
 		if err := checkText(f.name, f.value, f.most); err != nil {
 			return err
 		}
-	}
-	if name, ours := strings.CutPrefix(r.Resource, "rbt-"); !ours || name == "" {
-		return fmt.Errorf("%w: the resource name starts with rbt-", ErrInvalid)
 	}
 	return nil
 }
@@ -262,9 +279,15 @@ func (s *Store) mayReserve(ctx context.Context, tx *sql.Tx, own Ownership, c cal
 	return fmt.Errorf("%w: generation %d", ErrBusy, generation)
 }
 
+// LongestWait is the longest time that [Store.StartLook] can wait before a look at the media server counts: the one after a restore of
+// the database. The wait after a command is not longer.
+func (s *Store) LongestWait() time.Duration {
+	return max(s.timing.Lease, s.timing.Command) + s.timing.Settle
+}
+
 // settledAfterRestore is when no lease and no command of an older life of the database can still show itself.
 func (s *Store) settledAfterRestore(c call) time.Time {
-	return c.rotatedAt.Add(max(s.timing.Lease, s.timing.Command) + s.timing.Settle)
+	return c.rotatedAt.Add(s.LongestWait())
 }
 
 func insert(ctx context.Context, tx *sql.Tx, own Ownership, r Request, digest string) (Activation, error) {
@@ -287,6 +310,31 @@ func insert(ctx context.Context, tx *sql.Tx, own Ownership, r Request, digest st
 		}
 	}
 	return Activation{}, writeError("write the activation", err)
+}
+
+// InvitedWith reports whether other is the other person of the request that stored the activation. The other person is in
+// no column, only in the digest. key is the one under which the activation was read.
+func (a Activation) InvitedWith(key Key, other string) bool {
+	r := Request{
+		Principal: a.Principal, Other: other, Agent: a.Agent, Audience: a.Audience, Grant: a.Grant, ConsentRevision: a.ConsentRevision,
+	}
+	return r.digest(key) == a.digest
+}
+
+// Compare reads the activation that r.ID names, for any replica, and says whether it was stored for the same request: the
+// stored activation when what the digest covers is the same, [ErrConflict] when it is not, and [ErrNotFound] when there is
+// none. It writes nothing and needs no owner. Only the ID and the fields of the digest are checked and read: Permission,
+// Provider and Resource may be empty.
+func (s *Store) Compare(ctx context.Context, key Key, r Request) (Activation, error) {
+	if err := r.checkDigested(); err != nil {
+		return Activation{}, err
+	}
+	return s.anyone(ctx, key, r.ID, func(_ *sql.Tx, a Activation) (Activation, error) {
+		if a.digest != r.digest(key) {
+			return Activation{}, fmt.Errorf("activation ID: %w", ErrConflict)
+		}
+		return a, nil
+	})
 }
 
 // Receipt reads one activation, for any replica.

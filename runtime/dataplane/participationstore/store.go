@@ -16,8 +16,17 @@
 // which one was begun ends only after a look at the media server ([Store.StartLook], [Store.End]). The caller sends the commands and
 // looks; this package only keeps the record.
 //
-// The package runtime/participation uses the store for the record of a call. Not built: the sweep that finds the calls of a stopped
-// owner. No process uses either package yet.
+// [Finder] finds the calls of a stopped owner in all accounts, with a login of its own that only reads, and which resource names belong
+// to an open activation ([Finder.InUse]). [Store.StartCheck] and
+// [Store.Postpone] store when such a call is looked at again.
+//
+// An [Operator] is the view of a person who writes an activation off when its media server is gone for good: a role and a record table
+// of their own, and two commands of robotelos-migrate. `robotelos-participation` runs the sweep and the search; nothing deploys it yet (no image, no chart).
+//
+// [Finder.Open] counts the open activations for the metrics of runtime/participation/participationmetrics, which `robotelos-participation`
+// exports.
+//
+// The package runtime/participation uses the store for the record of a call. `robotelos-participation` uses both packages for the sweep and the search, and no process lets an assistant in.
 package participationstore
 
 import (

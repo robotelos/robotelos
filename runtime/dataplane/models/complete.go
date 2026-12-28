@@ -11,7 +11,6 @@ import (
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
-	gollama "github.com/firebase/genkit/go/plugins/ollama"
 )
 
 // ErrModelNotServed marks a request for a model this process cannot serve: the provider is not the
@@ -75,11 +74,7 @@ func (m *Models) sendComplete(ctx context.Context, spec Spec, turns []*ai.Messag
 		resp, err = genkit.Generate(withTemperature(ctx, temperature), m.g,
 			ai.WithModelName("openai/"+spec.Name), ai.WithMessages(turns...))
 	} else {
-		options := &gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature, Seed: spec.Seed}
-		if n := spec.NumCtx; n > 0 {
-			options.NumCtx = &n
-		}
-		resp, err = genkit.Generate(ctx, m.g, ai.WithModelName("ollama/"+spec.Name), ai.WithMessages(turns...), ai.WithConfig(options))
+		resp, err = genkit.Generate(ctx, m.g, ai.WithModelName("ollama/"+spec.Name), ai.WithMessages(turns...), ai.WithConfig(m.ollamaOptions(spec)))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)

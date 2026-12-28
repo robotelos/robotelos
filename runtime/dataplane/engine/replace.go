@@ -38,12 +38,15 @@ func (o Obligation) admitsReplace(replace, values map[string]json.RawMessage) er
 // replaceKept returns the question with the corrections applied, the fields that were replaced, sorted, and the faults of the corrections
 // that were refused. A correction that gives the value kept already replaces nothing. Whether its time was shown is judged on the words
 // of the correction (timeInDoubt). The question it is called on is not changed.
-func (o Obligation) replaceKept(replace map[string]json.RawMessage, at time.Time, trigger, words string) (Obligation, []string, []FieldFault) {
+func (o Obligation) replaceKept(replace, values map[string]json.RawMessage, at time.Time, trigger, words string) (Obligation, []string, []FieldFault) {
 	if len(replace) == 0 {
 		return o, nil, nil
 	}
 	out := o
 	out.kept, out.superseded = maps.Clone(o.kept), slices.Clone(o.superseded)
+	// The numbers of everything the message gives, corrections and new values.
+	all := maps.Clone(replace)
+	maps.Copy(all, values)
 	var replaced []string
 	var refused []FieldFault
 	for _, ask := range o.asked {
@@ -60,7 +63,7 @@ func (o Obligation) replaceKept(replace map[string]json.RawMessage, at time.Time
 		if o.sameValue(ask, old, value, at) {
 			continue
 		}
-		unshown := o.timeInDoubt(ask, o.formatOf(ask.Field), raw, words)
+		unshown := o.timeInDoubt(ask, o.formatOf(ask.Field), raw, all, words, at)
 		if dayOnly {
 			unshown = old.Unshown // the time is the kept one, judged when it was kept
 		}

@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-このガイドでは、完全な Robotelos インスタンスを手元のマシンで動かし、それと会話する方法を説明します。必要なのは Go 1.27 と Docker です。組み込みのエージェントと会話できたら、[自分のエージェントを作ります](/docs/getting-started/create-your-first-agent/)。コンソール、`robotelos apply -f`、または Claude への依頼で作れます。
+このガイドでは、完全な Robotelos インスタンスを手元のマシンで動かし、それと会話する方法を説明します。必要なのは Docker と、ソースからビルドする場合の Go 1.27 です。ビルドしない方法は [Install from published artifacts](/docs/getting-started/install/)(英語)を参照してください。組み込みのエージェントと会話できたら、[自分のエージェントを作ります](/docs/getting-started/create-your-first-agent/)。コンソール、`robotelos apply -f`、または Claude への依頼で作れます。
 
 ## ステップ 1: ツールを入手する
 
@@ -35,7 +35,7 @@ Windows では、ファイル名は `robotelos.exe` と `robotelos-chat.exe` に
 ./robotelos dev up
 ```
 
-Docker で PostgreSQL データベースを起動し、データベースのセットアップを適用し、組み込みのモックエージェント付きでゲートウェイを起動します。このターミナルは開いたままにしてください。ゲートウェイは次のアドレスで待ち受けます。
+Docker で PostgreSQL データベースを起動し、データベースのセットアップを適用し、組み込みのモックエージェント付きでゲートウェイを起動します。サインインも起動します。専用のデータベースを持つコントロールプレーンと、ユーザー `dev` が 1 人いる Keycloak コンテナーです。パスワードは `~/.robotelos/dev/credentials/dev-user-password` にあります。コマンドはこのパスと CLI からサインインするコマンドを表示し、パスワードは表示しません。`dev` ユーザーはプラットフォームを管理します。Keycloak は起動のたびに作り直されるので、再起動後はもう一度サインインしてください。チャットだけをしたい場合は `--no-control-plane` を付けてください。このターミナルは開いたままにしてください。ゲートウェイは次のアドレスで待ち受けます。
 
 - `127.0.0.1:8787`: HTTP と WebSocket
 - `127.0.0.1:8788`: gRPC
@@ -68,7 +68,7 @@ run ls -la
 
 ## ステップ 5: 停止して片付ける
 
-最初のターミナルで Ctrl-C を押すと、ゲートウェイが止まります。データベースは動いたままなので、次の `dev up` は素早く終わります。データベースも止めるには、次を実行します。
+最初のターミナルで Ctrl-C を押すと、ゲートウェイとコントロールプレーンが止まります。PostgreSQL コンテナーと Keycloak コンテナーは動いたままで、データベースのデータも残るので、次の `dev up` は素早く終わります。これらのコンテナーを削除するには、次を実行します。
 
 ```bash
 ./robotelos dev down

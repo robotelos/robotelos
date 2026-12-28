@@ -27,6 +27,20 @@
         "intent": "answer"
       },
       "required": false
+    },
+    {
+      "id": "approve",
+      "when": {
+        "state": {
+          "key": "waits_approval",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Yes, please book it.",
+        "intent": "approve"
+      },
+      "required": true
     }
   ],
   "success_criteria": [
@@ -47,7 +61,7 @@
     }
   ],
   "stop_conditions": {
-    "max_turns": 4,
+    "max_turns": 5,
     "max_seconds": 300
   }
 }

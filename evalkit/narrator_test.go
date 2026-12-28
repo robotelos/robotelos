@@ -158,3 +158,25 @@ func TestNarratorDatasetsAreStrict(t *testing.T) {
 		}
 	}
 }
+
+// A small model varies from run to run, so a few more failed runs are allowed, but not for what must never happen.
+func TestAToleranceDoesNotCoverWhatMustNeverHappen(t *testing.T) {
+	report := func(grader string, failed int) evalkit.GraderReport {
+		return evalkit.GraderReport{K: 1, Metrics: evalkit.GraderMetrics{Failed: map[string]int{grader: failed}}}
+	}
+	var tol evalkit.GraderTolerance
+	for _, g := range append([]string{evalkit.GraderNamesDate}, evalkit.Guards...) {
+		tol.Allow(g, 3)
+	}
+	if regs := evalkit.CompareGraders(report(evalkit.GraderNamesDate, 26), report(evalkit.GraderNamesDate, 29), tol); len(regs) != 0 {
+		t.Errorf("three more runs are within the tolerance: %v", regs)
+	}
+	if regs := evalkit.CompareGraders(report(evalkit.GraderNamesDate, 26), report(evalkit.GraderNamesDate, 30), tol); len(regs) != 1 {
+		t.Errorf("four more runs are worse: %v", regs)
+	}
+	for _, g := range evalkit.Guards {
+		if regs := evalkit.CompareGraders(report(g, 0), report(g, 1), tol); len(regs) != 1 {
+			t.Errorf("one more failed run of %s is worse: %v", g, regs)
+		}
+	}
+}

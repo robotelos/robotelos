@@ -22,6 +22,10 @@ func (c Criterion) Positive() bool {
 	switch c.Kind {
 	case CritAgentSaid:
 		return c.Value != ""
+	case CritAgentSaidTimes:
+		return c.Value != "" && c.N >= 1
+	case CritAgentSaidAfterMS:
+		return c.Value != ""
 	case CritStateEquals:
 		return c.Value != "" && c.Value != "0"
 	case CritSurfaceShown, CritObligationAnswered:

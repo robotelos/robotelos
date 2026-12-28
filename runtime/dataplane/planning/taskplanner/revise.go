@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
+	"unicode/utf8"
 )
 
 // MaxRevisedSteps bounds a plan after a revision: the steps that took effect and the new ones.
@@ -19,6 +21,10 @@ type Revision struct {
 	Kept      []string // steps that took effect, or sit in a set that is settled
 	Cancelled []string // steps of the old plan that were not started and are not in the new one
 	Added     []string // steps of the new answer
+	// Statement is what the planner says the goal is now, in the words of its answer, or empty when it gave none that a plan may hold.
+	// The revised plan keeps the statement of the old one, which the values of later changes are checked against; the words are for
+	// the goal of a change that the person made (robotelos/robotelos#1013).
+	Statement string
 }
 
 // Revise merges the answer of the planner for the rest of the work into the plan that is running.
@@ -100,7 +106,7 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 				deps = append(deps, d)
 			}
 		}
-		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps})
+		merged.Steps = append(merged.Steps, AnswerStep{Key: s.Key, Capability: s.Capability, Input: s.Input, DependsOn: deps, Bindings: s.Bindings, Open: s.Open})
 	}
 	for _, a := range sets {
 		merged.Alternatives = append(merged.Alternatives, AnswerAlternative{Key: a.Key, Branches: slices.Clone(a.Branches)})
@@ -112,6 +118,14 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 	proposal, err := derivePlanWithout(merged, cat, MaxRevisedSteps, skip)
 	if err != nil {
 		return Revision{}, err
+	}
+	// A step that stays keeps its watch as it was planned, its end and its readings in a row included: a revision never turns a watch
+	// that is under way into a single reading.
+	for i := range proposal.Steps {
+		if old, ok := byKey[proposal.Steps[i].Key]; ok && staying[old.Key] && old.Watch != nil {
+			w := *old.Watch
+			proposal.Steps[i].Watch = &w
+		}
 	}
 	// The issues are made; now the steps that stay come first, in the order of the old plan, and the new ones after them in the
 	// order of the answer, so that a new step does not overtake a kept one that is still pending (issue 495). A step of the answer
@@ -126,6 +140,9 @@ func ReviseStale(old Plan, kept, stale []string, answer PlanAnswer, cat Catalog)
 	slices.SortStableFunc(proposal.Steps, func(a, b ProposedStep) int { return rank[a.Key] - rank[b.Key] })
 
 	rev := Revision{Proposal: proposal, Kept: keptKeys}
+	if said := strings.TrimSpace(answer.Goal.Statement); said != "" && utf8.RuneCountInString(said) <= maxStatement {
+		rev.Statement = said
+	}
 	for _, s := range old.Steps {
 		if !staying[s.Key] {
 			rev.Cancelled = append(rev.Cancelled, s.Key)

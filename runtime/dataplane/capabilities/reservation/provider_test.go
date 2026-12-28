@@ -227,3 +227,23 @@ func TestTheCancelProviderAppliesACancelOfAKnownReservationAndRefusesAnUnknownOn
 		t.Errorf("an unknown reservation = (%+v, %v), want not applied", outcome, err)
 	}
 }
+
+// The source of a booking is where it was made: without the scheme, without a login in the address, and the same for every capability of
+// one address.
+func TestTheSourceIsTheAddressWithoutItsLogin(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"https://Bistro.example/api/":          "bistro.example/api",
+		"http://bistro.example/%ff":            "bistro.example/%ff",
+		"http://user:secret@bistro.example:81": "bistro.example:81",
+	} {
+		for _, capability := range []string{capabilities.RestaurantReserve, capabilities.RestaurantCancel} {
+			p, err := NewFor(capability, endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Source(); got != want {
+				t.Errorf("%s at %s: %q, want %q", capability, endpoint, got, want)
+			}
+		}
+	}
+}

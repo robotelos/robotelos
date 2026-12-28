@@ -12,7 +12,7 @@ import (
 
 	"github.com/robotelos/robotelos/db"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The control migration that makes persona names unique per account, team and personal alike, and refuses persona

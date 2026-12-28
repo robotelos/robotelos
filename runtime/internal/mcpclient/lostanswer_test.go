@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
+	"github.com/robotelos/robotelos/mcpmock"
 )
 
 func TestTheMockReadsTheKeyFromTheSameMetaField(t *testing.T) {

@@ -23,7 +23,7 @@ if (-not $Go) {
 $commands = if ($Target -eq 'check') { @('fmt', 'build', 'binaries', 'test', 'vet', 'lint') } else { @($Target) }
 foreach ($command in $commands) {
     if ($command -eq 'binaries') {
-        # The nine binaries of make binaries into dist/, stamped like make binaries: the values come from the same program
+        # The ten binaries of make binaries into dist/, stamped like make binaries: the values come from the same program
         # (scripts/buildversion), so the rule of ADR 0037 exists once. Make's binary-% is the twin of this loop.
         Write-Host '== go build cmd/* into dist/ with the computed version =='
         $fields = @{}
@@ -37,7 +37,7 @@ foreach ($command in $commands) {
         $pkg = 'github.com/robotelos/robotelos/internal/version'
         $ldflags = "-X $pkg.Version=$($fields['VERSION']) -X $pkg.Commit=$($fields['COMMIT']) -X $pkg.TreeState=$($fields['TREE_STATE']) -X $pkg.Date=$($fields['DATE'])"
         $exe = if ($IsWindows -or $env:OS -eq 'Windows_NT') { '.exe' } else { '' }
-        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-ims-as') {
+        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-participation', 'robotelos-ims-as') {
             & $Go build -mod=readonly -trimpath -ldflags $ldflags -o "dist/$name$exe" "./cmd/$name"
             if ($LASTEXITCODE -ne 0) {
                 throw "go build of $name failed with exit code $LASTEXITCODE"

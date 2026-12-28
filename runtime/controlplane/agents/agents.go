@@ -62,6 +62,8 @@ type Spec struct {
 	Servers []ServerPin
 	// SubAgentReleaseIDs pin created releases of other agents; a working draft cannot be linked.
 	SubAgentReleaseIDs []string
+	// Capabilities are the product capabilities that pinned tools carry out; none keeps the agent as it was.
+	Capabilities []CapabilityPin
 }
 
 // ServerPin is the version of one MCP server that an agent release pins, and the tools it uses from the catalog of that
@@ -218,7 +220,7 @@ func (s Spec) validate() error {
 	if s.Strategy != "" && s.ExecutionType == "state_machine" {
 		return core.Errorf(core.ErrInvalid, "agent strategy cannot be combined with the legacy state_machine execution type")
 	}
-	return nil
+	return checkCapabilities(s)
 }
 
 // defaultStrategy resolves an omitted strategy to goal_task. A state_machine agent chose none and is left as it is:
@@ -309,6 +311,7 @@ func (s *Service) CreateAgentWithReceipt(ctx context.Context, actor core.Actor, 
 		}
 		spec := in.Spec
 		spec.Servers = pins.pins()
+		spec.Capabilities = normalCapabilities(spec.Capabilities)
 		err = tx.QueryRow(ctx, `INSERT INTO agents (account_id, name, description, category, scope, owner_user_id, created_by, updated_by)
 			VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $7) RETURNING id, created_at, updated_at`,
 			actor.AccountID, in.Name, in.Description, in.Category, scope, owner, actor.UserID).Scan(&agent.ID, &agent.CreatedAt, &agent.UpdatedAt)
@@ -355,6 +358,10 @@ func (s *Service) CreateAgentWithReceipt(ctx context.Context, actor core.Actor, 
 // Go types. The keys, their order and the absence of omitempty are therefore spelled out here and are not Spec's to change:
 // SubAgentVersionIDs keeps the name it had when receipts were first written. A new field of Spec has to be added here.
 func createAgentDigest(in CreateAgent) (string, error) {
+	type capability struct {
+		Capability, ServerID, Tool, Access string
+		Input, Output                      map[string]string
+	}
 	type spec struct {
 		ModelVersionID       string
 		PromptVersionID      string
@@ -372,8 +379,14 @@ func createAgentDigest(in CreateAgent) (string, error) {
 		SkillVersionIDs      []string
 		Servers              []ServerPin
 		SubAgentVersionIDs   []string
+		// Left out when there is none, so the digests of receipts written before capabilities existed stay.
+		Capabilities []capability `json:",omitempty"`
 	}
 	s := in.Spec
+	var capabilities []capability
+	for _, c := range s.Capabilities {
+		capabilities = append(capabilities, capability(c))
+	}
 	canonical := struct {
 		Name        string
 		Description string
@@ -385,7 +398,7 @@ func createAgentDigest(in CreateAgent) (string, error) {
 		Strategy: s.Strategy, Temperature: s.Temperature, MaxSteps: s.MaxSteps, MaxOutputTokens: s.MaxOutputTokens,
 		ExecutionType: s.ExecutionType, InterruptOn: s.InterruptOn, RuntimeBehavior: s.RuntimeBehavior, VoiceSettings: s.VoiceSettings,
 		GuardrailsInput: s.GuardrailsInput, GuardrailsOutput: s.GuardrailsOutput, SkillVersionIDs: s.SkillVersionIDs,
-		Servers: s.Servers, SubAgentVersionIDs: s.SubAgentReleaseIDs,
+		Servers: s.Servers, SubAgentVersionIDs: s.SubAgentReleaseIDs, Capabilities: capabilities,
 	}}
 	data, err := json.Marshal(canonical)
 	if err != nil {
@@ -547,6 +560,7 @@ func (s *Service) UpdateDraft(ctx context.Context, actor core.Actor, agentID str
 			return err
 		}
 		spec.Servers = pins.pins()
+		spec.Capabilities = normalCapabilities(spec.Capabilities)
 		if sameSpec(current.Spec, spec) {
 			out = current
 			return nil
@@ -617,6 +631,10 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 			// after a preview of the same draft is a new release: a preview is never what is published.)
 			// The draft revision does not move when the agent's name, visibility or description changes, so those
 			// are compared with what the release states: a visibility change must reach a new release.
+			// A stored react release must also still pass the react check (releases.AdmitReact, the strategy read from
+			// the stored artifact): one released before the check, which the data plane refuses, is not handed out
+			// again; the draft is compiled anew below, and refused there if it still does not pass. A release that
+			// was already released stays as it is and is refused only when a run of it starts.
 			latest, err := loadReleaseByID(ctx, tx, latestID)
 			if err != nil {
 				return err
@@ -629,7 +647,7 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 			if err := tx.QueryRow(ctx, `SELECT artifact FROM agent_releases WHERE agent_version_id = $1`, latestID).Scan(&stored); err != nil {
 				return fmt.Errorf("read the latest release artifact: %w", err)
 			}
-			if releases.AgentDocMatches([]byte(stored), info) {
+			if releases.AgentDocMatches([]byte(stored), info) && releases.AdmitReact([]byte(stored)) == nil {
 				out = latest
 				return nil
 			}
@@ -662,10 +680,10 @@ func (s *Service) createRelease(ctx context.Context, actor core.Actor, agentID s
 		}
 		var versionID string
 		err = tx.QueryRow(ctx, `INSERT INTO agent_versions (agent_id, account_id, ai_model_version_id, prompt_version_id, personality_prompt_version_id,
-				temperature, max_steps, max_output_tokens, interrupt_on, guardrails_config, execution_type, runtime_behavior, voice_settings, execution_strategy,
+				temperature, max_steps, max_output_tokens, interrupt_on, guardrails_config, execution_type, runtime_behavior, voice_settings, execution_strategy, capabilities,
 				version, is_working_draft, status, created_by, updated_by)
 			SELECT agent_id, account_id, ai_model_version_id, prompt_version_id, personality_prompt_version_id,
-				temperature, max_steps, max_output_tokens, interrupt_on, guardrails_config, execution_type, runtime_behavior, voice_settings, execution_strategy,
+				temperature, max_steps, max_output_tokens, interrupt_on, guardrails_config, execution_type, runtime_behavior, voice_settings, execution_strategy, capabilities,
 				$2, false, $4, $3, $3 FROM agent_versions WHERE id = $1 RETURNING id::text`, draftID, number, actor.UserID, status).Scan(&versionID)
 		if err != nil {
 			return mapWriteError(err, "release")
@@ -840,11 +858,11 @@ func insertDraft(ctx context.Context, tx pgx.Tx, actor core.Actor, agentID strin
 	}
 	err := tx.QueryRow(ctx, `INSERT INTO agent_versions (agent_id, account_id, ai_model_version_id, prompt_version_id, personality_prompt_version_id,
 			temperature, max_steps, max_output_tokens, interrupt_on, guardrails_config, execution_type, runtime_behavior, voice_settings,
-			execution_strategy, version, is_working_draft, status, created_by, updated_by)
-		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, NULLIF($5, '')::uuid, $6, $7, $8, $9, $10, COALESCE(NULLIF($11, ''), 'standard'), $12, $13, $14, 0, true, 'draft', $15, $15)
+			execution_strategy, capabilities, version, is_working_draft, status, created_by, updated_by)
+		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, NULLIF($5, '')::uuid, $6, $7, $8, $9, $10, COALESCE(NULLIF($11, ''), 'standard'), $12, $13, $14, $16, 0, true, 'draft', $15, $15)
 		RETURNING id::text`,
 		agentID, actor.AccountID, spec.ModelVersionID, spec.PromptVersionID, spec.PersonalityVersionID,
-		spec.Temperature, spec.MaxSteps, spec.MaxOutputTokens, interrupt, guard, spec.ExecutionType, runtime, voice, nullIfEmpty(spec.Strategy), actor.UserID).Scan(id)
+		spec.Temperature, spec.MaxSteps, spec.MaxOutputTokens, interrupt, guard, spec.ExecutionType, runtime, voice, nullIfEmpty(spec.Strategy), actor.UserID, capabilitiesColumn(spec)).Scan(id)
 	if err != nil {
 		return mapWriteError(err, "draft")
 	}
@@ -859,9 +877,9 @@ func updateDraftRow(ctx context.Context, tx pgx.Tx, actor core.Actor, draftID st
 	_, err := tx.Exec(ctx, `UPDATE agent_versions SET ai_model_version_id = $2, prompt_version_id = NULLIF($3, '')::uuid,
 			personality_prompt_version_id = NULLIF($4, '')::uuid, temperature = $5, max_steps = $6, max_output_tokens = $7,
 			interrupt_on = $8, guardrails_config = $9, execution_type = COALESCE(NULLIF($10, ''), 'standard'),
-			runtime_behavior = $11, voice_settings = $12, execution_strategy = $13, updated_at = now(), updated_by = $14 WHERE id = $1`,
+			runtime_behavior = $11, voice_settings = $12, execution_strategy = $13, updated_at = now(), updated_by = $14, capabilities = $15 WHERE id = $1`,
 		draftID, spec.ModelVersionID, spec.PromptVersionID, spec.PersonalityVersionID, spec.Temperature, spec.MaxSteps, spec.MaxOutputTokens,
-		jsonOr(spec.InterruptOn), guardrails(spec), spec.ExecutionType, jsonOr(spec.RuntimeBehavior), voice, nullIfEmpty(spec.Strategy), actor.UserID)
+		jsonOr(spec.InterruptOn), guardrails(spec), spec.ExecutionType, jsonOr(spec.RuntimeBehavior), voice, nullIfEmpty(spec.Strategy), actor.UserID, capabilitiesColumn(spec))
 	if err != nil {
 		return mapWriteError(err, "draft")
 	}
@@ -888,6 +906,15 @@ func jsonOr(m map[string]any) []byte {
 	if err != nil {
 		return []byte("{}")
 	}
+	return b
+}
+
+// capabilitiesColumn is the column value of the capabilities: NULL when there is none.
+func capabilitiesColumn(spec Spec) any {
+	if len(spec.Capabilities) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(spec.Capabilities) // strings and maps of strings always encode
 	return b
 }
 
@@ -947,14 +974,14 @@ func loadDraft(ctx context.Context, tx pgx.Tx, agentID string) (Draft, error) {
 	}
 	d := Draft{AgentID: agentID}
 	var released int64
-	var interrupt, runtime, guard, voice []byte
+	var interrupt, runtime, guard, voice, capabilities []byte
 	var id string
 	err := tx.QueryRow(ctx, `SELECT id::text, draft_revision, released_revision, ai_model_version_id::text, COALESCE(prompt_version_id::text, ''),
 			COALESCE(personality_prompt_version_id::text, ''), temperature::float8, max_steps, max_output_tokens, interrupt_on, guardrails_config,
-			execution_type, COALESCE(execution_strategy, ''), runtime_behavior, voice_settings
+			execution_type, COALESCE(execution_strategy, ''), runtime_behavior, voice_settings, capabilities
 		FROM agent_versions WHERE agent_id = $1 AND is_working_draft`, agentID).Scan(&id, &d.Revision, &released, &d.Spec.ModelVersionID,
 		&d.Spec.PromptVersionID, &d.Spec.PersonalityVersionID, &d.Spec.Temperature, &d.Spec.MaxSteps, &d.Spec.MaxOutputTokens,
-		&interrupt, &guard, &d.Spec.ExecutionType, &d.Spec.Strategy, &runtime, &voice)
+		&interrupt, &guard, &d.Spec.ExecutionType, &d.Spec.Strategy, &runtime, &voice, &capabilities)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Draft{}, core.Errorf(core.ErrNotFound, "agent does not exist")
 	}
@@ -970,6 +997,11 @@ func loadDraft(ctx context.Context, tx pgx.Tx, agentID string) (Draft, error) {
 	_ = json.Unmarshal(runtime, &d.Spec.RuntimeBehavior)
 	if voice != nil {
 		_ = json.Unmarshal(voice, &d.Spec.VoiceSettings)
+	}
+	if capabilities != nil {
+		if err := json.Unmarshal(capabilities, &d.Spec.Capabilities); err != nil {
+			return Draft{}, fmt.Errorf("decode the capabilities of the draft: %w", err)
+		}
 	}
 	var g struct{ Input, Output []any }
 	_ = json.Unmarshal(guard, &g)
@@ -1046,6 +1078,7 @@ func sameSpec(a, b Spec) bool {
 			servers[i] = p
 		}
 		s.Servers = servers
+		s.Capabilities = normalCapabilities(s.Capabilities)
 		s.SubAgentReleaseIDs = append([]string(nil), s.SubAgentReleaseIDs...)
 		sort.Strings(s.SkillVersionIDs)
 		sort.Strings(s.SubAgentReleaseIDs)
@@ -1073,16 +1106,16 @@ func resolveSource(ctx context.Context, tx pgx.Tx, agentID, draftID string) (rel
 		return src, err
 	}
 	src.Agent = info
-	var interrupt, runtime, guard, voice, params, authConfig []byte
+	var interrupt, runtime, guard, voice, params, authConfig, capabilities []byte
 	var promptID, personalityID string
 	var contextWindow, maxOutput *int32
 	err = tx.QueryRow(ctx, `SELECT d.ai_model_version_id::text, COALESCE(d.prompt_version_id::text, ''), COALESCE(d.personality_prompt_version_id::text, ''),
 			d.temperature::float8, d.max_steps, d.max_output_tokens, d.interrupt_on, d.guardrails_config, d.execution_type, d.runtime_behavior, d.voice_settings,
-			COALESCE(d.execution_strategy, ''),
+			COALESCE(d.execution_strategy, ''), d.capabilities,
 			m.provider, m.provider_model_id, m.parameters, COALESCE(m.secret_ref, ''), m.auth_strategy, m.auth_config, m.context_window, m.max_output_tokens, m.capabilities
 		FROM agent_versions d JOIN ai_model_versions m ON m.id = d.ai_model_version_id WHERE d.id = $1`, draftID).Scan(
 		&src.Model.VersionID, &promptID, &personalityID, &src.Spec.Temperature, &src.Spec.MaxSteps, &src.Spec.MaxOutputTokens,
-		&interrupt, &guard, &src.Spec.ExecutionType, &runtime, &voice, &src.Spec.Strategy, &src.Model.Provider, &src.Model.Model, &params, &src.Model.SecretRef,
+		&interrupt, &guard, &src.Spec.ExecutionType, &runtime, &voice, &src.Spec.Strategy, &capabilities, &src.Model.Provider, &src.Model.Model, &params, &src.Model.SecretRef,
 		&src.Model.AuthStrategy, &authConfig, &contextWindow, &maxOutput, &src.Model.Capabilities)
 	if err != nil {
 		return src, fmt.Errorf("read draft: %w", err)
@@ -1129,6 +1162,20 @@ func resolveSource(ctx context.Context, tx pgx.Tx, agentID, draftID string) (rel
 		return src, err
 	}
 	src.Tools = tools
+	if capabilities != nil {
+		var pinned []CapabilityPin
+		if err := json.Unmarshal(capabilities, &pinned); err != nil {
+			return src, fmt.Errorf("decode the capabilities of the draft: %w", err)
+		}
+		servers, err := loadServerPins(ctx, tx, draftID)
+		if err != nil {
+			return src, err
+		}
+		// Checked again: the contracts are those of this build, not of the one that saved the draft.
+		if src.Capabilities, err = resolveCapabilities(ctx, tx, pinned, servers); err != nil {
+			return src, err
+		}
+	}
 	rows, err := tx.Query(ctx, `SELECT cv.id::text, cv.agent_id::text, a.name, r.digest FROM agent_version_agents l
 		JOIN agent_versions cv ON cv.id = l.child_agent_version_id JOIN agents a ON a.id = cv.agent_id
 		JOIN agent_releases r ON r.agent_version_id = cv.id WHERE l.parent_agent_version_id = $1`, draftID)
@@ -1186,10 +1233,16 @@ func readPrompt(ctx context.Context, tx pgx.Tx, versionID string) (*releases.Pro
 	return ref, nil
 }
 
-// readSkills reads the pinned skill versions with their typed fields and the tools each allows.
+// readSkills reads the pinned skill versions with their typed fields and the tools each allows. The name and the
+// description of the skill, as they are when the release is made, go into the metadata under the reserved keys `name`
+// and `description`; they replace keys of that name in the stored metadata, and `description` is left out when the
+// skill has none.
 func readSkills(ctx context.Context, tx pgx.Tx, agentVersionID string) ([]releases.SkillRef, error) {
-	rows, err := tx.Query(ctx, `SELECT sv.id::text, sv.content, sv.metadata, sv.modality, sv.channels, sv.examples, sv.features
-		FROM agent_version_skills l JOIN skill_versions sv ON sv.id = l.skill_version_id WHERE l.agent_version_id = $1`, agentVersionID)
+	rows, err := tx.Query(ctx, `SELECT sv.id::text, sv.content, sv.metadata, sv.modality, sv.channels, sv.examples, sv.features,
+			s.name, s.description
+		FROM agent_version_skills l JOIN skill_versions sv ON sv.id = l.skill_version_id
+		JOIN skills s ON s.id = sv.skill_id AND s.account_id = sv.account_id
+		WHERE l.agent_version_id = $1`, agentVersionID)
 	if err != nil {
 		return nil, fmt.Errorf("read skills: %w", err)
 	}
@@ -1197,11 +1250,22 @@ func readSkills(ctx context.Context, tx pgx.Tx, agentVersionID string) ([]releas
 	for rows.Next() {
 		var ref releases.SkillRef
 		var meta, features []byte
-		if err := rows.Scan(&ref.VersionID, &ref.Content, &meta, &ref.Modality, &ref.Channels, &ref.Examples, &features); err != nil {
+		var name string
+		var description *string
+		if err := rows.Scan(&ref.VersionID, &ref.Content, &meta, &ref.Modality, &ref.Channels, &ref.Examples, &features,
+			&name, &description); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan skill: %w", err)
 		}
 		_ = json.Unmarshal(meta, &ref.Metadata)
+		if ref.Metadata == nil { // stored metadata that is JSON null
+			ref.Metadata = map[string]any{}
+		}
+		ref.Metadata["name"] = name
+		delete(ref.Metadata, "description")
+		if description != nil && *description != "" {
+			ref.Metadata["description"] = *description
+		}
 		_ = json.Unmarshal(features, &ref.Features)
 		out = append(out, ref)
 	}

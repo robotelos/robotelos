@@ -141,3 +141,26 @@ func TestAnOutcomeForAStepThatStillWaitsIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// What the person comes back with after doing something themselves (taskplanner.Handoff) is waited for in its place: the steps before it
+// run first. An ordinary open value of the same plan still holds every step.
+func TestAHandoffIsWaitedForAfterTheStepsBeforeIt(t *testing.T) {
+	for _, steps := range [][2]string{{"draft", "close"}, {"form", "permit"}} {
+		first, last := steps[0], steps[1]
+		plan := taskplanner.Plan{Steps: []taskplanner.Step{
+			{Key: first, Capability: "x.prepare", Input: []byte(`{}`)},
+			{Key: last, Capability: "x.record", Input: []byte(`{}`), DependsOn: []string{first}, Open: []string{"evidence"}, Handoff: &taskplanner.Handoff{WithinSeconds: 1}, Approval: true},
+		}}
+		tree := Lower(plan)
+		if want := []string{"step:" + first, "step:" + last}; !reflect.DeepEqual(tree.Nodes["root"].Children, want) {
+			t.Errorf("the gate holds the steps before it: %v", tree.Nodes["root"].Children)
+		}
+		if want := []string{"input:" + last, "await:" + last, "cap:" + last}; !reflect.DeepEqual(tree.Nodes["step:"+last].Children, want) {
+			t.Errorf("the values come before the yes and the step: %v", tree.Nodes["step:"+last].Children)
+		}
+		plan.Steps[0].Open = []string{"n"}
+		if got := Lower(plan).Nodes["root"].Children[0]; got != "input:"+first {
+			t.Errorf("an ordinary open value holds the whole plan, the first node is %s", got)
+		}
+	}
+}

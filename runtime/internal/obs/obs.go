@@ -25,12 +25,13 @@ import (
 
 // Instrumentation scopes of the runtime's packages.
 const (
-	ScopeEngine = "github.com/robotelos/robotelos/runtime/engine"
-	ScopeModels = "github.com/robotelos/robotelos/runtime/models"
-	ScopeAgent  = "github.com/robotelos/robotelos/runtime/goalagent"
-	ScopeGate   = "github.com/robotelos/robotelos/runtime/gateway"
-	ScopeSQL    = "github.com/robotelos/robotelos/runtime/sql"
-	ScopeTools  = "github.com/robotelos/robotelos/runtime/mcptools"
+	ScopeEngine   = "github.com/robotelos/robotelos/runtime/engine"
+	ScopeModels   = "github.com/robotelos/robotelos/runtime/models"
+	ScopeAgent    = "github.com/robotelos/robotelos/runtime/goalagent"
+	ScopeGate     = "github.com/robotelos/robotelos/runtime/gateway"
+	ScopeSQL      = "github.com/robotelos/robotelos/runtime/sql"
+	ScopeTools    = "github.com/robotelos/robotelos/runtime/mcptools"
+	ScopeResearch = "github.com/robotelos/robotelos/runtime/research"
 )
 
 // Providers are the providers a component records with. The zero value selects the process-wide

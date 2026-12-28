@@ -26,7 +26,7 @@ func answerCatalog(t *testing.T) *taskplanner.Registry {
 					"party_size": map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0},
 				},
 			},
-			Outputs: []string{"status"}, Kind: taskplanner.KindAction,
+			Outputs: []string{"status"}, Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		},
 		taskplanner.CapabilityDef{
@@ -35,7 +35,7 @@ func answerCatalog(t *testing.T) *taskplanner.Registry {
 				"type": "object", "additionalProperties": false, "required": []any{"time"},
 				"properties": map[string]any{"time": map[string]any{"type": "string", "minLength": 5.0, "maxLength": 5.0}},
 			},
-			Outputs: []string{"status"}, Kind: taskplanner.KindAction,
+			Outputs: []string{"status"}, Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		},
 	)

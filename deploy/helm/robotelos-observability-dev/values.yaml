@@ -3,7 +3,7 @@
 #
 # For development only: one pod that keeps traces, metrics and logs itself, and loses them with it.
 
-# The same image as deploy/dev/docker-compose.yaml and dashboards.Image (runtime/internal/dashboards); a test requires it.
+# The same image as deploy/dev/docker-compose.yaml and dashboards.Image (runtime/internal/suites/dashboards); a test requires it.
 image: grafana/otel-lgtm:0.41.0@sha256:2e3290657f2f2a256c7a9175f097424a3ac5b54840741ace433e108e109348b6
 pullPolicy: IfNotPresent
 

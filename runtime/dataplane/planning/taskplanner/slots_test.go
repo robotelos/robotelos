@@ -12,7 +12,7 @@ import (
 // bookingDef has two required fields and one optional.
 func bookingDef() CapabilityDef {
 	return CapabilityDef{
-		ID: "x.book", Version: "1", Description: "Books it.", Kind: KindAction,
+		ID: "x.book", Version: "1", Description: "Books it.", Kind: KindAction, Approval: AskUnattended,
 		InputSchema: map[string]any{
 			"type": "object", "additionalProperties": false, "required": []any{"party_size", "time"},
 			"properties": map[string]any{

@@ -32,7 +32,8 @@ func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke,
 		return true, e.insertSettledOp(ctx, st, req.Key, req.Input, req.Local.Reason, text)
 	}
 	// The call is linked. Two checks come before it is sent, in this order: the account may use
-	// tools at all, then the arguments fit the input schema of the tool.
+	// tools at all, then the arguments are one JSON object within bounds (the MCP server judges them against the
+	// schema of the tool).
 	if err := e.cfg.Policy.Authorize(ctx, st.Account, steps.ToolKindMCP); err != nil {
 		if !errors.Is(err, taskplanner.ErrNotAuthorized) {
 			// Nothing is written, so the decision is made again. Asking again is harmless: the
@@ -58,7 +59,7 @@ func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke,
 	text, err := argumentRefusal(tool.InputSchema, in.Arguments)
 	switch {
 	case err != nil:
-		// A schema the engine cannot read is not the model's fault: nothing is sent.
+		// A schema the engine cannot use, or none, is not the model's fault: nothing is sent.
 		return e.stopReact(ctx, st, "tool_not_supported", "tool_not_supported", stopInternal)
 	case text != "":
 		return true, e.insertSettledOp(ctx, st, req.Key, req.Input, steps.ReasonInvalidArguments, text)

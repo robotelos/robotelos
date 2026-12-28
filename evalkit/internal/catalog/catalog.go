@@ -57,7 +57,7 @@ type Entry struct {
 	Title     string   `json:"title,omitempty"`
 	Status    Status   `json:"status"`
 	Tiers     []string `json:"tiers,omitempty"`
-	GoTests   []string `json:"go_tests,omitempty"` // test functions of runtime/internal/scenarios
+	GoTests   []string `json:"go_tests,omitempty"` // test functions of runtime/internal/suites/scenarios
 	Specs     []string `json:"specs,omitempty"`    // spec files, relative to the repository root
 	Reason    string   `json:"reason,omitempty"`   // why a scenario is in process only
 }
@@ -180,7 +180,7 @@ func (c Catalog) Specs(tier string) []string {
 var (
 	testFunc   = regexp.MustCompile(`(?m)^func (Test\w+)\(`)
 	numberedAs = regexp.MustCompile(`^TestS(\d+)_`)
-	specDirs   = []string{"evalkit/e2e/testdata/specs", "evalkit/e2e/testdata/edge", "evalkit/e2e/testdata/portfolio", "runtime/internal/scenarios/testdata/specs"}
+	specDirs   = []string{"evalkit/e2e/testdata/specs", "evalkit/e2e/testdata/edge", "evalkit/e2e/testdata/portfolio", "runtime/internal/suites/scenarios/testdata/specs"}
 )
 
 // Verify checks the manifest against the tree rooted at the repository root: each spec it names exists
@@ -189,7 +189,7 @@ var (
 func (c Catalog) Verify(root fs.FS) []error {
 	var errs []error
 	tests := map[string]bool{}
-	files, _ := fs.Glob(root, "runtime/internal/scenarios/*_test.go")
+	files, _ := fs.Glob(root, "runtime/internal/suites/scenarios/*_test.go")
 	for _, f := range files {
 		raw, err := fs.ReadFile(root, f)
 		if err != nil {

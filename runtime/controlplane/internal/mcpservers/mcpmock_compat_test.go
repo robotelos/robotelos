@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/app/mcpmock"
+	mockapp "github.com/robotelos/robotelos/mcpmock/app"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
@@ -39,7 +39,7 @@ func compatMock(t *testing.T, values map[string]string, secret string) string {
 	}
 	values["ROBOTELOS_MCPMOCK_CREDENTIAL_FILE"] = write("secret", secret+"\n")
 	values["ROBOTELOS_MCPMOCK_FIXTURES_FILE"] = write("fixtures.json", compatFixtures)
-	handler, err := mcpmock.NewHandler(func(k string) string { return values[k] }, slog.New(slog.DiscardHandler))
+	handler, err := mockapp.NewHandler(func(k string) string { return values[k] }, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,5 +101,22 @@ func TestTheReleasedMockAcceptsTheBindingsOfThePlatform(t *testing.T) {
 				t.Fatalf("lost answer: err = %v, attempt = %+v; want ErrOutcomeUnknown and UNKNOWN", err, att)
 			}
 		})
+	}
+}
+
+// A lost answer loaded from a file and served behind the API key is an unknown outcome for the platform's client,
+// and the repeat under the same key returns the first answer. It moved here from the tests of mcpmock/app, which
+// cannot import the client under runtime/internal.
+func TestALostAnswerFromTheFileBehindAuthIsAnUnknownOutcome(t *testing.T) {
+	base := compatMock(t, map[string]string{}, compatKey)
+	client := compatClient(t)
+	target := mcpclient.Target{URL: base + "/mcp", Transport: mcpclient.TransportStreamableHTTP, Headers: map[string]string{"X-API-Key": compatKey}}
+	got, err := client.CallToolKeyed(t.Context(), target, "cancel_booking", map[string]any{"booking": "b-1"}, "fake-key-1")
+	if !errors.Is(err, mcpclient.ErrOutcomeUnknown) || errors.Is(err, mcpclient.ErrRefused) || got != (mcpclient.CallResult{}) {
+		t.Fatalf("first call = %+v, %v; want ErrOutcomeUnknown without a result", got, err)
+	}
+	got, err = client.CallToolKeyed(t.Context(), target, "cancel_booking", map[string]any{"booking": "b-1"}, "fake-key-1")
+	if err != nil || got.Text != "cancelled b-1" {
+		t.Fatalf("repeat = %+v, %v; want the first answer", got, err)
 	}
 }

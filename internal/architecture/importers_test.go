@@ -40,17 +40,40 @@ var importerAllow = map[string]map[string]string{
 	// The MCP tools left runtime/internal in step 5 and lost the protection of Go's internal visibility: the MCP server
 	// command that serves them, and the CLI parity tests, which run the same operation through the CLI and the MCP tool.
 	modulePath + "mcpserver/mcpapi": {
-		"mcpserver":       anyKind,
-		"runtime/app/cli": testKind,
+		"mcpserver": anyKind,
+		"cli":       testKind,
 	},
 	// The evaluation kit left runtime/internal in step 7 and lost the protection of Go's internal visibility (its own
 	// evalkit/internal packages keep it): the CLI's test commands, and the tests that run its specs against the data plane,
 	// the control plane's end-to-end stack and the in-process scenarios.
 	modulePath + "evalkit": {
-		"runtime/app/cli":                   anyKind,
+		"cli":                               anyKind,
 		"runtime/dataplane":                 testKind,
 		"runtime/controlplane/internal/e2e": testKind,
-		"runtime/internal/scenarios":        testKind,
+		"runtime/internal/suites/scenarios": testKind,
+	},
+	// The CLI left runtime/app in step 6b and lost the protection of Go's internal visibility (its own cli/internal
+	// packages keep it): only the thin main of the robotelos binary imports it.
+	modulePath + "cli": {
+		"cmd/robotelos": anyKind,
+	},
+	// The mock MCP server left runtime/internal and runtime/app in step 8a and lost the protection of Go's internal
+	// visibility: the mains of the released and the test build, the database fixtures of the test build, the control
+	// plane's test stack, and the tests that call a real MCP server (the MCP client, the data plane's connection and tool
+	// packages, the scenarios, and the compatibility tests of MCP bindings, which serve the released mock).
+	modulePath + "mcpmock": {
+		"cmd/robotelos-mcpmock":                    anyKind,
+		"runtime/cmd/mcpmock":                      anyKind,
+		"runtime/internal/mcpmock/pgfixtures":      anyKind,
+		"runtime/controlplane/platformtest/stack":  anyKind,
+		"runtime/dataplane":                        testKind,
+		"runtime/dataplane/internal/split":         testKind,
+		"runtime/dataplane/mcpcapability":          testKind,
+		"runtime/dataplane/mcpconn":                testKind,
+		"runtime/dataplane/mcptools":               testKind,
+		"runtime/internal/mcpclient":               testKind,
+		"runtime/internal/suites/scenarios":        testKind,
+		"runtime/controlplane/internal/mcpservers": testKind,
 	},
 }
 
@@ -193,8 +216,9 @@ func TestImporterAllowListIsNoWiderThanItsNames(t *testing.T) {
 	store, egress := modulePath+"runtime/dataplane/fleetsecrets", modulePath+"runtime/dataplane/mcpegress"
 	root, intake, e2e := modulePath+"runtime/dataplane", modulePath+"runtime/dataplane/internal/intake", modulePath+"runtime/controlplane/internal/e2e"
 	mcpclient, gateway := modulePath+"runtime/internal/mcpclient", modulePath+"runtime/dataplane/gateway"
-	cli, scenarios := modulePath+"runtime/app/cli", modulePath+"runtime/internal/scenarios"
+	cli, scenarios := modulePath+"cli", modulePath+"runtime/internal/suites/scenarios"
 	e2eKit, evals := modulePath+"evalkit/e2e", modulePath+"evalkit/evals"
+	mock := modulePath + "mcpmock"
 	for _, c := range []struct {
 		name  string
 		graph importGraph
@@ -217,6 +241,9 @@ func TestImporterAllowListIsNoWiderThanItsNames(t *testing.T) {
 		{"a non-test file of the scenarios imports the evaluation kit", importGraph{scenarios: {"import": {evals}}}, 1},
 		{"a test of another data-plane package imports the evaluation kit", importGraph{gateway: {"test": {evals}}}, 1},
 		{"a sub-package of the CLI imports the evaluation kit", importGraph{cli + "/x": {"import": {e2eKit}}}, 1},
+		{"the mock's mains and the MCP client tests import the mock", importGraph{modulePath + "cmd/robotelos-mcpmock": {"import": {mock + "/app"}}, mcpclient: {"test": {mock}}}, 0},
+		{"a non-test file of the MCP client imports the mock", importGraph{mcpclient: {"import": {mock}}}, 1},
+		{"a test of another data-plane package imports the mock", importGraph{gateway: {"test": {mock + "/app"}}}, 1},
 	} {
 		if got, _ := importerViolations(graphImports(c.graph), importerAllow); len(got) != c.want {
 			t.Errorf("%s: %v, want %d violations", c.name, got, c.want)

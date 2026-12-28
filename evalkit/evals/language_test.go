@@ -7,16 +7,18 @@ import "testing"
 
 func TestDetectLanguageTellsGermanFromEnglishAndOtherwiseSaysNothing(t *testing.T) {
 	for text, want := range map[string]string{
-		"When should I remind you?":                                                               "en",
-		"Wann soll ich dich erinnern?":                                                            "de",
-		"Ich erinnere dich morgen um 9.":                                                          "de",
-		"There was nothing ongoing, so nothing needed to be stopped.":                             "en",
-		"Dann ist da nichts, was ich noch stoppen könnte, und es wurde auch nichts gestartet.":    "de",
-		"The booking was already made and cannot be undone, so I have not touched it.":            "en",
-		"Die Reservierung war schon gemacht und konnte nicht mehr zurückgenommen werden, schade.": "de",
-		"":      "",
-		"12:30": "",
-		"Ok":    "",
+		"When should I remind you?":                                                                                      "en",
+		"Wann soll ich dich erinnern?":                                                                                   "de",
+		"Ich erinnere dich morgen um 9.":                                                                                 "de",
+		"There was nothing ongoing, so nothing needed to be stopped.":                                                    "en",
+		"Dann ist da nichts, was ich noch stoppen könnte, und es wurde auch nichts gestartet.":                           "de",
+		"The booking was already made and cannot be undone, so I have not touched it.":                                   "en",
+		"Die Reservierung war schon gemacht und konnte nicht mehr zurückgenommen werden, schade.":                        "de",
+		"Die Seite sagt, dass man Rosen im Frühjahr schneidet, wenn die Forsythien blühen: https://garten.example/rosen": "de",
+		"Okay, let's put that aside.":                                                                                    "en",
+		"":                                                                                                               "",
+		"12:30":                                                                                                          "",
+		"Ok":                                                                                                             "",
 	} {
 		if got := DetectLanguage(text); got != want {
 			t.Errorf("DetectLanguage(%q) = %q, want %q", text, got, want)

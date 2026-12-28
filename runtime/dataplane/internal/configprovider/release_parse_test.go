@@ -17,12 +17,14 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/configprovider"
 )
 
+// The release is a goal_task one: its second tool names no server, so the control plane does not publish it for the
+// react strategy, and the reader is the same for both strategies.
 func TestParseReadsToolsWithTheirServerAndSkillsWithTheirPermits(t *testing.T) {
 	maxSteps := 7
 	a, err := releases.Compile(releases.Source{
 		Agent: releases.AgentInfo{ID: "a1", Name: "support"}, Version: 1,
 		Spec: releases.Spec{
-			Strategy: "react", MaxSteps: &maxSteps,
+			Strategy: "goal_task", MaxSteps: &maxSteps,
 			RuntimeBehavior: map[string]any{"mcpToolExecution": map[string]any{"callTimeoutMs": 1500}},
 		},
 		Model: releases.ModelRef{VersionID: "m1", Provider: "openai", Model: "gpt-test"},
@@ -224,11 +226,13 @@ func TestEarlierReleasesWithoutTheseKeysParse(t *testing.T) {
 	}
 }
 
-// The control plane writes no skill name or description today: Compile writes "metadata":{} for every skill.
+// A skill without metadata, as Compile writes it when its source carries none ("metadata":{}), and as releases compiled
+// before the control plane put the skill's name and description into the metadata (task 26) carry it, is readable. The
+// release is a goal_task one: the control plane no longer publishes a react release with a nameless skill.
 func TestASkillAsReleasesAreWrittenTodayIsReadable(t *testing.T) {
 	a, err := releases.Compile(releases.Source{
 		Agent: releases.AgentInfo{ID: "a1", Name: "support"}, Version: 1,
-		Spec:   releases.Spec{Strategy: "react"},
+		Spec:   releases.Spec{Strategy: "goal_task"},
 		Model:  releases.ModelRef{VersionID: "m1", Provider: "openai", Model: "gpt-test"},
 		Skills: []releases.SkillRef{{VersionID: "k1", Content: "Do it."}},
 	})

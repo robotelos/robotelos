@@ -6,6 +6,7 @@ package models_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,6 +34,7 @@ type ollama struct {
 	mu      sync.Mutex
 	chats   []map[string]any
 	answer  string
+	tokens  int // how many the server says the answer has
 	status  int
 	srv     *httptest.Server
 	unknown []string // paths nobody expected
@@ -40,7 +42,7 @@ type ollama struct {
 
 func newOllama(t *testing.T, answer string) *ollama {
 	t.Helper()
-	o := &ollama{answer: answer, status: 200}
+	o := &ollama{answer: answer, status: 200, tokens: fakeAnswerTokens}
 	o.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -52,12 +54,12 @@ func newOllama(t *testing.T, answer string) *ollama {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			o.mu.Lock()
 			o.chats = append(o.chats, body)
-			status, answer := o.status, o.answer
+			status, answer, tokens := o.status, o.answer, o.tokens
 			o.mu.Unlock()
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"model": "qwen3:8b", "done": true, "done_reason": "stop",
-				"prompt_eval_count": fakePromptTokens, "eval_count": fakeAnswerTokens,
+				"prompt_eval_count": fakePromptTokens, "eval_count": tokens,
 				"message": map[string]string{"role": "assistant", "content": answer},
 			})
 		default:
@@ -296,7 +298,7 @@ func plannerCall(t *testing.T, request string) json.RawMessage {
 				"at":   map[string]any{"type": "string", "format": "local-date-time"},
 			},
 		},
-		Outputs: []string{"status"}, Kind: taskplanner.KindAction,
+		Outputs: []string{"status"}, Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
 	})
 	if err != nil {
@@ -345,6 +347,58 @@ func TestThePlannerRendersTheFrozenCallAndLimitsTheAnswerToTheCatalog(t *testing
 	}
 	if req := format["required"].([]any); len(req) != 1 || req[0] != "answer" {
 		t.Errorf("the answer schema has a wrapper at the root: %v", format["required"])
+	}
+}
+
+// The question for the rhythm of a schedule holds the words of the person and offers two answers, the translation first.
+func TestThePlannerAsksForTheRhythmOfASchedule(t *testing.T) {
+	o := newOllama(t, `{"answer":{"english":"every second Friday","rhythm":"other"}}`)
+	m, err := models.Open(context.Background(), models.Config{
+		OllamaURL: o.srv.URL, Interpreter: models.Spec{Name: "m"}, Narrator: models.Spec{Name: "m"}, Planner: models.Spec{Name: "m"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "rhythm", Input: json.RawMessage(`{"input":{"request":"Jeden zweiten Freitag"}}`)})
+	if err != nil || string(raw) != `{"english":"every second Friday","rhythm":"other"}` {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	body := o.chat(t)
+	msgs := body["messages"].([]any)
+	if user := msgs[len(msgs)-1].(map[string]any)["content"].(string); !strings.Contains(user, "<request>Jeden zweiten Freitag</request>") {
+		t.Errorf("the user message must hold the request:\n%s", user)
+	}
+	for name, input := range map[string]string{"unreadable": `{`, "no request": `{"input":{}}`} {
+		if _, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "rhythm", Input: json.RawMessage(input)}); err == nil {
+			t.Errorf("a call that is %s must be an error, not a request to the model", name)
+		}
+	}
+}
+
+// The question which earlier thing is meant offers the numbers of the list and shows the model nothing of the call but its input.
+func TestThePlannerAsksWhichThingIsMeant(t *testing.T) {
+	o := newOllama(t, `{"answer":{"english":"to the dinner","thing":"1"}}`)
+	m, err := models.Open(context.Background(), models.Config{
+		OllamaURL: o.srv.URL, Interpreter: models.Spec{Name: "m"}, Narrator: models.Spec{Name: "m"}, Planner: models.Spec{Name: "m"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const call = `{"thingIds":["thing_a"],"input":{"request":"Taxi zum Essen","zone":"UTC","capability":"taxi.book","things":[{"type":"reservation","starts":"2031-03-04T19:30"}]}}`
+	raw, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "refer", Input: json.RawMessage(call)})
+	if err != nil || string(raw) != `{"english":"to the dinner","thing":"1"}` {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	body := o.chat(t)
+	msgs := body["messages"].([]any)
+	user := msgs[len(msgs)-1].(map[string]any)["content"].(string)
+	if !strings.Contains(user, "<request>Taxi zum Essen</request>") || !strings.Contains(user, `<thing number="1">`) || strings.Contains(user, "thing_a") {
+		t.Errorf("the user message must hold the request and the list, without identifiers:\n%s", user)
+	}
+	for name, input := range map[string]string{"unreadable": `{`, "without a list": `{"input":{"request":"x"}}`} {
+		if _, err := m.Planner().Complete(context.Background(), engine.ModelRequest{Kind: "refer", Input: json.RawMessage(input)}); err == nil {
+			t.Errorf("a call that is %s must be an error, not a request to the model", name)
+		}
 	}
 }
 
@@ -489,6 +543,26 @@ func TestTheChooserGetsASchemaThatOffersOnlyTheRefsOfTheRequest(t *testing.T) {
 	}
 }
 
+// The contact details a person asked for are read as one yes or no for each kind, from their words alone.
+func TestTheContactsModelAnswersEachKind(t *testing.T) {
+	o := newOllama(t, `{"link":true,"email":false,"phone":true,"account":false}`)
+	kinds, err := open(t, o).Contacts().Contacts(context.Background(), "How do I <reach> them?")
+	if err != nil || strings.Join(kinds, ",") != "link,phone" {
+		t.Fatalf("%v %v", kinds, err)
+	}
+	body := o.chat(t)
+	schema, ok := body["format"].(map[string]any)
+	if !ok || len(schema["required"].([]any)) != 4 {
+		t.Errorf("format %v", body["format"])
+	}
+	if user := body["messages"].([]any)[1].(map[string]any); user["content"] != narrator.RenderWords("How do I <reach> them?") {
+		t.Errorf("the model read %v", user["content"])
+	}
+	if _, err := open(t, newOllama(t, `none`)).Contacts().Contacts(context.Background(), "x"); err == nil {
+		t.Error("an answer that is no object was taken")
+	}
+}
+
 func TestTheContextSizeOfASpecIsSentAndOnlyThen(t *testing.T) {
 	o := newOllama(t, `{"a":1}`)
 	for name, want := range map[string]int{"set": 16384, "not set": 0} {
@@ -503,6 +577,46 @@ func TestTheContextSizeOfASpecIsSentAndOnlyThen(t *testing.T) {
 		got, sent := options["num_ctx"]
 		if sent != (want != 0) || (sent && got != float64(want)) {
 			t.Errorf("%s: num_ctx %v (sent %v) in %v", name, got, sent, options)
+		}
+	}
+}
+
+// Every structured call says how long its answer may be, and one that is cut off there has failed, however good it looks so far.
+func TestAModelThatDoesNotStopIsCutOff(t *testing.T) {
+	for role, ask := range map[string]func(*models.Models) error{
+		"interpreter": func(m *models.Models) error {
+			_, err := m.Interpreter().Infer(context.Background(), interaction.Request{SystemPrompt: "s", TurnText: "t"})
+			return err
+		},
+		"narrator": func(m *models.Models) error {
+			_, err := m.Narrator().Generate(context.Background(), narrator.Request{Prompt: prompts.Narrator(), Facts: []narrator.Fact{{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": "Hi"}}}})
+			return err
+		},
+		"planner": func(m *models.Models) error {
+			_, err := m.Propose(context.Background(), models.ProposeRequest{System: "s", User: "u", Schema: json.RawMessage(`{"type":"object"}`)})
+			return err
+		},
+	} {
+		o := newOllama(t, interpretation)
+		spec := models.Spec{Name: "qwen3:8b"}
+		m, err := models.Open(context.Background(), models.Config{OllamaURL: o.srv.URL, Interpreter: spec, Narrator: spec, Planner: spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ask(m); err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		limit, _ := o.chat(t)["options"].(map[string]any)["num_predict"].(float64)
+		if limit < 1000 || limit > 4096 {
+			t.Errorf("%s: the answer may have %v tokens", role, limit)
+		}
+		for tokens, want := range map[int]error{int(limit) - 1: nil, int(limit): models.ErrEndless} {
+			o.mu.Lock()
+			o.tokens = tokens
+			o.mu.Unlock()
+			if err := ask(m); !errors.Is(err, want) {
+				t.Errorf("%s: an answer of %d tokens: %v, want %v", role, tokens, err, want)
+			}
 		}
 	}
 }

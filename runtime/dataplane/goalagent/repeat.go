@@ -79,7 +79,7 @@ func (a *Agent) repeatQuestion(ctx context.Context, account string, last protoco
 			return nil, false, nil, fmt.Errorf("goalagent: look up who started the work: %w", err)
 		}
 	}
-	// The questions for values of each run with a guess to confirm: all of the run's that the sender may answer, so that a repeat of its
+	// The questions for values of each run with a guess to confirm, or with a handoff, whose draft the person may want again: all of the run's that the sender may answer, so that a repeat of its
 	// guesses also asks its plain questions.
 	questions := map[string][]engine.Obligation{}
 	if !answering {
@@ -177,6 +177,9 @@ func (a *Agent) repeatGuesses(ctx context.Context, account string, last protocol
 		return err
 	}
 	asked, refs := stillAskingRefs(obligations)
+	if len(obligations) == 1 && obligations[0].Handoff {
+		asked = handedOver(asked, obligations[0])
+	}
 	want := slices.Sorted(maps.Keys(refs))
 	// The question alone, without the person's words as a fact: with them, the lab model (gemma4:12b) wrote a repeat that quoted the
 	// guess at the first attempt in 0 of 6 runs, without them in 6 of 6 (robotelos/robotelos#522).
@@ -220,12 +223,12 @@ func guessKeys(obligations []engine.Obligation) []string {
 	return out
 }
 
-// guessQuestions are, by run, the open questions for values that sender may answer of each run that has a guess to confirm: what a
+// guessQuestions are, by run, the open questions for values that sender may answer of each run that has a guess to confirm or a handoff: what a
 // repeat of that run's guesses asks.
 func guessQuestions(obligations []engine.Obligation, sender string) map[string][]engine.Obligation {
 	guessed := map[string]bool{}
 	for _, o := range obligations {
-		if slices.Contains(o.Responders, sender) && asksGuess(o) {
+		if slices.Contains(o.Responders, sender) && (o.Handoff || asksGuess(o)) {
 			guessed[o.RunID] = true
 		}
 	}

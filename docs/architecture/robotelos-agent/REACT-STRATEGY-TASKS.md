@@ -31,7 +31,7 @@ Scenario ids of the consolidation's measurement report, for readers who come fro
 ### Definition of done for every slice (the sub-boxes of each task stand for these)
 
 1. **Red.** Write the slice's first test (named in the task), run it, paste the failing output into your report. The failure must be the missing behavior, not a compile error in an unrelated file.
-2. **Red (telemetry).** Write the slice's telemetry test (`ri/obs/obstest`), see it fail. Slices that say "telemetry: none" skip this.
+2. **Red (telemetry).** Write the slice's telemetry test (`runtime/internal/testsupport/obstest`), see it fail. Slices that say "telemetry: none" skip this.
 3. **Green.** Smallest change that passes both; paste the passing output.
 4. **Boundaries.** The diff (a) reads or writes no capability list, capability contract or planner catalog (O2); (b) adds no natural-language string to Go code, in any language (O12); (c) adds no per-agent or per-release value to process configuration and needs no restart to take effect (R-DYN); (d) creates no `robotelos.react.*` instrument for a quantity a shared instrument already records (plan 3.14).
 5. **Gate.** `./scripts/check.ps1`; the coverage command for the touched package (new files 75 % or more, new packages 80 % or more, no floor lowered, no exclusion added).
@@ -92,7 +92,7 @@ OI15 (where R-DYN lives) needs no answer any more: ADR 0023, decisions 1 and 2, 
 - [ ] **SP1** Schema passthrough (plan 5). Files: `ri/models/tools_test.go`. Test: a tool whose schema has a nested object, `anyOf` and `$schema` reaches the fake chat server unchanged for Ollama and the Azure path. Pass: `tools[0].function.parameters` equals the schema. Fail: tell the owner; slice 29 strips to a documented subset. Needs: none. Before 29.
 - [ ] **SP2** qwen3:8b tool reliability. Files: a live test in `ri/models`. Test: 10 fixed prompts against `add`, `ROBOTELOS_EVAL_OLLAMA_URL`. Pass: at least 8 valid tool requests. Fail: slice 35 is informational only. Record the result as a row of the measurement ledger. Needs: none. Before 35.
 - [ ] **SP3** Per-request model and key in Genkit. Files: `ri/models` test. Test: two calls, one instance, two fake servers; each sees its own model name and `Authorization`. Fail: stop slice 25 and ask (**OWNER GATE: OI8**). Needs: none. Before 24.
-- [ ] **SP4** (optional) Lease and long call. Files: `ri/scenarios/react_fault_test.go`. Test: `Lease` 300 ms, tool `slow` 1 s non-read-only, D3 in place; one mcpmock call, Operation `UNKNOWN`, run stops `uncertain`; with `Lease` 2 s it completes. Needs: 9. After 9.
+- [ ] **SP4** (optional) Lease and long call. Files: `ri/suites/scenarios/react_fault_test.go`. Test: `Lease` 300 ms, tool `slow` 1 s non-read-only, D3 in place; one mcpmock call, Operation `UNKNOWN`, run stops `uncertain`; with `Lease` 2 s it completes. Needs: 9. After 9.
 
 ---
 
@@ -189,7 +189,7 @@ Applies to both strategies. Part one (the rules marked built, except the retry p
 
 Known limit: a model call that a shutdown cut off still counts as a used attempt.
 
-Measured round trips of the engine's database handle for a one-step run, from after submit to `COMPLETED` (`runtime/internal/scenarios/react_roundtrips_test.go`; driven by `RunOnce`, so idle claims and the stop watcher's polls are not in them). They count statements and transactions and claim nothing about speed.
+Measured round trips of the engine's database handle for a one-step run, from after submit to `COMPLETED` (`runtime/internal/suites/scenarios/react_roundtrips_test.go`; driven by `RunOnce`, so idle claims and the stop watcher's polls are not in them). They count statements and transactions and claim nothing about speed.
 
 | Run | Queries | Execs | Begin | Commit | Rollback |
 |---|---|---|---|---|---|
@@ -217,7 +217,7 @@ Measured round trips of the engine's database handle for a one-step run, from af
   NOTE (2026-12-03), two more gaps of W3: no scenario asserts the stored refusal text of `m3/t0`; a final step with two requests is covered only by the react unit test (`TestEveryRequestOfAFinalStepIsSettledBeforeTheStop`).
   NOTE (2026-12-03), known gaps of task 8 (W1 to W3): a real model never reaches `invalid_arguments`, because the models adapter fails the whole step on invalid input (`models/tools.go`, task 29); a refused call with an empty name is replayed as is; an empty `InputSchema` skips validation; a schema outside the profile stops the run with `tool_not_supported`; a non-`ErrNotAuthorized` error from `Authorize` has no test; `invalid_arguments` has no restart test; FAILED `mcp` operations with real attempts are not shown to the model (task 10); model text beside requests is not replayed; Azure and Ollama tool history without offered tools is untested on a real provider; nothing fills `react.Tool.InputSchema`, `Description` or `Spec.MaxSteps` until 12a.
   - [x] green; boundaries, review, commit (2b947bbb W1, 4b3fe8cb W2, W3 this change). Gate: see the evidence note above, no single green `make check`.
-- [ ] **9. Crash, restart, UNKNOWN.** Files: new `ri/engine/stepper_unknown.go`, new `ri/scenarios/react_fault_test.go`. Needs: 5. Owner gate: none.
+- [ ] **9. Crash, restart, UNKNOWN.** Files: new `ri/engine/stepper_unknown.go`, new `ri/suites/scenarios/react_fault_test.go`. Needs: 5. Owner gate: none.
   - [ ] red (first failing test) `TestARestartedRunDoesNotRepeatADispatchedWritingCall`; then `TestAReadOnlyCallIsAskedAgainUnderTheSameKey`, `TestACrashAfterTheIntentSendsOnce`
   NOTE (2026-12-02): `TestARestartedRunDoesNotRepeatADispatchedWritingCall` and `TestACrashAfterTheIntentSendsOnce` already exist (P3a1, green today), and `TestAReadOnlyUnknownCallPausesTheRunToday` pins the read-only case as a pause (no catalog entry for `mcp`, so not RetrySafe; `mcptools.Provider.Lookup` finds no evidence). Task 9 changes that expectation: it replaces that test with `TestAReadOnlyCallIsAskedAgainUnderTheSameKey` (overlap with SP4).
   NOTE (2026-12-02): `TestATakeoverDuringAToolCallDoesNotRepeatTheCall` (P3a2) pins what a takeover leaves; the known gap is described under task 5 (the result that settles an UNKNOWN does not resume the paused run; the call is counted twice). Task 9 should decide whether a late SUCCEEDED resumes the run.
@@ -313,7 +313,7 @@ Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the pro
 
 ## Phase E: approvals (20 can run parallel with C and D)
 
-- [ ] **20. `Yield`: the engine's wait.** Files: new `ri/react/{fingerprint.go,fingerprint_test.go}`, new `ri/engine/stepper_approval.go`; `ri/engine/approvals.go` (only `expectedFingerprint` asks the strategy); new `ri/scenarios/react_approval_test.go`. Needs: 5. Owner gate: none (D2 answered).
+- [ ] **20. `Yield`: the engine's wait.** Files: new `ri/react/{fingerprint.go,fingerprint_test.go}`, new `ri/engine/stepper_approval.go`; `ri/engine/approvals.go` (only `expectedFingerprint` asks the strategy); new `ri/suites/scenarios/react_approval_test.go`. Needs: 5. Owner gate: none (D2 answered).
   - [ ] red (first failing test) `TestAToolThatNeedsApprovalIsNotSentUntilThePersonSaysYes`; then reject, expiry, changed fingerprint (`SUPERSEDED`), two approval-needing calls asked in order
   - [ ] red telemetry (`robotelos.waits{kind=approval,state=...}`, `robotelos.react.tool.calls{outcome=rejected}`)
   - [ ] green; existing goal approval scenarios still pass; boundaries, gate, headers, review, commit
@@ -322,11 +322,11 @@ Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the pro
   - [ ] red (first failing test) `TestAskApprovalAppendsOneObligationAndOneSurfaceWhenInvokedTwice` (digest, `operation_ref`, `expires_at` equals the wait's, responders = starter)
   - [ ] red telemetry (`conversation.ask_approval` span; no arguments)
   - [ ] green; no new fixed text in the surface (O12); protocol conformance suite green; boundaries, gate, headers, review, commit
-- [ ] **22. The answer path.** Files: new `ri/engine/approval_digest.go`; `ri/reactagent/agent.go` (`Resume`); tests in `ri/reactagent`, `ri/scenarios`. Needs: 16, 21. Owner gate: none.
+- [ ] **22. The answer path.** Files: new `ri/engine/approval_digest.go`; `ri/reactagent/agent.go` (`Resume`); tests in `ri/reactagent`, `ri/suites/scenarios`. Needs: 16, 21. Owner gate: none.
   - [ ] red (first failing test) `TestAnApproveAnswerOfTheObligationLetsTheToolRunOnce`; then `TestAnAnswerWithAnotherDigestIsRefusedByTheServerAndNothingRuns`, `TestARejectAnswerTellsTheModelAndTheRunGoesOn`, `TestAnAnswerAfterTheWaitExpiredChangesNothing`; settle Unverified 4 and 6 in the first test
   - [ ] red telemetry (`robotelos.engine.commands{kind=approve|reject}`)
   - [ ] green; the answer is the structured obligation answer, no words are read; boundaries, gate, headers, review, commit
-- [ ] **23. Approvals and new messages (Q10b).** Files: new `ri/scenarios/react_approval_many_test.go`. Needs: 22. Owner gate: none.
+- [ ] **23. Approvals and new messages (Q10b).** Files: new `ri/suites/scenarios/react_approval_many_test.go`. Needs: 22. Owner gate: none.
   - [ ] red (first failing test) `TestAnOpenApprovalStaysOpenWhenThePersonWritesAgain`; then `TestTwoRunsEachHoldTheirOwnApproval`; telemetry: two `opened`, none `superseded`
   - [ ] green with no production change (if one is needed, stop and report); boundaries, gate, headers, review, commit
 - [ ] **Phase E gate:** `make check` green; ledger row added.
@@ -351,7 +351,7 @@ Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the pro
   - [ ] red (first failing test) `TestTheFirstStepShowsSkillNamesAndNoSkillContent`; then the ported table tests of plan 3.9
   - [ ] red telemetry (`robotelos.react.skill.fetches` by outcome; no skill content in spans)
   - [ ] green; boundaries, gate, headers, review, commit
-- [ ] **28. Strict scope gate (Q4).** Files: `ri/react/{gate.go,gate_test.go}`; `ri/scenarios/react_denied_test.go`. Needs: 27. Owner gate: none.
+- [ ] **28. Strict scope gate (Q4).** Files: `ri/react/{gate.go,gate_test.go}`; `ri/suites/scenarios/react_denied_test.go`. Needs: 27. Owner gate: none.
   - [ ] red (first failing test) `TestWhileASkillWithPermitsIsActiveOnlyItsToolsRun` (table); then `TestSameToolNameOnTwoServersIsNotGuessed`; telemetry: `outcome=denied`, `robotelos.reason=out_of_scope`
   - [ ] green; boundaries, gate, headers, review, commit
 - [ ] **Phase G gate:** `make check` green; ledger row added.
@@ -362,7 +362,7 @@ Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the pro
   NOTE (2026-11-29): when `fetch_skill` lands, the tool capability check of `Next` (an Operation under a tool key must be `mcp`, else `operation_key_conflict`) must widen for `skill.fetch`; the `flag` member of a model result request is currently ignored.
   - [ ] red (first failing test) `TestANestedSchemaReachesTheModelUnchanged`; then `TestTwoToolsWithTheSameKeyGetDeterministicSuffixes`, `TestAnUnknownToolIsReturnedFlagged`; adapt `tools_test.go:143`
   - [ ] green; boundaries, gate, headers, review, commit
-- [ ] **30. Unavailable server.** Files: `ri/mcptools/provider.go`, new `ri/scenarios/react_unavailable_test.go`. Needs: 10. Owner gate: none.
+- [ ] **30. Unavailable server.** Files: `ri/mcptools/provider.go`, new `ri/suites/scenarios/react_unavailable_test.go`. Needs: 10. Owner gate: none.
   - [ ] red (first failing test) `TestAServerThatIsDownGivesAnErrorResultAndTheRunAnswers`; telemetry `robotelos.mcp.unavailable{reason=unreachable}`
   - [ ] green; boundaries, gate, headers, review, commit
 - [ ] **31. `forwardUserToken` fails closed (Q7).** Files: `ri/react/gate.go`. Needs: 8. Owner gate: none (the broker is ADR 0025, Proposed; this slice is the fail-closed rule that holds until it exists).
@@ -372,22 +372,22 @@ Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the pro
   - [ ] red (first failing test) `TestAListeningClientGetsAProgressFramePerToolCallAndNoneAfterTheAnswer`; stop and ask if a prompt file must change; the line is model-written, no text in Go (O12)
   - [ ] green; boundaries, gate, headers, review, commit
   NOTE (2026-11-29), streaming decision: activity lines first (this slice plus their rendering in the UI). Live token text comes later, as its own step, after a load measurement. No partial events are committed.
-- [ ] **33. Cancellation.** Files: `ri/engine/abandon.go` only as the test requires; test in `ri/scenarios/react_fault_test.go`. Needs: 9, 32. Owner gate: none.
+- [ ] **33. Cancellation.** Files: `ri/engine/abandon.go` only as the test requires; test in `ri/suites/scenarios/react_fault_test.go`. Needs: 9, 32. Owner gate: none.
   - [ ] red (first failing test) `TestStopDuringASlowToolEndsTheCallAndSaysWhatMayHaveHappened`; telemetry: the shared `robotelos.engine.runs{outcome=cancelled}`; settle Unverified 7
   - [ ] green; boundaries, gate, headers, review, commit
-- [ ] **34a. Span context per attempt and retry links** (D4-fix). Files: new `db/migrations/<ts>_operation_span_context.sql` (additive, nullable column `span_context text` on `robotelos_engine_operations`), new `db/tests/engine-operation-span.test.sql`, `ri/engine/engine.go` (`dispatch`), `ri/engine/telemetry.go` (`startOperation`), new `ri/scenarios/react_trace_test.go`. Needs: 9; agree the migration order with planning task 2 and A26-T4. Owner gate: none.
+- [ ] **34a. Span context per attempt and retry links** (D4-fix). Files: new `db/migrations/<ts>_operation_span_context.sql` (additive, nullable column `span_context text` on `robotelos_engine_operations`), new `db/tests/engine-operation-span.test.sql`, `ri/engine/engine.go` (`dispatch`), `ri/engine/telemetry.go` (`startOperation`), new `ri/suites/scenarios/react_trace_test.go`. Needs: 9; agree the migration order with planning task 2 and A26-T4. Owner gate: none.
   - [ ] red (first failing test) `TestARetryOfAnOperationLinksToTheAttemptBeforeIt`
   - [ ] red (pgTAP) the column exists, is nullable, and a second run of the migration changes nothing
   - [ ] telemetry: the first test; no new metric, no new metric attribute
-  - [ ] green; the column holds a `traceparent` string and nothing else; `go test -tags=integration ./runtime/internal/scenarios/ -run TestARetryOfAnOperation -count=1; make test-integration`; boundaries, gate, headers, review, commit
-- [ ] **34b. One trace per run** (D4-fix). Files: new `db/migrations/<ts>_run_trace_context.sql`, new `db/tests/engine-run-context.test.sql`, `ri/engine/submit.go`, `ri/engine/telemetry.go` (`startProcess`), `ri/scenarios/react_trace_test.go`, `docs/architecture/observability.md`. Needs: 34a. **OWNER GATE: ADR24-OP4.**
+  - [ ] green; the column holds a `traceparent` string and nothing else; `go test -tags=integration ./runtime/internal/suites/scenarios/ -run TestARetryOfAnOperation -count=1; make test-integration`; boundaries, gate, headers, review, commit
+- [ ] **34b. One trace per run** (D4-fix). Files: new `db/migrations/<ts>_run_trace_context.sql`, new `db/tests/engine-run-context.test.sql`, `ri/engine/submit.go`, `ri/engine/telemetry.go` (`startProcess`), `ri/suites/scenarios/react_trace_test.go`, `docs/architecture/observability.md`. Needs: 34a. **OWNER GATE: ADR24-OP4.**
   - [ ] red (first failing test) `TestAllSpansOfARunShareOneTraceAcrossClaimsAndARestart`; then `TestARunWithoutARunContextKeepsTheLinkedTrace`
   - [ ] telemetry: those tests; no tool, server, model or account name on a metric
-  - [ ] green; the request trace stays reachable through `traceparent`; existing goal telemetry tests updated here; `go test -tags=integration ./runtime/internal/scenarios/ -run 'TestAllSpansOfARun|TestARunWithoutARunContext|TestARunLeavesSpans' -count=1; make test-integration`; boundaries, gate, headers, review, commit
+  - [ ] green; the request trace stays reachable through `traceparent`; existing goal telemetry tests updated here; `go test -tags=integration ./runtime/internal/suites/scenarios/ -run 'TestAllSpansOfARun|TestARunWithoutARunContext|TestARunLeavesSpans' -count=1; make test-integration`; boundaries, gate, headers, review, commit
 - [ ] **34. Telemetry end to end.** Files: new `ri/dataplane/react_telemetry_integration_test.go`; `docs/architecture/observability.md` (the catalog of plan 3.13 and 3.14). Needs: 18, 22, 34b. Owner gate: none.
   - [ ] red (first failing test) `TestAReactTurnIsTraceableFromTheCommandToTheAnswer`; then `TestNoReactMetricCarriesAnUnboundedAttribute`; one run trace holds every claim and Operation span
   - [ ] green; doc catalog and the `otelsetup` path corrected; boundaries, gate, headers, review, commit
-- [ ] **35. Real-model lane.** Files: new `ri/scenarios/live_react_test.go`. Needs: 5, 6, **SP2**. Owner gate: none.
+- [ ] **35. Real-model lane.** Files: new `ri/suites/scenarios/live_react_test.go`. Needs: 5, 6, **SP2**. Owner gate: none.
   - [ ] (first failing test) `TestLiveReactCallsAddAndAnswers`, skipped without `ROBOTELOS_EVAL_OLLAMA_URL`; ledger shape and the sum, never exact text; a gate only if SP2 passed
   - [ ] run it once against Ollama (qwen3:8b); record the result with the run header and as a row of the measurement ledger (`docs/architecture/measurement-design.md`), not in a format of its own
   - [ ] boundaries, gate, headers, review, commit
@@ -401,7 +401,7 @@ The ReAct side only. The measurement authority is `docs/architecture/measurement
   - [ ] red (first failing test) `TestAReactStepReportsItsTokensLikeEveryOtherModelCall` (`gen_ai.client.token.usage`, `gen_ai.token.type` input and output, role `react`); then `TestAProviderThatReportsNoUsageRecordsNoTokenPoint` (absent is not zero)
   - [ ] red telemetry: the same test; no model name on the metric
   - [ ] green; same name, unit and attribute keys as the goal path; no second token instrument; boundaries, gate, headers, review, commit
-- [ ] **37. Tokens and model calls of a ReAct run in the ledger and in the run-level instruments** (measures 1, 4, 6, 8). Files: `ri/engine/stepper_model.go` (writes the Operation's column `usage`, `{"input_tokens":n,"output_tokens":m}`; nothing is added to `result`), `ri/engine/telemetry.go` or `telemetry_steps.go`, new `ri/scenarios/react_measure_test.go`. Needs: 5, 36; planning task 2 (the column), planning task 3 (measure 4), MT-1 (measure 8; this task asserts it and does not build it). Owner gate: none. Leaves out measure 5 for a ReAct run until plan Unverified 18 is answered.
+- [ ] **37. Tokens and model calls of a ReAct run in the ledger and in the run-level instruments** (measures 1, 4, 6, 8). Files: `ri/engine/stepper_model.go` (writes the Operation's column `usage`, `{"input_tokens":n,"output_tokens":m}`; nothing is added to `result`), `ri/engine/telemetry.go` or `telemetry_steps.go`, new `ri/suites/scenarios/react_measure_test.go`. Needs: 5, 36; planning task 2 (the column), planning task 3 (measure 4), MT-1 (measure 8; this task asserts it and does not build it). Owner gate: none. Leaves out measure 5 for a ReAct run until plan Unverified 18 is answered.
   - [ ] red (first failing test) `TestTokensAndModelCallsOfAReactRunAreReadFromTheLedgerLikeThoseOfAGoalRun` (one SQL statement, filtered on `kind` and `capability`, serves both strategies)
   - [ ] red telemetry: `robotelos.engine.run.model_calls` has one point per run, recorded once across several claims and a restart; `robotelos.engine.runs` and `robotelos.engine.run.duration` count the run; `robotelos.engine.operation.duration{capability=mcp}` has one point; no strategy attribute
   - [ ] green; boundaries, gate, headers, review, commit
@@ -409,7 +409,7 @@ The ReAct side only. The measurement authority is `docs/architecture/measurement
   - [ ] red (first failing test) `TestTheSameRequestIsFulfilledByAGoalTaskAgentAndByAReactAgentWithOneEffectEach` (same request over the conversation protocol, same external system, same effect read-back; per strategy the trial record of the authority's section D.3, read with the same helpers)
   - [ ] red telemetry: every shared instrument of plan 3.14 has points from both runs; no key outside `obs.Allowed`
   - [ ] green; the test asserts equal measurement, never that one strategy is better; tool and capability descriptions come from one source; boundaries, gate, headers, review, commit
-- [ ] **39. Call budget of the ReAct scenarios in the count gate.** Files: `ri/scenarios/react_measure_test.go`; the call-budget table of planning task 4 (add rows only). Needs: 5, 7, 8. Owner gate: none. Parallel with phases C to H.
+- [ ] **39. Call budget of the ReAct scenarios in the count gate.** Files: `ri/suites/scenarios/react_measure_test.go`; the call-budget table of planning task 4 (add rows only). Needs: 5, 7, 8. Owner gate: none. Parallel with phases C to H.
   - [ ] red (first failing test) `TestTheCallBudgetOfTheReactScenariosHolds` (model calls 1, 2, 3, 2 for the model-only, one-tool, step-limit and invalid-arguments runs; zero interpreter, chooser, selector and planner calls)
   - [ ] telemetry: none new
   - [ ] green; boundaries, gate, headers, review, commit

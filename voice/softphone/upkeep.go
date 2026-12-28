@@ -29,7 +29,16 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 	w := newRegWatch(p.contactUser)
 	l.setWatch(w, nil)
 	sub := p.subscribe(ctx, l, w)
+	ka := p.startKeepalive(ctx, l, w)
+	flow := 0        // the flow failures in a row: since the last registration whose keep-alive saw a probe pass
+	halt := func() { // the keep-alive runs only while Registered: it stops before every REGISTER and the release of the socket
+		if ka.stop(w) { // the flow of the registration was successful: the count starts again (RFC 5626 4.5)
+			flow = 0
+		}
+		ka = nil
+	}
 	defer func() {
+		halt()
 		sub.stop()
 		w.drop() // Unregister and Close send no SUBSCRIBE of Expires 0: the dialog ends here (5.1.1.6.1)
 		l.setWatch(nil, w)
@@ -41,11 +50,17 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 				woke, err := pause(ctx, p.wait, min(due, upkeepTick), w.wake)
 				switch {
 				case woke:
-					switch p.react(ctx, l, w, sub) {
+					switch r, fe := p.react(ctx, l, w, sub, halt); r {
 					case reactEnd:
 						return
 					case reactRegister:
 						failures, renew = 1, true
+					case reactFlow:
+						flow++
+						if p.flowFailed(ctx, l, w, sub, halt, flow, fe) {
+							return
+						}
+						failures, renew = flow, true
 					}
 				case err != nil:
 					return
@@ -53,6 +68,7 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 				continue // read the clocks again: the wall clock may have jumped meanwhile
 			}
 		}
+		halt()
 		reg, granted, err := p.bindAsked(ctx, l)
 		state, after := Registered, time.Duration(0)
 		if err != nil {
@@ -76,10 +92,11 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 				w.forget()
 				sub = p.subscribe(ctx, l, w)
 			}
+			ka = p.startKeepalive(ctx, l, w) // with what this 200 negotiated (RFC 6223 4.2.2)
 		case Recovering:
 			wait := p.backoff(failures, after)
 			p.cfg.Log.Warn("phone: refresh failed, retrying", "error", err, "failures", failures, "wait", wait)
-			again, end := p.recoveryWait(ctx, l, w, sub, wait)
+			again, end := p.recoveryWait(ctx, l, w, sub, halt, wait)
 			if end {
 				return
 			}
@@ -94,20 +111,45 @@ func (p *Phone) upkeep(ctx context.Context, l *link) {
 // recoveryWait waits the backoff wait of a failed refresh and acts on the outcomes of the reg event that arrive meanwhile. One that
 // registers again ends the wait; any other (a shortened binding, a wake whose outcome was already taken) keeps the rest of it, so
 // the backoff is never skipped. It reports whether to register anew and whether the upkeep ends.
-func (p *Phone) recoveryWait(ctx context.Context, l *link, w *regWatch, sub *subscription, wait time.Duration) (renew, end bool) {
+func (p *Phone) recoveryWait(ctx context.Context, l *link, w *regWatch, sub *subscription, halt func(), wait time.Duration) (renew, end bool) {
 	for until := p.mono() + wait; wait > 0; wait = until - p.mono() {
 		woke, err := pause(ctx, p.wait, wait, w.wake)
 		if !woke {
 			return false, err != nil
 		}
-		switch p.react(ctx, l, w, sub) {
+		switch r, _ := p.react(ctx, l, w, sub, halt); r {
 		case reactEnd:
 			return false, true
 		case reactRegister:
 			return true, false
+		case reactNone, reactFlow: // no keep-alive runs while Recovering, and a flow failure never ends a backoff
 		}
 	}
 	return false, false
+}
+
+// flowFailed acts on the flow-th failure in a row of the flow, fe, which the keep-alive found; the keep-alive has stopped. The first
+// registers again at once, a later one after the backoff of a failed refresh, as Recovering with fe. The one after maxRecoveries
+// is Failed with fe, although the last REGISTER got a 200: a flow that breaks after every registration does not pass. A
+// failure that a due refresh cleared, or that an outcome of the reg event outranked, does not count. It reports whether the
+// upkeep ends.
+func (p *Phone) flowFailed(ctx context.Context, l *link, w *regWatch, sub *subscription, halt func(), flow int, fe *FlowError) bool {
+	if flow > maxRecoveries {
+		if p.refreshed(ctx, Failed, Registration{}, 0, fe) {
+			p.cfg.Log.Warn("phone: the flow to the proxy failed again, the registration has failed", "reason", fe.Reason, "failures", flow)
+		}
+		return true
+	}
+	if !p.refreshed(ctx, Recovering, Registration{}, 0, fe) {
+		return true
+	}
+	if flow == 1 {
+		return false
+	}
+	wait := p.backoff(flow-1, 0)
+	p.cfg.Log.Warn("phone: the flow to the proxy failed again, registering after a backoff", "reason", fe.Reason, "failures", flow, "wait", wait)
+	_, end := p.recoveryWait(ctx, l, w, sub, halt, wait) // one that registers again ends the wait early; the upkeep subscribes anew anyway
+	return end
 }
 
 // untilRefresh is how long it is until the registration is due for its refresh: 600 s before it ends when more than 1200 s were
@@ -142,34 +184,42 @@ const (
 	reactNone     reaction = iota // keep on
 	reactRegister                 // register again now
 	reactEnd                      // the upkeep ends
+	reactFlow                     // the keep-alive found the flow broken: the upkeep counts it (flowFailed)
 )
 
-// react acts on the outcome of the reg event that waits.
-func (p *Phone) react(ctx context.Context, l *link, w *regWatch, sub *subscription) reaction {
+// react acts on the outcome of the reg event, or of the keep-alive, that waits. halt stops the keep-alive; every outcome that
+// registers again or ends the registration calls it first. With reactFlow it returns the failure of the flow, which changes no
+// state yet.
+func (p *Phone) react(ctx context.Context, l *link, w *regWatch, sub *subscription, halt func()) (reaction, *FlowError) {
 	o, sent := w.takeOutcome()
 	cause := &NetworkDeregistered{Event: o.event, RetryAfter: o.retryAfter}
 	switch o.kind {
 	case outcomeNone:
-		return reactNone
+		return reactNone, nil
 	case outcomeShortened:
 		p.cfg.Log.Info("phone: the network shortened the registration", "expires", o.expires)
 		p.shorten(o.expires)
-		return reactNone
+		return reactNone, nil
+	}
+	halt()
+	switch o.kind {
+	case outcomeFlow: // register again, as Recovering, counted in a row of flow failures (RFC 5626 4.4.2, 4.5)
+		return reactFlow, &FlowError{Reason: o.event}
 	case outcomeProbation, outcomeDeactivated:
 		p.cfg.Log.Warn("phone: the network took the registration back; registering again", "event", o.event, "retry_after", o.retryAfter)
 		p.regMu.Lock()
 		if ctx.Err() != nil {
 			p.regMu.Unlock()
-			return reactEnd
+			return reactEnd, nil
 		}
 		r := p.reg
 		r.State, r.Err = Recovering, cause
 		p.setRegistration(r, 0)
 		p.regMu.Unlock()
 		if o.retryAfter > 0 && p.wait(ctx, o.retryAfter) != nil {
-			return reactEnd
+			return reactEnd, nil
 		}
-		return reactRegister
+		return reactRegister, nil
 	}
 	p.cfg.Log.Warn("phone: the network ended the registration", "event", o.event)
 	sub.stop()
@@ -185,7 +235,7 @@ func (p *Phone) react(ctx context.Context, l *link, w *regWatch, sub *subscripti
 	p.regMu.Lock()
 	if ctx.Err() != nil || p.registering { // Unregister or Close has taken over
 		p.regMu.Unlock()
-		return reactEnd
+		return reactEnd, nil
 	}
 	p.setRegistration(Registration{State: Failed, Err: cause}, 0)
 	released := p.regLink
@@ -199,7 +249,7 @@ func (p *Phone) react(ctx context.Context, l *link, w *regWatch, sub *subscripti
 	if released != nil {
 		p.release(released)
 	}
-	return reactEnd
+	return reactEnd, nil
 }
 
 // shorten brings the refresh forward to the time of a binding that the network shortened to expires from now, when that is

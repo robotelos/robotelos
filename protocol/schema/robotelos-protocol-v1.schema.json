@@ -86,6 +86,9 @@
         "robotelos.submit_message": {
           "$ref": "#/$defs/SubmitMessageContent"
         },
+        "robotelos.surface_action": {
+          "$ref": "#/$defs/SurfaceActionContent"
+        },
         "robotelos.update_participant": {
           "$ref": "#/$defs/UpdateParticipantContent"
         }
@@ -96,6 +99,12 @@
         },
         "robotelos.mark_heard": {
           "$ref": "#/$defs/MarkHeardTarget"
+        },
+        "robotelos.mark_read": {
+          "$ref": "#/$defs/MarkReadTarget"
+        },
+        "robotelos.surface_action": {
+          "$ref": "#/$defs/SurfaceActionTarget"
         },
         "robotelos.update_participant": {
           "$ref": "#/$defs/UpdateParticipantTarget"
@@ -334,8 +343,14 @@
         "robotelos.participant": {
           "$ref": "#/$defs/ParticipantContent"
         },
+        "robotelos.read": {
+          "$ref": "#/$defs/ReadContent"
+        },
         "robotelos.surface": {
           "$ref": "#/$defs/SurfaceContent"
+        },
+        "robotelos.surface_press": {
+          "$ref": "#/$defs/SurfacePressContent"
         }
       }
     },
@@ -810,6 +825,18 @@
       "type": "object"
     },
     "MarkHeardTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id"
+      ],
+      "type": "object"
+    },
+    "MarkReadTarget": {
       "additionalProperties": false,
       "properties": {
         "event_id": {
@@ -1340,6 +1367,23 @@
       },
       "required": [
         "cursor"
+      ],
+      "type": "object"
+    },
+    "ReadContent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event_id",
+        "seq"
       ],
       "type": "object"
     },
@@ -2110,9 +2154,46 @@
       },
       "type": "object"
     },
+    "SurfaceActionContent": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id"
+      ],
+      "type": "object"
+    },
+    "SurfaceActionTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer"
+        },
+        "surface_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface_id",
+        "revision"
+      ],
+      "type": "object"
+    },
     "SurfaceContent": {
       "additionalProperties": false,
       "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
         "anchor_event_id": {
           "type": "string"
         },
@@ -2175,6 +2256,29 @@
         "revision",
         "messages",
         "fallback"
+      ],
+      "type": "object"
+    },
+    "SurfacePressContent": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "type": "string"
+        },
+        "anchor_event_id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "surface_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface_id",
+        "revision",
+        "action_id"
       ],
       "type": "object"
     },

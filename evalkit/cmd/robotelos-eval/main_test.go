@@ -105,7 +105,7 @@ func TestTheNarratorTargetCountsLeaksAndFailsAgainstItsBaseline(t *testing.T) {
 const (
 	// The model answers in the wrapper the schema asks for.
 	askAnswer  = `{"answer":{"planFormat":"semantic-v2","status":"CLARIFY","missing":[{"capability":"reminder.create","field":"at"}],"questions":["When?"]}}`
-	planAnswer = `{"answer":{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"x","at":"2026-11-18T09:00:00"}}]}}`
+	planAnswer = `{"answer":{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind"},"steps":[{"key":"remind","capability":"route.walk","input":{"to":"x"}}]}}`
 )
 
 // The planner target counts mistakes by stage, writes the report, and fails against its

@@ -95,8 +95,8 @@ func TestTheRideNeedsAYesTheWalkDoesNotAndBothServeTransport(t *testing.T) {
 	if !ok {
 		t.Fatal("the test catalog offers test.walk")
 	}
-	if !ride.RequiresApproval || walk.RequiresApproval {
-		t.Errorf("only the ride waits for a yes: %v %v", ride.RequiresApproval, walk.RequiresApproval)
+	if !ride.AsksFirst(false) || walk.AsksFirst(false) {
+		t.Errorf("only the ride waits for a yes: %v %v", ride.Approval, walk.Approval)
 	}
 	if !slices.Equal(ride.Serves, []string{"transport"}) || !slices.Equal(walk.Serves, []string{"transport"}) {
 		t.Errorf("both serve transport: %v %v", ride.Serves, walk.Serves)

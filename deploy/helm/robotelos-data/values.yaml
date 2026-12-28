@@ -221,6 +221,9 @@ engine:
     ollamaURL: ""
     # The one model of every role.
     model: qwen3:8b
+    # The context window that the gateway and the engine ask Ollama for, in tokens (ROBOTELOS_MODELS_NUM_CTX), as a string such as
+    # "32768". Empty: the binary's default (16384). A longer prompt is cut without an error, and the instructions alone take about 8000.
+    numCtx: ""
   # How long one pass of the work loop may run before /healthz fails (ROBOTELOS_ENGINE_PASS_LIMIT, a Go duration such as
   # 45m). Empty: the binary's default.
   passLimit: ""

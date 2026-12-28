@@ -70,6 +70,13 @@ func TestAnExplicitStrategyIsPinnedInTheCurrentSchema(t *testing.T) {
 		t.Run(strategy, func(t *testing.T) {
 			src := schema3Source()
 			src.Spec.Strategy = strategy
+			if strategy == "react" {
+				// A react release is published on Ollama only, and every skill of it has a name (AdmitReact).
+				src.Model = releases.ModelRef{VersionID: "mv-1", Provider: "ollama", Model: "llama3", AuthStrategy: "none"}
+				src.Skills[0].Metadata = map[string]any{"name": "kind"}
+				// Every tool of a react release has an object input schema (task 29).
+				src.Tools[0].Definition = map[string]any{"name": "forecast", "inputSchema": map[string]any{"type": "object"}}
+			}
 			a := mustCompile(t, src)
 			var doc struct {
 				SchemaVersion int `json:"schemaVersion"`

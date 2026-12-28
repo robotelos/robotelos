@@ -81,8 +81,8 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	if err != nil {
 		return Admission{}, err
 	}
-	if strategy != "goal_task" {
-		return Admission{}, fmt.Errorf("%w: %q is not wired for execution", ErrUnsupportedStrategy, strategy)
+	if err := split.CheckRunnable(strategy, []byte(choice.Release.Artifact)); err != nil {
+		return Admission{}, err
 	}
 	cfg, ok := p.configs.get(choice.Release.Digest)
 	if !ok {

@@ -15,7 +15,7 @@ About 185 test files in the main tree; 27 of them carry the build tag `integrati
 |---|---|---|---|
 | Pure and fake-backed tests | everywhere, no tag | nothing | unit |
 | Store, migration, row level security, pgTAP, gateway, controlplane, dataplane | `runtime/internal/...` with `integration` | Docker (Testcontainers) or `ROBOTELOS_TEST_DATABASE_URL` | integration |
-| Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
+| Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/suites/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
 | Protocol conformance over four transports with a mock agent | `protocol/e2e` | nothing | called "e2e", it is a protocol test: no real agent, no real process |
 | Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/dataplane/gateway` with `integration` | Docker | integration, with the mock agent |
 | Interpreter and planner against a real model | `evalkit`, `robotelos-eval`, `models/live_planner_test.go` | Ollama | evaluation of a model, not of the system |
@@ -54,7 +54,7 @@ Housekeeping, so the names say what the tests are:
 - The tag `integration` stays. The scenarios move nowhere but get documented as integration scenarios.
 - `protocol/e2e` is renamed in the documents (not the directory) to **protocol conformance**; its tests are integration tests
   with a mock agent over four transports.
-- MCP capability providers are faked at the outer edge by a real MCP server, `runtime/internal/mcpmock`, not by a double of
+- MCP capability providers are faked at the outer edge by a real MCP server, `mcpmock`, not by a double of
   the client. Besides its six default tools it serves declared fixture tools whose answers come from a fixture table
   (`NewServerWith`, `HandlerWith`, `CountingHandlerWith`): a matched input gives a fixed result or a refusal (an error
   result), and a call without a fixture fails as a protocol error (`fixture_not_found`), so a test sees a gap in its fixtures

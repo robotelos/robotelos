@@ -122,3 +122,26 @@ func TestARoomRefusesPlainHTTPToAnotherMachine(t *testing.T) {
 		t.Error("the password would cross the network in plain text")
 	}
 }
+
+// TestARoomWhoseBridgeIsGoneClosesWithoutError: the bridge may vanish before the room is closed.
+func TestARoomWhoseBridgeIsGoneClosesWithoutError(t *testing.T) {
+	ari := &ariServer{events: make(chan string)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/ari/bridges/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		ari.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	room, err := NewRoom(RoomConfig{Endpoint: srv.URL + "/ari", User: "lab", Password: "secret", App: "robotelos-lab", RTPHost: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := room.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := room.Close(t.Context()); err != nil {
+		t.Errorf("close: %v", err)
+	}
+}

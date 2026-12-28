@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/audit"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

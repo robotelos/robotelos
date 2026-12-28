@@ -135,6 +135,9 @@ spec:
             - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
             - {name: ROBOTELOS_MODELS_INTERPRETER, value: {{ .Values.engine.models.model | quote }}}
             - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
+            {{- with .Values.engine.models.numCtx }}
+            - {name: ROBOTELOS_MODELS_NUM_CTX, value: {{ . | toString | quote }}}
+            {{- end }}
             {{- else }}
             - {name: ROBOTELOS_GATEWAY_AGENT, value: "mock"}
             {{- end }}

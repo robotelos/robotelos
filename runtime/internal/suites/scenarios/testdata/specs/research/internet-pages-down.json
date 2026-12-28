@@ -1,0 +1,51 @@
+{
+  "id": "research-internet-pages-down",
+  "version": 1,
+  "use_case": "internet or mobile contract (PA-J13)",
+  "goal": "the browser agent's reading keeps failing: the run stops after its retries, the contract terms alone are not told as all the offers, and nothing is switched",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "My internet plan at home in 60311 is too expensive. Find a better offer with at least 250 Mbit/s, no long contract if possible, compared over 24 months. I pay 49.99 a month.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "operation_failed"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_offers",
+      "value": ""
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

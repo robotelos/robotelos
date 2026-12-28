@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/robotelos/robotelos/ims/isc"
+	"github.com/robotelos/robotelos/ims/internal/isc"
 )
 
 // metrics holds the counters and writes them in the text format of Prometheus. The labels of isc.Event are closed

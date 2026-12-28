@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // A minimal SQL driver that answers the questions of the reader from a table of canned rows, so
@@ -166,7 +166,7 @@ func TestEveryKeyIsReportedAndAMissingStatusCountsAsZero(t *testing.T) {
 		"runs": 3, "runs_running": 0, "runs_completed": 2, "runs_paused": 0, "runs_cancelled": 1,
 		"goals": 8, "goals_proposed": 0, "goals_active": 0, "goals_blocked": 1, "goals_suspended": 2, "goals_achieved": 1, "goals_abandoned": 1,
 		"reminders": 2, "waits_open": 0, "waits_resolved": 0, "waits_cancelled": 0, "commands_applied": 0, "commands_rejected": 0,
-		"waits_approval_open": 0, "waits_approval_resolved": 0, "waits_approval_cancelled": 0, "plan_revisions": 0,
+		"waits_approval": 0, "waits_approval_open": 0, "waits_approval_resolved": 0, "waits_approval_cancelled": 0, "plan_revisions": 0,
 		"waits_input_open": 0, "waits_input_resolved": 0, "waits_input_cancelled": 0,
 		"runs_working": 4,
 	}

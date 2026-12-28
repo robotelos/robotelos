@@ -16,7 +16,7 @@ import (
 
 type choicesKey struct{}
 
-// OpenChoices returns the open choices the person who wrote the message a turn answers
+// OpenChoices returns the open choices this agent raised and the person who wrote the message a turn answers
 // may be answering. An agent calls it from Reply to bind a spoken or typed answer. The
 // list is empty outside a turn.
 func OpenChoices(ctx context.Context) []protocol.OpenChoice {
@@ -34,9 +34,10 @@ func UnheardChoices(ctx context.Context) []protocol.UnheardChoice {
 	return c
 }
 
-// openChoicesFor lists the open, unexpired choice obligations that the sender of the
-// message may answer.
-func (s *Server) openChoicesFor(r store.Reader, sender string) []protocol.OpenChoice {
+// openChoicesFor lists the open, unexpired choice obligations of the agent that the sender of the
+// message may answer. A list another agent raised is not told: an answer to it is not applied
+// (applyAnswerEffect).
+func (s *Server) openChoicesFor(r store.Reader, agent, sender string) []protocol.OpenChoice {
 	var out []protocol.OpenChoice
 	for _, se := range r.State() {
 		if se.Event.Type != protocol.TypeObligation || se.Event.StateKey == nil {
@@ -44,7 +45,7 @@ func (s *Server) openChoicesFor(r store.Reader, sender string) []protocol.OpenCh
 		}
 		var oc protocol.ObligationContent
 		if json.Unmarshal(se.Event.Content, &oc) != nil || oc.Kind != protocol.ObligationKindChoice ||
-			oc.Status != protocol.ObligationOpen || !slices.Contains(oc.Responders, sender) || s.expired(oc) {
+			oc.Status != protocol.ObligationOpen || oc.RaisedBy != agent || !slices.Contains(oc.Responders, sender) || s.expired(oc) {
 			continue
 		}
 		q := ""

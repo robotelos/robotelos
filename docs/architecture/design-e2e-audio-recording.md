@@ -25,7 +25,7 @@ Not in scope: recording in the gateway, real customer calls, audio in PostgreSQL
 - The caller cannot see a pause. A marker is derived: an agent stretch ends during an own sound, and the next stretch starts. The file labels them as derived, not observed.
 - Recording happens only when the caller process allows it (`CALLER_RECORDING=on`) and the call's start request (`POST /v1/calls`, `voice/caller/http.go`) asks for it with a field. A per-call cap of 120 s bounds it.
 - New caller routes return the files, under the same bearer token as the other routes (`Handler(token)` in `http.go`). The files are not written anywhere the product reads.
-- Runner: `--record-audio` (default off) and `--record-dir` in `runtime/internal/e2ecli/e2ecli.go`. The flag is refused with `--channel text` and unless `--environment local` (that flag exists in the file; `--channel` text or voice exists too). `runtime/internal/e2e/httpchannel.go` downloads the files after the timeline call. The report lists the file paths per run.
+- Runner: `--record-audio` (default off) and `--record-dir` in `evalkit/e2ecli/e2ecli.go`. The flag is refused with `--channel text` and unless `--environment local` (that flag exists in the file; `--channel` text or voice exists too). `evalkit/e2e/httpchannel.go` downloads the files after the timeline call. The report lists the file paths per run.
 - CI: the job `voice chain` in `.github/workflows/ci.yml` uploads the directory on failure only, with 7 days retention and a size check of 50 MB per run. `voice/scripts/chain-run.sh`, `chain-e2e.sh` and `chain-e2e.ps1` pass the flag.
 
 ## 3. Limits and facts
@@ -49,7 +49,7 @@ Component labels: voice, e2e, cli as named. ADR 0040 is accepted, so B2, B4 and 
 | B6 (later) | An HTML page with the waveform and the markers of a recorded run | B5 |
 | B7 (later) | Recorded runs with real speech from the local Speaches profile ([voice-e2e-plan.md](voice-e2e-plan.md)) | B5 |
 
-Conflict: the runner part of B4 and the criterion `agent_heard_marker` (task A12 in [design-voice-barge-in.md](design-voice-barge-in.md)) both touch `runtime/internal/e2e/e2e.go`; run them in sequence.
+Conflict: the runner part of B4 and the criterion `agent_heard_marker` (task A12 in [design-voice-barge-in.md](design-voice-barge-in.md)) both touch `evalkit/e2e/e2e.go`; run them in sequence.
 
 ## 5. Decisions
 

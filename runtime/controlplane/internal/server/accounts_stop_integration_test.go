@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // The accounts role serves readiness and liveness while it runs and stops clean. Without a drain pause (delay 0) the
@@ -199,11 +199,7 @@ func TestAccountsRoleStopsWhatItOpenedOnEveryEarlyReturn(t *testing.T) {
 		stopped()
 		noConnections(t, admin, "acct_serve_web")
 		noConnections(t, admin, "acct_serve_control")
-		again, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", native)
-		if err != nil {
-			t.Fatalf("the native gRPC address is still held after the failed start: %v", err)
-		}
-		_ = again.Close()
+		nobodyAccepts(t, native, "accounts native gRPC")
 	})
 }
 

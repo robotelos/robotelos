@@ -97,11 +97,11 @@ func TestTheReleaseBinariesLinkNoControlAgents(t *testing.T) {
 func TestTheDevtoolsBuildLinksTheControlAgents(t *testing.T) {
 	root := repoRoot(t)
 	for _, dep := range goList(t, root, "devtools", "-deps", "-f", "{{.ImportPath}}", modulePath+"cmd/robotelos") {
-		if strings.HasSuffix(dep, "/runtime/internal/controlagents") {
+		if strings.HasSuffix(dep, "/cli/internal/controlagents") {
 			return
 		}
 	}
-	t.Error("the devtools build of robotelos does not link runtime/internal/controlagents")
+	t.Error("the devtools build of robotelos does not link cli/internal/controlagents")
 }
 
 func TestManagementAndServerBinariesLinkNoKubernetesClients(t *testing.T) {
@@ -120,7 +120,7 @@ func TestManagementAndServerBinariesLinkNoKubernetesClients(t *testing.T) {
 
 func TestPublicManagementClientLinksNoServer(t *testing.T) {
 	for _, dep := range goList(t, repoRoot(t), "", "-mod=readonly", "-deps", modulePath+"platform", "./client/...", "./api/scopes", "./api/permissions") {
-		if strings.HasPrefix(dep, modulePath+"runtime/") || dep == modulePath+"mcpserver" || strings.HasPrefix(dep, modulePath+"mcpserver/") || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
+		if strings.HasPrefix(dep, modulePath+"runtime/") || dep == modulePath+"mcpserver" || strings.HasPrefix(dep, modulePath+"mcpserver/") || dep == modulePath+"cli" || strings.HasPrefix(dep, modulePath+"cli/") || strings.HasPrefix(dep, "github.com/jackc/pgx/") {
 			t.Errorf("public management client links %s", dep)
 		}
 	}

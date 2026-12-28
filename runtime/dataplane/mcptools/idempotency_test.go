@@ -13,32 +13,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/robotelos/robotelos/mcpmock"
+	"github.com/robotelos/robotelos/runtime/dataplane/mcpconn"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
-
-// The wire value must stay the same across deploys: a server that stores it recognises a call again only if
-// the platform derives the same value. This vector was computed outside Go (printf | sha256sum) from the
-// framing documented at wireKey.
-func TestTheWireKeyMatchesAFixedVector(t *testing.T) {
-	const want = "809c9c6a153a765e2e8ba7e11a02a55c64e82281784d76c2e9ea8d5449ff032e"
-	if got := wireKey("acc", "run-1/m1/t0"); got != want {
-		t.Fatalf("wireKey = %s, want %s", got, want)
-	}
-}
-
-func TestTheWireKeyFramingIsUnambiguous(t *testing.T) {
-	if wireKey("a", "bc") == wireKey("ab", "c") {
-		t.Fatal("('a','bc') and ('ab','c') have the same wire key")
-	}
-	if wireKey("acc", "k") == wireKey("other", "k") {
-		t.Fatal("two accounts have the same wire key")
-	}
-	if wireKey("acc", "") != "" {
-		t.Fatal("an empty engine key has a wire key")
-	}
-}
 
 // metaProvider is a provider whose server records the _meta of every tools/call it receives.
 func metaProvider(t *testing.T) (*Provider, *obstest.Observer, func() []map[string]any) {
@@ -81,7 +60,7 @@ func TestEveryAttemptOfACallCarriesTheSameWireKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := wireKey(key.AccountID, engineKey)
+	want := mcpconn.WireKey(key.AccountID, engineKey)
 	metas := seen()
 	if len(metas) != 2 || metas[0][mcpclient.IdempotencyKeyMeta] != want || metas[1][mcpclient.IdempotencyKeyMeta] != want {
 		t.Fatalf("_meta = %v, want %s on both attempts", metas, want)
@@ -116,7 +95,7 @@ func TestTheKeyIsNotInTheErrorOrTheSpanOfAFailingCall(t *testing.T) {
 	if err == nil {
 		t.Fatal("a call to a closed server succeeded")
 	}
-	wire := wireKey(key.AccountID, engineKey)
+	wire := mcpconn.WireKey(key.AccountID, engineKey)
 	if strings.Contains(err.Error(), engineKey) || strings.Contains(err.Error(), wire) {
 		t.Fatalf("the error carries the key: %v", err)
 	}

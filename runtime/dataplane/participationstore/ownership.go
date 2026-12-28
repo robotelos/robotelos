@@ -38,6 +38,9 @@ func (o Ownership) AudioAllowed(now time.Time) bool {
 	return !o.CleanupOnly && !o.Expired(now)
 }
 
+// CheckOwner refuses a name that [Store.Claim] refuses.
+func CheckOwner(owner string) error { return checkText("the owner", owner, 128) }
+
 // Claim makes owner, a name that is new at each start of a process, the owner of the call, and creates the call when it does not
 // exist. It is an ErrOwned while the lease of another owner runs. A repeated claim renews the lease and keeps the epoch.
 //
@@ -51,7 +54,7 @@ func (s *Store) Claim(ctx context.Context, key Key, owner string) (Ownership, []
 	if err := key.check(); err != nil {
 		return Ownership{}, nil, err
 	}
-	if err := checkText("the owner", owner, 128); err != nil {
+	if err := CheckOwner(owner); err != nil {
 		return Ownership{}, nil, err
 	}
 	var own Ownership

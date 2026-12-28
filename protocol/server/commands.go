@@ -133,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead, protocol.CmdSurfaceAction:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -186,6 +186,10 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.updateParticipant(ctx, tx, p, cmd)
 		case protocol.CmdMarkHeard:
 			rcp, err = s.markHeard(ctx, tx, p, cmd)
+		case protocol.CmdMarkRead:
+			rcp, err = s.markRead(ctx, tx, p, cmd)
+		case protocol.CmdSurfaceAction:
+			rcp, err = s.surfaceAction(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -366,6 +370,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 	}
 	for i, part := range in.Parts {
 		if err := part.Validate(); err != nil {
+			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
+		}
+		if err := protocol.CheckPhoto(part); err != nil {
 			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
 		}
 	}

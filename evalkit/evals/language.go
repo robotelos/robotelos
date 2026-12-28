@@ -15,13 +15,15 @@ var (
 		"sind", "wird", "werde", "soll", "sollen", "kann", "kannst", "wann", "wie", "wo", "welche", "welcher", "bitte", "danke",
 		"gerne", "klar", "gleich", "sobald", "erledigt", "darum", "kümmere", "melde", "schaue", "mir", "das", "dass", "der", "den",
 		"dem", "ein", "eine", "einen", "für", "von", "mit", "auf", "zu", "um", "uhr", "morgen", "heute", "leider", "nur", "es", "noch",
-		"habe", "hast", "haben", "erinnern", "erinnere")
+		"habe", "hast", "haben", "erinnern", "erinnere",
+		"im", "wenn", "sagt", "steht", "sich", "auch", "bei", "nach", "aus", "über", "vom", "zum", "zur", "kein", "keine", "nichts")
 	englishWords = wordSet("i", "i'm", "i'll", "you", "your", "we", "and", "or", "not", "is", "are", "will", "would", "should",
 		"can", "could", "when", "what", "where", "which", "please", "thanks", "thank", "sure", "soon", "done", "the", "a", "an",
 		"of", "to", "for", "with", "on", "at", "it", "its", "that", "this", "tomorrow", "today", "unfortunately", "only", "still",
 		"have", "has", "remind", "tell", "let", "look", "into", "as", "me", "my",
 		"there", "nothing", "needed", "be", "been", "no", "i've", "i'd", "don't", "didn't", "can't", "cannot", "but", "from", "by",
-		"already", "do", "did", "if", "how", "who", "they", "he", "she", "his", "her", "our", "were", "had", "not")
+		"already", "do", "did", "if", "how", "who", "they", "he", "she", "his", "her", "our", "were", "had", "not",
+		"let's", "that's", "says", "said", "then", "about", "any")
 )
 
 func wordSet(ws ...string) map[string]bool {

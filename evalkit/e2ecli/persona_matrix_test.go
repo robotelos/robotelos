@@ -91,7 +91,7 @@ func (m *matrixModel) exec(f command, args []string) (int, string) {
 	return code, out.String() + errb.String()
 }
 
-// asTheCLI runs a command as runtime/app/cli does: the options are bound to a pflag set and the action gets the other arguments.
+// asTheCLI runs a command as the CLI (package cli) does: the options are bound to a pflag set and the action gets the other arguments.
 func asTheCLI(configure func(*pflag.FlagSet, Config) Action, c Config) command {
 	return func(ctx context.Context, args []string, stdout, stderr *bytes.Buffer) int {
 		fs := pflag.NewFlagSet(c.Name, pflag.ContinueOnError)

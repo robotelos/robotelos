@@ -127,6 +127,15 @@ func (a *Agent) askAgain(ctx context.Context, account string, yes protocol.Event
 	if err := json.Unmarshal(ap.Payload, &data); err != nil {
 		return fmt.Errorf("goalagent: read the approval question: %w", err)
 	}
+	// Somebody may have joined since the question was asked.
+	alone, err := Alone(a.Conversations)(ctx, account, yes.ConversationID, yes.Sender)
+	if err != nil {
+		return fmt.Errorf("goalagent: who reads the conversation: %w", err)
+	}
+	if !alone {
+		data = engine.WithoutPrivate(data)
+	}
+	delete(data, engine.DataMadeForAlone)
 	facts := []narrator.Fact{
 		{ID: "f1", Kind: narrator.KindUserMessage, Data: map[string]any{"text": firstText(yes)}},
 		{ID: askedAgainID, Kind: kind, Data: data},

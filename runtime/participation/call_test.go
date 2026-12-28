@@ -302,6 +302,8 @@ func TestAWishForAbsenceIsSeenAtTheNextRenewal(t *testing.T) {
 			w.t.Fatal("the call removes what the session has to remove")
 		}
 		w.remove("one")
+		// The removal ends at second 10, as a renewal does, and that one may still tell it. The next renewal is at second 12.
+		w.at(11 * time.Second)
 		before := w.told.times()
 		w.at(30 * time.Second)
 		w.toldTimes(before)

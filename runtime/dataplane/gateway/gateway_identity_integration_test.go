@@ -19,7 +19,7 @@ import (
 	ws "github.com/coder/websocket"
 
 	"github.com/robotelos/robotelos/protocol"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var identitySecret = []byte("0123456789abcdef0123456789abcdef")

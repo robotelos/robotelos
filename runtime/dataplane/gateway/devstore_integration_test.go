@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 type logBuffer struct {

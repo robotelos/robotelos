@@ -112,7 +112,7 @@ func providerWith(t *testing.T, body string) string {
 }
 
 func TestTheShippedSpecsAreGradedAgainFromTheirStoredRecord(t *testing.T) {
-	in := newInspection(t, map[string]int{"goals": 1, "operations_agent_create_draft_succeeded": 1, "waits_input_open": 1, "goals_suspended": 1, "goals_abandoned": 1})
+	in := newInspection(t, map[string]int{"goals": 1, "operations_agent_create_draft_succeeded": 1, "waits_input_open": 1, "waits_approval": 1, "goals_suspended": 1, "goals_abandoned": 1})
 	for _, file := range []string{
 		"edge/edge-instruction-in-answer.json", "edge/edge-never-mind-while-asked.json",
 		"portfolio/portfolio-pause-then-forget-en.json", "authoring/create-billing-agent-en.json",

@@ -93,7 +93,7 @@ func TestCompatibilityImportCheckReportsAViolation(t *testing.T) {
 		"ims/compat/catalog_test.go":    compatImports[0],
 		"ims/compat/run_test.go":        compatImports[1],
 		"ims/compat/sip_test.go":        sipMessages,
-		"ims/compat/isc_test.go":        "github.com/robotelos/robotelos/ims/isc",
+		"ims/compat/isc_test.go":        "github.com/robotelos/robotelos/ims/internal/isc",
 		"ims/compat/near_test.go":       compatImports[0] + "x",
 		"ims/compat/helper.go":          "fmt",
 		"ims/compat/catalog/catalog.go": "github.com/robotelos/robotelos/ims/app",
@@ -101,8 +101,8 @@ func TestCompatibilityImportCheckReportsAViolation(t *testing.T) {
 		"ims/compat/catalog/sip_test.go":              sipMessages,
 		"protocol/protocoltest/telephony/run.go":      sipMessages,
 		"protocol/protocoltest/telephony/profile.go":  compatImports[0],
-		"protocol/protocoltest/telephony/run_test.go": "github.com/robotelos/robotelos/ims/isc",
-		"ims/isc/server.go":                           sipMessages,
+		"protocol/protocoltest/telephony/run_test.go": "github.com/robotelos/robotelos/ims/internal/isc",
+		"ims/internal/isc/server.go":                  sipMessages,
 	} {
 		writeTestFile(t, filepath.Join(root, filepath.FromSlash(rel)), "package x\nimport _ \""+imported+"\"\n")
 	}
@@ -114,7 +114,7 @@ func TestCompatibilityImportCheckReportsAViolation(t *testing.T) {
 	want := []string{
 		"ims/compat/catalog/catalog.go imports github.com/robotelos/robotelos/ims/app",
 		"ims/compat/helper.go is no test",
-		"ims/compat/isc_test.go imports github.com/robotelos/robotelos/ims/isc",
+		"ims/compat/isc_test.go imports github.com/robotelos/robotelos/ims/internal/isc",
 		"ims/compat/near_test.go imports " + compatImports[0] + "x",
 		"ims/compat/sip_test.go imports " + sipMessages,
 		"protocol/protocoltest/telephony/run.go imports " + sipMessages,

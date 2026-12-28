@@ -166,6 +166,11 @@ func (p *countedProvider) Attach(ctx context.Context, bridge, id string) error {
 	return p.Provider.Attach(ctx, bridge, id)
 }
 
+func (p *countedProvider) Members(ctx context.Context, bridge string) ([]string, error) {
+	p.requests.Add(1)
+	return p.Provider.Members(ctx, bridge)
+}
+
 func (p *countedProvider) Remove(ctx context.Context, id string) error {
 	p.requests.Add(1)
 	return p.Provider.Remove(ctx, id)

@@ -5,6 +5,8 @@
 # thresholds and notify nobody (no contact point is provisioned). They are not the verdict of a
 # run. The thresholds are starting values, not measured objectives.
 #
+# The second group, robotelos-participation, is not for a run (see the comment above it).
+#
 # Each rule asks Prometheus (A) and fires when A is above the threshold (B). A counter that did
 # not exist before its first increment is not seen by increase() until its second sample.
 apiVersion: 1
@@ -334,3 +336,134 @@ groups:
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [600]}}]}
+
+  # The assistants in phone calls (the process robotelos-participation). This group is not for a run: it
+  # judges a process that is meant to stay up. A silent rule fires when the process was seen within a day
+  # and has had no successful look for 5 minutes, whether it is dead or only fails. A process that is gone
+  # exports nothing, and noDataState OK would hide that, so these rules ask with "unless". They need an
+  # export interval of at most 1 minute, and SWEEP_EVERY and SEARCH_EVERY of at most 2 minutes. They go
+  # quiet after a day without the process. With several processes one healthy one is enough to keep them quiet.
+  - orgId: 1
+    name: robotelos-participation
+    folder: Robotelos alerts
+    interval: 30s
+    rules:
+      - uid: robotelos-participation-closing-age
+        title: An assistant in a call cannot be proven gone
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The oldest closing assistant has been closing for more than 120 seconds. Prometheus shows a last value for up to 5 minutes after a failed read or a dead process. First step: robotelos-migrate stuck-participations; write-off-participation only after a person has decided."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max(robotelos_participation_closing_oldest_age_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [120]}}]}
+
+      - uid: robotelos-participation-sweep-silent
+        title: Nobody takes over the calls of a stopped owner
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The sweep has had no successful look for 5 minutes, or the process is gone."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: count(last_over_time(robotelos_participation_sweep_looks_total[1d])) unless (sum(increase(robotelos_participation_sweep_looks_total{robotelos_result="ok"}[5m])) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-participation-search-silent
+        title: Nobody looks for assistants without a row
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The search for leftovers has had no successful look for 5 minutes, or the process is gone."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: count(last_over_time(robotelos_participation_leftovers_looks_total[1d])) unless (sum(increase(robotelos_participation_leftovers_looks_total{robotelos_result="ok"}[5m])) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-participation-reads-silent
+        title: The gauges of the assistants cannot be trusted
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The process has had no successful read of the open assistants for 5 minutes, or it is gone. The state panel and the closing age may show old values."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: count(last_over_time(robotelos_participation_reads_total[1d])) unless (sum(increase(robotelos_participation_reads_total{robotelos_result="ok"}[5m])) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-participation-not-claimed
+        title: The sweep finds calls and cannot take them
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Visits end as not_claimed for 10 minutes. The closing age does not show it, because such a call can be reserved or active. A SWEEP_RETRY_MOST above about 4 minutes keeps this rule quiet."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_participation_sweep_visits_total{robotelos_outcome="not_claimed"}[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}
+
+      - uid: robotelos-participation-leftovers-stay
+        title: The search keeps removing assistants
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "The search keeps sending removals for 10 minutes: the requests fail, or the media server answers ok and the assistant stays. First step: check the database, its search_path and the installation ID of the process; stop the process when one is wrong, because it may be removing live assistants. Then look at the media server. A few such removals stay below the rule."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(robotelos_participation_leftovers_removals_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: threshold, expression: A, conditions: [{evaluator: {type: gt, params: [0]}}]}

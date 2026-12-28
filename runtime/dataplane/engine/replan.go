@@ -40,7 +40,8 @@ type ReplanRequest struct {
 }
 
 // MaxPlanRevisions is how often the plan of one run may be revised: a run that keeps being changed is
-// a new request, and the person is told so.
+// a new request, and the person is told so. Only revisions count: a plan that an answer filled, or in which the person changed a
+// value, is the same plan with its values (robotelos/robotelos#1011).
 const MaxPlanRevisions = 2
 
 // ReplanReceipt says which command was recorded and for which run.
@@ -139,33 +140,6 @@ type Work struct {
 	Objective string // what the goal is, in the words of the plan
 }
 
-// OpenWork returns the work of the conversation that has a plan, is going on (or stopped revisable, robotelos/robotelos#293: a change
-// of its plan takes it up again) and has not been asked to stop or change already, or nil. It connects as the application role, bound to the account by row
-// level security.
-func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*Work, error) {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("engine: begin the read of the open work: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
-		return nil, fmt.Errorf("engine: set account: %w", err)
-	}
-	var w Work
-	err = tx.QueryRowContext(ctx, `
-		SELECT r.run_id, g.objective FROM robotelos_engine_runs r JOIN robotelos_goals g ON g.goal_id = r.goal_id
-		 WHERE r.conversation_id = $1 AND (r.status = 'RUNNING' OR (r.status = 'PAUSED' AND r.revisable)) AND r.plan IS NOT NULL AND g.status = 'ACTIVE'
-		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND c.kind IN ('ABANDON', 'REPLAN', 'FACT_CHANGED'))
-		 ORDER BY r.created_at DESC LIMIT 1`, conversation).Scan(&w.RunID, &w.Objective)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("engine: read the open work of %s: %w", conversation, err)
-	}
-	return &w, nil
-}
-
 // ---- the engine's side -----------------------------------------------------------
 
 // replanCmd is a wish to change the plan that the engine has not decided on yet: the person's own
@@ -173,6 +147,8 @@ func OpenWork(ctx context.Context, db *sql.DB, account, conversation string) (*W
 type replanCmd struct {
 	ID, Kind, Words string
 	Fact            *factPayload // set for FACT_CHANGED
+	// Revised is how often the plan of the run was revised before this wish: by the person's words or by a changed fact.
+	Revised int
 }
 
 func (c replanCmd) factChanged() bool { return c.Kind == "FACT_CHANGED" }
@@ -181,8 +157,12 @@ func (e *Engine) loadReplan(ctx context.Context, st *runState) error {
 	var c replanCmd
 	var payload string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, kind, reason, payload::text FROM robotelos_engine_commands
-		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).Scan(&c.ID, &c.Kind, &c.Words, &payload)
+		SELECT command_id, kind, reason, payload::text,
+		       (SELECT count(*) FROM robotelos_engine_commands d
+		         WHERE d.run_id = $1 AND d.kind IN ('REPLAN', 'FACT_CHANGED') AND d.status = 'APPLIED' AND d.outcome = 'REVISED')
+		  FROM robotelos_engine_commands
+		 WHERE run_id = $1 AND kind IN ('REPLAN', 'FACT_CHANGED') AND status = 'PENDING' ORDER BY created_at LIMIT 1`, st.ID).
+		Scan(&c.ID, &c.Kind, &c.Words, &payload, &c.Revised)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -248,6 +228,17 @@ func keptSteps(st *runState) []string {
 	return kept
 }
 
+// sentSteps are the steps of the plan that have an Operation, whatever came of it: a revision does not send them again.
+func sentSteps(st *runState) []string {
+	var sent []string
+	for _, s := range st.Plan.Steps {
+		if _, ok := st.Ops[opKeyFor(st.Plan, "cap:"+s.Key)]; ok {
+			sent = append(sent, s.Key)
+		}
+	}
+	return sent
+}
+
 // changeScope says what the revision keeps. A change that the person asked for keeps what took effect.
 // A change of a fact keeps that and also the steps nobody has sent that the change does not touch: they
 // are told to the planner as unchanged, and what took effect on the changed fact is told as stale. A
@@ -298,7 +289,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	if goal.Status != goals.Active {
 		return true, e.refuseReplan(ctx, st, "ALREADY_DONE", "work.none", map[string]any{"reason": "ALREADY_DONE"})
 	}
-	if st.PlanRevision > MaxPlanRevisions {
+	if cmd.Revised >= MaxPlanRevisions {
 		return true, e.refuseReplan(ctx, st, "TOO_MANY_CHANGES", "plan.unsupported", map[string]any{"reason": "the plan was changed as often as it can be"})
 	}
 	// What was sent comes back first, so that what the plan keeps is known.
@@ -324,7 +315,7 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			if !slices.Contains(kept, s.Key) {
 				continue
 			}
-			d := taskplanner.DoneStep{Key: s.Key, Capability: s.Capability, Input: s.Input, Stale: stale[s.Key]}
+			d := taskplanner.DoneStep{Key: s.Key, Capability: s.Capability, Input: e.shownInput(s.Capability, s.Input), Stale: stale[s.Key]}
 			if unchanged[s.Key] {
 				call.Input.Unchanged = append(call.Input.Unchanged, d)
 			} else {
@@ -389,14 +380,28 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		}
 		return true, e.createOp(ctx, st, op{Key: replanKey(st) + strconv.Itoa(len(calls)+1), Kind: "model", Capability: "planner", Input: in})
 	case taskplanner.DecidePlan:
-		plan, err := taskplanner.Admit(ctx, st.Account, d.Proposal, e.cfg.Catalog, e.cfg.Policy)
+		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
 		if err != nil {
 			if cmd.factChanged() && len(d.Dropped) > 0 {
 				return true, e.stopDroppedOutcome(ctx, st, d.Dropped)
 			}
 			return true, e.refuseReplan(ctx, st, "NOT_ALLOWED", "plan.unsupported", map[string]any{"reason": "the plan could not be changed"})
 		}
-		return true, e.applyReplan(ctx, st, goal, plan, d.Revision, d.Dropped)
+		said := cmd.Words
+		if cmd.factChanged() {
+			said = "" // code wrote the words of a changed fact
+		}
+		if plan, err = plan.WithEndings(e.cfg.Catalog, st.Plan, keptSteps(st), said); err != nil {
+			return false, fmt.Errorf("engine: %w", err)
+		}
+		if !cmd.factChanged() {
+			// What the person's change books beside a booking that took effect waits for their yes (robotelos/robotelos#1010). A changed
+			// fact made the earlier booking stale, and booking again is what its revision is for.
+			if plan, err = plan.WithBeside(e.cfg.Catalog, keptSteps(st), sentSteps(st)); err != nil {
+				return false, fmt.Errorf("engine: %w", err)
+			}
+		}
+		return true, e.applyReplan(ctx, st, goal, plan, withRestated(st, plan, d.Revision), d.Dropped)
 	case taskplanner.DecideUnsupported:
 		return true, e.refuseReplan(ctx, st, "UNSUPPORTED", "plan.unsupported", map[string]any{"reason": d.Reason})
 	}
@@ -454,6 +459,17 @@ func (e *Engine) dismissChange(ctx context.Context, st *runState, outcome string
 	return err
 }
 
+// withRestated is the revision with the steps that stay by name and end another thing now, or may (taskplanner.Step.Said), among those that
+// are cancelled: what was asked or planned for them is not for the step any more.
+func withRestated(st *runState, plan taskplanner.Plan, rev taskplanner.Revision) taskplanner.Revision {
+	for _, s := range plan.Steps {
+		if before, ok := planStep(st.Plan, s.Key); ok && before.Said != s.Said && !slices.Contains(rev.Cancelled, s.Key) {
+			rev.Cancelled = append(slices.Clone(rev.Cancelled), s.Key)
+		}
+	}
+	return rev
+}
+
 // carryOpKeys keeps the Operations of the steps that stay as they were although the revision pinned their capability anew, which would
 // give them another name (taskplanner.StepIdentity). A step whose Operation was sent, or may have been, keeps its name, so that it is
 // not sent again. The Operation of a step that was never sent is returned to be cancelled, so that it is not sent with the old pin. The
@@ -488,6 +504,11 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 // ones the new plan promises, and the command is done. The Goal stays the same Goal.
 func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision, dropped []taskplanner.Issue) error {
 	revised, evs, err := goal.ReviseCriteria(plan.Goal.Criteria, time.Now().UTC())
+	if !st.Replan.factChanged() && rev.Statement != "" && rev.Statement != goal.Objective {
+		// The person changed what they want: the goal is told in the words of the change from now on (robotelos/robotelos#1013). A fact
+		// that changed leaves what they want as it is.
+		revised, evs, err = goal.Restate(rev.Statement, plan.Goal.Criteria, time.Now().UTC())
+	}
 	if err != nil {
 		if st.Replan.factChanged() && len(dropped) > 0 {
 			return e.stopDroppedOutcome(ctx, st, dropped)
@@ -515,6 +536,10 @@ func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal,
 			cancel = append(cancel, approvalReportKey(key, n))
 		}
 		awaits = append(awaits, "await:"+key)
+	}
+	gone, err := json.Marshal(rev.Cancelled)
+	if err != nil {
+		return fmt.Errorf("engine: encode the steps that go: %w", err)
 	}
 	awaitsJSON, err := json.Marshal(awaits)
 	if err != nil {
@@ -555,6 +580,12 @@ func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal,
 			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = $3, updated_at = now()
 			 WHERE run_id = $1 AND kind = 'APPROVAL' AND status = 'OPEN' AND node_key IN (SELECT jsonb_array_elements_text($2::jsonb))`, st.ID, string(awaitsJSON), resolutionPlanChanged); err != nil {
 			return fmt.Errorf("engine: close the approval of the plan that is replaced: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = $3, untold_since = NULL, updated_at = now()
+			 WHERE run_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND jsonb_typeof($2::jsonb) = 'array' AND task_key IN (SELECT jsonb_array_elements_text($2::jsonb))`,
+			st.ID, string(gone), resolutionPlanChanged); err != nil {
+			return fmt.Errorf("engine: close the questions of the plan that is replaced: %w", err)
 		}
 		if st.Replan.factChanged() {
 			if err := recordChangedFact(ctx, tx, st); err != nil {

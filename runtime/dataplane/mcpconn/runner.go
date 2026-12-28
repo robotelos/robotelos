@@ -36,8 +36,8 @@ var ErrNotSent = mcpclient.ErrNotSent
 // ErrIncompleteKey means a part of a key is empty. Nothing was looked up and nothing was sent.
 var ErrIncompleteKey = errors.New("the key of the MCP connection is incomplete")
 
-// validate refuses a key with an empty part; the error names the part, never a value.
-func (k Key) validate() error {
+// Validate refuses a key with an empty part; the error names the part, never a value.
+func (k Key) Validate() error {
 	for name, v := range map[string]string{
 		"account": k.AccountID, "agent": k.AgentID, "environment": k.Environment,
 		"release digest": k.ReleaseDigest, "server": k.ServerID, "effective revision": k.EffectiveRevision,
@@ -91,7 +91,7 @@ func NewRunner(connections Connections, client *mcpclient.Client) *Runner {
 // is a result (IsError). An error of the client is passed on as it is classified there. A non-empty
 // idempotencyKey is sent to the server in _meta (mcpclient.IdempotencyKeyMeta); it is never part of an error.
 func (r *Runner) CallTool(ctx context.Context, key Key, tool string, arguments map[string]any, idempotencyKey string) (mcpclient.CallResult, error) {
-	if err := key.validate(); err != nil {
+	if err := key.Validate(); err != nil {
 		return mcpclient.CallResult{}, mcpclient.NotSent(err)
 	}
 	lctx, cancel := context.WithTimeout(ctx, LookupLimit)

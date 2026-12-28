@@ -46,9 +46,9 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/fleetstatus"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
@@ -501,6 +501,10 @@ func TestAgentStrategyDefaultsToGoalTaskAndSupportsExplicitStrategies(t *testing
 			explicitUpdate := updated.GetSpec()
 			explicitUpdate.Strategy = &changedStrategy
 			explicitUpdate.Temperature = ptr(0.4)
+			if changedStrategy == controlplanev1.AgentStrategy_AGENT_STRATEGY_REACT {
+				// A react release is published on an Ollama model only (releaseadmit.CheckPublish).
+				explicitUpdate.ModelVersionId = a.tn.Account.NewOllamaModelVersion("ollama-"+strings.ReplaceAll(tc.name, " ", "-"), "llama3")
+			}
 			updated, err = a.agents.UpdateAgentDraft(as(dev), &controlplanev1.UpdateAgentDraftRequest{
 				AccountId: acct, AgentId: agentID, ExpectedRevision: updated.GetRevision(), Spec: explicitUpdate,
 			})

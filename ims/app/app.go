@@ -32,7 +32,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/robotelos/robotelos/ims/isc"
+	"github.com/robotelos/robotelos/ims/internal/isc"
 	"github.com/robotelos/robotelos/internal/version"
 )
 

@@ -63,7 +63,7 @@ func buildAndRun(m *testing.M) int {
 
 // productSources are the files and directories whose change needs a new run. go test notices what a test opens, but not that it
 // runs a program built from it, and would repeat an old result.
-var productSources = []string{"../app", "../isc", "../../cmd/robotelos-ims-as", "../../internal/version", "../../go.mod"}
+var productSources = []string{"../app", "../internal/isc", "../../cmd/robotelos-ims-as", "../../internal/version", "../../go.mod"}
 
 // startProduct runs the program as the server of the bench until the test ends.
 func startProduct(t *testing.T, b *bench) {

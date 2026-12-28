@@ -21,7 +21,7 @@ import (
 // components.yaml leave test files out, and all its calls are in test files.
 const imsLabDir = "ims/lab"
 
-var notInTheIMSLab = []string{modulePath + "ims/isc", modulePath + "ims/app", sipLibrary}
+var notInTheIMSLab = []string{modulePath + "ims/internal/isc", modulePath + "ims/app", sipLibrary}
 
 // imsLabImportViolations returns the forbidden imports as "file imports package", and the number of files it read.
 func imsLabImportViolations(root string) (violations []string, checked int, err error) {
@@ -67,7 +67,7 @@ func TestTheIMSLabSharesNoCodeWithTheServer(t *testing.T) {
 func TestTheIMSLabImportCheckReportsAViolation(t *testing.T) {
 	root := t.TempDir()
 	for name, imported := range map[string]string{
-		"isc_test.go":     modulePath + "ims/isc",
+		"isc_test.go":     modulePath + "ims/internal/isc",
 		"app.go":          modulePath + "ims/app",
 		"sub/sip_test.go": sipMessages,
 		"near_test.go":    notInTheIMSLab[1] + "s",
@@ -84,7 +84,7 @@ func TestTheIMSLabImportCheckReportsAViolation(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"app.go imports " + modulePath + "ims/app",
-		"isc_test.go imports " + modulePath + "ims/isc",
+		"isc_test.go imports " + modulePath + "ims/internal/isc",
 		"sip_test.go imports " + sipMessages,
 	}
 	if !slices.Equal(got, want) || checked != 5 {

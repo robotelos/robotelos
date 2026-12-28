@@ -48,6 +48,8 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		"narrator": {"data": "evalkit/testdata/narrator.json"},
 		"planner":  {"data": "evalkit/testdata/planner.json", "report": ""},
 		"chooser":  {"data": "evalkit/testdata/chooser.json"},
+		"rhythm":   {"data": "evalkit/testdata/rhythm.json"},
+		"refer":    {"data": "evalkit/testdata/refer.json"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -58,6 +60,8 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["narrator"], common, pace, graded)
 	merge(want["planner"], common, pace, graded)
 	merge(want["chooser"], common)
+	merge(want["rhythm"], common)
+	merge(want["refer"], common)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -191,5 +195,52 @@ func TestTheChooserTargetCountsItsChoicesAndWritesTheReport(t *testing.T) {
 	code, _, stderr = execEnv(t, nil, "chooser", "--url", url, "--model", "fake", "--data", dataset(t, "chooser.json"), "--set", "nope")
 	if code != 2 || !strings.Contains(stderr, `the set "nope" has no cases`) {
 		t.Errorf("a set without cases, exit %d:\n%s", code, stderr)
+	}
+}
+
+// The rhythm target runs the cases, prints its numbers and writes the report.
+func TestTheRhythmTargetCountsItsAnswersAndWritesTheReport(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"english":"every day","rhythm":"plain"}}`) // right for the plain cases, a miss for the others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "rhythm.json")
+	code, stdout, stderr := execEnv(t, nil, "rhythm", "--url", url, "--model", "fake", "--data", dataset(t, "rhythm.json"), "--set", "held", "--k", "2", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"rhythm, model fake", `set "held", k=2`, "refused 0", "unusable 0", "differs: want other"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+}
+
+// The refer target says what each kind of mistake cost and whether the bar is met.
+func TestTheReferTargetSaysWhetherTheBarIsMet(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"english":"to the dinner","thing":"1"}}`) // right for some cases, wrong for the others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "refer.json")
+	code, stdout, stderr := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "held", "--k", "3", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"refer, model fake", `set "held", k=3`, "missed 0, asked 0, unusable 0", "k=3): missed", "differs: want none"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	if _, stdout, _ := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"); !strings.Contains(stdout, "not judged") {
+		t.Errorf("a run of the other set with k=1 is judged:\n%s", stdout)
+	}
+	_, stdout, _ = execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "ending.json"), "--set", "held", "--k", "3")
+	if !strings.Contains(stdout, "prompt ending@") || !strings.Contains(stdout, "bar for offering a capability that cancels (held, k=3): missed") {
+		t.Errorf("the question what to cancel is not measured against its own bar:\n%s", stdout)
 	}
 }

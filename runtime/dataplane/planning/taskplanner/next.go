@@ -28,12 +28,15 @@ const (
 	DecideLegacy                          // a semantic-v1 proposal: validate and admit it as before
 	DecideClarify                         // tell the person which values are missing
 	DecideUnsupported                     // tell the person that the catalog cannot do this
+	DecideStanding                        // set up the standing schedule of Standing: the work is kept, a round at a time
 )
 
 // Decision is the outcome of looking at the answers so far.
 type Decision struct {
 	Kind     DecisionKind
 	Proposal Proposal // DecidePlan and DecideLegacy
+	// Standing is the checked schedule of DecideStanding.
+	Standing *Standing
 	// Revision is the plan of a revision, for DecidePlan of NextRevisionFor.
 	Revision Revision
 	Feedback []Issue // DecideAsk: codes and paths of the last answer, nothing else
@@ -88,8 +91,8 @@ func NextPlanningFor(answers []json.RawMessage, cat Catalog, w When) Decision {
 		if err != nil {
 			return Decision{Kind: DecideStop, Reason: "the answer is not a proposal: " + err.Error()}
 		}
-		// A proposal has no labels: a step that names a booking by reference keeps nothing the model wrote for it (references.go).
-		return Decision{Kind: DecideLegacy, Proposal: StripReferences(p, cat)}
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		return Decision{Kind: DecideLegacy, Proposal: proposalWithoutNamedThing(p, cat)}
 	}
 	return decide(answers, func(raw json.RawMessage, retried bool) ([]Issue, Decision, error) { return judge(raw, cat, w, retried) })
 }
@@ -159,9 +162,15 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		if err != nil {
 			return nil, Decision{}, err
 		}
+		if a.Status == StatusStanding {
+			// A change of work that runs is no request for a schedule: a schedule is set up by a request of its own.
+			return []Issue{{Code: CodeStanding, Path: "status", Detail: "NOT_IN_REVISION"}}, Decision{}, nil
+		}
 		if a.Status != StatusPlan {
 			return judge(raw, cat, w, retried)
 		}
+		leaveOpen(a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request))
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go). A fact change's
@@ -173,9 +182,10 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		}
 		var modelOrder []string
 		*a.Plan, modelOrder = orderBranches(*a.Plan, request)
+		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
-		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
-		GroundReferences(w, a.Plan, cat)
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		withoutNamedThing(a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -208,6 +218,9 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 				}
 			}
 			return ve.Issues, Decision{}, nil
+		}
+		if issues := ApplyWatches(w, PlanAnswer{Steps: written}, &rev.Proposal, cat); len(issues) > 0 {
+			return issues, Decision{}, nil
 		}
 		if demand {
 			if issues := DroppedOutcomes(old, rev, stale, cat); len(issues) > 0 {
@@ -248,14 +261,17 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	var ok Decision
 	switch a.Status {
 	case StatusPlan:
+		leaveOpen(a.Plan, cat, w.Request)
+		keepQuoted(a.Plan, cat, w.Request)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go).
 		var modelOrder []string
 		*a.Plan, modelOrder = orderBranches(*a.Plan, w.Request)
+		*a.Plan = withoutSelfWait(*a.Plan)
 		written := a.Plan.Steps // as the model wrote them, for the paths of CHAINED_ALTERNATIVE
-		// A step that names a booking by reference keeps only what the person said, and never an id (references.go).
-		GroundReferences(w, a.Plan, cat)
+		// A step that ends a thing keeps nothing that the model wrote for it (ending.go).
+		withoutNamedThing(a.Plan, cat)
 		if issues := DuplicateEffects(*a.Plan, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
@@ -287,6 +303,10 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 				}
 			}
 		} else {
+			if issues := ApplyWatches(w, PlanAnswer{Steps: written}, &p, cat); len(issues) > 0 {
+				return issues, Decision{}, nil
+			}
+			ok.Proposal = p
 			ok.chained = ChainedAlternatives(written, p, cat, nil)
 			if issues := CheckDates(w, p, cat); len(issues) > 0 {
 				return issues, Decision{}, nil
@@ -302,6 +322,15 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 	case StatusUnsupported:
 		check = CheckUnsupported(*a.Unsupported)
 		ok = Decision{Kind: DecideUnsupported, Reason: a.Unsupported.Reason}
+	case StatusStanding:
+		if ask, missing := missingTime(a.Standing.Standing, w); missing {
+			return nil, Decision{Kind: DecideClarify, Asks: []Ask{ask}}, nil
+		}
+		s, issues := CheckStanding(a.Standing.Standing, w)
+		if len(issues) > 0 {
+			return issues, Decision{}, nil
+		}
+		return nil, Decision{Kind: DecideStanding, Standing: &s}, nil
 	}
 	if check == nil {
 		return nil, ok, nil
@@ -370,7 +399,7 @@ func planAsks(p PlanAnswer, cat Catalog, request string) []Ask {
 	shared := newQuoteLedger(request)
 	for _, s := range p.Steps {
 		def, ok := cat.Lookup(s.Capability)
-		if !ok {
+		if !ok || def.Handoff != nil { // what a handoff waits for is asked when it is reached
 			continue
 		}
 		in := s.Input

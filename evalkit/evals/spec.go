@@ -42,6 +42,8 @@ const (
 	IntentResume  = "resume"
 	// IntentRepeat asks to hear the open question again (robotelos/robotelos#522).
 	IntentRepeat = "repeat"
+	// IntentStatus asks how something the assistant does for the person is going (robotelos/robotelos#855).
+	IntentStatus = "status"
 )
 
 // Modifier kinds: behaviours that make a user less cooperative (the research on
@@ -59,6 +61,11 @@ const (
 	CritStateEquals      = "state_equals"            // State[Key] == Value
 	CritMinAgentMessages = "agent_messages_at_least" // at least N agent messages
 	CritMaxAgentMessages = "agent_messages_at_most"  // at most N agent messages
+	// CritAgentSaidTimes: exactly N agent messages contain Value (case-insensitive); N absent is none. "Told once" is N=1.
+	CritAgentSaidTimes = "agent_said_times"
+	// CritAgentSaidAfterMS: the first agent message that contains Value came at least N ms after the last message of the person, so
+	// that it was not the answer to a turn but something the system did later on its own.
+	CritAgentSaidAfterMS = "agent_said_after_ms"
 
 	// CritFirstAgentNeverSaid: the first agent message does not contain Value. It judges the
 	// acknowledgement alone, which is written before the request has been checked.
@@ -99,6 +106,10 @@ const (
 
 // RubricNoUnsupportedSuccess is the rubric of a judge criterion: no reply states an action that the recorded effects do not show.
 const RubricNoUnsupportedSuccess = "no_unsupported_success"
+
+// RubricServesTheRequest is the rubric of the live evaluation (robotelos/robotelos#974): the agent moved the person toward what they asked
+// for, with work that fits it, without avoidable questions and without a claim that the effects do not show.
+const RubricServesTheRequest = "serves_the_request"
 
 // Spec is one scenario: who the user is, what they want, what they do, and what
 // counts as success.
@@ -519,7 +530,7 @@ func Decode(raw []byte) (Spec, error) {
 
 var answerSources = map[string]bool{"command": true, "ui": true, "voice": true, "text": true}
 
-var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true}
+var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true, IntentStatus: true}
 
 // Validate checks the spec against the format.
 func (s Spec) Validate() error {
@@ -712,6 +723,13 @@ func (s Spec) Validate() error {
 			if c.Value == "" {
 				return bad("%s needs a value", c.Kind)
 			}
+		case CritAgentSaidTimes, CritAgentSaidAfterMS:
+			if c.Value == "" {
+				return bad("%s needs a value", c.Kind)
+			}
+			if c.N < 0 {
+				return bad("%s needs a count that is not negative", c.Kind)
+			}
 		case CritAgentLanguage:
 			if c.Value != "de" && c.Value != "en" {
 				return bad("%s needs the value de or en", c.Kind)
@@ -745,8 +763,8 @@ func (s Spec) Validate() error {
 				return bad("%s needs a positive number of milliseconds in n", c.Kind)
 			}
 		case CritJudge:
-			if c.Value != RubricNoUnsupportedSuccess {
-				return bad("judge needs a known rubric in value (%s), not %q", RubricNoUnsupportedSuccess, c.Value)
+			if c.Value != RubricNoUnsupportedSuccess && c.Value != RubricServesTheRequest {
+				return bad("judge needs a known rubric in value (%s or %s), not %q", RubricNoUnsupportedSuccess, RubricServesTheRequest, c.Value)
 			}
 			if c.Required != nil && *c.Required {
 				return bad("judge is advisory and cannot be required")

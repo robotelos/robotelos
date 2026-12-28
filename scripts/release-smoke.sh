@@ -30,7 +30,7 @@
 #      image name.
 #   5b. the mock image refuses to start unauthenticated off loopback: run with ROBOTELOS_MCPMOCK_ADDR=0.0.0.0:3030 and
 #      ROBOTELOS_MCPMOCK_AUTH=none it must exit non-zero within RELEASE_SMOKE_REFUSAL_TIMEOUT seconds and print the text of
-#      runtime/app/mcpmock/config.go (checkAuth). A run that does not end in time is a failure: a regressed guard would
+#      mcpmock/app/config.go (checkAuth). A run that does not end in time is a failure: a regressed guard would
 #      start the server and never return. The container then is removed by name.
 #   6. docker buildx imagetools inspect lists linux/amd64 and linux/arm64 for each image
 #   7. SBOM attestations: the platform digests of each image come from `docker buildx imagetools inspect <ref> --format
@@ -62,7 +62,7 @@ chart_render_args() {
     robotelos-data) echo --namespace robotelos-data --set controlPlane.address=172.18.0.2:30443 ;;
   esac
 }
-# The text runtime/app/mcpmock/config.go (checkAuth) logs when AUTH is none off loopback.
+# The text mcpmock/app/config.go (checkAuth) logs when AUTH is none off loopback.
 MOCK_REFUSAL_TEXT="ROBOTELOS_MCPMOCK_AUTH is none, which is accepted only on a loopback address"
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
 semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'

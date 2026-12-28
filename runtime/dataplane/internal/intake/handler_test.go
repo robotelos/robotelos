@@ -29,6 +29,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/jwks"
 	"github.com/robotelos/robotelos/secretrevoke"
 )
 
@@ -741,7 +742,7 @@ func TestADisconnectingClientDoesNotPoisonTheNextRequest(t *testing.T) {
 		_, _ = w.Write(r.key.jwks())
 	}))
 	t.Cleanup(srv.Close)
-	f, err := intakegrant.NewFetcher(srv.URL)
+	f, err := jwks.NewFetcher(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

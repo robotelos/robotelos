@@ -39,7 +39,7 @@
 //   - a message without Content-Length is reported as an error of the test
 //
 // It also passes two wrong servers: one that accepts an answer with its own Via entry in second place, and one that takes
-// its own host without a port for its own entry. The tests of ims/isc cover both for this product.
+// its own host without a port for its own entry. The tests of ims/internal/isc cover both for this product.
 //
 // The rules for the Via entry that a server adds to a request are other cases of the catalog. They are not judged here.
 //

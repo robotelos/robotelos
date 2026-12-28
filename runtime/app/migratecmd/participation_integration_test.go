@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/wait"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var rotatedRe = regexp.MustCompile(`(?m)^new participation epoch ([0-9a-f-]{36}) in database (\S+) on server (\S+)$`)

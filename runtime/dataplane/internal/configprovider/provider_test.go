@@ -5,6 +5,7 @@ package configprovider_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/configprovider"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 const artifactJSON = `{"agent":{"id":"a1","name":"support"},"apiVersion":"robotelos.io/v1","instructions":{"personality":{"content":"warm","versionId":"p2"},"prompt":{"content":"You help.","versionId":"p1"}},"kind":"AgentRelease","model":{"model":"gpt-test","parameters":{"temperature":0.2},"provider":"openai","secretRef":"secret://k","versionId":"m1"},"schemaVersion":4,"settings":{"strategy":"goal_task"},"skills":[],"subAgents":[],"tools":[{"definition":{"name":"search"},"versionId":"t1"}]}`
@@ -314,5 +316,85 @@ func TestTheEngineViewDropsClaimsThatCannotBeLabelsInsteadOfFailingTheConversati
 	got := router.last.Load().Attributes.Labels
 	if len(got) != 1 || got["tier"] != "beta" {
 		t.Fatalf("labels = %v, want only tier=beta", got)
+	}
+}
+
+// reactArtifact is a react release that keeps every run-time rule; edit changes it before it is encoded.
+func reactArtifact(t *testing.T, edit func(doc map[string]any)) string {
+	t.Helper()
+	doc := map[string]any{
+		"schemaVersion": 4,
+		"settings":      map[string]any{"strategy": "react"},
+		"model":         map[string]any{"provider": "ollama", "model": "m1"},
+		"tools": []any{map[string]any{
+			"versionId":  "t1",
+			"definition": map[string]any{"name": "search", "inputSchema": map[string]any{"type": "object"}},
+			"server":     map[string]any{"id": "s1", "versionId": "sv1", "name": "crm", "forwardUserToken": false},
+		}},
+		"skills": []any{},
+	}
+	if edit != nil {
+		edit(doc)
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestAdmitRefusesAReactReleaseThatBreaksARunTimeRuleBeforeCachingItAndOnEveryLaterCall(t *testing.T) {
+	model := func(d map[string]any) map[string]any { return d["model"].(map[string]any) }
+	for name, tc := range map[string]struct {
+		edit func(d map[string]any)
+		want error
+	}{
+		"skills":            {func(d map[string]any) { d["skills"] = []any{map[string]any{"versionId": "v"}} }, split.ErrReactSkills},
+		"a model secretRef": {func(d map[string]any) { model(d)["secretRef"] = "secret://k" }, split.ErrReactSecretRef},
+		"forwardUserToken": {func(d map[string]any) {
+			d["tools"].([]any)[0].(map[string]any)["server"].(map[string]any)["forwardUserToken"] = true
+		}, split.ErrReactForwardUserToken},
+		"a model address":     {func(d map[string]any) { model(d)["authConfig"] = map[string]any{"baseURL": "http://llm.example"} }, split.ErrReactModelAddress},
+		"no model":            {func(d map[string]any) { delete(d, "model") }, releaseadmit.ErrNoModel},
+		"an unreadable field": {func(d map[string]any) { d["tools"] = "nope" }, releaseadmit.ErrReactRule},
+	} {
+		router := &countingRouter{release: release(reactArtifact(t, tc.edit))}
+		p, err := configprovider.New(router, configprovider.Sizes{Pins: 2, Configs: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The second call finds the pin in the cache and must refuse again.
+		for i := range 2 {
+			_, err := p.Admit(context.Background(), "acct", "agent", "dev", split.Conversation{ID: "c1"})
+			if !errors.Is(err, tc.want) || !errors.Is(err, split.ErrReactRefused) || !errors.Is(err, configprovider.ErrUnsupportedStrategy) {
+				t.Errorf("%s, call %d: err = %v, want %v", name, i, err, tc.want)
+			}
+		}
+		if router.calls.Load() != 1 || p.CachedConfigs() != 0 {
+			t.Errorf("%s: routed %d times, %d configs cached; want the pin cached once and no config", name, router.calls.Load(), p.CachedConfigs())
+		}
+	}
+}
+
+func TestAdmitKeepsACleanReactReleaseAtTheClosedGate(t *testing.T) {
+	p, err := configprovider.New(&countingRouter{release: release(reactArtifact(t, nil))}, configprovider.Sizes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Admit(context.Background(), "acct", "agent", "dev", split.Conversation{ID: "c1"})
+	if !errors.Is(err, configprovider.ErrUnsupportedStrategy) || errors.Is(err, split.ErrReactRefused) || p.CachedConfigs() != 0 {
+		t.Fatalf("Admit = %v (cached %d), want plain ErrUnsupportedStrategy", err, p.CachedConfigs())
+	}
+}
+
+func TestRunTurnStillRefusesReact(t *testing.T) {
+	cfg := configprovider.Config{Strategy: "react", Model: configprovider.Model{Provider: "ollama", Name: "m1"}}
+	adm := configprovider.Admission{Choice: split.Choice{Release: release(reactArtifact(t, nil))}, Config: cfg}
+	m := &echoModel{}
+	if _, err := configprovider.RunTurn(context.Background(), adm, "hello", m); !errors.Is(err, configprovider.ErrUnsupportedStrategy) {
+		t.Fatalf("RunTurn = %v, want ErrUnsupportedStrategy", err)
+	}
+	if m.got.Input != "" {
+		t.Fatalf("the model was called with %+v", m.got)
 	}
 }

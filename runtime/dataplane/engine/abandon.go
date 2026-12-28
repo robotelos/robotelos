@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -132,6 +133,8 @@ type abandonCmd struct {
 	// WasPaused says that the run was PAUSED when the engine applied the command: a person had
 	// already been told that it stopped, and an effect whose outcome is not known stays UNKNOWN.
 	WasPaused bool
+	// Undone is the key of the effect that the other side undid, when that is why the run is stopped and nobody asked (effects.go).
+	Undone string
 }
 
 // abandoning carries out a command to stop the run. It comes before everything else a run does:
@@ -243,6 +246,9 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 // UNKNOWN if nothing is found (ADR 0002, decision 7); the report says it may have happened.
 func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error) {
 	reportKey := "r/abandon/" + st.Abandon.ID
+	if st.Abandon.Undone != "" {
+		reportKey = stopReportKey(st, stopUndoneWork) // the report of a stop, which the status of the goal reads (goalview.go)
+	}
 	_, reported := st.Ops[reportKey]
 	var unknown []op
 	for _, o := range orderedOps(st) {
@@ -339,9 +345,14 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 // reportAbandoned tells the person what was stopped, what was done anyway, and what may have been
 // done (an effect whose outcome is not known).
 func (e *Engine) reportAbandoned(ctx context.Context, st *runState, key string) (bool, error) {
-	in, err := e.reportInput(st, key, st.Abandon.Reason, "work.cancelled", map[string]any{
-		"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st), "uncertain": e.uncertainOf(st),
-	})
+	kind, said := "work.cancelled", st.Abandon.Reason
+	data := map[string]any{"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st), "uncertain": e.uncertainOf(st)}
+	if gone := st.Abandon.Undone; gone != "" {
+		// Nobody said anything: the person is answered in the words of their request, and what is gone is not listed as done.
+		kind, said = "work.stopped", st.Request.Text
+		data["reason"], data["code"], data["effects"] = stopUndoneWork, stopUndoneWork, e.effectsWithout(st, gone)
+	}
+	in, err := e.reportInput(st, key, said, kind, data)
 	if err != nil {
 		return false, err
 	}
@@ -358,6 +369,20 @@ func (e *Engine) objectiveOf(ctx context.Context, st *runState) string {
 		}
 	}
 	return objective
+}
+
+// effectsWithout is effectsOf without the Operation whose effect has the key.
+func (e *Engine) effectsWithout(st *runState, key string) []map[string]any {
+	left := *st
+	left.Ops = maps.Clone(st.Ops)
+	for k, o := range st.Ops {
+		if def, ok := e.capDef(o.Capability); ok && def.Lasting != nil && o.State == steps.StateSucceeded {
+			if got, ok := def.Lasting.EffectKey(o.Result); ok && got == key {
+				delete(left.Ops, k)
+			}
+		}
+	}
+	return e.effectsOf(&left)
 }
 
 // effectsOf lists what the run has done so far, in the words of the capabilities: the Operations
@@ -423,7 +448,7 @@ func (e *Engine) reportInput(st *runState, key, said, kind string, data map[stri
 		"event_id": reportEventID(st.ID, key),
 		"facts": []map[string]any{
 			{"id": "f1", "kind": "user.message", "data": map[string]any{"text": said}},
-			{"id": "f2", "kind": kind, "data": data},
+			{"id": "f2", "kind": kind, "data": st.Affected.addTo(data)},
 		},
 	})
 	if err != nil {
@@ -447,9 +472,10 @@ func mustJSON(v any) []byte {
 func (e *Engine) loadAbandon(ctx context.Context, runID string) (*abandonCmd, error) {
 	var c abandonCmd
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, reason, status, coalesce((payload::jsonb ->> 'was_paused')::boolean, false) FROM robotelos_engine_commands
+		SELECT command_id, reason, status, coalesce((payload::jsonb ->> 'was_paused')::boolean, false), coalesce(payload::jsonb ->> 'undone', '')
+		  FROM robotelos_engine_commands
 		 WHERE run_id = $1 AND kind = 'ABANDON' AND status IN ('PENDING', 'APPLIED')
-		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status, &c.WasPaused)
+		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status, &c.WasPaused, &c.Undone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

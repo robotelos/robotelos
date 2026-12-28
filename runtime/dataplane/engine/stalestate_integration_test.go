@@ -16,7 +16,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // These tests are the race of two engines on one Operation: engine A's lease expires during a slow
@@ -93,7 +93,7 @@ func newStaleRig(t *testing.T) *staleRig {
 	r.e, err = New(Config{
 		DB: pgtest.OpenDB(t, sch.Engine, 4), Owner: "engine-B", Model: staleModel{}, Policy: staleAllow{},
 		Catalog: staleCatalog{
-			staleEffect: {ID: staleEffect, Version: "1", Kind: taskplanner.KindAction, RetrySafe: true},
+			staleEffect: {ID: staleEffect, Version: "1", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, RetrySafe: true},
 			staleQuery:  {ID: staleQuery, Version: "1", Kind: taskplanner.KindQuery, RetrySafe: true},
 		},
 		Providers: map[string]Provider{staleEffect: r.provider, staleQuery: r.provider},

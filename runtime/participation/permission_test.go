@@ -440,11 +440,6 @@ func TestAFrameDoesNotWaitForARenewal(t *testing.T) {
 	})
 }
 
-// bridge is the media server with an attach that always works.
-type bridge struct{ *provider }
-
-func (bridge) Attach(context.Context, string, string) error { return nil }
-
 // A session keeps its assistant on this record: it stays while the database renews, and leaves by itself when it does not. Its lifetime
 // ends with the margin, and no frame comes meanwhile.
 func TestASessionKeepsItsAssistantOnACall(t *testing.T) {
@@ -467,7 +462,7 @@ func TestASessionKeepsItsAssistantOnACall(t *testing.T) {
 		}()
 		w.ok("announcement", a.ConfirmAnnouncement())
 		w.ok("create", a.AllocateResource(ctx, w.provider, func(_ context.Context, id string) error { w.provider.set(id, true); return nil }))
-		_, err = a.AttachMedia(ctx, "bridge", bridge{w.provider})
+		_, err = a.AttachMedia(ctx, "bridge", w.provider)
 		w.ok("attach", err)
 		w.at(20*time.Second + time.Millisecond)
 		w.audio(true)

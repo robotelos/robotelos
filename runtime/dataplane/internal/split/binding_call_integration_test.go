@@ -15,11 +15,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/robotelos/robotelos/fleet"
+	"github.com/robotelos/robotelos/mcpmock"
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
 	"github.com/robotelos/robotelos/runtime/dataplane/mcpconn"
 	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
-	"github.com/robotelos/robotelos/runtime/internal/mcpmock"
 )
 
 // recorder is an MCP server that counts every HTTP request and, apart from that, every tools/call.

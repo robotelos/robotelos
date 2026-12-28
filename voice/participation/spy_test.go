@@ -6,6 +6,7 @@ package participation
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -140,28 +141,53 @@ func (r *spyRecord) AudioAllowed(now time.Time) bool {
 	return !r.silent.Load() && (r.generous.Load() || r.Memory.AudioAllowed(now))
 }
 
-// spyProvider holds the resources of a media server.
-type spyProvider struct {
-	*journal
-	onCreate, onAttach, onRemove func(ctx context.Context) error
-
-	mu        sync.Mutex
+// spyServer holds the resources of a media server with one call.
+type spyServer struct {
+	lock      sync.Mutex
 	present   map[string]bool
+	bridge    map[string]bool // who is in the call, people too
 	removedAt time.Time
 }
 
+// spyProvider is the way of one session to a media server.
+type spyProvider struct {
+	*journal
+	*spyServer
+	onCreate, onAttach, onRemove func(ctx context.Context) error
+	onLook                       func(ctx context.Context) error // before the answer is put together
+	ineffective                  bool                            // an attach is answered and changes nothing
+}
+
+func newSpyProvider(j *journal) *spyProvider {
+	return &spyProvider{journal: j, spyServer: &spyServer{present: map[string]bool{}, bridge: map[string]bool{}}}
+}
+
+// join puts somebody into the call whom the tested session does not know.
+func (p *spyProvider) join(id string) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.present[id], p.bridge[id] = true, true
+}
+
+func (p *spyProvider) inBridge() []string {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return slices.Sorted(maps.Keys(p.bridge))
+}
+
 func (p *spyProvider) set(id string, present bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lock.Lock()
+	defer p.lock.Unlock()
 	p.present[id] = present
 	if !present {
+		delete(p.bridge, id)
 		p.removedAt = time.Now()
 	}
 }
 
 func (p *spyProvider) has(id string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.lock.Lock()
+	defer p.lock.Unlock()
 	return p.present[id]
 }
 
@@ -176,12 +202,29 @@ func (p *spyProvider) create(ctx context.Context, id string) error {
 	return nil
 }
 
-func (p *spyProvider) Attach(ctx context.Context, _, _ string) error {
+func (p *spyProvider) Attach(ctx context.Context, _, id string) error {
 	p.add("> attach")
 	if p.onAttach != nil {
-		return p.onAttach(ctx)
+		if err := p.onAttach(ctx); err != nil {
+			return err
+		}
+	}
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if p.present[id] && !p.ineffective {
+		p.bridge[id] = true
 	}
 	return nil
+}
+
+func (p *spyProvider) Members(ctx context.Context, _ string) ([]string, error) {
+	p.add("> look")
+	if p.onLook != nil {
+		if err := p.onLook(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return p.inBridge(), nil
 }
 
 func (p *spyProvider) Remove(ctx context.Context, id string) error {
@@ -224,7 +267,7 @@ func newRecordedOn(t *testing.T, record *spyRecord) *recorded {
 	}
 	return &recorded{
 		journal: record.journal, t: t, session: s, record: record,
-		provider: &spyProvider{journal: record.journal, present: map[string]bool{}},
+		provider: newSpyProvider(record.journal),
 		req:      Request{ID: "first", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)},
 	}
 }

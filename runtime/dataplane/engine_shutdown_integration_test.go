@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
-	"github.com/robotelos/robotelos/runtime/internal/testkit"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/testkit"
 )
 
 // taggedEngineConfig is an engine configuration whose two database URLs carry an application_name unique to the test, so

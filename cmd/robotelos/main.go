@@ -7,8 +7,8 @@ package main
 import (
 	"os"
 
+	"github.com/robotelos/robotelos/cli"
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/app/cli"
 )
 
 func main() {

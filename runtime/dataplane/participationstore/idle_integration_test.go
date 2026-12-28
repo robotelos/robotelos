@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // Issue #750: an owner that freezes inside a transaction of the store holds the lock on the call. PostgreSQL ends a transaction
