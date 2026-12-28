@@ -14,7 +14,7 @@ The architecture source tree was imported verbatim in commit
 [`robotelos/robotelos-arc` revision `e764f6decd15fd374111867e5f877e4dae504421`](https://github.com/robotelos/robotelos-arc/tree/e764f6decd15fd374111867e5f877e4dae504421).
 Its source Git tree is `cfde883b2ae664b95565804c280fa0cd1d80cb70`. The imported
 tree in that commit matched that object exactly: 714 tracked entries, including
-600 Markdown files and seven symbolic links. Eight reviewed follow-up
+600 Markdown files and seven symbolic links. Reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
@@ -24,9 +24,7 @@ attribution. The `drivers` metamodel and solution-strategy type now explicitly
 allow functional requirements, matching the preserved FR links already used by
 SOL-013 through SOL-018; this clarifies existing corpus semantics without
 changing those links or IDs. A Python test assertion now checks for an invalid
-date finding without relying on version-specific `datetime` wording. The
-legacy project bootstrap script carries the upstream MIT notice in comments
-so copies of the scripts directory retain it. The parallel
+date finding without relying on version-specific `datetime` wording. The parallel
 [`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
 each original and destination path, source and imported Git modes/blob IDs/byte
 sizes, file kind, source-stated license/ownership scope where present, and an
@@ -38,9 +36,17 @@ does not rely on trailing whitespace; a literal token value is escaped as
 
 The consolidation is not a 1:1 copy of Systems42 (owner decision of
 2026-12-28): it needs the specification, its sources and its rules, not the
-tools around them. The first omission is the Obsidian folder (`.obsidian/`, 21
+tools around them. The omitted files are the Obsidian folder (`.obsidian/`, 21
 files: editor settings, six themes and a terminal plugin under AGPL-3.0, which
-the dependency policy does not allow). A source file that is left out keeps its
+the dependency policy does not allow), the one-time migrations of older
+Systems42 projects, the scripts and the skill that create or sync further
+Systems42 projects, and the dashboard launcher with its `Makefile`, `CNAME` and
+the two workflows, which GitHub does not run from a subfolder. The originals stay
+in robotelos-arc, whose publishing keeps running until the cutover. The method
+guide `docs/GETTING-STARTED.md` still describes some of these tools. The Python
+checks that remain (`metamodel-lint.py`, `new-page.py`, `delivery.py`,
+`concept-cluster-audit.py`, `mirror_drift.py` and their helpers) stay until Go
+covers their rules. A source file that is left out keeps its
 manifest row with its source blob ID, Git's deletion mode `000000`, a zero blob
 ID and a note with the reason. `verify-import` fails if such a file comes back,
 and `inventory` accepts a missing file only with such a note.
@@ -232,7 +238,7 @@ The 25 source files in `_system/scripts/`, plus `dashboard.sh` and
 [Systems42 Dashboard v0.24.0](https://github.com/systems42-org/systems42-dashboard/tree/24e737644cd3c01eda7e784e6157015c9a6946a1).
 The dashboard's root license specifically assigns MIT to those paths. The
 import manifest records the MIT grant against the original blobs, including
-those of the adapted Python test and the legacy project bootstrap script. The complete upstream copyright
+those of the adapted Python test and of files that are no longer kept. The complete upstream copyright
 and license notice is retained in
 [`architecture/LICENSE-Systems42-MIT.txt`](../../architecture/LICENSE-Systems42-MIT.txt).
 The generator uses the reviewed source path and blob together. A future

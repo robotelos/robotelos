@@ -47,29 +47,6 @@ func TestImportLicensesTrackProvenSystems42Code(t *testing.T) {
 	}
 }
 
-func TestSystems42CopiedScriptsCarryTheCompleteMITNotice(t *testing.T) {
-	root := filepath.Join("..", "..", "architecture")
-	notice, err := os.ReadFile(filepath.Join(root, "LICENSE-Systems42-MIT.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	script, err := os.ReadFile(filepath.Join(root, "arc", "_system", "scripts", "new-project.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var embedded strings.Builder
-	for line := range strings.SplitSeq(strings.TrimSuffix(string(notice), "\n"), "\n") {
-		if line != "" {
-			embedded.WriteString("# " + line + "\n")
-		} else {
-			embedded.WriteString("#\n")
-		}
-	}
-	if !strings.Contains(string(script), embedded.String()) {
-		t.Fatal("the legacy script copied by new and sync must retain the complete MIT notice")
-	}
-}
-
 func TestGenerateManifestIsDeterministicAndVerifiesDestination(t *testing.T) {
 	source := gitFixture(t, map[string][]byte{
 		"README.md":                []byte("source readme\n"),

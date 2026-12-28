@@ -71,23 +71,17 @@ with you, and `AGENTS.md` holds the rules every agent follows.
 - **Agents:** Claude Code reads `AGENTS.md` through `CLAUDE.md` and finds the
   skills in `.claude/skills/`. Other agents read `AGENTS.md` directly.
 
-### Run the dashboard locally
+### Check and publish
 
-- **Docker:** `./dashboard.sh` (or `make dev`) serves the pinned release
-  (`dashboard_version:` in [`_system/wiki.yaml`](_system/wiki.yaml)) at
-  `http://localhost:8080`.
-- **Without Docker:** `./dashboard.sh uv` (or `make uv`) runs the same release with
-  [uv](https://docs.astral.sh/uv/).
-- **Obsidian:** open this folder with *Open folder as vault* to browse and edit the
-  pages with their graph.
+Run these commands from the root of the robotelos repository. They replace the
+Systems42 dashboard and its scripts, which are not kept here.
 
-Details: [docs/INSTALL.md](docs/INSTALL.md) and [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+- **Check the pages:** `go run ./cmd/robotelos-arc lint`
+- **Draft a page or an issue:** `go run ./cmd/robotelos-arc spec draft --help` and
+  `go run ./cmd/robotelos-arc issue --help`
+- **Publish:** the Hugo site in `site/` generates the public pages from this folder.
 
-### Branding and publishing
-
-The Robotelos logo and colours live in [`brand/`](brand/). The
-[Pages workflow](.github/workflows/pages.yml) builds the static dashboard from
-`main` with that branding and publishes it to GitHub Pages.
+The Robotelos logo and colours live in [`brand/`](brand/).
 
 ## Licence
 
