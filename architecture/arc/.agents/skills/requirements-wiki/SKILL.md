@@ -42,7 +42,7 @@ that only imports it (`@AGENTS.md`), and `_system/`.
   stories via [[user-story-format]] + [[INVEST]], priorities via [[MoSCoW]].
   Enforcement is advisory — flag misfits as Issues, don't block or rewrite.
 - One file per unit, ID `TYPE-NNN`, filename `TYPE-NNN-kebab-title.md`, frontmatter
-  with `python3 _system/scripts/new-page.py`, never by hand. IDs are stable, never reused.
+  with `go run ./cmd/robotelos-arc spec draft --type <type>`, never by hand. IDs are stable, never reused.
 - Cross-reference with Obsidian wikilinks `[[FEAT-002-checkout]]` — never bare prose.
 - Link every derived claim to its source in `sources:`.
 - **Never silently resolve a contradiction or judgment call.** Raise an `ISS-NNN`

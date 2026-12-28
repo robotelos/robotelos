@@ -22,15 +22,16 @@ You own the `wiki/` layer entirely. The human owns `raw/`. You write; they curat
    and maintain. Every page is a typed content unit (see below).
 3. **schema** — this file + `_system/templates/` + `_system/anchors/` + **`_system/metamodel/`**
    (the explicit metamodel: one page per type, relation, framework section and
-   projection, with machine-readable frontmatter; `_system/scripts/metamodel-lint.py`
-   checks templates and the dashboard catalog against it). Co-evolved with the
+   projection, with machine-readable frontmatter; `robotelos-arc lint`
+   checks templates and pages against it). Co-evolved with the
    human over time.
 
 ## Content types
 
 Each lives in its own `wiki/<folder>/`, one file per unit, frontmatter per the
 matching `_system/templates/<language>/` file, created with
-`_system/scripts/new-page.py` (never by hand). Never invent fields not in the template without a
+`robotelos-arc spec draft` (never by hand). Run `robotelos-arc` from the root of the
+robotelos repository with `go run ./cmd/robotelos-arc`. Never invent fields not in the template without a
 `CHANGELOG.md` entry, and a decision record if the field changes a type's meaning
 or a projection built on it (see *Decisions* below). The nineteen types:
 

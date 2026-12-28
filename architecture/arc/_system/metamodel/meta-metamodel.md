@@ -44,7 +44,7 @@ explanation of the method, in English. What ends up on a wiki page is in a
 template: `_system/templates/<language>/template.<type>.md` and
 `template.<type>.<stereotype>.md`, one copy per language. A template's path
 follows from this naming rule, so no metamodel page names one.
-`_system/scripts/new-page.py` assembles a new page from them; agents always
+`robotelos-arc spec draft` assembles a new page from them; agents always
 use it (see *Templates* below).
 
 ## 1. `type` — a content unit
@@ -151,7 +151,7 @@ A type's template holds the frontmatter keys of all its fields and the page
 body. A stereotype's template holds only its own fields' keys and its body;
 a stereotype that declares fields needs one, and on a type without a body of
 its own (functional-requirement) every stereotype needs one, in every
-language. `new-page.py` assembles a page:
+language. `robotelos-arc spec draft` assembles a page:
 
 - **Frontmatter:** the type template's keys, without fields whose
   `stereotypes:` leave this stereotype out, then the stereotype template's

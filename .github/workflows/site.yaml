@@ -66,10 +66,11 @@ jobs:
         # Hugo fetches Docsy as a Hugo module with the Go toolchain.
         go-version-file: 'go.mod'
         cache: false
-    - name: Verify pinned architecture import and license notices
+    - name: Verify architecture import, metamodel, pages and license notices
       run: |
         GOWORK=off go run ./cmd/robotelos-arc --root . verify-import
-        GOWORK=off go test ./internal/arcspec ./cmd/robotelos-arc
+        GOWORK=off go run ./cmd/robotelos-arc --root . lint
+        GOWORK=off go test ./internal/arcspec/... ./cmd/robotelos-arc
     - name: Setup Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:

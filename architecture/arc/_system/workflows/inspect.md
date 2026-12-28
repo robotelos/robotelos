@@ -25,7 +25,7 @@ realises loop step 2. Run after a capture, periodically, or on request.
 - **Missing pages** — concepts referenced but with no page (domain terms used
   but undefined, stakeholders mentioned but not profiled).
 - **Broken links** — wikilinks to nonexistent IDs.
-- **Link targets** — `metamodel-lint.py` reports every link in a relation
+- **Link targets** — `robotelos-arc lint` reports every link in a relation
   field that points at a page of a type the relation's `edges` do not allow
   (a stakeholder in `goal:`). If the link points at the wrong page, propose
   the right one. If the pairing is right but missing, that is a gap in the
@@ -43,16 +43,17 @@ realises loop step 2. Run after a capture, periodically, or on request.
   `origin:` path (archived sources live in `raw/ingested/`); mismatch means
   the raw file changed after capture → re-capture. A missing file at `origin:` is itself
   an Issue.
-- **Requirement delivery drift** — run `python3 _system/scripts/delivery.py`.
+- **Requirement delivery drift** — run
+  `go run ./cmd/robotelos-arc delivery drift --write`.
   For pages with `delivery: implemented` or `partial`, compare the current FR
   with its latest committed active-delivery baseline while ignoring `delivery`
   and `delivery-checked`.
-  Content changes set `delivery: outdated` and print a diff. Even a likely typo
+  Content changes set `delivery: outdated` and name the command that shows the diff. Even a likely typo
   requires human review; only the human may confirm no functional change before
   the prior delivery value and a new check timestamp are restored.
   When a story that refines a use case is `outdated`, the check also lists the
   use case for a human recheck; it never changes the use case itself.
-- **Stereotype conformance** — run `python3 _system/scripts/metamodel-lint.py`
+- **Stereotype conformance** — run `go run ./cmd/robotelos-arc lint`
   (known stereotype and level, only the fields of the page's type and
   stereotype, required fields filled in, no template variable left). Then
   compare each page with its stereotype's template: every block marked for the
@@ -69,7 +70,7 @@ realises loop step 2. Run after a capture, periodically, or on request.
   consistent, and `build_context_diagram()` renders valid mermaid. There is no
   drift by construction (a pure projection, nothing persisted) — so this is a
   consistency check only, not a redraw loop.
-- **Diagrams** — `metamodel-lint.py` checks the structure of every page in
+- **Diagrams** — `robotelos-arc lint` checks the structure of every page in
   `wiki/diagrams/` (one diagram block in the language `syntax:` names, values
   from the lists, existing `shows:` targets). Then report every diagram whose
   `updated:` date is older than that of a page it shows, and raise an Issue

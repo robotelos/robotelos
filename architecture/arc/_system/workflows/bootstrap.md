@@ -29,15 +29,15 @@ Grilling resumes as normal from the first real `capture.md` run onward.
    from the templates in `_system/templates/<language>/`, or the English ones
    where the product ships none.
 3. **Capture the vision as `GOAL-001`.** Create it with
-   `python3 _system/scripts/new-page.py goal --stereotype vision --title "…"`, following the Geoffrey Moore frame: *for [target group]
+   `go run ./cmd/robotelos-arc spec draft --type goal --stereotype vision --title "…" --write`, following the Geoffrey Moore frame: *for [target group]
    who [need], [system] is a [category] that [key benefit]*. This is the one
    goal page with no `parent:`; every objective captured later points at it.
 4. **Capture the first domain terms.** Ask the group: "what's a word you've
    already disagreed about?" Write a `DT-NNN` page per term with
-   `python3 _system/scripts/new-page.py domain-term --title "…"`, even if `agreed: false` for now — a contested
+   `go run ./cmd/robotelos-arc spec draft --type domain-term --title "…" --write`, even if `agreed: false` for now — a contested
    definition captured is worth more than a polished one deferred.
 5. **Capture the first stakeholder.** At least one `STK-NNN`, created with
-   `python3 _system/scripts/new-page.py stakeholder --title "…"` — whoever is in the room, or whoever they most
+   `go run ./cmd/robotelos-arc spec draft --type stakeholder --title "…" --write` — whoever is in the room, or whoever they most
    often argue on behalf of.
 6. **Update the bookkeeping.** Add every page created above to
    `_system/index.md` under its type heading, and commit them as

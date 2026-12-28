@@ -42,7 +42,7 @@ guidance at the step it concerns.
 
 1. **Capture provenance.** Confirm the human's source file is in the `raw/` **inbox**
    (top level). Create a **slim** `SRC-NNN` provenance record with
-   `python3 _system/scripts/new-page.py source --title "…"` — only frontmatter plus a one-line summary — in **`raw/sources/`**. Compute
+   `go run ./cmd/robotelos-arc spec draft --type source --title "…" --write` — only frontmatter plus a one-line summary — in **`raw/sources/`**. Compute
    a body sha256 for drift detection (`shasum -a 256 <file>`); record it in frontmatter.
    The record holds no narrative. Step 6 adds the closing round and the
    grilling decisions to it.
@@ -67,11 +67,11 @@ guidance at the step it concerns.
    Prefer extending an existing page over creating a near-duplicate — check
    `_system/index.md` first.
 5. **Write / update pages.** Create every new page with
-   `python3 _system/scripts/new-page.py <type> --title "…" [--stereotype <s>] [--level <l>]`;
+   `go run ./cmd/robotelos-arc spec draft --type <type> --title "…" [--stereotype <s>] [--level <l>] --write`;
    never assemble one by hand. It assembles the type's and stereotype's
    templates, keeps the blocks of the page's level and takes the next free
    `TYPE-NNN`: one above the highest ID ever used, never a retired one of this
-   wiki (it asks Git for retired pages too). Then replace or delete every
+   wiki (it reads the history index for retired pages too). Then replace or delete every
    `{…}` placeholder on the page. Wikilink every cross-reference. Add a stereotype and structure to an
    existing domain term when needed. Keep one term page per meaning and context. If the page is the *same domain concept*
    as an existing page of another type (same slug/title — e.g. a building block that implements an
@@ -93,7 +93,7 @@ guidance at the step it concerns.
    chose explicitly for it; else `default_stereotypes` in `_system/wiki.yaml`;
    else the type's `default-stereotype`, `agile` (FR-004, FR-023). Building-block defaults (FR-019) are not configurable
    yet; when the human names one, treat it as an explicit choice. Pass it to
-   `new-page.py --stereotype`; it lands in `stereotype:`, and you never change it
+   `spec draft --stereotype`; it lands in `stereotype:`, and you never change it
    later without asking. Set
    `building-blocks:` to the blocks the requirement concerns (FR-005).
    Before changing an FR with `delivery: implemented` or `partial`, tell the

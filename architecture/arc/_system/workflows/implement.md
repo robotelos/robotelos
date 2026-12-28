@@ -61,7 +61,7 @@ source of intent; the implementation PR records the plan and evidence.
    not verified. Keep the human's review and merge as the final gate; this repo
    does not have branch protection enforcing that gate.
 8. **Recheck before merge.** Update the branch from `main`, run
-   `python3 _system/scripts/delivery.py FR-NNN` for every selected requirement,
+   `go run ./cmd/robotelos-arc delivery drift FR-NNN` for every selected requirement,
    and recheck affected criteria if a requirement page changed on `main`.
    Resolve drift before asking for merge.
 
@@ -111,9 +111,9 @@ Use-case slices always go through the normal loop, where `partial` is defined.
   `implemented` or `partial`; do not store a second commit hash on the
   requirement page. Automatically marking a page `outdated` preserves the
   previous active baseline.
-- `delivery.py` compares the current requirement with the baseline version,
-  ignoring those two metadata lines. Requirement-content drift sets
-  `delivery: outdated` and prints a diff.
+- `robotelos-arc delivery drift` compares the current requirement with the baseline version,
+  ignoring those two metadata lines. It reports requirement-content drift with
+  the command that shows the diff; `--write` also sets `delivery: outdated`.
 - A typo-only change still requires human review. Do not restore the previous
   delivery state or refresh the baseline until the human explicitly confirms
   that the change has no functional meaning.

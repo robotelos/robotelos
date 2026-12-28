@@ -34,17 +34,13 @@ section list — the meta-meta level does not change.
 - **Humans and the agent**: this is the explanation of the schema. `AGENTS.md`
   keeps its one-line-per-type table and points here for the rest; `CLAUDE.md`
   imports `AGENTS.md` for Claude Code.
-- **`_system/scripts/metamodel-lint.py`**: checks every type and stereotype page against its
+- **`robotelos-arc lint`**: checks every type and stereotype page against its
   templates (field sets must match exactly), every relation against the types it
   names, every framework section against the wiki folders, every projection against
   the fields it reads, and the links on every page against the relations' `edges`.
-  Run from the repo root: `python3 _system/scripts/metamodel-lint.py`.
-- **Dashboard**: `/metamodel` (≡ menu → Metamodel) renders this folder — the
-  types as a network grouped by section, the relations as arrows, and tables with
-  each construct's definition, fields and a live example page. Follow-up:
-  `catalog.py` and the prefix/folder/label dictionaries
-  in `app.py` are to be derived from `frameworks/` and `types/`; today they are
-  still hand-maintained and the lint compares them.
+  Run from the repository root: `go run ./cmd/robotelos-arc lint`.
+- **Site**: the Hugo page `/metamodel/` renders this folder as tables with each
+  construct's definition and fields.
 
 ## Conventions
 - File names are `<construct>.<name>.md` (`type.goal.md`, `relation.parent.md`,

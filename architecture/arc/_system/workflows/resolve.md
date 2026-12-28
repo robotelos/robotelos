@@ -17,6 +17,6 @@ Resolve an open Issue with the human and update the affected requirements.
    and explicitly confirm that the meaning did not change.
 5. Resolve the Issue (`resolved` or `wontfix`) only when the answer is applied.
    If the decision changes functional-requirement content, Inspect's
-   `delivery.py` check marks any checked implementation `outdated`.
+   `robotelos-arc delivery drift --write` check marks any checked implementation `outdated`.
 6. Commit as `Resolve: <issue title> (ISS-NNN)` and
    report the changed pages and remaining open questions.

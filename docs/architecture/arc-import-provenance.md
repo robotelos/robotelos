@@ -23,8 +23,8 @@ identifying the change. The AGENTS.md note also records the CC BY-SA 4.0
 attribution. The `drivers` metamodel and solution-strategy type now explicitly
 allow functional requirements, matching the preserved FR links already used by
 SOL-013 through SOL-018; this clarifies existing corpus semantics without
-changing those links or IDs. A Python test assertion now checks for an invalid
-date finding without relying on version-specific `datetime` wording. The parallel
+changing those links or IDs. The workflows and method pages name the
+`robotelos-arc` commands in place of the Python scripts. The parallel
 [`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
 each original and destination path, source and imported Git modes/blob IDs/byte
 sizes, file kind, source-stated license/ownership scope where present, and an
@@ -43,10 +43,27 @@ Systems42 projects, the scripts and the skill that create or sync further
 Systems42 projects, and the dashboard launcher with its `Makefile`, `CNAME` and
 the two workflows, which GitHub does not run from a subfolder. The originals stay
 in robotelos-arc, whose publishing keeps running until the cutover. The method
-guide `docs/GETTING-STARTED.md` still describes some of these tools. The Python
-checks that remain (`metamodel-lint.py`, `new-page.py`, `delivery.py`,
-`concept-cluster-audit.py`, `mirror_drift.py` and their helpers) stay until Go
-covers their rules. A source file that is left out keeps its
+guide `docs/GETTING-STARTED.md` still describes some of these tools.
+
+The Python scripts are left out as well, because `robotelos-arc` covers their
+rules:
+
+| Python script | Replacement |
+|---|---|
+| `metamodel-lint.py`, `roadmap.py`, `fr_hierarchy.py` | `robotelos-arc lint` |
+| `new-page.py` | `robotelos-arc spec draft` |
+| `delivery.py` | `robotelos-arc delivery drift` |
+| `concept-cluster-audit.py` | `robotelos-arc concepts` |
+| `tests/test_skill_contract.py` | `internal/arcspec/skills_test.go` |
+
+Not carried over are checks that only helped older Systems42 projects to
+upgrade: the former metamodel file names, the `notations/` folder, the
+`default_notation` key, and `stereotype_migration.py`. The generator of the
+static sections graphic in `docs/sections/` is left out too; the graphic stays.
+`custom/mirror_drift.py` and its test are the only Python left. They compare the
+decision pages with the ADRs and go away with the mirror at the cutover.
+
+A source file that is left out keeps its
 manifest row with its source blob ID, Git's deletion mode `000000`, a zero blob
 ID and a note with the reason. `verify-import` fails if such a file comes back,
 and `inventory` accepts a missing file only with such a note.
@@ -79,7 +96,7 @@ every source-active ID to remain present at its reviewed imported path, require
 every imported wiki/raw source ID to be registered, reject duplicates across
 both trees, and prevent reuse of any entry later recorded as retired. New
 locally authored pages may be outside the origin index only while they carry
-`local-authoring: true` and `status: draft`; promotion requires a reviewed
+`local-authoring: true` and the first status of their type (`draft`, or `open` for an issue); promotion requires a reviewed
 history entry. Reviewed renames and retirements must update the index
 explicitly. The source Git graph remains available as the authority for
 creation and retirement commits.
@@ -173,8 +190,15 @@ path is ambiguous with an import or low-similarity rename, so it is not accepted
 as a delivery baseline; the check reports `baseline-unavailable` until a later
 committed delivery check is present.
 The upstream source commit graph remains the authority for records that were
-already delivered before import. Automatic delivery-status migration remains
-separate follow-up work.
+already delivered before import.
+
+`robotelos-arc delivery drift [FR-ID...]` runs the same comparison for every
+requirement with a delivery record, or for the given ones. It fails when a
+requirement has drifted, has no usable baseline, or is a use case that needs a
+recheck because of an outdated story. By default it only reports. `--write` sets
+`delivery: outdated` on drifted pages, changes no other line, and refuses a page
+that changed since the comparison. It never marks a use case because of its
+stories.
 
 For one requirement, `delivery check FR-ID --source <local-origin-checkout>
 --ref <full-commit-id>` reads current validated page bytes from the monorepo
@@ -222,8 +246,8 @@ resolves 1,434 additional typed edges, including each raw source's reverse
 because solution-strategy pages already linked FRs in `drivers` while the
 metamodel omitted that edge. The imported relation and type definitions now
 allow the existing SOL-013..018 links; the adaptation is recorded per file in
-the import manifest. The upstream Python metamodel linter and Go corpus
-validation both pass with that clarification.
+the import manifest. The upstream Python metamodel linter passed with
+that clarification before it was replaced, and the Go checks pass now.
 
 ## Ownership and license scope
 
@@ -238,7 +262,8 @@ The 25 source files in `_system/scripts/`, plus `dashboard.sh` and
 [Systems42 Dashboard v0.24.0](https://github.com/systems42-org/systems42-dashboard/tree/24e737644cd3c01eda7e784e6157015c9a6946a1).
 The dashboard's root license specifically assigns MIT to those paths. The
 import manifest records the MIT grant against the original blobs, including
-those of the adapted Python test and of files that are no longer kept. The complete upstream copyright
+those of files that are no longer kept. The Go packages that carry the rules on
+name this origin. The complete upstream copyright
 and license notice is retained in
 [`architecture/LICENSE-Systems42-MIT.txt`](../../architecture/LICENSE-Systems42-MIT.txt).
 The generator uses the reviewed source path and blob together. A future
@@ -252,7 +277,8 @@ allowlist. Review their complete license scope before adapting them or
 adding them to public output.
 
 The Hugo Pages workflow runs `robotelos-arc verify-import` and the Go
-manifest/license-notice tests before any Hugo build or artifact upload. Changes
+manifest/license-notice tests, and `robotelos-arc lint` for the metamodel and all
+pages, before any Hugo build or artifact upload. Changes
 under the imported tree, its manifest, or the retained Systems42 MIT notice
 trigger this gate on pull requests and pushes. The gate verifies the pinned
 714-entry snapshot; local Hugo previews remain available for unlisted drafts.

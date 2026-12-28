@@ -17,8 +17,8 @@ one in `_system/metamodel/stereotypes/` and change it:
   blocks by `<!-- levels: … -->` markers.
 
 The name must not clash with a shipped stereotype.
-`python3 _system/scripts/metamodel-lint.py` checks both files, and
-`python3 _system/scripts/new-page.py` assembles pages from them.
+`go run ./cmd/robotelos-arc lint` checks both files, and
+`go run ./cmd/robotelos-arc spec draft` assembles pages from them.
 
 To make a stereotype the default for new pages of its type, set
 `default_stereotypes: {functional-requirement: <name>}` in `_system/wiki.yaml`;

@@ -8,16 +8,16 @@ same picture at 2x, for slides and flyers.
 
 ## Change it
 
-Edit `generate.py`, then run it from the repository root:
+Edit the SVG, then render the PNG from the root of the wiki:
 
 ```
-python3 docs/sections/generate.py
 rsvg-convert -w 1640 docs/sections/systems42-sections.svg -o docs/sections/systems42-sections.png
 ```
 
-The script refuses to write the SVG if a drawer's id or title differs from the
-framework pages in `_system/metamodel/frameworks/` (`fw-req42`, `fw-arc42`,
-`fw-commons`). Those pages are the source of truth; change them first.
+A drawer's id and title must match the framework pages in
+`_system/metamodel/frameworks/` (`fw-req42`, `fw-arc42`, `fw-commons`). Those pages
+are the source of truth; change them first. The generator script stays in
+robotelos-arc.
 
 ## Layout and colour
 

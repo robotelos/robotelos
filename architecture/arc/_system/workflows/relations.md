@@ -42,9 +42,9 @@ judgment call (same stance as `inspect.md`).
 2. **Tiers 1–3 are computed, not judged.** Cluster by slug-suffix/title for Tier 1; diff
    the `related:` edges in both directions for Tier 2; scan config/import markers plus
    `*-format-vorschlag.md` drafts for Tier 3. Tier 1 + the Tier-2 `related:` reciprocity
-   gaps are implemented deterministically in **`_system/scripts/concept-cluster-audit.py`**
-   (`python3 _system/scripts/concept-cluster-audit.py` from the repo root, using the dashboard’s PyYAML dependency) — act on its
-   `GAPS` list. The same script prints each cluster's definition-leads side by side, which
+   gaps are implemented deterministically in **`robotelos-arc concepts`**
+   (`go run ./cmd/robotelos-arc concepts` from the repository root) — act on the
+   missing links it lists. The same command prints each cluster's definition-leads side by side, which
    feeds the *content*-drift review owned by `inspect.md` (conflicting canonical meanings →
    `ISS-NNN`, never auto-merge).
 3. **Tier 4 is the only LLM pass.** Scan prose for domain term titles/aliases that appear

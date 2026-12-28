@@ -149,23 +149,10 @@ SPDX-FileCopyrightText = "Systems42 contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 # Original sources verified against Systems42 Dashboard v0.24.0.
-# Reviewed local changes to the scripts are listed in the import manifest.
+# The scripts themselves are not kept; the import manifest records their blobs.
 [[annotations]]
 path = [
   "architecture/LICENSE-Systems42-MIT.txt",
-  "architecture/arc/_system/scripts/concept-cluster-audit.py",
-  "architecture/arc/_system/scripts/delivery.py",
-  "architecture/arc/_system/scripts/fr_hierarchy.py",
-  "architecture/arc/_system/scripts/metamodel-lint.py",
-  "architecture/arc/_system/scripts/metamodel.py",
-  "architecture/arc/_system/scripts/new-page.py",
-  "architecture/arc/_system/scripts/roadmap.py",
-  "architecture/arc/_system/scripts/stereotype_migration.py",
-  "architecture/arc/_system/scripts/tests/test_delivery.py",
-  "architecture/arc/_system/scripts/tests/test_metamodel_lint.py",
-  "architecture/arc/_system/scripts/tests/test_new_page.py",
-  "architecture/arc/_system/scripts/tests/test_skill_contract.py",
-  "architecture/arc/_system/scripts/tests/test_stereotype_migration.py",
 ]
 SPDX-FileCopyrightText = "2026 systems42 contributors"
 SPDX-License-Identifier = "MIT"

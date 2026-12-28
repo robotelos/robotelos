@@ -125,7 +125,7 @@ Ask for what you need, e.g.:
 ├── wiki/               ← the AI-maintained requirements (one folder per type)
 ├── raw/                ← you drop sources here (AI never edits these)
 │   └── examples/       ← optional worked examples to seed a workshop
-├── _system/templates/  ← page structures new-page.py assembles new pages from
+├── _system/templates/  ← page structures `robotelos-arc spec draft` assembles new pages from
 ├── _system/            ← workflows, anchors, index.md (bookkeeping)
 │   ├── wiki.yaml       ← project identity (system name, tagline, dashboard release) read by the dashboard
 │   ├── dashboard.yaml  ← dashboard settings (hide list)
