@@ -181,6 +181,13 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(b.Wait)
+	// As the engine role does at its start (engine_role.go): the interpreter is shown what this engine offers, not the agent's fallback.
+	offerDB := pgtest.OpenDB(w.t, w.sch.Engine, 1)
+	err = engine.PublishOffer(w.ctx, offerDB, b.Catalog)
+	_ = offerDB.Close() // a world may build many engines: no pool stays open for one statement
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	return b.Engine
 }
 

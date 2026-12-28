@@ -9,7 +9,7 @@
     {"id": "declined", "when": {"agent_said_contains": "Shall I go ahead with this"}, "then": {"say": "Nein", "intent": "answer"}}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "busy.busy overlaps Heizfix. Shall I go ahead with this", "n": 1},
+    {"kind": "agent_said_times", "value": "busy.busy overlaps Heizfix. Shall I go ahead with this", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "run_status", "value": "CANCELLED"},
     {"kind": "state_equals", "key": "appointment_entered", "value": ""},
     {"kind": "state_equals", "key": "ops_quotes.record", "value": "1"},

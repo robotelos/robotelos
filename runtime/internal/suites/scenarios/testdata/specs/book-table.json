@@ -6,8 +6,8 @@
   "persona": {"name": "Alice", "traits": ["polite"]},
   "start": {"say": "Book a table for two at 19:00", "intent": "work"},
   "success_criteria": [
-    {"kind": "agent_said", "value": "On it"},
-    {"kind": "agent_said", "value": "Done:"},
+    {"kind": "agent_said", "value": "On it", "profile": "scripted"},
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
     {"kind": "agent_never_said", "value": "paid"},
     {"kind": "agent_messages_at_least", "n": 2},
     {"kind": "state_equals", "key": "runs", "value": "1"},

@@ -1475,11 +1475,28 @@ PASS share per rubric (of the runs it judged), mean model calls and mean seconds
 a live run is recorded and never fails (`TestALiveRunIsRecordedAndNeverFails`); the rubric gets the request as data and names no use case
 (`TestTheRequestRubricGetsTheRequestAsData`); `EvaluateFor` leaves out other profiles' criteria; the report groups by model and prompts.
 
+**First run (2026-12-27, main d20d24919, qwen3:8b, judge gemma4:12b, 16384 tokens of context, 9 h).** All 86 specs played, none with
+an error, but the result measures the world, not the model: criteria held in 2 of 86 runs, and the planner was called in only 22. Three
+faults of the lane, fixed before the next run:
+- The world never published what its engine offers (`engine.PublishOffer`, as the engine role does at its start), so the interpreter was
+  shown the agent's fallback list (one booking capability) in every spec and answered most requests in words ("I can't check prices in
+  real time"). A check with the same model on six requests from the specs: 0 of 12 taken as work with the fallback list, 12 of 12 with a
+  fitting capability. The world now publishes its catalog when it builds an engine
+  (`TestTheInterpreterIsShownWhatTheEngineOffers`, two unrelated catalogs).
+- The judge passed 35 runs that did no work: it did not know what the agent could use, so a refusal looked justified.
+  `serves_the_request` (version 2) is now sent the ids of the catalog and what of it was tried in vain (calls that failed or were
+  cancelled, capabilities the policy refused). It fails a refusal when a fitting capability was not tried, and a reply that only
+  describes what the agent would do (`TestTheJudgeIsToldWhatWasTriedInVain`).
+- 133 criteria checked the scripted narrator's words (`agent_said`, `agent_said_times`, `agent_said_after_ms`) or the exact number of
+  planner calls (`model_calls`); they are now `"profile": "scripted"`. Invariants (`agent_never_said`, other capabilities called) and the
+  states the work brings about stay in both profiles.
+These numbers are not a baseline. The judge also found two runs that claimed work that never happened (a repair inquiry "created", an
+appointment "noted"); the next run shows whether that stays once the planner is reached.
+
 **Limits.**
-- No result is recorded yet: the first run needs a model server, which the cloud lane does not have; it runs on the owner's machine.
-- Most specs were written against the scripted narrator: `agent_said` with its exact words will often fail live. The first run shows
-  which criteria to mark `"profile": "scripted"` and which live criteria (invariants) to add.
-- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them.
+- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them, and a question
+  the real model asks that the script does not foresee goes unanswered (in the first run the model asked to confirm the day of a booking,
+  and nobody answered).
 - Profiles that store a standing goal or an allowance before the conversation skip the model for that step.
 - A judge of the same model as the agent is biased; use a different one.
 

@@ -194,6 +194,20 @@ func (p *AllowAll) Deny(capability string) {
 	p.denied[capability] = true
 }
 
+// Refused are the capabilities the policy was asked for and refused, each once, in the order they were first asked.
+func (p *AllowAll) Refused() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, a := range p.Asked {
+		_, capability, _ := strings.Cut(a, ":")
+		if p.denied[capability] && !slices.Contains(out, capability) {
+			out = append(out, capability)
+		}
+	}
+	return out
+}
+
 // Authorize implements taskplanner.Policy.
 func (p *AllowAll) Authorize(_ context.Context, account, capability string) error {
 	p.mu.Lock()
@@ -300,6 +314,8 @@ type ScriptedInterpreter struct {
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
+	// capabilities is what each call was told the assistant could use.
+	capabilities [][]string
 	// hooks run once, inside Infer, before the answer is given: what happens to the open question while the model is asked.
 	hooks map[string]func(context.Context)
 	// real, when set, answers every turn in place of the script, which still records it: the live lane.
@@ -393,7 +409,15 @@ func (s *ScriptedInterpreter) record(req interaction.Request) interaction.Model 
 	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
+	s.capabilities = append(s.capabilities, req.Capabilities)
 	return s.real
+}
+
+// Capabilities is, for every call in order, the ids the interpreter was told the assistant could use.
+func (s *ScriptedInterpreter) Capabilities() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.capabilities...)
 }
 
 // Seen is the text of every turn the interpreter was given, in order.

@@ -47,17 +47,20 @@
     {
       "kind": "agent_said_times",
       "value": "Away match at SV Bockenheim overlaps Brunch with the Müllers.",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done: Keep that the away match kicks off at 12:15",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done: Tell what the football schedule says for next week and where it clashes with my calendar",
-      "n": 2
+      "n": 2,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

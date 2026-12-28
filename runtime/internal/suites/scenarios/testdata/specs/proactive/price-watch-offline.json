@@ -10,7 +10,7 @@
     {"id": "return", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Done:", "n": 1},
+    {"kind": "agent_said_times", "value": "Done:", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
     {"kind": "state_equals", "key": "reads", "value": "3"},
     {"kind": "state_equals", "key": "notification_calls", "value": "1"},
