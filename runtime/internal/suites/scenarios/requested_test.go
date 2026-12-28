@@ -73,6 +73,19 @@ func (w *world) factsGiven(kind string) int {
 	return n
 }
 
+// factData is the data of the last fact of the kind that the narrator was given.
+func (w *world) factData(kind string) map[string]any {
+	var out map[string]any
+	for _, r := range w.narr.Requests() {
+		for _, f := range r.Facts {
+			if f.Kind == kind {
+				out = f.Data
+			}
+		}
+	}
+	return out
+}
+
 // laterCatalog is the transport catalog with a restaurant that may answer later, and the capability that reads one booking.
 func laterCatalog(t *testing.T, within int) *taskplanner.Registry {
 	t.Helper()

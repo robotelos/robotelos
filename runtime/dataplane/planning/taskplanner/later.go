@@ -28,8 +28,8 @@ type AnsweredLater struct {
 
 func checkAnsweredLater(d CapabilityDef) error {
 	l := d.AnsweredLater
-	if d.Kind != KindAction || d.Outcome == nil || d.Makes == nil {
-		return errors.New("only an ACTION that promises an outcome and makes a thing can be answered later")
+	if d.Kind != KindAction || d.Outcome == nil || d.Makes == nil && d.Ends == nil {
+		return errors.New("only an ACTION that promises an outcome and makes or ends a thing can be answered later")
 	}
 	if l.Requested.Op != goals.OpEquals || !json.Valid(l.Requested.Value) || !slices.Contains(d.Outputs, l.Requested.Field) {
 		return errors.New("the requested condition compares an output with a JSON value")

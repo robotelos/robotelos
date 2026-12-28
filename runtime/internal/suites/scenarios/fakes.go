@@ -744,7 +744,8 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		return answer("Which one do you mean?", narrator.AssertWhichWork, ww.ID), nil
 	}
 	if wr, ok := by[narrator.KindWorkRequested]; ok {
-		return answer("I asked for it, but it is not confirmed yet.", narrator.AssertWorkRequested, wr.ID), nil
+		text, _ := narrator.Fallback(wr)
+		return answer(text, narrator.AssertWorkRequested, wr.ID), nil
 	}
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {
