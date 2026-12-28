@@ -106,6 +106,58 @@ func TestALostAnswerThatIsFoundAtOnceSaysNothingAboutIt(t *testing.T) {
 	}
 }
 
+// The person stops the work while its outcome is unclear and the provider is away. Running work is asked for until the provider answers,
+// with one word in between; what was found then is told with the stop.
+func TestAStopWhileTheProviderIsAwayTellsWhatWasDoneOnceItIsKnown(t *testing.T) {
+	w, u, c := unclearWorld(t, true)
+	w.interp.On("Forget it", InterpretCancel)
+	w.eventually("the provider to be asked", func() bool { return u.lookups.Load() >= 1 })
+	c.send("Forget it")
+	w.eventually("the stop to be applied", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_commands WHERE kind = 'ABANDON' AND status = 'APPLIED'`) == 1
+	})
+	before := u.lookups.Load()
+	w.timePasses(10 * time.Minute)
+	w.eventually("the person to be told that it is open, and another lookup", func() bool {
+		return u.lookups.Load() > before && w.str(`SELECT coalesce(max(state), '') FROM robotelos_engine_operations WHERE op_key LIKE 'r/requested/%'`) == "SUCCEEDED"
+	})
+	u.down.Store(false)
+	w.timePasses(10 * time.Minute)
+	said := c.hear("Stopped")
+	if !strings.Contains(said[len(said)-1], "Already done") {
+		t.Errorf("the table that was booked is not told: %q", said)
+	}
+	if n, _ := w.rest.Counts(); n != 1 || u.calls.Load() != 1 {
+		t.Errorf("%d tables in %d calls, want 1 in 1", n, u.calls.Load())
+	}
+}
+
+// Work that was paused already is not kept waiting for a provider that is away: the stop is told, with what may have happened.
+func TestAStopOfPausedWorkDoesNotWaitForAProviderThatIsAway(t *testing.T) {
+	w, _, c := unclearWorld(t, true)
+	w.interp.On("Forget it", InterpretCancel)
+	w.eventually("the run to wait for the next lookup", func() bool {
+		w.exec(`UPDATE robotelos_engine_runs SET status = 'PAUSED', pause_reason = 'for an operator', wake_at = NULL
+		         WHERE status = 'RUNNING' AND lease_until IS NULL AND EXISTS (SELECT 1 FROM robotelos_engine_operations WHERE state = 'UNKNOWN')`)
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == 1
+	})
+	c.send("Forget it")
+	w.eventually("the stop to be applied", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_commands WHERE kind = 'ABANDON' AND status = 'APPLIED'`) == 1
+	})
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations WHERE op_key LIKE 'r/abandon/%'`); n != 0 {
+		t.Error("the stop was told before the provider had a few minutes to answer")
+	}
+	w.timePasses(10 * time.Minute)
+	said := c.hear("Stopped")
+	if !strings.Contains(said[len(said)-1], "May have been done") {
+		t.Errorf("the table that may be booked is not told: %q", said)
+	}
+	w.eventually("the run to end", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
+	})
+}
+
 // deaf loses every answer and has no evidence of anything, as a source that is only read.
 type deaf struct{ calls atomic.Int32 }
 
