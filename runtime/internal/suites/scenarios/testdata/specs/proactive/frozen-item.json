@@ -17,7 +17,8 @@
     {
       "kind": "agent_said_times",
       "value": "looks dead",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_never_said",

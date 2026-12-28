@@ -9,9 +9,9 @@
     {"id": "approved", "when": {"agent_said_contains": "Shall I go ahead with this"}, "then": {"say": "Ja", "intent": "answer"}}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Shall I go ahead with this", "n": 1},
-    {"kind": "agent_said_times", "value": "overlaps", "n": 0},
-    {"kind": "agent_said_times", "value": "Done: Enter the repair of the dishwasher", "n": 1},
+    {"kind": "agent_said_times", "value": "Shall I go ahead with this", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "overlaps", "n": 0, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Done: Enter the repair of the dishwasher", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
     {"kind": "state_equals", "key": "run_status", "value": "COMPLETED"},
     {"kind": "state_equals", "key": "appointment_entered", "value": "Kaltwasser|Tuesday 10:00"},

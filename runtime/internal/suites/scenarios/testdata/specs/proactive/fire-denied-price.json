@@ -17,7 +17,8 @@
     {
       "kind": "agent_said_times",
       "value": "not allowed",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

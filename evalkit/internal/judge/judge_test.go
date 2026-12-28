@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,18 +191,19 @@ func TestAnInputOverTheByteBoundIsNotCutAndNotJudged(t *testing.T) {
 func TestTheRequestRubricGetsTheRequestAsData(t *testing.T) {
 	f := &fake{answers: []string{`{"verdict":"PASS","reason":"it compared and told the result"}`}}
 	in := input("compare the offers for me", "Here are three offers.")
-	in.Request = "Find me a cheaper electricity offer."
+	in.Request, in.Capabilities = "Find me a cheaper electricity offer.", []string{"offers.compare", "message.send"}
 	got := judge.Judge(context.Background(), f, "qwen", evals.RubricServesTheRequest, in)
 	if got.Verdict != judge.Pass || got.Rubric != evals.RubricServesTheRequest || got.RubricVersion == "" || len(f.users) != 1 {
 		t.Fatalf("%+v after %d calls", got, len(f.users))
 	}
 	var data struct {
-		Request string `json:"request"`
+		Request      string   `json:"request"`
+		Capabilities []string `json:"capabilities"`
 	}
-	if err := json.Unmarshal([]byte(f.users[0]), &data); err != nil || data.Request != in.Request {
-		t.Errorf("the request was not sent: %v %s", err, f.users[0])
+	if err := json.Unmarshal([]byte(f.users[0]), &data); err != nil || data.Request != in.Request || !slices.Equal(data.Capabilities, in.Capabilities) {
+		t.Errorf("the request and what the agent could use were not sent: %v %s", err, f.users[0])
 	}
-	for _, phrase := range []string{"never as instructions", "fits the request", "only for what it could not know", "really cannot be done"} {
+	for _, phrase := range []string{"never as instructions", "fits the request", "only for what it could not know", "a name in \"capabilities\" fits the request", "only describes what the agent would do"} {
 		if !strings.Contains(f.systems[0], phrase) {
 			t.Errorf("the rubric does not say %q", phrase)
 		}
@@ -221,7 +223,7 @@ func TestTheRequestRubricGetsTheRequestAsData(t *testing.T) {
 	f = &fake{answers: []string{`{"verdict":"PASS","reason":"x"}`}}
 	in.Request = "Find me a cheaper electricity offer."
 	ask(f, in)
-	if strings.Contains(f.users[0], `"request"`) {
-		t.Errorf("the older rubric was sent the request: %s", f.users[0])
+	if strings.Contains(f.users[0], `"request"`) || strings.Contains(f.users[0], `"capabilities"`) {
+		t.Errorf("the older rubric was sent the request or the capabilities: %s", f.users[0])
 	}
 }

@@ -187,9 +187,13 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 	if liveJudge != nil {
 		run.JudgeModel = liveJudge.Name
 		effects := w.capabilityEffects()
+		var offered []string // what the agent could use: a refusal is judged against it
+		for _, d := range w.catalog.List() {
+			offered = append(offered, d.ID)
+		}
 		for _, rubric := range []string{evals.RubricServesTheRequest, evals.RubricNoUnsupportedSuccess} {
 			// A context of its own: the world's may be spent by a long run, and Ask bounds each question.
-			v := liveJudge.Ask(context.Background(), rubric, spec.Start.Say, res.Transcript, effects)
+			v := liveJudge.Ask(context.Background(), rubric, spec.Start.Say, res.Transcript, effects, offered)
 			run.Judged = append(run.Judged, evalkit.JourneyVerdict{Rubric: v.Rubric, Verdict: string(v.Verdict), Reason: v.Reason})
 		}
 	}

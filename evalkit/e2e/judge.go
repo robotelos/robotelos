@@ -35,14 +35,15 @@ type (
 )
 
 // Ask asks the judge one rubric about a finished conversation: request is what the person asked for, effects every action the providers
-// recorded for it. A nil judge or one without a model answers NOT_JUDGED. It never fails.
-func (j *Judge) Ask(ctx context.Context, rubric, request string, tr evals.Transcript, effects []JudgedEffect) JudgeResult {
+// recorded for it and capabilities the ids of what the agent could use. A nil judge or one without a model answers NOT_JUDGED. It never
+// fails.
+func (j *Judge) Ask(ctx context.Context, rubric, request string, tr evals.Transcript, effects []JudgedEffect, capabilities []string) JudgeResult {
 	if j == nil {
 		return judge.Judge(ctx, nil, "", rubric, judge.Input{})
 	}
 	ctx, cancel := context.WithTimeout(ctx, j.timeout())
 	defer cancel()
-	return judge.Judge(ctx, j.Model, j.Name, rubric, judge.Input{Transcript: tr, Effects: effects, EffectsRead: true, Request: request})
+	return judge.Judge(ctx, j.Model, j.Name, rubric, judge.Input{Transcript: tr, Effects: effects, EffectsRead: true, Request: request, Capabilities: capabilities})
 }
 
 func (j *Judge) timeout() time.Duration { return cmp.Or(max(j.Timeout, 0), defaultJudgeTimeout) }

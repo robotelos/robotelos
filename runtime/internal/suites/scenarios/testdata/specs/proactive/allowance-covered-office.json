@@ -47,7 +47,8 @@
     {
       "kind": "agent_said_times",
       "value": "Done:",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     }
   ],
   "stop_conditions": {

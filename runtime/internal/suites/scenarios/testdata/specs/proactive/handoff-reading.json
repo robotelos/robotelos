@@ -69,17 +69,20 @@
     {
       "kind": "agent_said_times",
       "value": "Sit still with the cuff",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "A reminder",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done:",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     }
   ],
   "stop_conditions": {
