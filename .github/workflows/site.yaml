@@ -47,8 +47,12 @@ on:
       - 'go.sum'
       - '.github/workflows/site.yaml'
   workflow_dispatch:
+  schedule:
+  # The backlog page shows the issues of the last build, so build once a day.
+  - cron: '17 4 * * *'
 permissions:
   contents: read
+  issues: read
 env:
   # Keep in sync with module.hugoVersion.min in site/hugo.yaml.
   HUGO_VERSION: 0.170.0
@@ -124,6 +128,22 @@ jobs:
         grep -Fq 'Synthetic fixture' "$page"
         grep -Fq 'Verification unavailable' "$page"
         grep -Fq 'Stale snapshot' "$page"
+        # A requirement that an issue names links back to that issue.
+        requirement=("$fixture_output"/functional-requirements/FR-148-*/index.html)
+        grep -Fq 'https://github.com/robotelos/robotelos/issues/592' "${requirement[0]}"
+        node scripts/link-check.mjs "$fixture_output"
+    - name: Read the public issues
+      # The site build itself reads only this file and makes no request.
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        snapshot="$RUNNER_TEMP/issue-snapshot.json"
+        GOWORK=off go run ./cmd/robotelos-arc --root . issue snapshot --repo robotelos/robotelos > "$snapshot"
+        jq -r '"\(.issues | length) issues in \(.completeness.pageCount) pages, \([.issues[] | select(.trace)] | length) with a trace block"' "$snapshot"
+        {
+          echo "ROBOTELOS_ARC_BACKLOG_SNAPSHOT=$snapshot"
+          echo "ROBOTELOS_ARC_BACKLOG_AS_OF=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        } >> "$GITHUB_ENV"
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
@@ -149,6 +169,7 @@ jobs:
         node scripts/link-check.mjs public
         node scripts/mermaid-check.mjs public
         node scripts/search-index-check.mjs public
+        grep -Fq 'Epics with their features and stories' public/product/backlog/index.html
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

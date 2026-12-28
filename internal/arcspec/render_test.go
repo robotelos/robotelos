@@ -160,7 +160,7 @@ func TestBacklogTraceRedactsUnpublishedTargets(t *testing.T) {
 		Trace: &IssueTracePayload{Kind: "epic", Trace: IssueTraceFields{FunctionalRequirements: []string{"FR-HIDDEN", "FR-PUBLIC"}}},
 	}}}
 	page := string(RenderBacklogView(model, snapshot, false))
-	if strings.Contains(page, "FR-HIDDEN") || strings.Contains(page, "Secret trace target") || !strings.Contains(page, "functionalRequirements: unpublished target") || !strings.Contains(page, "[FR-PUBLIC](/functional-requirements/FR-PUBLIC/)") {
+	if strings.Contains(page, "FR-HIDDEN") || strings.Contains(page, "Secret trace target") || !strings.Contains(page, "Belongs to: unpublished target, ") || !strings.Contains(page, "[FR-PUBLIC](/functional-requirements/FR-PUBLIC/)") {
 		t.Fatalf("backlog trace did not redact only unpublished targets: %s", page)
 	}
 }

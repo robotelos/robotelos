@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # GitHub backlog traceability
 
-> Status: IN PROGRESS | 2026-12-19 | Shared issue-to-spec trace and issue-template contract for Issues #794, #797 and #798. The read-only snapshot and trace-query CLI is implemented with deterministic fake-transport tests; public fixtures, migration coverage and the Hugo projection remain in progress.
+> Status: IN PROGRESS | 2026-12-19 | Shared issue-to-spec trace and issue-template contract for Issues #794, #797 and #798. The read-only snapshot and trace-query CLI is implemented with deterministic fake-transport tests; the Hugo projection shows the backlog. Migration coverage remains in progress.
 
 ## Ownership
 
@@ -71,6 +71,14 @@ GitHub provides no atomic title comparison for this PATCH. Serialize title write
 Use `robotelos-arc issue update-body --repo owner/name --issue N --draft-file draft.json --dry-run` to preview a template-driven description change. The draft JSON has `kind`, a `sections` object and the typed `trace` payload. Use `--draft-file -` to stream JSON on stdin. The CLI loads the versioned issue template and validates sections, criteria and architecture references. The preview includes the exact proposed description and `priorDigest` of the current issue body. To apply, remove `--dry-run` and pass that digest with `--expect-body-digest` and the preview's `bodyDigest` with `--expect-proposed-digest`. A CLI-created issue is writable once this checkout has a matching completed create receipt. If creation or parent linking is pending, or the receipt is missing, retry the original create request to recover first. The update preserves the create marker so an old create request can never create a second issue. Native parent links use the separate hierarchy workflow.
 
 The CLI refuses description changes when it sees a managed plan marker or cannot verify a complete, stable comment count across the scanned pages. The plan binds the exact issue body, including its scope and acceptance text. Schedule body changes and plan initialization through one writer. GitHub does not provide an atomic condition that spans the issue and its comments. The CLI checks issue identity, title and prior body again just before sending a body-only PATCH, then checks the result even if the PATCH response was lost. A repeated request returns without a write when the exact body is already present.
+
+## Backlog on the Hugo site
+
+`robotelos-arc generate --issue-snapshot <file> --snapshot-as-of <time>` writes the page `/product/backlog/` from a snapshot file. The page shows the epics with their features and stories in the GitHub hierarchy, then the other open and closed issues, then a table from goal to requirement to issue to acceptance scenario. Each architecture page that an issue names gets a "GitHub issues" section that links back. Without a snapshot, the site has no backlog page and no such sections.
+
+The page keeps three facts apart: the work state of the issue, the status of the specification, and test evidence. A snapshot holds no test results, so the page never shows a requirement as fulfilled. It also names each gap: a snapshot older than 24 hours, issues that could not be read, and issues without a trace block.
+
+The Hugo Pages workflow reads the public issues in a separate step with a token that can only read, and gives the file to the build. The build itself sends no request to GitHub. The workflow also runs once a day, so that the page follows the issues. A pull request checks the same steps and publishes nothing. A second build uses the committed fixture and needs no network access to GitHub issues.
 
 ## Snapshot contract
 

@@ -191,6 +191,7 @@ func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapsho
 	if snapshot.Repository != "robotelos/robotelos" {
 		return errors.New("the public Robotelos backlog requires a reviewed robotelos/robotelos issue snapshot")
 	}
+	arcspec.AddBacklogLinks(views, model, snapshot)
 	views["product/backlog.md"] = arcspec.RenderBacklogView(model, snapshot, snapshotIsStale(snapshot, now))
 	return nil
 }
