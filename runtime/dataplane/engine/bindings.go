@@ -63,7 +63,7 @@ func boundValues(st *runState, step taskplanner.Step) (map[string]json.RawMessag
 	sort.Strings(names)
 	for _, field := range names {
 		b := step.Bindings[field]
-		producer, ok := st.Ops[opKeyFor(st.Plan, b.Step)]
+		producer, ok := st.Ops[st.current(opKeyFor(st.Plan, b.Step))]
 		if !ok {
 			producer, _, ok = lastCycleOp(st.Ops, opKeyFor(st.Plan, b.Step)) // a step that watches: its latest call
 		}

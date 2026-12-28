@@ -105,7 +105,11 @@ const (
 	StopDisputed = "DISPUTED"
 	// StopCancelledWait: what was waited for was cancelled at the person's wish.
 	StopCancelledWait = "CANCELLED_WAIT"
-	StopExpired       = "EXPIRED" // the person did not answer in time
+	// StopTermsChanged: a cancel was to be sent again, and it now costs something else: data "terms". Nothing was sent.
+	StopTermsChanged = "TERMS_CHANGED"
+	// StopNothingToCancel: a cancel was to be sent again, and the booking was declined: there is nothing to cancel.
+	StopNothingToCancel = "NOTHING_TO_CANCEL"
+	StopExpired         = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -378,6 +382,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 		return "The cancel was accepted, but I am now told that the booking is confirmed, so it may still stand." + done, true
 	case StopCancelledWait:
 		return "It was cancelled as you asked, so I stopped waiting for it." + done, true
+	case StopTermsChanged:
+		return "Cancelling costs something else now than when you said yes, so I did not send it again." + cancelCost(map[string]any{"cancel": f.Data["terms"]}) + done, true
+	case StopNothingToCancel:
+		return "The booking was declined, so there is nothing to cancel." + done, true
 	case StopUndone:
 		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
@@ -434,6 +442,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		return text, true
 	}
 	if f.Kind == KindWorkRequested {
+		if early, _ := f.Data["early"].(bool); early {
+			return "It could not be cancelled yet, as the booking is not confirmed. I will send the cancel again once it is.", true
+		}
 		if cancel, _ := f.Data["cancel"].(bool); cancel {
 			return "I asked for it to be cancelled, but that is not accepted yet, so the booking may still stand.", true
 		}

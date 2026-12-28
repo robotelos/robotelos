@@ -52,7 +52,7 @@ func (h handedOver) HandOver(data map[string]any) {
 
 // hasTimer says whether the run can park on a TIMER wait: its plan has a step that observes, or a handoff.
 func hasTimer(st *runState) bool {
-	return hasWatch(st) || len(st.Unanswered) > 0 || st.Plan != nil && slices.ContainsFunc(st.Plan.Steps, func(s taskplanner.Step) bool { return s.Handoff != nil })
+	return hasWatch(st) || len(st.Unanswered) > 0 || len(st.Early) > 0 || st.Plan != nil && slices.ContainsFunc(st.Plan.Steps, func(s taskplanner.Step) bool { return s.Handoff != nil })
 }
 
 // handoffWaitID names the question that hands the step over. A step of a revised plan can have the key of one that went, whose question
