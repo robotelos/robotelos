@@ -336,6 +336,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		return st, err
 	}
 	e.markUnanswered(&st)
+	if err := e.markCancelled(ctx, &st); err != nil {
+		return st, err
+	}
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
 		return st, err
 	}
@@ -719,6 +722,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		return true, err
 	case d.Status == behavior.Failure:
+		if why := st.cancelledWait(); why != "" {
+			return e.stopWith(ctx, st, strings.ToLower(why), "what was asked for was cancelled meanwhile", why, nil)
+		}
 		code, why := "operation_failed", stopRefused
 		if end := watchEnd(st); end != "" {
 			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.

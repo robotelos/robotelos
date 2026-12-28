@@ -221,3 +221,37 @@ func TestADeclinedBookingIsNothingToCancel(t *testing.T) {
 		t.Errorf("there is nothing to cancel: %d", n)
 	}
 }
+
+// cancelledWhileRequested books a table that is only requested, cancels it with a yes and hears that the cancel is accepted.
+func cancelledWhileRequested(t *testing.T, name string) (w *world, status *fixed) {
+	t.Helper()
+	w, _, status = laterCancelWorld(t, standing("requested"), standing("cancelled"), standing("requested"), 3600)
+	w.start(w.engine(name, engine.Hooks{}))
+	c := w.converse()
+	c.say("Book a table for two at 19:00", "not confirmed yet")
+	w.appendAnswers(cancelProposal(`{}`))
+	c.say(cancelTable, "yes or no")
+	w.yesToTheCancel()
+	c.hear("Done:")
+	return w, status
+}
+
+func TestAConfirmationAfterAnAcceptedCancelIsToldAndNeverDone(t *testing.T) {
+	w, status := cancelledWhileRequested(t, "engine-late-yes")
+	status.result.Store(standing("confirmed"))
+	w.eventually("the person to be told", func() bool { return w.stopData() != nil })
+	data := w.stopData()
+	if uncertain, _ := data["uncertain"].([]any); data["reason"] != narrator.StopDisputed || len(uncertain) != 1 {
+		t.Errorf("the booking may still stand: %v", data)
+	}
+}
+
+func TestARequestThatWasCancelledEndsWithoutCallingItRefused(t *testing.T) {
+	w, status := cancelledWhileRequested(t, "engine-cancelled-wait")
+	status.result.Store(standing("cancelled"))
+	w.eventually("the person to be told", func() bool { return w.stopData() != nil })
+	data := w.stopData()
+	if uncertain, _ := data["uncertain"].([]any); data["reason"] != narrator.StopCancelledWait || len(uncertain) != 0 {
+		t.Errorf("the person hears that it was cancelled: %v", data)
+	}
+}

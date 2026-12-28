@@ -33,6 +33,8 @@ type pending struct {
 	read      string
 	input     json.RawMessage
 	confirmed taskplanner.Outcome
+	// cancelled: a cancel of what was asked for was accepted since (markCancelled).
+	cancelled bool
 }
 
 // The ways a request stands.
@@ -40,6 +42,9 @@ const (
 	requestOpen      = "open"
 	requestConfirmed = "confirmed"
 	requestRefused   = "refused"
+	// A cancel was accepted meanwhile: the reading then says it is gone, or, against that, that it is confirmed.
+	requestCancelled = "cancelled"
+	requestDisputed  = "disputed"
 )
 
 // asked says whether the result says that the request was taken and is not answered yet.
@@ -114,6 +119,51 @@ func (e *Engine) markUnanswered(st *runState) {
 	}
 }
 
+// markCancelled notes the requests whose booking the person had cancelled meanwhile. Such a request is still read: a confirmation that
+// arrives after the cancel is never ignored (ADR 0061 decision 3).
+func (e *Engine) markCancelled(ctx context.Context, st *runState) error {
+	for key, p := range st.Unanswered {
+		o := st.Ops[key]
+		def, ok := e.cfg.Catalog.Lookup(o.Capability)
+		if !ok || def.Makes == nil {
+			continue
+		}
+		id, ok := def.Makes.Identifier(o.Result)
+		source := e.sourceOf(o.Capability)
+		if !ok || len(e.enders(def.Makes.Type, source)) == 0 {
+			continue
+		}
+		ending, err := e.endingSteps(ctx, e.cfg.DB, st.Account, def.Makes.Type, source, []string{id})
+		if err != nil {
+			return err
+		}
+		for _, s := range ending {
+			done, _, err := s.effect()
+			if err != nil {
+				return err
+			}
+			p.cancelled = p.cancelled || done
+		}
+	}
+	return nil
+}
+
+// cancelledWait is why a run stops whose request was cancelled meanwhile: stopDisputed when a reading says it is confirmed all the same,
+// stopCancelledWait otherwise. "" when nothing that was asked for was cancelled.
+func (st *runState) cancelledWait() string {
+	why := ""
+	for key, p := range st.Unanswered {
+		if !p.cancelled {
+			continue
+		}
+		if how, _ := st.standing(key); how == requestDisputed {
+			return stopDisputed
+		}
+		why = stopCancelledWait
+	}
+	return why
+}
+
 // standing is how the request of the Operation stands, by the readings in the ledger. ok is false for an Operation that made no request.
 func (st *runState) standing(opKey string) (string, bool) {
 	p, ok := st.Unanswered[opKey]
@@ -126,9 +176,15 @@ func (st *runState) standing(opKey string) (string, bool) {
 		return requestOpen, true
 	}
 	if promiseHolds(p.confirmed, fields) {
+		if p.cancelled {
+			return requestDisputed, true
+		}
 		return requestConfirmed, true
 	}
 	if holds, err := p.watch.Holds(last.Result, nil); err == nil && holds {
+		if p.cancelled {
+			return requestCancelled, true
+		}
 		return requestRefused, true
 	}
 	return requestOpen, true
@@ -140,7 +196,11 @@ func requestedOutcome(st *runState, opKey string, ob observation) (behavior.Outc
 		return "", false
 	}
 	if ob.Outcome == behavior.Succeeded {
-		if how, _ := st.standing(opKey); how != requestConfirmed {
+		switch how, _ := st.standing(opKey); how {
+		case requestConfirmed:
+		case requestCancelled, requestDisputed:
+			return behavior.Failed, true // nothing else is tried in its place without the person
+		default:
 			return behavior.Refused, true
 		}
 	}
@@ -194,9 +254,11 @@ func cancelTermsOf(values map[string]any) map[string]any {
 func (e *Engine) openRequests(st *runState) []map[string]any {
 	open := []map[string]any{}
 	for _, o := range orderedOps(st) {
-		if how, ok := st.standing(o.Key); ok && how == requestOpen {
+		how, ok := st.standing(o.Key)
+		cancelled := ok && st.Unanswered[o.Key].cancelled
+		if ok && (how == requestOpen && !cancelled || how == requestDisputed) {
 			entry := e.whatOf(o)
-			if thing, ok := e.cancellable(o.Capability); ok {
+			if thing, ok := e.cancellable(o.Capability); ok && !cancelled {
 				var kept map[string]any
 				_ = json.Unmarshal(mustJSON(thing.Kept(o.Input, o.Result)), &kept)
 				entry["cancel"] = cancelTermsOf(kept)

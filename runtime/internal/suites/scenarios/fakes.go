@@ -753,6 +753,9 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUnanswered:
 			return answer("I asked for it and got no answer in time, so it is not confirmed.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopDisputed, narrator.StopCancelledWait:
+			text, _ := narrator.Fallback(ws)
+			return answer(text, narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUndone:
 			return answer("The other side cancelled what I had arranged, so I stopped here.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopExpired:
