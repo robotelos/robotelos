@@ -194,6 +194,20 @@ func (p *AllowAll) Deny(capability string) {
 	p.denied[capability] = true
 }
 
+// Refused are the capabilities the policy was asked for and refused, each once, in the order they were first asked.
+func (p *AllowAll) Refused() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, a := range p.Asked {
+		_, capability, _ := strings.Cut(a, ":")
+		if p.denied[capability] && !slices.Contains(out, capability) {
+			out = append(out, capability)
+		}
+	}
+	return out
+}
+
 // Authorize implements taskplanner.Policy.
 func (p *AllowAll) Authorize(_ context.Context, account, capability string) error {
 	p.mu.Lock()

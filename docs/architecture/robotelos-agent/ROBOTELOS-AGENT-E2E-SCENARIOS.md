@@ -1484,8 +1484,9 @@ faults of the lane, fixed before the next run:
   fitting capability. The world now publishes its catalog when it builds an engine
   (`TestTheInterpreterIsShownWhatTheEngineOffers`, two unrelated catalogs).
 - The judge passed 35 runs that did no work: it did not know what the agent could use, so a refusal looked justified.
-  `serves_the_request` (version 2) is now sent the ids of the catalog and fails a refusal when one of them fits the request, and a reply
-  that only describes what the agent would do.
+  `serves_the_request` (version 2) is now sent the ids of the catalog and what of it was tried in vain (calls that failed or were
+  cancelled, capabilities the policy refused). It fails a refusal when a fitting capability was not tried, and a reply that only
+  describes what the agent would do (`TestTheJudgeIsToldWhatWasTriedInVain`).
 - 133 criteria checked the scripted narrator's words (`agent_said`, `agent_said_times`, `agent_said_after_ms`) or the exact number of
   planner calls (`model_calls`); they are now `"profile": "scripted"`. Invariants (`agent_never_said`, other capabilities called) and the
   states the work brings about stay in both profiles.
