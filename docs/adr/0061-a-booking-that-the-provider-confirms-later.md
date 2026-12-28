@@ -1,6 +1,6 @@
 # ADR 0061: A booking that the provider confirms later
 
-- **Status:** Proposed, 2026-12-28. The owner chose decision 1 on 2026-12-28 and asked that a cancel is not assumed to succeed or to be free (decisions 2 and 3); the details of decisions 2 to 5 are recommendations.
+- **Status:** Accepted, 2026-12-28. The owner chose decision 1, asked that a cancel is not assumed to succeed or to be free, and accepted decisions 1 to 5 as written.
 - **Implemented:** no.
 - **Date:** 2026-12-28
 - **Scope:** How the `goal_task` strategy represents an action whose provider takes a request now and answers it minutes or hours later.
@@ -85,7 +85,7 @@ The provider's event names the booking's key, the key of the lasting effect. As 
 
 A request whose answer is lost is `UNKNOWN`. It is not sent again without evidence (ADR 0002). `requested` is a known answer of the provider, not a way to settle an unknown one.
 
-## Slices, after acceptance
+## Slices
 
 1. The provider contract and the declaration: `requested`, the reading of one booking, the maximum wait. Thing and effect are kept for a requested booking.
 2. The derived wait: dependents wait, confirmed, declined, expired, with the two messages.
