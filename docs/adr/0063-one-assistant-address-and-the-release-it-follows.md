@@ -1,6 +1,7 @@
 # ADR 0063: One assistant address and the release it follows
 
-- **Status:** Proposed, 2026-12-28 (robotelos/robotelos#774). The owner chose decisions 1 to 4 one by one on 2026-12-28; decision 5 and the revocation and migration rules were added after review and wait for the owner.
+- **Status:** Accepted, 2026-12-28 (robotelos/robotelos#774). The owner chose decisions 1 to 4 one by one and accepted the ADR with
+  decision 5 and the rules added after review.
 - **Implemented:** no. The resolver and the primary conversation are robotelos/robotelos#593; the personalization of an instance is
   robotelos/robotelos#642.
 - **Date:** 2026-12-28
