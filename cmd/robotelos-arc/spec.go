@@ -22,12 +22,12 @@ func newSpecCommand(rootDir *string) *cobra.Command {
 }
 
 func newSpecDraftCommand(rootDir *string) *cobra.Command {
-	var kind, title, date string
+	var kind, stereotype, level, title, date string
 	var links []string
 	var write, jsonOutput bool
 	command := &cobra.Command{
 		Use:   "draft",
-		Short: "Preview or write a validated GOAL/FR/QR/CON/SOL draft",
+		Short: "Preview or write a validated draft of any architecture page type",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
@@ -39,7 +39,7 @@ func newSpecDraftCommand(rootDir *string) *cobra.Command {
 			}
 			architectureRoot := filepath.Join(*rootDir, "architecture", "arc")
 			historyIndex := filepath.Join(*rootDir, "architecture", "arc-history-index.tsv")
-			draft, err := arcspec.GenerateDraft(architectureRoot, historyIndex, arcspec.DraftInput{Kind: kind, Title: title, Date: date, Links: parsedLinks})
+			draft, err := arcspec.GenerateDraft(architectureRoot, historyIndex, arcspec.DraftInput{Kind: kind, Stereotype: stereotype, Level: level, Title: title, Date: date, Links: parsedLinks})
 			if err != nil {
 				return err
 			}
@@ -71,7 +71,9 @@ func newSpecDraftCommand(rootDir *string) *cobra.Command {
 			return err
 		},
 	}
-	command.Flags().StringVar(&kind, "type", "", "specification kind: goal, functional-requirement, quality-requirement, constraint, solution-strategy")
+	command.Flags().StringVar(&kind, "type", "", "page type of the architecture metamodel, such as goal, functional-requirement or domain-term")
+	command.Flags().StringVar(&stereotype, "stereotype", "", "stereotype of the page type, such as agile or use-case (defaults to the project's or the type's default)")
+	command.Flags().StringVar(&level, "level", "", "level of the stereotype, such as epic or story (defaults to its first level)")
 	command.Flags().StringVar(&title, "title", "", "new page title")
 	command.Flags().StringVar(&date, "date", "", "creation date (YYYY-MM-DD, defaults to today UTC)")
 	command.Flags().StringArrayVar(&links, "link", nil, "typed link as field=ID (repeatable)")

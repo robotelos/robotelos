@@ -37,6 +37,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newAgentSkillsCommand(&rootDir))
 	root.AddCommand(newAgentDoctorCommand(&rootDir))
 	root.AddCommand(newSpecCommand(&rootDir))
+	root.AddCommand(newConceptsCommand(&rootDir))
 	root.AddCommand(newDeliveryCommand(&rootDir))
 	root.AddCommand(newIssueCommand(&rootDir))
 	root.AddCommand(&cobra.Command{
@@ -190,10 +191,23 @@ func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapsho
 func newLintCommand(rootDir *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "lint",
-		Short: "Validate architecture wiki entities and source metadata",
+		Short: "Validate the architecture metamodel, its templates and every wiki and source page",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
+			architectureRoot := filepath.Join(*rootDir, "architecture", "arc")
+			findings, err := arcspec.CheckMetamodel(architectureRoot)
+			if err != nil {
+				return err
+			}
+			for _, finding := range findings {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), finding); err != nil {
+					return err
+				}
+			}
+			if len(findings) > 0 {
+				return fmt.Errorf("architecture metamodel check reported %d findings", len(findings))
+			}
+			model, err := arcspec.LoadModel(architectureRoot)
 			if err != nil {
 				return err
 			}

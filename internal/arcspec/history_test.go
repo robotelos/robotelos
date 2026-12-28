@@ -59,6 +59,7 @@ func TestVerifyHistoricalIDsIncludesRawSourceIDsAndRejectsCrossTreeDuplicates(t 
 
 func TestVerifyHistoricalIDsRequiresEveryCurrentIDToBeRegistered(t *testing.T) {
 	root := t.TempDir()
+	useShippedMetamodel(t, root)
 	writeModelFixture(t, root, "wiki/goals/GOAL-1-purpose.md", "---\nid: GOAL-1\ntype: goal\ntitle: Purpose\n---\n")
 	writeFixture(t, filepath.Join(root, "raw", "sources", "SRC-001-record.md"), []byte("---\nid: SRC-001\ntype: source\ntitle: Source\n---\n"))
 	index := filepath.Join(t.TempDir(), "history.tsv")
@@ -73,6 +74,7 @@ func TestVerifyHistoricalIDsRequiresEveryCurrentIDToBeRegistered(t *testing.T) {
 
 func TestVerifyHistoricalIDsAllowsOnlyLocallyAuthoredDraftsOutsideOriginIndex(t *testing.T) {
 	root := t.TempDir()
+	useShippedMetamodel(t, root)
 	writeModelFixture(t, root, "wiki/goals/GOAL-001-purpose.md", "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: draft\nlocal-authoring: true\n---\n")
 	index := filepath.Join(t.TempDir(), "history.tsv")
 	retired := historyHeader + "GOAL-2\tretired\twiki/goals/GOAL-2-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n"
@@ -90,6 +92,7 @@ func TestVerifyHistoricalIDsAllowsOnlyLocallyAuthoredDraftsOutsideOriginIndex(t 
 
 func TestVerifyHistoricalIDsRejectsUnregisteredLocalDraftWithWrongTypePrefix(t *testing.T) {
 	root := t.TempDir()
+	useShippedMetamodel(t, root)
 	index := filepath.Join(t.TempDir(), "history.tsv")
 	retired := historyHeader + "GOAL-2\tretired\twiki/goals/GOAL-2-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n"
 	if err := os.WriteFile(index, []byte(retired), 0o600); err != nil {

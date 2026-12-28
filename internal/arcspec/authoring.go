@@ -9,26 +9,32 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
-	"go.yaml.in/yaml/v3"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/robotelos/robotelos/internal/arcspec/metamodel"
 )
 
 // DraftInput contains noninteractive inputs for a new local architecture page.
+// Kind is a page type of the metamodel. An empty stereotype or level selects
+// the default that the metamodel or the project configuration names.
 type DraftInput struct {
-	Kind  string
-	Title string
-	Date  string
-	Links map[string][]string
+	Kind       string
+	Stereotype string
+	Level      string
+	Title      string
+	Date       string
+	Links      map[string][]string
 }
 
 // Draft is a validated page. Content is safe to preview or atomically write.
@@ -38,33 +44,13 @@ type Draft struct {
 	Content []byte
 }
 
-type specKind struct {
-	typeName  string
-	prefix    string
-	directory string
-	template  string
-	links     map[string]bool
-}
-
-var specKinds = map[string]specKind{
-	"goal":                   {typeName: "goal", prefix: "GOAL", directory: "goals", template: "template.goal.md", links: map[string]bool{"beneficiary": true}},
-	"functional-requirement": {typeName: "functional-requirement", prefix: "FR", directory: "functional-requirements", template: "template.functional-requirement.md", links: map[string]bool{"goal": true, "parent": true, "building-blocks": true, "sources": true}},
-	"quality-requirement":    {typeName: "quality-requirement", prefix: "QR", directory: "quality-requirements", template: "template.quality-requirement.md", links: map[string]bool{"sources": true}},
-	"constraint":             {typeName: "constraint", prefix: "CON", directory: "constraints", template: "template.constraint.md", links: map[string]bool{"sources": true}},
-	"solution-strategy":      {typeName: "solution-strategy", prefix: "SOL", directory: "solution-strategy", template: "template.solution-strategy.md", links: map[string]bool{"drivers": true, "decisions": true, "sources": true}},
-}
-
 var (
-	specIDPattern       = regexp.MustCompile(`^([A-Z]+)-(\d+)$`)
-	safeLanguagePattern = regexp.MustCompile(`^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$`)
+	specIDPattern      = regexp.MustCompile(`^([A-Z]+)-(\d+)$`)
+	draftStatusPattern = regexp.MustCompile(`(?m)^status: .+$`)
 )
 
 // GenerateDraft renders and validates a local draft without writing any files.
 func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Draft, error) {
-	kind, ok := specKinds[input.Kind]
-	if !ok {
-		return Draft{}, fmt.Errorf("unsupported specification type %q", input.Kind)
-	}
 	title := strings.TrimSpace(input.Title)
 	if title == "" || strings.IndexFunc(title, unicode.IsControl) >= 0 {
 		return Draft{}, errors.New("title must be a non-empty single line")
@@ -86,67 +72,46 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 	if err := model.Validate(); err != nil {
 		return Draft{}, fmt.Errorf("validate architecture model: %w", err)
 	}
-	id, err := nextSpecID(kind.prefix, model, historyIndex)
+	pages, closePages, err := openMetamodel(architectureRoot)
 	if err != nil {
 		return Draft{}, err
 	}
-	links, err := validateDraftLinks(kind, input.Links, model)
+	defer closePages()
+	content, err := pages.Assemble(input.Kind, input.Stereotype, input.Level)
+	if err != nil {
+		return Draft{}, fmt.Errorf("assemble %s page: %w", input.Kind, err)
+	}
+	kind, _ := pages.Type(input.Kind)
+	id, err := nextSpecID(kind.Prefix, model, historyIndex)
 	if err != nil {
 		return Draft{}, err
 	}
-	language, err := readWikiLanguage(filepath.Join(architectureRoot, "_system", "wiki.yaml"))
-	if err != nil {
-		return Draft{}, err
-	}
-	templatePath := filepath.Join(architectureRoot, "_system", "templates", language, kind.template)
-	if _, err := os.Lstat(templatePath); os.IsNotExist(err) && language != "en" {
-		templatePath = filepath.Join(architectureRoot, "_system", "templates", "en", kind.template)
-	}
-	templateFile, err := openRegularFileNoSymlinks(templatePath)
-	if err != nil {
-		return Draft{}, fmt.Errorf("read %s template: %w", input.Kind, err)
-	}
-	const maxTemplateBytes = 1 << 20
-	info, err := templateFile.Stat()
-	if err != nil {
-		_ = templateFile.Close()
-		return Draft{}, fmt.Errorf("stat %s template: %w", input.Kind, err)
-	}
-	if info.Size() > maxTemplateBytes {
-		_ = templateFile.Close()
-		return Draft{}, fmt.Errorf("%s template exceeds %d bytes", input.Kind, maxTemplateBytes)
-	}
-	template, err := io.ReadAll(io.LimitReader(templateFile, maxTemplateBytes+1))
-	closeErr := templateFile.Close()
-	if err != nil {
-		return Draft{}, fmt.Errorf("read %s template: %w", input.Kind, err)
-	}
-	if closeErr != nil {
-		return Draft{}, fmt.Errorf("close %s template: %w", input.Kind, closeErr)
-	}
-	if len(template) > maxTemplateBytes {
-		return Draft{}, fmt.Errorf("%s template exceeds %d bytes", input.Kind, maxTemplateBytes)
-	}
-	content := string(template)
 	content = strings.ReplaceAll(content, "title: {{title}}", "title: "+strconv.Quote(title))
 	content = strings.ReplaceAll(content, "# {{title}}", "# "+markdownHeading(title))
 	content = strings.ReplaceAll(content, "{{id}}", id)
 	content = strings.ReplaceAll(content, "{{date}}", date)
-	content = strings.Replace(content, "status: draft", "status: draft\nlocal-authoring: true", 1)
-	for field, values := range links {
-		replacement := field + ": " + yamlWikiLinks(values)
-		pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(field) + `:\s*(?:\[\]|null)?\s*$`)
-		if pattern.FindStringIndex(content) == nil {
+	content = draftStatusPattern.ReplaceAllString(content, "$0\nlocal-authoring: true")
+	page, _, _, err := parseModelPage(input.Kind, []byte(content))
+	if err != nil {
+		return Draft{}, fmt.Errorf("validate generated page: %w", err)
+	}
+	links, err := renderDraftLinks(input.Kind, pages.Fields(input.Kind, page.Stereotype), input.Links, model)
+	if err != nil {
+		return Draft{}, err
+	}
+	for field, value := range links {
+		pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(field) + `:[ \t]*(?:\[\]|null)?[ \t]*$`)
+		if !pattern.MatchString(content) {
 			return Draft{}, fmt.Errorf("template for %s has no %s field", input.Kind, field)
 		}
-		content = pattern.ReplaceAllString(content, replacement)
+		content = pattern.ReplaceAllLiteralString(content, field+": "+value)
 	}
-	path := filepath.ToSlash(filepath.Join("wiki", kind.directory, id+"-"+draftSlug(title)+".md"))
+	path := kind.Folder + "/" + id + "-" + draftSlug(title) + ".md"
 	entity, _, _, err := parseModelPage(path, []byte(content))
 	if err != nil {
 		return Draft{}, fmt.Errorf("validate generated page: %w", err)
 	}
-	if entity.ID != id || entity.Type != kind.typeName || entity.Title != title || entity.Status != "draft" || !entity.LocalAuthoring {
+	if entity.ID != id || entity.Type != kind.Name || entity.Title != title || entity.Status != pages.InitialStatus(kind.Name) || !entity.LocalAuthoring {
 		return Draft{}, fmt.Errorf("%s template does not produce the expected local draft schema", input.Kind)
 	}
 	if err := validateDraftModel(model, path, []byte(content)); err != nil {
@@ -168,12 +133,16 @@ func WriteDraft(architectureRoot, historyIndex string, draft Draft) (outputPath 
 	if err != nil {
 		return "", fmt.Errorf("validate draft before writing: %w", err)
 	}
-	kind, exists := specKinds[entity.Type]
-	if !exists || entity.ID != draft.ID || entity.Status != "draft" || !entity.LocalAuthoring {
+	pages, closePages, err := openMetamodel(architectureRoot)
+	if err != nil {
+		return "", err
+	}
+	defer closePages()
+	kind, exists := pages.Type(entity.Type)
+	if !exists || entity.ID != draft.ID || entity.Status != pages.InitialStatus(entity.Type) || !entity.LocalAuthoring {
 		return "", errors.New("draft metadata does not match a locally authored draft")
 	}
-	expectedDirectory := filepath.ToSlash(filepath.Join("wiki", kind.directory))
-	if filepath.ToSlash(filepath.Dir(filepath.FromSlash(draft.Path))) != expectedDirectory || filepath.Base(filepath.FromSlash(draft.Path)) != draft.ID+"-"+draftSlug(entity.Title)+".md" {
+	if filepath.ToSlash(filepath.Dir(filepath.FromSlash(draft.Path))) != kind.Folder || filepath.Base(filepath.FromSlash(draft.Path)) != draft.ID+"-"+draftSlug(entity.Title)+".md" {
 		return "", errors.New("draft path does not match its type, ID and title")
 	}
 	root, err := filepath.Abs(architectureRoot)
@@ -203,7 +172,7 @@ func WriteDraft(architectureRoot, historyIndex string, draft Draft) (outputPath 
 	if _, exists := model.Entities[draft.ID]; exists {
 		return "", fmt.Errorf("draft ID %s is already in use", draft.ID)
 	}
-	nextID, err := nextSpecID(kind.prefix, model, historyIndex)
+	nextID, err := nextSpecID(kind.Prefix, model, historyIndex)
 	if err != nil {
 		return "", err
 	}
@@ -280,31 +249,44 @@ func nextSpecID(prefix string, model *Model, historyIndex string) (string, error
 	return "", fmt.Errorf("no available %s identifiers", prefix)
 }
 
-func validateDraftLinks(kind specKind, links map[string][]string, model *Model) (map[string][]string, error) {
-	validated := make(map[string][]string, len(links))
-	for field, ids := range links {
-		if !kind.links[field] {
-			return nil, fmt.Errorf("field %q cannot be set for %s", field, kind.typeName)
+// renderDraftLinks resolves the requested links and renders each relation field
+// in the form that the metamodel declares for it.
+func renderDraftLinks(typeName string, fields []metamodel.Field, links map[string][]string, model *Model) (map[string]string, error) {
+	rendered := make(map[string]string, len(links))
+	for name, ids := range links {
+		index := slices.IndexFunc(fields, func(field metamodel.Field) bool { return field.Name == name && field.Relation != "" })
+		if index < 0 {
+			return nil, fmt.Errorf("field %q cannot be set for %s", name, typeName)
 		}
 		if len(ids) == 0 {
-			return nil, fmt.Errorf("link field %q needs at least one target", field)
+			return nil, fmt.Errorf("link field %q needs at least one target", name)
 		}
-		seen := make(map[string]bool, len(ids))
-		for _, rawID := range ids {
-			id := strings.TrimSpace(rawID)
-			entity, ok := model.Entities[id]
-			if !ok {
-				return nil, fmt.Errorf("unresolved %s target %q", field, id)
+		targets := make([]string, 0, len(ids))
+		for _, id := range ids {
+			id = strings.TrimSpace(id)
+			if _, ok := model.Entities[id]; !ok {
+				return nil, fmt.Errorf("unresolved %s target %q", name, id)
 			}
-			if seen[id] {
-				return nil, fmt.Errorf("duplicate %s target %q", field, id)
+			target := strconv.Quote("[[" + id + "]]")
+			if fields[index].Kind == "structured-list" {
+				target = "{to: " + target + "}"
 			}
-			seen[id] = true
-			validated[field] = append(validated[field], entity.ID)
+			if slices.Contains(targets, target) {
+				return nil, fmt.Errorf("duplicate %s target %q", name, id)
+			}
+			targets = append(targets, target)
 		}
-		sort.Strings(validated[field])
+		if fields[index].Kind == "link" {
+			if len(targets) > 1 {
+				return nil, fmt.Errorf("field %q takes one target", name)
+			}
+			rendered[name] = targets[0]
+			continue
+		}
+		sort.Strings(targets)
+		rendered[name] = "[" + strings.Join(targets, ", ") + "]"
 	}
-	return validated, nil
+	return rendered, nil
 }
 
 func validateDraftModel(model *Model, path string, content []byte) error {
@@ -352,36 +334,35 @@ func validateDraftModel(model *Model, path string, content []byte) error {
 	return nil
 }
 
-func yamlWikiLinks(ids []string) string {
-	values := make([]string, len(ids))
-	for index, id := range ids {
-		values[index] = strconv.Quote("[[" + id + "]]")
+// openMetamodel reads the page types and templates of the architecture tree.
+// The returned function closes the tree.
+func openMetamodel(architectureRoot string) (*metamodel.Metamodel, func(), error) {
+	rooted, err := openArchitectureRoot(architectureRoot)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open architecture metamodel: %w", err)
 	}
-	return "[" + strings.Join(values, ", ") + "]"
+	closeRoot := func() { _ = rooted.Close() }
+	pages, err := metamodel.Load(rooted.FS())
+	if err != nil {
+		closeRoot()
+		return nil, nil, fmt.Errorf("load architecture metamodel: %w", err)
+	}
+	return pages, closeRoot, nil
 }
 
-func readWikiLanguage(path string) (string, error) {
-	file, err := openRegularFileNoSymlinks(path)
+// CheckMetamodel reports where the metamodel, its templates, the wiki folders
+// and the pages do not agree. It finds every problem in one run.
+func CheckMetamodel(architectureRoot string) ([]metamodel.Finding, error) {
+	pages, closePages, err := openMetamodel(architectureRoot)
 	if err != nil {
-		return "", fmt.Errorf("open architecture language configuration: %w", err)
+		return nil, err
 	}
-	var config struct {
-		Language string `yaml:"language"`
+	defer closePages()
+	findings, err := pages.Check()
+	if err != nil {
+		return nil, fmt.Errorf("check architecture metamodel: %w", err)
 	}
-	decodeErr := yaml.NewDecoder(file).Decode(&config)
-	if closeErr := file.Close(); closeErr != nil {
-		return "", fmt.Errorf("close architecture language configuration: %w", closeErr)
-	}
-	if decodeErr != nil {
-		return "", fmt.Errorf("decode architecture language configuration: %w", decodeErr)
-	}
-	if language := strings.TrimSpace(config.Language); language != "" {
-		if !safeLanguagePattern.MatchString(language) {
-			return "", fmt.Errorf("architecture language %q is not a safe language tag", language)
-		}
-		return language, nil
-	}
-	return "en", nil
+	return findings, nil
 }
 
 func openRegularFileNoSymlinks(path string) (*os.File, error) {
@@ -426,22 +407,32 @@ func markdownHeading(title string) string {
 	return result.String()
 }
 
+// draftSlug keeps the base letter of an accented character, so that "Größe"
+// stays readable in a file name.
 func draftSlug(title string) string {
+	const maxSlugLength = 60
 	var result strings.Builder
 	separator := false
-	for _, r := range strings.ToLower(title) {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+	for _, r := range norm.NFKD.String(strings.ToLower(title)) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
 			if separator && result.Len() > 0 {
 				result.WriteByte('-')
 			}
 			result.WriteRune(r)
 			separator = false
-		} else {
+		case r == 'ß':
+			result.WriteString("ss")
+		case !unicode.Is(unicode.Mn, r):
 			separator = true
 		}
 	}
-	if result.Len() == 0 {
+	slug := result.String()
+	if len(slug) > maxSlugLength {
+		slug = strings.TrimRight(slug[:maxSlugLength], "-")
+	}
+	if slug == "" {
 		return "draft"
 	}
-	return result.String()
+	return slug
 }

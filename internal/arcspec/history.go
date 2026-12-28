@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/robotelos/robotelos/internal/arcspec/metamodel"
 )
 
 const historicalIDHeader = "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit"
@@ -355,21 +357,24 @@ func VerifyHistoricalIDs(root, indexPath string) error {
 			return fmt.Errorf("historical ID %s current path changed from %s to %s; update the reviewed history index", record.ID, record.CurrentPath, currentID.Path)
 		}
 	}
-	currentIDs := make([]string, 0, len(current))
+	unregistered := make([]string, 0)
 	for id := range current {
-		currentIDs = append(currentIDs, id)
-	}
-	sort.Strings(currentIDs)
-	for _, id := range currentIDs {
 		if !registered[id] {
-			currentID := current[id]
-			if currentID.LocalAuthoring && currentID.Status == "draft" {
-				if validLocalAuthoringID(currentID.Type, id) {
-					continue
-				}
-				return fmt.Errorf("unregistered local draft ID %s does not match locally authored type %s", id, currentID.Type)
-			}
-			return fmt.Errorf("current ID %s has no historical record; only locally authored drafts may be unregistered", id)
+			unregistered = append(unregistered, id)
+		}
+	}
+	if len(unregistered) == 0 {
+		return nil
+	}
+	sort.Strings(unregistered)
+	pages, closePages, err := openMetamodel(root)
+	if err != nil {
+		return err
+	}
+	defer closePages()
+	for _, id := range unregistered {
+		if err := checkLocalDraft(pages, id, current[id]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -382,20 +387,25 @@ type currentHistoricalID struct {
 	LocalAuthoring bool
 }
 
-func validLocalAuthoringID(entityType, id string) bool {
-	prefixByType := map[string]string{
-		"goal": "GOAL", "functional-requirement": "FR", "quality-requirement": "QR", "constraint": "CON", "solution-strategy": "SOL",
-	}
-	prefix, ok := prefixByType[entityType]
-	if !ok {
-		return false
-	}
+func validLocalAuthoringID(prefix, id string) bool {
 	parts := specIDPattern.FindStringSubmatch(id)
 	if len(parts) != 3 || parts[1] != prefix {
 		return false
 	}
 	value, err := strconv.Atoi(parts[2])
 	return err == nil && value > 0 && value < 1_000_000 && id == fmt.Sprintf("%s-%03d", prefix, value)
+}
+
+// checkLocalDraft accepts a page without a historical record only while it is a
+// locally authored page in the first status of its type.
+func checkLocalDraft(pages *metamodel.Metamodel, id string, page currentHistoricalID) error {
+	if !page.LocalAuthoring || page.Status == "" || page.Status != pages.InitialStatus(page.Type) {
+		return fmt.Errorf("current ID %s has no historical record; only locally authored drafts may be unregistered", id)
+	}
+	if pageType, ok := pages.Type(page.Type); !ok || !validLocalAuthoringID(pageType.Prefix, id) {
+		return fmt.Errorf("unregistered local draft ID %s does not match locally authored type %s", id, page.Type)
+	}
+	return nil
 }
 
 func scanCurrentIDs(root string) (map[string]currentHistoricalID, error) {
@@ -461,17 +471,15 @@ func scanCurrentIDs(root string) (map[string]currentHistoricalID, error) {
 			relative = filepath.ToSlash(relative)
 			id := ""
 			currentID := currentHistoricalID{Path: relative}
+			entity, _, _, parseErr := parseModelPage(relative, data)
+			if entity != nil {
+				id = entity.ID
+				currentID.Type, currentID.Status, currentID.LocalAuthoring = entity.Type, entity.Status, entity.LocalAuthoring
+			}
 			if source.rawSource {
 				id, err = historyIDFromMarkdown(data)
 			} else {
-				var entity *Entity
-				entity, _, _, err = parseModelPage(relative, data)
-				if entity != nil {
-					id = entity.ID
-					currentID.Type = entity.Type
-					currentID.Status = entity.Status
-					currentID.LocalAuthoring = entity.LocalAuthoring
-				}
+				err = parseErr
 			}
 			if err != nil {
 				return err

@@ -120,10 +120,10 @@ func TestVerifyImportCommandRejectsChangedRawSource(t *testing.T) {
 }
 
 func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
-	root := t.TempDir()
-	writeCommandFixture(t, root, "architecture/arc/raw/sources/.gitkeep", nil)
-	writeCommandFixture(t, root, "architecture/arc/wiki/goals/GOAL-1.md", []byte("---\nid: GOAL-1\ntype: goal\ntitle: Goal\n---\n"))
-	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-1.md", []byte("---\nid: FR-1\ntype: functional-requirement\ntitle: Requirement\ngoal: ['[[GOAL-1]]']\n---\n"))
+	root := writeSpecCommandFixture(t)
+	useShippedMetamodel(t, root)
+	requirement := "---\nid: FR-002\ntype: functional-requirement\ntitle: Requirement\nstatus: draft\nstereotype: agile\nlevel: story\ngoal: ['[[GOAL-001]]']\n---\n"
+	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-002.md", []byte(requirement))
 	cmd := newRootCommand()
 	var output bytes.Buffer
 	cmd.SetOut(&output)
@@ -133,6 +133,21 @@ func TestLintCommandValidatesAndCountsModelPages(t *testing.T) {
 	}
 	if got, want := output.String(), "validated 2 architecture wiki and source entities\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
+	}
+
+	broken := strings.NewReplacer("status: draft", "status: done", "title: Requirement", "title: Requirement\nowner: me").Replace(requirement)
+	writeCommandFixture(t, root, "architecture/arc/wiki/functional-requirements/FR-002.md", []byte(broken))
+	cmd = newRootCommand()
+	output.Reset()
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"--root", root, "lint"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "2 findings") {
+		t.Fatalf("lint error = %v, want both findings", err)
+	}
+	for _, want := range []string{`FR-002.md: status "done" is not one of`, "FR-002.md: field owner is not declared"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("lint output omitted %q: %s", want, output.String())
+		}
 	}
 }
 
@@ -181,6 +196,7 @@ func TestGenerateCommandRequiresRouteInventoryBeforeWriting(t *testing.T) {
 
 func TestSpecDraftCommandPreviewsThenWritesExplicitly(t *testing.T) {
 	root := writeSpecCommandFixture(t)
+	useShippedMetamodel(t, root)
 	cmd := newRootCommand()
 	var output bytes.Buffer
 	cmd.SetOut(&output)
@@ -231,6 +247,7 @@ func TestSpecDraftCommandPreviewsThenWritesExplicitly(t *testing.T) {
 
 func TestSpecDraftCommandRejectsUnresolvedLinkWithoutWriting(t *testing.T) {
 	root := writeSpecCommandFixture(t)
+	useShippedMetamodel(t, root)
 	cmd := newRootCommand()
 	cmd.SetArgs([]string{"--root", root, "spec", "draft", "--type", "functional-requirement", "--title", "Invalid reference", "--date", "2026-12-19", "--link", "goal=GOAL-999", "--write"})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "unresolved goal target") {
@@ -286,14 +303,35 @@ func TestIssueDraftCommandRendersCatalogPreviewWithoutMutation(t *testing.T) {
 	}
 }
 
+// useShippedMetamodel adds the metamodel, templates, anchors and wiki folders
+// that the lint and the page templates need.
+func useShippedMetamodel(t *testing.T, root string) {
+	t.Helper()
+	shipped := filepath.Join("..", "..", "architecture", "arc")
+	architecture := filepath.Join(root, "architecture", "arc")
+	for _, name := range []string{"metamodel", "templates", "anchors"} {
+		if err := os.CopyFS(filepath.Join(architecture, "_system", name), os.DirFS(filepath.Join(shipped, "_system", name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folders, err := os.ReadDir(filepath.Join(shipped, "wiki"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(architecture, "wiki", folder.Name()), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func writeSpecCommandFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
-		"architecture/arc/wiki/goals/GOAL-001-purpose.md":                          "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: draft\n---\n",
-		"architecture/arc/raw/sources/.gitkeep":                                    "",
-		"architecture/arc/_system/wiki.yaml":                                       "language: en\n",
-		"architecture/arc/_system/templates/en/template.functional-requirement.md": "---\nid: {{id}}\ntype: functional-requirement\ntitle: {{title}}\nstatus: draft\ncreated: {{date}}\nupdated: {{date}}\nsources: []\nrelated: []\ntags: [functional-requirement]\nstereotype: agile\nlevel: story\nparent: []\nbuilding-blocks: []\npriority: Should\nlane: backbone\norder:\ngoal: []\ndelivery:\ndelivery-checked:\n---\n# {{title}}\n",
+		"architecture/arc/wiki/goals/GOAL-001-purpose.md": "---\nid: GOAL-001\ntype: goal\ntitle: Purpose\nstatus: draft\nstereotype: vision\n---\n",
+		"architecture/arc/raw/sources/.gitkeep":           "",
+		"architecture/arc/_system/wiki.yaml":              "language: en\n",
 		"architecture/arc-history-index.tsv": "id\tstate\torigin_path\tcreated_commit\tcurrent_path\tretired_commit\n" +
 			"GOAL-001\tactive\twiki/goals/GOAL-001-purpose.md\t0123456789012345678901234567890123456789\twiki/goals/GOAL-001-purpose.md\t<none>\n" +
 			"FR-001\tretired\twiki/functional-requirements/FR-001-old.md\t0123456789012345678901234567890123456789\t<none>\tabcdefabcdefabcdefabcdefabcdefabcdefabcd\n",

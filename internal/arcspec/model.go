@@ -48,6 +48,7 @@ type Entity struct {
 	ID                      string
 	Type                    string
 	Title                   string
+	Aliases                 []string
 	Status                  string
 	LocalAuthoring          bool
 	Stereotype              string
@@ -1151,6 +1152,9 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		DeliveryRawValue: deliveryRawValue, DeliveryCheckedTag: deliveryCheckedTag,
 		DeliveryCheckedRawValue: deliveryCheckedRawValue, Path: name,
 	}
+	if aliases, exists := value("aliases"); exists {
+		entity.Aliases = scalarTexts(aliases)
+	}
 	if entity.Type == "functional-requirement" {
 		entity.PlanningPriority = text("priority")
 		entity.PlanningLane = text("lane")
@@ -1235,6 +1239,21 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 		return nil, nil, nil, fmt.Errorf("%s: missing type", name)
 	}
 	return entity, &document, body, nil
+}
+
+// scalarTexts returns the texts of a scalar or of the scalars in a sequence.
+func scalarTexts(node *yaml.Node) []string {
+	items := []*yaml.Node{node}
+	if node.Kind == yaml.SequenceNode {
+		items = node.Content
+	}
+	var texts []string
+	for _, item := range items {
+		if item.Kind == yaml.ScalarNode && item.Tag != "!!null" && item.Value != "" {
+			texts = append(texts, item.Value)
+		}
+	}
+	return texts
 }
 
 func rejectDuplicateYAMLKeys(node *yaml.Node) error {
