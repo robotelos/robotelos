@@ -172,6 +172,22 @@ type StoredEvent struct {
 	CommandID string
 }
 
+// Instance names one assistant in the account of the context (ADR 0063): the environment the server serves, the agent, and the
+// verified principal it acts for.
+type Instance struct {
+	Environment, AgentID, Principal string
+}
+
+// Primaries is a Store that keeps the primary conversation of each assistant instance (ADR 0063). It is optional: a server whose store
+// does not implement it refuses primary conversations.
+type Primaries interface {
+	// CreatePrimary returns the primary conversation of inst in the context's account. When inst has none, it creates the conversation
+	// id as Create does, runs fn in that transaction and records id as inst's primary in the same commit, so that concurrent calls for
+	// one instance create one conversation. It returns the id of the primary and whether this call created it. A failing fn creates
+	// nothing.
+	CreatePrimary(ctx context.Context, inst Instance, id string, fn func(Tx) error) (primary string, created bool, err error)
+}
+
 // ReceiptKey identifies a command: command_id is unique per (sender, conversation).
 // Conversation is empty for create_conversation.
 type ReceiptKey struct {

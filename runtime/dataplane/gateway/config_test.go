@@ -665,7 +665,7 @@ func TestDatabaseURLsCarryTheLockBoundOfTheEnvironment(t *testing.T) {
 	}
 }
 
-// ADR 0047, decision 1 (issue #482): the four boolean settings are trimmed before strconv.ParseBool; unset, empty or
+// ADR 0047, decision 1 (issue #482): the boolean settings are trimmed before strconv.ParseBool; unset, empty or
 // only spaces keeps the default (off); a value that does not parse is refused by the name of the variable.
 func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 	read := map[string]func(Config) bool{
@@ -673,6 +673,7 @@ func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 		"ROBOTELOS_GATEWAY_INSPECT":                    func(c Config) bool { return c.Inspect },
 		"ROBOTELOS_GATEWAY_A2A":                        func(c Config) bool { return c.A2A },
 		"ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE":          func(c Config) bool { return c.DiagAllowRemote },
+		"ROBOTELOS_GATEWAY_PERSONAL_GOAL_AGENT":        func(c Config) bool { return c.PersonalGoalAgent },
 	}
 	for name, get := range read {
 		for v, want := range map[string]bool{" true ": true, "\tTRUE": true, "1 ": true, " t": true, " false ": false, " 0": false, "   ": false, "": false} {

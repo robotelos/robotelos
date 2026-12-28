@@ -34,7 +34,7 @@ import (
 // database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
 // db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
 // least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
-const RequiredSchemaVersion = "20270116100000"
+const RequiredSchemaVersion = "20270117100000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
@@ -141,6 +141,10 @@ type Config struct {
 	// database, so it needs DataDatabaseURL, PublicURL (cards carry the address) and a released Environment.
 	// Off unless the operator asks for it.
 	A2A bool
+	// PersonalGoalAgent makes the goal agent personal (ADR 0063): each person has one conversation with it in this
+	// Environment, and every direct conversation they start with it, from any device, is that one. Off unless the
+	// operator asks for it; conversations that exist when it is turned on stay ordinary conversations.
+	PersonalGoalAgent bool
 	// ObservationKeysFile switches on POST /v1/observations/{source}/{account}: the signed door through which a source tells
 	// Robotelos that something changed (ADR 0052 decision 3). The file holds the secret of each source per account
 	// (observeingress.FileKeys) and is read again when it changes. Empty switches the door off.
@@ -307,6 +311,7 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	cfg.AllowUnsafeDatabaseRole = boolean("ROBOTELOS_GATEWAY_ALLOW_UNSAFE_DATABASE_ROLE")
 	cfg.Inspect = boolean("ROBOTELOS_GATEWAY_INSPECT")
 	cfg.A2A = boolean("ROBOTELOS_GATEWAY_A2A")
+	cfg.PersonalGoalAgent = boolean("ROBOTELOS_GATEWAY_PERSONAL_GOAL_AGENT")
 	cfg.ObservationKeysFile = getenv("ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE")
 	cfg.DiagAllowRemote = boolean("ROBOTELOS_GATEWAY_DIAG_ALLOW_REMOTE")
 	cfg.MaxConnectionsPerPrincipal = limit("ROBOTELOS_GATEWAY_MAX_CONNECTIONS_PER_PRINCIPAL")

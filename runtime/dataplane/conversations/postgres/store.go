@@ -883,36 +883,107 @@ func (s *Store) create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	} else if ok {
 		return &rec, nil
 	}
+	return nil, s.createIn(ctx, tx, account, id, fn, nil)
+}
+
+// CreatePrimary implements store.Primaries.
+func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	var (
+		primary string
+		created bool
+	)
+	err := s.observe(ctx, "create_primary", func(ctx context.Context) (e error) {
+		primary, created, e = s.createPrimary(ctx, inst, id, fn)
+		return e
+	})
+	return primary, created, err
+}
+
+func (s *Store) createPrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	account := store.AccountFrom(ctx)
+	if account == "" {
+		return "", false, store.ErrNoAccount
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setAccount(ctx, tx, account); err != nil {
+		return "", false, err
+	}
+	// Serialize first calls for one instance: the second waits for the first to commit, then finds its row.
+	lock := "robotelos.primary\x1f" + account + "\x1f" + inst.Environment + "\x1f" + inst.AgentID + "\x1f" + inst.Principal
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lock); err != nil {
+		return "", false, fmt.Errorf("lock assistant: %w", err)
+	}
+	var primary string
+	var alive bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT i.conversation_id, EXISTS (SELECT 1 FROM robotelos_conversations c WHERE c.conversation_id = i.conversation_id)
+		FROM robotelos_assistant_instances i
+		WHERE i.account_id = $1 AND i.environment = $2 AND i.agent_id = $3 AND i.principal = $4`,
+		account, inst.Environment, inst.AgentID, inst.Principal).Scan(&primary, &alive)
+	switch {
+	case err == nil && alive:
+		return primary, false, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return "", false, fmt.Errorf("read assistant: %w", err)
+	}
+	// None yet, or its conversation was purged: this call makes the primary.
+	record := func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO robotelos_assistant_instances (account_id, environment, agent_id, principal, conversation_id) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (account_id, environment, agent_id, principal) DO UPDATE SET conversation_id = EXCLUDED.conversation_id, created_at = now()`,
+			account, inst.Environment, inst.AgentID, inst.Principal, id)
+		if err != nil {
+			return fmt.Errorf("record assistant: %w", err)
+		}
+		return nil
+	}
+	if err := s.createIn(ctx, tx, account, id, fn, record); err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+// createIn creates conversation id in account inside tx, runs fn on it and commits; before, runs extra in the same transaction.
+func (s *Store) createIn(ctx context.Context, tx *sql.Tx, account, id string, fn func(store.Tx) error, extra func(context.Context, *sql.Tx) error) error {
 	// The account's policy picks the retention class, else the store's default. The
 	// month comes from the column default, so the database clock decides.
 	var pl placement
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		INSERT INTO robotelos_conversations (conversation_id, account_id, retention_class, segment_ends_at)
 		SELECT $1, $2, c.retention_class, now() + make_interval(months => c.segment_cap_months)
 		FROM robotelos_retention_classes c
 		WHERE c.retention_class = COALESCE((SELECT p.retention_class FROM robotelos_account_retention p WHERE p.account_id = $2), $3)
 		RETURNING retention_class, partition_month::text`, id, account, s.defaultClass).Scan(&pl.class, &pl.month)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("postgres: retention class for account %q is not defined in robotelos_retention_classes", account)
+		return fmt.Errorf("postgres: retention class for account %q is not defined in robotelos_retention_classes", account)
 	}
 	if err != nil {
 		if isUniqueViolation(err) {
-			return nil, fmt.Errorf("postgres: conversation %q already exists", id)
+			return fmt.Errorf("postgres: conversation %q already exists", id)
 		}
-		return nil, fmt.Errorf("create conversation: %w", err)
+		return fmt.Errorf("create conversation: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO robotelos_conversation_homes (conversation_id, account_id, retention_class, partition_month) VALUES ($1, $2, $3, $4::date)`,
 		id, account, pl.class, pl.month); err != nil {
-		return nil, fmt.Errorf("register home account: %w", err)
+		return fmt.Errorf("register home account: %w", err)
+	}
+	if extra != nil {
+		if err := extra(ctx, tx); err != nil {
+			return err
+		}
 	}
 	t := &rw{ctx: ctx, q: tx, conv: id, account: account, place: pl}
 	if _, err := s.finish(ctx, tx, id, t, fn); err != nil {
-		return nil, err
+		return err
 	}
 	s.homes.Store(id, homeInfo{account: account, placement: pl})
 	s.afterCommit(id, t)
-	return nil, nil
+	return nil
 }
 
 // afterCommit wakes waiters after a commit, here and in other processes.

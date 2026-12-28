@@ -147,6 +147,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		ProcessQueueBytes: cfg.ProcessQueueBytes,
 		Agents:            specs, Resolve: resolve,
+		Environment: cfg.Environment, // an assistant is one per environment (ADR 0063)
 		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
 		// origin map of the plan (U0.11) is done; until then the class is the production one.
 		TrafficClass: func(*store.Turn) string { return usage.ClassLive },

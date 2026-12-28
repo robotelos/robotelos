@@ -301,10 +301,18 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		specs = append(specs, spec)
 	}
 
+	// A personal agent has one conversation with each person (ADR 0063): a direct conversation with it is that one.
+	var primaries store.Primaries
+	if in.Kind == "direct" && specs[0].Personal {
+		var ok bool
+		if primaries, ok = s.store.(store.Primaries); !ok {
+			return reject(cmd, protocol.CodeInvalidCommand, "this server keeps no conversations of personal agents"), nil
+		}
+	}
+
 	convID := protocol.NewID("conv")
 	var rcp protocol.Receipt
-	// A conversation belongs to the account of the principal that creates it.
-	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, func(tx store.Tx) error {
+	create := func(tx store.Tx) error {
 		drafts := []draft{
 			{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: protocol.ConversationContent{
 				Kind: in.Kind, ConversationVersion: protocol.ConversationVersion, Title: in.Title, HomeAccount: p.Account,
@@ -330,7 +338,12 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		rcp = receiptFor(convID, cmd, evs)
 		tx.PutReceipt(key, store.ReceiptRecord{Digest: digest, Receipt: rcp})
 		return nil
-	})
+	}
+	if primaries != nil {
+		return s.createPrimary(ctx, p, cmd, primaries, specs[0], convID, create, &rcp)
+	}
+	// A conversation belongs to the account of the principal that creates it.
+	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, create)
 	switch {
 	case err != nil:
 		return commitFailure(cmd, err)

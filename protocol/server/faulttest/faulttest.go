@@ -188,6 +188,22 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	return rec, err
 }
 
+// CreatePrimary implements store.Primaries with the faults of "create", when the wrapped store keeps conversations of personal agents.
+func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	inner, ok := s.Store.(store.Primaries)
+	if !ok {
+		return "", false, errors.New("faulttest: the wrapped store keeps no conversations of personal agents")
+	}
+	var primary string
+	var created bool
+	err := s.run(ctx, "create", func() error {
+		var err error
+		primary, created, err = inner.CreatePrimary(ctx, inst, id, fn)
+		return err
+	})
+	return primary, created, err
+}
+
 // ClaimTurn implements store.Store.
 func (s *Store) ClaimTurn(ctx context.Context, owner string, lease time.Duration) (*store.Turn, error) {
 	var t *store.Turn

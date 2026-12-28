@@ -41,7 +41,7 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 	if err != nil {
 		return nil, nil, fmt.Errorf("build the goal agent: %w", err)
 	}
-	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger)}}, ms, nil
+	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger), Personal: cfg.PersonalGoalAgent}}, ms, nil
 }
 
 // guard puts a circuit breaker in front of the goal agent. Its models run on a server that can be down;

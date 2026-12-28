@@ -61,6 +61,8 @@ type Store struct {
 	// createMu serializes Create, so that two retries of one create_conversation
 	// cannot both create a conversation.
 	createMu sync.Mutex
+	// primaries are the primary conversations of assistant instances, by account and instance; guarded by createMu.
+	primaries map[primaryKey]string
 
 	// The turn queue. A turn queued in a transaction becomes visible at commit.
 	tmu      sync.Mutex
@@ -70,6 +72,11 @@ type Store struct {
 
 	// segmentCap is how long a new conversation lives before its segment ends; zero for ever.
 	segmentCap time.Duration
+}
+
+type primaryKey struct {
+	account string
+	inst    store.Instance
 }
 
 type turn struct {
@@ -83,10 +90,11 @@ type turn struct {
 // New returns an empty store.
 func New() *Store {
 	return &Store{
-		convs:    map[string]*conv{},
-		receipts: map[receiptKey]store.ReceiptRecord{},
-		turns:    map[string]*turn{},
-		turnWake: make(chan struct{}),
+		convs:     map[string]*conv{},
+		receipts:  map[receiptKey]store.ReceiptRecord{},
+		primaries: map[primaryKey]string{},
+		turns:     map[string]*turn{},
+		turnWake:  make(chan struct{}),
 	}
 }
 
@@ -242,8 +250,36 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	if rec, ok := s.lookup(account, key); ok {
 		return &rec, nil
 	}
+	return nil, s.createLocked(account, id, fn)
+}
+
+// CreatePrimary implements store.Primaries.
+func (s *Store) CreatePrimary(ctx context.Context, inst store.Instance, id string, fn func(store.Tx) error) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	account := store.AccountFrom(ctx)
+	if account == "" {
+		return "", false, store.ErrNoAccount
+	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	k := primaryKey{account: account, inst: inst}
+	// A conversation that no longer exists (deleted by retention) is replaced by a new one.
+	if primary, ok := s.primaries[k]; ok && s.get(primary) != nil {
+		return primary, false, nil
+	}
+	if err := s.createLocked(account, id, fn); err != nil {
+		return "", false, err
+	}
+	s.primaries[k] = id
+	return id, true, nil
+}
+
+// createLocked creates conversation id in account and runs fn on it; the caller holds createMu.
+func (s *Store) createLocked(account, id string, fn func(store.Tx) error) error {
 	if s.get(id) != nil {
-		return nil, fmt.Errorf("memstore: conversation %q already exists", id)
+		return fmt.Errorf("memstore: conversation %q already exists", id)
 	}
 	c := newConv()
 	c.account = account
@@ -254,7 +290,7 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	defer c.mu.Unlock()
 	t := &tx{reader: reader{c: c, s: s}, s: s}
 	if err := t.run(fn); err != nil {
-		return nil, err
+		return err
 	}
 	// Register the conversation before its receipt becomes visible, so that a
 	// client that has the receipt can always find the conversation.
@@ -263,7 +299,7 @@ func (s *Store) Create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	s.mu.Unlock()
 	s.saveReceipts(account, t.receipts)
 	s.commitTurns(t.turns)
-	return nil, nil
+	return nil
 }
 
 // commitTurns makes the turns queued by a committed transaction claimable.
