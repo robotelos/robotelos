@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -210,12 +211,7 @@ func CheckDeliveryHistoryFromSource(ctx context.Context, model *Model, sourceRoo
 }
 
 func containsLine(output, wanted string) bool {
-	for _, line := range strings.Split(output, "\n") {
-		if line == wanted {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(output, "\n"), wanted)
 }
 
 func isRegularGitTreeEntry(output []byte, expectedPath string) bool {

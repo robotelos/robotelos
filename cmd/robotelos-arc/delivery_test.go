@@ -164,7 +164,7 @@ func TestDeliveryCheckCanReadFromExplicitPinnedOriginCheckout(t *testing.T) {
 	fixtureGit(t, originRoot, "add", "-A")
 	fixtureGit(t, originRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add source requirement")
 	createdCommit := fixtureGitOutput(t, originRoot, "rev-parse", "HEAD")
-	writeCommandFixture(t, originRoot, originPath, []byte(strings.ReplaceAll(strings.ReplaceAll(string(current), "Ship it safely.", "Ship it."), "delivery-checked: 2026-10-28T10:00:00Z", "delivery-checked: 2026-10-28T10:00:00Z")))
+	writeCommandFixture(t, originRoot, originPath, []byte(strings.ReplaceAll(string(current), "Ship it safely.", "Ship it.")))
 	fixtureGit(t, originRoot, "add", "-A")
 	fixtureGit(t, originRoot, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "record source delivery")
 	originCommit := fixtureGitOutput(t, originRoot, "rev-parse", "HEAD")
