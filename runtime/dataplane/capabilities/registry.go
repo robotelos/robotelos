@@ -23,6 +23,10 @@ const RestaurantReserve = "restaurant.reserve"
 // not offer it until a design with the person's approval exists.
 const RestaurantCancel = "restaurant.cancel"
 
+// RestaurantStatus is the id of the capability that reads how one booking stands, for a restaurant that answers a request later (ADR 0061,
+// robotelos/robotelos#1033). The product catalog does not offer it until the wait for that answer is built (robotelos/robotelos#1034).
+const RestaurantStatus = "restaurant.status"
+
 // RestaurantSearch is the id of the capability that finds restaurants with a free table (robotelos/robotelos#781).
 const RestaurantSearch = "restaurant.search"
 

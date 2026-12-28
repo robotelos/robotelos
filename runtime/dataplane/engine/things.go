@@ -102,8 +102,7 @@ func (e *Engine) thingOf(st *runState, o op, result json.RawMessage) (madeThing,
 	if !ok || def.Makes == nil {
 		return madeThing{}, false
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields) {
+	if !made(def, result) {
 		return madeThing{}, false
 	}
 	external, ok := def.Makes.Identifier(result)
