@@ -177,6 +177,14 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 			Class:          ClassBackground,
 			Follows:        l.goalID,
 		}
+		if achieved {
+			// What the person answered or changed after they asked goes with the work (robotelos/robotelos#1009). A press keeps what the button does.
+			later, err := agreedSince(ctx, tx, l.runID)
+			if err != nil {
+				return "", err
+			}
+			r.Answers = append(slices.Clone(first.Answers), later...)
+		}
 		if !achieved {
 			r = Request{
 				AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: goal.Objective,
