@@ -23,6 +23,13 @@ const (
 	manifestHeader = "source_path,destination_path,source_git_mode,source_blob_oid,source_symlink_target,import_git_mode,import_blob_oid,import_symlink_target,source_size_bytes,import_size_bytes,file_kind,content_owner,license_scope,adaptation_note"
 	importPrefix   = "architecture/arc/"
 	emptyCellToken = "<empty>"
+
+	// Git writes this mode and blob ID for the missing side of a deletion. The
+	// manifest uses them for a source file that was reviewed and left out.
+	omittedGitMode = "000000"
+	omittedBlobOID = "0000000000000000000000000000000000000000"
+
+	omittedLicenseScope = "not applicable; file not imported"
 )
 
 // Entry records one source file and its mechanical import destination.
@@ -41,6 +48,22 @@ type Entry struct {
 	ContentOwner        string
 	LicenseScope        string
 	AdaptationNote      string
+}
+
+// Omitted reports whether the source file was deliberately not imported.
+func (entry Entry) Omitted() bool {
+	return entry.ImportGitMode == omittedGitMode
+}
+
+// CountOmitted returns the number of source files that were deliberately not imported.
+func CountOmitted(entries []Entry) int {
+	count := 0
+	for _, entry := range entries {
+		if entry.Omitted() {
+			count++
+		}
+	}
+	return count
 }
 
 // ReadManifest reads a tab-separated import manifest and rejects ambiguous or unsafe paths.
@@ -104,7 +127,14 @@ func parseEntry(fields []string) (Entry, error) {
 	if destination != importPrefix+source || !isLocalSlashPath(destination) {
 		return Entry{}, fmt.Errorf("destination %q must be %q", destination, importPrefix+source)
 	}
-	for _, mode := range []string{fields[2], fields[5]} {
+	omitted := fields[5] == omittedGitMode
+	if omitted != (fields[6] == omittedBlobOID) || omitted && fields[9] != "0" {
+		return Entry{}, fmt.Errorf("an omitted file needs mode %s, a zero blob ID and size 0 for %q", omittedGitMode, source)
+	}
+	for index, mode := range []string{fields[2], fields[5]} {
+		if index == 1 && omitted {
+			continue
+		}
 		if mode != "100644" && mode != "100755" && mode != "120000" {
 			return Entry{}, fmt.Errorf("unsupported Git mode %q for %q", mode, source)
 		}
@@ -214,6 +244,16 @@ func VerifyImport(root string, entries []Entry) error {
 }
 
 func verifyEntry(root string, entry Entry) error {
+	if entry.Omitted() {
+		absent, err := importedPathAbsent(root, entry.DestinationPath)
+		if err != nil {
+			return err
+		}
+		if !absent {
+			return fmt.Errorf("imported file %q is present but recorded as omitted", entry.DestinationPath)
+		}
+		return nil
+	}
 	mode, data, err := readImportedFile(root, entry.DestinationPath)
 	if err != nil {
 		return err
@@ -231,6 +271,17 @@ func verifyEntry(root string, entry Entry) error {
 		return fmt.Errorf("blob mismatch for %q: got %s, want %s", entry.DestinationPath, got, entry.ImportBlobOID)
 	}
 	return nil
+}
+
+func importedPathAbsent(root, destination string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(destination)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat imported file %q: %w", destination, err)
+	}
+	return false, nil
 }
 
 func readImportedFile(root, destination string) (string, []byte, error) {

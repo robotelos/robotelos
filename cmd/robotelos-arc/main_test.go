@@ -51,7 +51,7 @@ func TestVerifyImportCommandReportsVerifiedEntryCount(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := output.String(), "verified 1 imported source entries\n"; got != want {
+	if got, want := output.String(), "verified 1 source entries: 1 imported, 0 deliberately omitted\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }

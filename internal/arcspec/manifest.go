@@ -72,20 +72,36 @@ func GenerateManifest(ctx context.Context, sourceRepo, ref, destinationRoot stri
 			sourceTarget = string(target)
 		}
 		destination := importPrefix + pathBytes
-		importMode, importedData, err := readImportedFile(destinationRoot, destination)
+		previousEntry, hasPrevious := previousByPath[pathBytes]
+		absent, err := importedPathAbsent(destinationRoot, destination)
 		if err != nil {
-			return nil, fmt.Errorf("read imported file %q: %w", destination, err)
+			return nil, err
+		}
+		// A missing file is an omission only with a reviewed note; otherwise
+		// readImportedFile reports it as missing.
+		_, noteProvided := noteUpdates[pathBytes]
+		omitted := absent && (noteProvided || hasPrevious && previousEntry.Omitted())
+		importMode, importBlobOID := omittedGitMode, omittedBlobOID
+		var importedData []byte
+		if !omitted {
+			importMode, importedData, err = readImportedFile(destinationRoot, destination)
+			if err != nil {
+				return nil, fmt.Errorf("read imported file %q: %w", destination, err)
+			}
+			importBlobOID = gitBlobOID(importedData)
 		}
 		importTarget := ""
 		if importMode == "120000" {
 			importTarget = string(importedData)
 		}
-		previousEntry, hasPrevious := previousByPath[pathBytes]
 		owner, license := classifyImportOwnership(pathBytes, sourceOID)
+		if omitted {
+			license = omittedLicenseScope
+		}
 		entry := Entry{
 			SourcePath: pathBytes, DestinationPath: destination,
 			SourceGitMode: mode, SourceBlobOID: sourceOID, SourceSymlinkTarget: sourceTarget,
-			ImportGitMode: importMode, ImportBlobOID: gitBlobOID(importedData), ImportSymlinkTarget: importTarget,
+			ImportGitMode: importMode, ImportBlobOID: importBlobOID, ImportSymlinkTarget: importTarget,
 			SourceSizeBytes: sourceSize, ImportSizeBytes: int64(len(importedData)),
 			FileKind:     classifyFileKind(pathBytes, mode),
 			ContentOwner: owner, LicenseScope: license,

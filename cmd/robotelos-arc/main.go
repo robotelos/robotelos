@@ -60,7 +60,8 @@ func newRootCommand() *cobra.Command {
 			if err := arcspec.VerifyImport(rootDir, entries); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "verified %d imported source entries\n", len(entries))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "verified %d source entries: %d imported, %d deliberately omitted\n",
+				len(entries), len(entries)-arcspec.CountOmitted(entries), arcspec.CountOmitted(entries))
 			return err
 		},
 	})
@@ -248,7 +249,7 @@ func newInventoryCommand(rootDir, manifestPath *string) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&sourceRepo, "source", "", "path to the pinned source Git repository")
 	cmd.Flags().StringVar(&ref, "ref", "HEAD", "source commit or ref to inventory")
-	cmd.Flags().StringArrayVar(&adaptationInputs, "adaptation-note", nil, "reviewed adaptation as source/path=explanation (repeatable)")
+	cmd.Flags().StringArrayVar(&adaptationInputs, "adaptation-note", nil, "reviewed adaptation, or omission of a missing file, as source/path=explanation (repeatable)")
 	return cmd
 }
 

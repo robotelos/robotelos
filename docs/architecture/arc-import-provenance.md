@@ -36,7 +36,16 @@ Empty manifest cells use the visible `<empty>` token so the final TSV column
 does not rely on trailing whitespace; a literal token value is escaped as
 `\\<empty>`.
 
-The snapshot keeps all source paths, file bytes, executable bits, symlinks, and
+The consolidation is not a 1:1 copy of Systems42 (owner decision of
+2026-12-28): it needs the specification, its sources and its rules, not the
+tools around them. The first omission is the Obsidian folder (`.obsidian/`, 21
+files: editor settings, six themes and a terminal plugin under AGPL-3.0, which
+the dependency policy does not allow). A source file that is left out keeps its
+manifest row with its source blob ID, Git's deletion mode `000000`, a zero blob
+ID and a note with the reason. `verify-import` fails if such a file comes back,
+and `inventory` accepts a missing file only with such a note.
+
+For every other file the snapshot keeps source paths, file bytes, executable bits, symlinks, and
 embedded copyright and attribution notices. It does not import the source Git
 commit graph into this repository. Three non-merge commits in the origin have a
 sign-off email that differs from the original author (`3a7dd4b9`, `5cda30ca`,
@@ -229,8 +238,8 @@ and license notice is retained in
 The generator uses the reviewed source path and blob together. A future
 source change requires fresh evidence before it receives the same annotation.
 
-The source notices do not establish the scope of every retained workflow,
-editor setting, theme, or third-party asset. The 27 remaining manifest rows
+The source notices do not establish the scope of every retained file. The
+manifest rows
 marked `review required; retain source bytes and notices` preserve any
 embedded third-party notices and stay outside the Hugo publication
 allowlist. Review their complete license scope before adapting them or

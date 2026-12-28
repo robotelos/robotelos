@@ -44,8 +44,7 @@ for p in AGENTS.md CLAUDE.md README.md CHANGELOG.md Makefile dashboard.sh .gitig
          _system/workflows/capture.md \
          _system/scripts/new-project.sh .agents/skills/capture/SKILL.md \
          .agents/skills/grill-requirements/SKILL.md .agents/skills/new-project/SKILL.md \
-         .claude/skills/capture/SKILL.md .claude/skills/grill-requirements/SKILL.md docs/GETTING-STARTED.md docs/patterns/README.md \
-         .obsidian/app.json; do
+         .claude/skills/capture/SKILL.md .claude/skills/grill-requirements/SKILL.md docs/GETTING-STARTED.md docs/patterns/README.md; do
   [ -e "$TARGET/$p" ]; check $? "ships $p"
 done
 cmp -s "$SRC_ROOT/AGENTS.md" "$TARGET/AGENTS.md"; check $? "AGENTS.md is byte-identical to the source"

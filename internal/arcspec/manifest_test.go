@@ -26,12 +26,15 @@ func TestImportLicensesTrackProvenSystems42Code(t *testing.T) {
 	var mitFiles int
 	for _, entry := range entries {
 		owner, scope := classifyImportOwnership(entry.SourcePath, entry.SourceBlobOID)
+		if strings.HasPrefix(scope, "MIT ") {
+			mitFiles++
+		}
+		if entry.Omitted() {
+			scope = omittedLicenseScope
+		}
 		if owner != entry.ContentOwner || scope != entry.LicenseScope {
 			t.Errorf("%s: generated ownership %q, license %q; manifest has %q, %q",
 				entry.SourcePath, owner, scope, entry.ContentOwner, entry.LicenseScope)
-		}
-		if strings.HasPrefix(scope, "MIT ") {
-			mitFiles++
 		}
 	}
 	if mitFiles != 27 {
@@ -137,6 +140,49 @@ func TestGenerateManifestRequiresAndPreservesAdaptationNote(t *testing.T) {
 	}
 	if got := parsed[0].AdaptationNote; got != emptyCellToken {
 		t.Fatalf("escaped adaptation note = %q, want literal empty token", got)
+	}
+}
+
+func TestGenerateManifestRecordsReviewedOmission(t *testing.T) {
+	source := gitFixture(t, map[string][]byte{"page.md": []byte("page\n"), ".editor/plugin.js": []byte("plugin\n")})
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "architecture", "arc", "page.md"), []byte("page\n"))
+	if _, err := GenerateManifest(context.Background(), source, "HEAD", root, nil, nil); err == nil {
+		t.Fatal("a missing file without a note was accepted")
+	}
+	entries, err := GenerateManifest(context.Background(), source, "HEAD", root, nil,
+		map[string]string{".editor/plugin.js": "editor file, not needed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !entries[0].Omitted() || entries[1].Omitted() || CountOmitted(entries) != 1 {
+		t.Fatalf("entries = %+v, want only the plugin omitted", entries)
+	}
+	var encoded bytes.Buffer
+	if err := WriteManifest(&encoded, entries); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := ReadManifest(bytes.NewReader(encoded.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := GenerateManifest(context.Background(), source, "HEAD", root, previous, nil); err != nil || again[0] != entries[0] {
+		t.Fatalf("regenerated omission = %+v, %v; want %+v", again, err, entries[0])
+	}
+	writeFixture(t, filepath.Join(root, "architecture", "arc", ".editor", "plugin.js"), []byte("plugin\n"))
+	if err := VerifyImport(root, entries); err == nil || !strings.Contains(err.Error(), "recorded as omitted") {
+		t.Fatalf("VerifyImport() error = %v, want rejection of a returned file", err)
+	}
+	for name, change := range map[string]func(*Entry){
+		"no note":   func(entry *Entry) { entry.AdaptationNote = "" },
+		"with blob": func(entry *Entry) { entry.ImportBlobOID = entry.SourceBlobOID },
+		"with size": func(entry *Entry) { entry.ImportSizeBytes = 1 },
+	} {
+		invalid := entries[0]
+		change(&invalid)
+		if _, err := parseEntry(invalid.fields()); err == nil {
+			t.Errorf("%s: invalid omission was accepted", name)
+		}
 	}
 }
 
