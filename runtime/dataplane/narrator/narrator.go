@@ -101,7 +101,11 @@ const (
 	StopUndone = "UNDONE"
 	// StopUnanswered: the provider took a request and gave no answer in the time it had. It may still be confirmed.
 	StopUnanswered = "UNANSWERED"
-	StopExpired    = "EXPIRED" // the person did not answer in time
+	// StopDisputed: a cancel was accepted, and the provider now says that the booking is confirmed. It may still stand.
+	StopDisputed = "DISPUTED"
+	// StopCancelledWait: what was waited for was cancelled at the person's wish.
+	StopCancelledWait = "CANCELLED_WAIT"
+	StopExpired       = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -370,6 +374,10 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 			offer = " I can cancel it if you want."
 		}
 		return "I asked for it and got no answer in time, so it is not confirmed." + done + offer, true
+	case StopDisputed:
+		return "The cancel was accepted, but I am now told that the booking is confirmed, so it may still stand." + done, true
+	case StopCancelledWait:
+		return "It was cancelled as you asked, so I stopped waiting for it." + done, true
 	case StopUndone:
 		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
