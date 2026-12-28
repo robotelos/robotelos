@@ -131,7 +131,7 @@ func (g *Graph) relate(o *ossieFile) error {
 			t.relations = append(t.relations, relation{name: r.Name, from: c.Name, to: to, sentence: r.Verbalizes[0]})
 		}
 	}
-	for _, name := range g.names() {
+	for _, name := range g.Names() {
 		if _, ok := parents[name]; !ok {
 			return fmt.Errorf("the term %q is no concept of the ontology", name)
 		}
@@ -163,9 +163,9 @@ func kindsOf(name string, parents map[string][]string) ([]string, error) {
 
 // connect notes for each term which others are one relation away. A relation holds for the subtypes of both of its ends.
 func (g *Graph) connect() {
-	for _, a := range g.names() {
+	for _, a := range g.Names() {
 		for _, r := range g.relationsOf(a) {
-			for _, b := range g.names() {
+			for _, b := range g.Names() {
 				if a != b && slices.Contains(g.terms[b].kinds, r.to) {
 					g.terms[a].near = append(g.terms[a].near, b)
 					g.terms[b].near = append(g.terms[b].near, a)
@@ -179,7 +179,8 @@ func (g *Graph) connect() {
 	}
 }
 
-func (g *Graph) names() []string { return slices.Sorted(maps.Keys(g.terms)) }
+// Names returns the names of all terms, sorted.
+func (g *Graph) Names() []string { return slices.Sorted(maps.Keys(g.terms)) }
 
 // relationsOf are the relations that lead from a term, those of its supertypes included.
 func (g *Graph) relationsOf(name string) []relation {
@@ -214,10 +215,10 @@ type Options struct {
 	Unreviewed bool
 }
 
-// Entry is one term as a prompt can show it. Its texts are data and have to be escaped like any other.
+// Entry is one term as a prompt can show it. One with a name only stands for a type that nothing more is said of. Its texts are data and have to be escaped like any other.
 type Entry struct {
 	Name      string   `json:"name"`
-	Meaning   string   `json:"meaning"`
+	Meaning   string   `json:"meaning,omitempty"`
 	Words     []string `json:"words,omitempty"`
 	Relations []string `json:"relations,omitempty"`
 }
@@ -247,6 +248,25 @@ func (g *Graph) Excerpt(names []string, o Options) ([]Entry, error) {
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// Describe returns an entry for each of the types, sorted and each once: the one of Excerpt, and the name alone for a type that has no term
+// or none that may be shown. A question then never lacks a type without a word.
+func (g *Graph) Describe(types []string, o Options) []Entry {
+	types = slices.Compact(slices.Sorted(slices.Values(types)))
+	known := slices.DeleteFunc(slices.Clone(types), func(t string) bool { return !g.Has(t) })
+	shown, err := g.Excerpt(known, o)
+	if err != nil {
+		panic(err) // every name was looked up above
+	}
+	out := make([]Entry, len(types))
+	for i, t := range types {
+		out[i] = Entry{Name: t}
+		if j := slices.IndexFunc(shown, func(e Entry) bool { return e.Name == t }); j >= 0 {
+			out[i] = shown[j]
+		}
+	}
+	return out
 }
 
 func (t *term) shown(o Options) bool {

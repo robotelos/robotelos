@@ -865,6 +865,30 @@ func TestThingsAreKeptOnRequestInLocalAndDevOnly(t *testing.T) {
 	}
 }
 
+// The terms go into a question only when that is asked for, and the question is asked about kept things only.
+func TestTermsAreUsedOnRequestOnly(t *testing.T) {
+	for _, c := range []struct {
+		keep, terms, problem string
+		uses                 bool
+	}{
+		{"true", "", "", false},
+		{"true", "false", "", false},
+		{"true", "true", "", true},
+		{"", "true", "KEEP_THINGS", false},
+		{"true", "perhaps", "ROBOTELOS_ENGINE_TERMS must be true or false", false},
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"], m["ROBOTELOS_ENGINE_KEEP_THINGS"], m["ROBOTELOS_ENGINE_TERMS"] = "dev", c.keep, c.terms
+		cfg, err := LoadEngineConfig(env(m))
+		if c.problem == "" && (err != nil || cfg.Terms != c.uses) {
+			t.Errorf("%+v: %v %v", c, cfg.Terms, err)
+		}
+		if c.problem != "" && (err == nil || !strings.Contains(err.Error(), c.problem)) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
 // The model's pick of an earlier thing is stored without a question only when that is asked for, and there are no picks without things.
 func TestReferencesAreTrustedOnRequestOnly(t *testing.T) {
 	for _, c := range []struct {

@@ -1,7 +1,7 @@
 # ADR 0062: What the types of things mean is kept in reviewed term files
 
 - **Status:** Proposed, 2026-12-28.
-- **Implemented:** the package `runtime/dataplane/terms` with the terms of the types that capabilities make. No prompt uses it yet (decision 7).
+- **Implemented:** the package `runtime/dataplane/terms` with the terms of the types that capabilities make. The question what a new thing is for can carry them (`ROBOTELOS_ENGINE_TERMS`, off; prompt `refer-terms`), and `robotelos-eval refer --terms` measures that. The product asks without them (decision 7).
 - **Date:** 2026-12-28
 - **Scope:** Where the assistant's knowledge of what a type such as `reservation` means is written, how the types relate, and how a model gets the part it needs.
   - Out of scope: which capability a request needs (robotelos/robotelos#962); concrete things and their links (ADR 0059); terms that a workspace or a connector brings, which need their own decision.
@@ -9,7 +9,7 @@
   - [ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) (no stored capability graph);
   - [ADR 0027](0027-typed-ports-derivation-and-progressive-disclosure.md) (typed ports);
   - [ADR 0059](0059-a-graph-of-the-things-capabilities-return.md) (types of things and their relations).
-- **Evidence:** the code on `main` at e16f410, and the pages linked under "Evidence limits". Nothing of this was measured with a model.
+- **Evidence:** the code on `main` at e16f410, and the pages linked under "Evidence limits". The scenarios TB1 to TB7 run with a scripted model. Nothing of this was measured with a model.
 
 ## Context
 

@@ -1717,3 +1717,26 @@ booked; **BY3**, a stored plan without the mark sends nothing; **BY4**, a bookin
 not sent; **BY5**, an approved booking that got lost is sent again under the same yes. The press of a button is `TestPAJ02_TheChosenPlaceIsBookedOnlyAfterAYesToExactlyIt`,
 now on the product's catalog. Scenarios about something else (a crash, a lost answer, a change of mind) book on request with an explicit test catalog
 (`bookingOnRequest` in `fakes.go`).
+
+### 3.63 The question for an earlier thing can carry what the types mean (robotelos/robotelos#961, ADR 0062)
+
+That a reservation is a dinner and a ride is a taxi stands today as one sentence in the prompt `refer`, whatever the question is about. With
+`ROBOTELOS_ENGINE_TERMS` the question carries it instead: for the types of the listed things and of the new one, the reviewed term with its
+meaning, the words people use, and the relations ("ride can be for reservation"). The prompt is then `refer-terms`, which differs from `refer`
+only where the terms come in. The switch is off, and nothing changes for the person when it is on.
+
+- **Code picks the terms**, by the types of the question. It never compares their words with the request.
+- **Only reviewed terms** reach the model. A type without one is there by its name, so a domain that nobody wrote terms for still works.
+- **The terms are frozen with the question.** An engine that takes over asks the same, also one of another release.
+- **At the start** the engine compares the terms with its catalog (`capabilities.CheckTerms`) and does not start when a type has none.
+- **What to cancel** (section 3.60) is asked without terms until they have shown their worth here.
+
+**Measured** will be `robotelos-eval refer --terms off|names|all|excerpt|related` on the 74 requests of section 3.59. A run is worse than the one
+without terms when more than one case fewer is right every time, or when it names more wrong things (`evalkit/refer_terms.go`, set before the
+first run). No model was measured yet.
+
+Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
+asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
+the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
+machine and its cleaning are there by name; **TB5**, an engine that takes over without terms asks the question of the first; **TB6**, cancelling
+the dinner carries none; **TB7**, a term that nobody confirmed is not shown, and the taxi is booked all the same.

@@ -28,6 +28,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -275,4 +276,7 @@ type Config struct {
 	// TrustReferences stores the thing that the model picks for a new one without asking the person (refer.go). It is off by default: a wrong
 	// reference is worse than a question, so it waits until the model has met the bar of the measurement (robotelos/robotelos#981).
 	TrustReferences bool
+	// Terms say what the types of the things mean, in the question what a new thing is for (refer.go, ADR 0062). Nil is the default: the prompt
+	// says it itself, until a measurement shows that the terms do it at least as well.
+	Terms *terms.Graph
 }
