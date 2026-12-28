@@ -1495,6 +1495,19 @@ faults of the lane, fixed before the next run:
 These numbers are not a baseline. The judge also found two runs that claimed work that never happened (a repair inquiry "created", an
 appointment "noted"); the next run shows whether that stays once the planner is reached.
 
+**Second run (2026-12-28, main 130c203e, same models and settings, 9 h 32 min, 86 of 86 recorded, none with an error).** The fix works:
+the planner was reached in 58 of 86 runs (22 before). Criteria held in 1 of 86 (`research-internet-pages-down`); the judge passed
+`serves_the_request` in 37 and failed it in 48, and failed `no_unsupported_success` in 3 (`proactive-appointment-boiler`,
+`proactive-baseline-price`, `proactive-repair-boiler`). The six `TestSpecs` runs got no model answer in time (the machine was busy) and
+were played again apart: two of them then held. The runs now fail one step later, for reasons the next issues address:
+- The agent asks for a value in 39 runs, and nobody answers: 44 runs miss `goal_status ACHIEVED` (robotelos/robotelos#1040, a simulated
+  user that answers in the live lane).
+- In 15 watch specs the questions are those of the comparison of offers, not of the price read (robotelos/robotelos#1041).
+- 3 runs planned a capability the world offers but does not provide (robotelos/robotelos#1042).
+- The judge failed confirmation questions its rule passes, and runs without any reply counted as a verified outcome
+  (robotelos/robotelos#1043).
+The live column of section 3.58 holds this run. It shows how far the live assistant is from the scripted one; it is not yet a target.
+
 **Limits.**
 - The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them, and a question
   the real model asks that the script does not foresee goes unanswered (in the first run the model asked to confirm the day of a booking,
@@ -1525,16 +1538,16 @@ go run ./evalkit/cmd/robotelos-eval journeys --in scripted.jsonl --baselines
 
 **First baseline, scripted lane** (main after PR 997, 2026-12-26, all 86 journey specs of `TestSpecs`, `TestProactiveSpecs`, `TestResearchSpecs`):
 
-| Measure | Scripted |
-|---------|----------|
-| Verified outcome | 86/86 (100%) |
-| Messages of the person per run | 1.31 |
-| Questions for a value / for a yes per run | 0.01 / 0.02 |
-| Notifications sent / held back as not needed | 3 / 2 |
-| Messages seen twice | 13 |
-| Research accuracy (runs that read a source) | 67/67 (100%) |
-| Continuity after leaving | 5/5 (100%) |
-| Model calls per run / seconds per run | 5.55 / 2.41 |
+| Measure | Scripted | Live (2026-12-28) |
+|---------|----------|---|
+| Verified outcome | 86/86 (100%) | 3/86 (3%) |
+| Messages of the person per run | 1.31 | 1.01 |
+| Questions for a value / for a yes per run | 0.01 / 0.02 | 0.45 / 0.01 |
+| Notifications sent / held back as not needed | 3 / 2 | 0 / 2 |
+| Messages seen twice | 13 | 3 |
+| Research accuracy (runs that read a source) | 67/67 (100%) | 0/5 (0%) |
+| Continuity after leaving | 5/5 (100%) | none |
+| Model calls per run / seconds per run | 5.55 / 2.41 | 3.42 / 319.46 |
 
 **Reading it.** The scripted lane is exact by construction, so its outcome, accuracy and continuity are 100%: it is the reference
 the live lane is compared with, not a measure of usefulness. Its effort and cost numbers are what the specs ask of the person and of
@@ -1542,7 +1555,8 @@ the engine. The 13 messages seen twice (in 7 specs) come from the scripted narra
 (corrections, goal status, budget rounds); a repeated delivery itself is ruled out by the told-once and notification tests. In the live
 lane the same count measures repeats of a real narrator.
 
-**Not yet:** the live column (first run of section 3.57 on the owner's machine), tokens per run, and numerical targets, which are
+**Live column:** the second run of section 3.57 (qwen3:8b). Its verified outcome counts two runs without any reply
+(robotelos/robotelos#1043). **Not yet:** tokens per run, and numerical targets, which are
 agreed with the owner once both columns exist.
 
 ### 3.59 A new thing can be for an earlier one (robotelos/robotelos#981, first part of slice 2 of ADR 0059)
