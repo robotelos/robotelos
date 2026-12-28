@@ -42,6 +42,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/notify"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
 	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
@@ -83,6 +84,9 @@ const (
 	// envEngineTrustReferences stores the earlier thing that the model picks for a new one without asking the person. It is off until the
 	// model has met the bar of the measurement (robotelos-eval refer).
 	envEngineTrustReferences = "ROBOTELOS_ENGINE_TRUST_REFERENCES"
+	// envEngineTerms gives the question which earlier thing is meant the reviewed terms of its types (ADR 0062). It is off until the
+	// measurement (robotelos-eval refer --terms) shows that the answers are no worse with them.
+	envEngineTerms = "ROBOTELOS_ENGINE_TERMS"
 	// envEngineDiagAddr is a loopback address for the Go profiler (pprof); empty switches it off.
 	envEngineDiagAddr = "ROBOTELOS_ENGINE_DIAG_ADDR"
 	// envEngineHTTPAddr is the address of the probes /healthz and /readyz; empty switches them off.
@@ -146,6 +150,8 @@ type EngineConfig struct {
 	KeepThings bool
 	// TrustReferences stores the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
 	TrustReferences bool
+	// Terms gives the question for an earlier thing the terms of its types (engine.Config.Terms).
+	Terms bool
 	// NotifyChannels maps each channel the notifier serves to the kind of its adapter; none leaves notifications off.
 	NotifyChannels map[string]string
 	// NotifyInterval is how often the notifier takes the notifications that are due.
@@ -247,6 +253,16 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineTrustReferences+" needs "+envEngineKeepThings)
 		}
 		cfg.TrustReferences = b
+	}
+	if v := strings.TrimSpace(getenv(envEngineTerms)); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			problems = append(problems, envEngineTerms+" must be true or false")
+		}
+		if b && !cfg.KeepThings {
+			problems = append(problems, envEngineTerms+" needs "+envEngineKeepThings)
+		}
+		cfg.Terms = b
 	}
 	cfg.ControlAPIAddr = strings.TrimSpace(getenv(envEngineControlAPIAddr))
 	keyFile := strings.TrimSpace(getenv(envEngineDelegationKeyFile))
@@ -593,6 +609,14 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if err != nil {
 		return nil, nil, err
 	}
+	var known *terms.Graph
+	if cfg.Terms {
+		known = terms.Release()
+		if err := capabilities.CheckTerms(catalog, known); err != nil {
+			closeProviders()
+			return nil, nil, err
+		}
+	}
 	var releases engine.ReleaseChecker
 	if mcp != nil {
 		providers[steps.ToolKindMCP] = mcp.provider
@@ -632,7 +656,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
-		KeepThings: cfg.KeepThings, TrustReferences: cfg.TrustReferences,
+		KeepThings: cfg.KeepThings, TrustReferences: cfg.TrustReferences, Terms: known,
 		WatchJitter: engine.DefaultWatchJitter, // watches that began together must not read together (epic #592, R1)
 	})
 	if err != nil {

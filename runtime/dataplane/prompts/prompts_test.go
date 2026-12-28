@@ -440,3 +440,23 @@ func TestTheNarratorPromptNamesWhatWasMadeForAThing(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 54 or later", p.Version)
 	}
 }
+
+// The two prompts for the same question are measured against each other, so they may differ only where the terms come in.
+func TestThePromptWithTermsDiffersOnlyInWhatItSaysOfThem(t *testing.T) {
+	a, b := strings.Split(Refer().Text, "\n"), strings.Split(ReferTerms().Text, "\n")
+	if len(a) != len(b) {
+		t.Fatalf("%d lines and %d lines", len(a), len(b))
+	}
+	var changed []string
+	for i := range a {
+		if a[i] != b[i] {
+			changed = append(changed, strings.Fields(b[i])[0])
+			if !strings.Contains(b[i], "<terms>") {
+				t.Errorf("line %d differs and says nothing of the terms: %s", i+1, b[i])
+			}
+		}
+	}
+	if len(changed) != 3 {
+		t.Errorf("the lines that begin with %q differ, want the input and the rules 1 and 3", changed)
+	}
+}

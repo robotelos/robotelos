@@ -54,6 +54,10 @@ func Rhythm() Prompt { return mustLoad("rhythm") }
 // Refer is the prompt that says which of the person's earlier things a new one is for.
 func Refer() Prompt { return mustLoad("refer") }
 
+// ReferTerms is Refer for a call that carries the terms of the types: they say what a type means, and the prompt does not (ADR 0062). Only
+// evaluations use it so far.
+func ReferTerms() Prompt { return mustLoad("refer-terms") }
+
 // Ending is the prompt that says which of the person's things a step that ends one is about.
 func Ending() Prompt { return mustLoad("ending") }
 

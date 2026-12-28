@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,7 +57,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 			"data": "evalkit/testdata/selector.json", "catalog": "evalkit/testdata/selector-catalog.json",
 			"sizes": "[0,100,200]", "approaches": "[index,contracts]", "baseline": "", "tol-incomplete": "0",
 		},
-		"refer": {"data": "evalkit/testdata/refer.json"},
+		"refer": {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -250,6 +251,44 @@ func TestTheReferTargetSaysWhetherTheBarIsMet(t *testing.T) {
 	_, stdout, _ = execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "ending.json"), "--set", "held", "--k", "3")
 	if !strings.Contains(stdout, "prompt ending@") || !strings.Contains(stdout, "bar for offering a capability that cancels (held, k=3): missed") {
 		t.Errorf("the question what to cancel is not measured against its own bar:\n%s", stdout)
+	}
+}
+
+// A run with terms is compared with the one of the product on the same cases.
+func TestTheReferTargetComparesAVariantOfTheTermsWithTheProduct(t *testing.T) {
+	answer := `{"answer":{"english":"","thing":"none"}}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}, "prompt_eval_count": 1500, "eval_count": 9})
+	}))
+	t.Cleanup(s.Close)
+	base := filepath.Join(t.TempDir(), "off.json")
+	args := []string{"refer", "--url", s.URL, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"}
+	if code, stdout, stderr := execEnv(t, nil, append(args, "--out", base)...); code != 0 || !strings.Contains(stdout, "terms off") || !strings.Contains(stdout, "prompt refer@") {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	args = append(args, "--terms", "related", "--baseline", base)
+	code, stdout, stderr := execEnv(t, nil, args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("the same answers end with %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"terms related", "prompt refer-terms@", "input tokens p50 1500", "no regression against the baseline"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	answer = `{"answer":{"english":"","thing":"1"}}`
+	if code, stdout, _ = execEnv(t, nil, args...); code != 1 || !strings.Contains(stdout, "REGRESSION:") || !strings.Contains(stdout, "wrong things, 0 before") {
+		t.Errorf("wrong things end with %d:\n%s", code, stdout)
+	}
+	for name, bad := range map[string][]string{
+		"no such variant":        {"--terms", "graph"},
+		"no terms for an ending": {"--data", dataset(t, "ending.json")},
+		"no report":              {"--baseline", dataset(t, "refer.json")},
+		"no file":                {"--baseline", base + ".no"},
+	} {
+		if code, _, stderr := execEnv(t, nil, append(slices.Clone(args), bad...)...); code != 2 || stderr == "" {
+			t.Errorf("%s ends with %d: %s", name, code, stderr)
+		}
 	}
 }
 

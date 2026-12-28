@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 )
 
 // What a new thing is for (ADR 0059 decisions 4, 5 and 9, robotelos/robotelos#981). A taxi "to the dinner" is for a table that an earlier goal
@@ -77,12 +78,18 @@ type ReferInput struct {
 	Offered []int `json:"offered,omitempty"`
 	// Ends says that the step ends one of the things and makes none: the question is which one the person wants to be rid of.
 	Ends bool `json:"ends,omitempty"`
+	// Terms say what the types of the things mean. Without them the prompt says it itself, which is what the product uses; with them the
+	// question has a prompt of its own (ADR 0062). There is none yet for a step that ends a thing.
+	Terms []terms.Entry `json:"terms,omitempty"`
 }
 
 // Prompt is the prompt that the question is asked with.
 func (in ReferInput) Prompt() prompts.Prompt {
 	if in.Ends {
 		return prompts.Ending()
+	}
+	if len(in.Terms) > 0 {
+		return prompts.ReferTerms()
 	}
 	return prompts.Refer()
 }
@@ -101,12 +108,27 @@ func RenderRefer(in ReferInput) (system, user string, err error) {
 	if strings.TrimSpace(in.Request) == "" || len(in.Things) == 0 {
 		return "", "", errors.New("taskplanner: a question for a thing needs a request and a list")
 	}
+	if in.Ends && len(in.Terms) > 0 {
+		return "", "", errors.New("taskplanner: the question what to end takes no terms")
+	}
 	loc, err := time.LoadLocation(in.Zone)
 	if err != nil {
 		return "", "", fmt.Errorf("taskplanner: the zone of the question for a thing: %w", err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "<now>%s</now>\n<things>\n", in.Now.In(loc).Format("Monday 2006-01-02T15:04"))
+	fmt.Fprintf(&b, "<now>%s</now>\n", in.Now.In(loc).Format("Monday 2006-01-02T15:04"))
+	if len(in.Terms) > 0 {
+		b.WriteString("<terms>\n")
+		for _, t := range in.Terms {
+			line, err := json.Marshal(t)
+			if err != nil {
+				return "", "", fmt.Errorf("taskplanner: encode a term: %w", err)
+			}
+			fmt.Fprintf(&b, "<term>%s</term>\n", readable(line))
+		}
+		b.WriteString("</terms>\n")
+	}
+	b.WriteString("<things>\n")
 	for i, t := range in.Things {
 		line, err := json.Marshal(t)
 		if err != nil {

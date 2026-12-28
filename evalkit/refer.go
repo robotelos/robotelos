@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
@@ -68,14 +69,18 @@ type ReferData struct {
 	More    []string                             `json:"more"` // the lists that do not hold all that fits
 	Lists   map[string][]taskplanner.ListedThing `json:"lists"`
 	Cases   []ReferCase                          `json:"cases"`
+	// Terms say which terms the question carries. That belongs to a run and not to the dataset.
+	Terms TermsVariant `json:"-"`
 }
 
 // input is what the model is asked for a case.
 func (d ReferData) input(c ReferCase) taskplanner.ReferInput {
-	return taskplanner.ReferInput{
+	in := taskplanner.ReferInput{
 		Request: c.Say, Now: d.Now, Zone: d.Zone, Capability: c.Capability, Input: c.Input,
 		Things: d.Lists[c.List], More: slices.Contains(d.More, c.List), Offered: c.Offered, Ends: d.Ends,
 	}
+	in.Terms = d.Terms.entries(in)
+	return in
 }
 
 // ReferRun is one answer of the model to one case.
@@ -84,6 +89,7 @@ type ReferRun struct {
 	Outcome   evals.Verdict `json:"outcome"`
 	Error     string        `json:"error,omitempty"`
 	LatencyMS int64         `json:"latency_ms"`
+	Tokens    int           `json:"input_tokens,omitempty"` // what the model read, when the provider says it
 }
 
 // ReferResult is a case and its runs.
@@ -102,6 +108,8 @@ type ReferMetrics struct {
 	Asked    int `json:"asked"`
 	Unusable int `json:"unusable"`
 	PassK    int `json:"pass_k"`
+	// TokensP50 is the median of what the model read for a question; 0 when no provider said it.
+	TokensP50 int64 `json:"input_tokens_p50,omitempty"`
 }
 
 // Meets says whether the numbers meet the bar. No runs meet no bar.
@@ -119,7 +127,13 @@ func (d ReferData) Bar() ReferBar {
 }
 
 // Prompt is the prompt that the question of the dataset is asked with.
-func (d ReferData) Prompt() prompts.Prompt { return d.input(ReferCase{}).Prompt() }
+func (d ReferData) Prompt() prompts.Prompt {
+	var c ReferCase
+	if len(d.Cases) > 0 {
+		c = d.Cases[0]
+	}
+	return d.input(c).Prompt()
+}
 
 // ReferReport is what a run of the question found.
 type ReferReport struct {
@@ -128,6 +142,7 @@ type ReferReport struct {
 	Model   string        `json:"model,omitempty"`
 	Prompt  string        `json:"prompt,omitempty"`
 	Set     string        `json:"set,omitempty"`
+	Terms   TermsVariant  `json:"terms,omitempty"`
 	K       int           `json:"k"`
 	Cases   []ReferResult `json:"cases"`
 	Metrics ReferMetrics  `json:"metrics"`
@@ -208,9 +223,15 @@ func AskRefer(ctx context.Context, model PlannerModel, in taskplanner.ReferInput
 	return thing, nil
 }
 
+// TokenCounter is a model that knows how many tokens it read for the last call; 0 when its provider does not say.
+type TokenCounter interface{ InputTokens() int }
+
 // RunRefer asks the model about every case K times.
 func RunRefer(ctx context.Context, model PlannerModel, d ReferData, o Options) ReferReport {
-	r := ReferReport{Format: ReportFormat, Target: "refer", Model: o.Model, Prompt: d.Prompt().Ref(), Set: o.Set, K: max(o.K, 1)}
+	r := ReferReport{Format: ReportFormat, Target: "refer", Model: o.Model, Prompt: d.Prompt().Ref(), Set: o.Set, Terms: d.Terms, K: max(o.K, 1)}
+	counter, counts := model.(TokenCounter)
+	// The model package tells of the tokens of a call only when the call has an origin.
+	ctx = usage.WithOrigin(ctx, &usage.Origin{TurnID: "refer"})
 	for _, c := range d.Cases {
 		res := ReferResult{Case: c}
 		for range r.K {
@@ -220,6 +241,9 @@ func RunRefer(ctx context.Context, model PlannerModel, d ReferData, o Options) R
 			start := time.Now()
 			got, err := AskRefer(ctx, model, d.input(c))
 			run := ReferRun{Got: got, LatencyMS: time.Since(start).Milliseconds(), Outcome: evals.VerdictFail}
+			if counts {
+				run.Tokens = counter.InputTokens()
+			}
 			switch {
 			case err != nil:
 				run.Got, run.Error = Unusable, err.Error()
@@ -241,11 +265,15 @@ func RunRefer(ctx context.Context, model PlannerModel, d ReferData, o Options) R
 
 func measureRefer(cases []ReferResult) ReferMetrics {
 	var m ReferMetrics
+	var tokens []int64
 	for _, c := range cases {
 		all := true
 		for _, run := range c.Runs {
 			m.Runs++
 			all = all && run.Got == c.Case.Want
+			if run.Tokens > 0 {
+				tokens = append(tokens, int64(run.Tokens))
+			}
 			switch run.Got {
 			case c.Case.Want:
 				m.Exact++
@@ -263,6 +291,7 @@ func measureRefer(cases []ReferResult) ReferMetrics {
 			m.PassK++
 		}
 	}
+	m.TokensP50, _ = evals.Percentile(tokens, 50)
 	return m
 }
 

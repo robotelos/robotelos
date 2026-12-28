@@ -93,6 +93,19 @@ func TestAnExcerptHoldsTheNamedTermsOnly(t *testing.T) {
 	}
 }
 
+func TestADescriptionNamesEveryType(t *testing.T) {
+	files := small()
+	files["cab.md"] = okf("A way there.", "") // nobody has confirmed it
+	g := mustLoad(t, files)
+	want := []Entry{{Name: "cab"}, {Name: "note", Meaning: "A message."}, {Name: "voyage"}}
+	if got := g.Describe([]string{"voyage", "note", "cab", "voyage"}, Options{}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if got := g.Describe(nil, Options{}); len(got) != 0 {
+		t.Fatalf("no types give %+v", got)
+	}
+}
+
 func TestARelationToASupertypeIsSaidOfTheNamedTerms(t *testing.T) {
 	g := mustLoad(t, small())
 	relations := func(names ...string) map[string][]string {
@@ -286,8 +299,8 @@ func TestLineEndsOfWindowsAreRead(t *testing.T) {
 
 func TestEveryTermOfTheReleaseIsReviewed(t *testing.T) {
 	g := Release()
-	if got := excerpt(t, g, Options{}, g.names()...); len(got) != len(g.names()) {
-		t.Errorf("%d of %d terms are confirmed as they stand: a change of a term needs a new review", len(got), len(g.names()))
+	if got := excerpt(t, g, Options{}, g.Names()...); len(got) != len(g.Names()) {
+		t.Errorf("%d of %d terms are confirmed as they stand: a change of a term needs a new review", len(got), len(g.Names()))
 	}
 }
 
@@ -297,12 +310,12 @@ func TestTheReleaseLoadsAndItsIndexIsComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range g.names() {
+	for _, name := range g.Names() {
 		if line := "](./" + name + ".md) - " + g.terms[name].meaning + "\n"; !strings.Contains(string(index), line) {
 			t.Errorf("index.md has no line for %s with its meaning", name)
 		}
 	}
-	if got, want := strings.Count(string(index), "\n* ["), len(g.names()); got != want {
+	if got, want := strings.Count(string(index), "\n* ["), len(g.Names()); got != want {
 		t.Errorf("index.md lists %d terms, there are %d", got, want)
 	}
 }

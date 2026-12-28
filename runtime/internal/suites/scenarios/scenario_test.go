@@ -24,6 +24,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
@@ -78,6 +79,8 @@ type world struct {
 	noThings bool
 	// trustReferences lets the engines store the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
 	trustReferences bool
+	// terms are what the engines tell the model about the types of things (engine.Config.Terms); nil is the default of the product.
+	terms *terms.Graph
 }
 
 func newWorld(t *testing.T, modelAnswers ...string) *world {
@@ -175,7 +178,7 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		Catalog: w.catalog, Policy: w.policy, Hooks: hooks, Agents: w.agents,
 		Providers: providers,
 		Presence:  w.engPres, Bus: w.engBus, Origin: "engine", ProgressTimeout: 10 * time.Second, Telemetry: w.telemetry, ApprovalTTL: w.approvalTTL, InputTTL: w.inputTTL,
-		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings, TrustReferences: w.trustReferences,
+		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings, TrustReferences: w.trustReferences, Terms: w.terms,
 	})
 	if err != nil {
 		w.t.Fatal(err)
