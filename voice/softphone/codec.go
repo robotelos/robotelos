@@ -7,14 +7,15 @@ import "github.com/robotelos/robotelos/voice/rtp"
 
 // codec is a G.711 audio format of the phone: the static payload type of RFC 3551 and the conversion of one sample.
 type codec struct {
+	name        string // "PCMU" or "PCMA"
 	payloadType byte
 	encode      func(int16) byte
 	decode      func(byte) int16
 }
 
 var (
-	pcmu = codec{payloadType: 0, encode: rtp.EncodePCMU, decode: rtp.DecodePCMU}
-	pcma = codec{payloadType: 8, encode: rtp.EncodePCMA, decode: rtp.DecodePCMA}
+	pcmu = codec{name: "PCMU", payloadType: 0, encode: rtp.EncodePCMU, decode: rtp.DecodePCMU}
+	pcma = codec{name: "PCMA", payloadType: 8, encode: rtp.EncodePCMA, decode: rtp.DecodePCMA}
 )
 
 // codecOfFormat returns the codec of the payload type that an m= line names, and false for any other.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package intakegrant
+package jwks
 
 import (
 	"context"
@@ -66,17 +66,17 @@ type Fetcher struct {
 func NewFetcher(rawURL string, opts ...FetcherOption) (*Fetcher, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("intakegrant: the JWKS address must be an absolute http or https URL")
+		return nil, errors.New("jwks: the JWKS address must be an absolute http or https URL")
 	}
 	f := &Fetcher{url: u.String(), now: time.Now, ttl: defaultCacheTTL, minGap: defaultMinRefresh, maxBody: defaultMaxBody, timeout: defaultFetchTimeout}
 	for _, o := range opts {
 		o(f)
 	}
 	if f.ttl <= 0 || f.minGap <= 0 || f.maxBody <= 0 || f.timeout <= 0 {
-		return nil, errors.New("intakegrant: the cache time, the minimum refresh gap, the body limit and the timeout must be above zero")
+		return nil, errors.New("jwks: the cache time, the minimum refresh gap, the body limit and the timeout must be above zero")
 	}
 	if f.minGap > f.ttl {
-		return nil, errors.New("intakegrant: the minimum refresh gap must not exceed the cache time")
+		return nil, errors.New("jwks: the minimum refresh gap must not exceed the cache time")
 	}
 	// A redirect is not followed: the address is the control plane's published keys, and a redirect would send the fetcher
 	// (and trust in what it returns) somewhere the operator did not configure.
@@ -148,27 +148,27 @@ func (f *Fetcher) fetchLocked(ctx context.Context) ([]byte, error) {
 func (f *Fetcher) get(ctx context.Context) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("intakegrant: build the JWKS request: %w", err)
+		return nil, fmt.Errorf("jwks: build the JWKS request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("intakegrant: fetch the JWKS: %w", err)
+		return nil, fmt.Errorf("jwks: fetch the JWKS: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("intakegrant: fetch the JWKS: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("jwks: fetch the JWKS: status %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, f.maxBody+1))
 	if err != nil {
-		return nil, fmt.Errorf("intakegrant: read the JWKS: %w", err)
+		return nil, fmt.Errorf("jwks: read the JWKS: %w", err)
 	}
 	if int64(len(body)) > f.maxBody {
-		return nil, fmt.Errorf("intakegrant: the JWKS is larger than %d bytes", f.maxBody)
+		return nil, fmt.Errorf("jwks: the JWKS is larger than %d bytes", f.maxBody)
 	}
 	var set jose.JSONWebKeySet
 	if err := json.Unmarshal(body, &set); err != nil || len(set.Keys) == 0 {
-		return nil, errors.New("intakegrant: the response is not a key set")
+		return nil, errors.New("jwks: the response is not a key set")
 	}
 	return body, nil
 }

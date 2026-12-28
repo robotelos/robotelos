@@ -283,6 +283,8 @@ type runState struct {
 	PauseCmds []pauseCmd
 	// ChangeCmds are the person's changes of values that the engine has not decided on yet.
 	ChangeCmds []changeCmd
+	// Affected is what rests on the thing whose undoing the run follows, until the person was told something (affected.go).
+	Affected *affected
 }
 
 func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
@@ -363,7 +365,10 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if err := e.loadPauseCommands(ctx, &st); err != nil {
 		return st, err
 	}
-	err = e.loadReplan(ctx, &st)
+	if err := e.loadReplan(ctx, &st); err != nil {
+		return st, err
+	}
+	err = e.loadAffected(ctx, &st)
 	return st, err
 }
 
@@ -697,11 +702,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 		err = e.decide(ctx, st, func(tx *sql.Tx) error {
-			if err := goals.Save(ctx, tx, achieved, goal.Revision, evs); err != nil {
-				return err
-			}
-			// What the goal reached and the world can undo before a time is kept with it, so that a successor can follow (effects.go).
-			return e.recordEffects(ctx, tx, st, goal.ID)
+			// What the goal reached and the world can undo before a time was kept with it when each step succeeded (effects.go).
+			return goals.Save(ctx, tx, achieved, goal.Revision, evs)
 		})
 		if err == nil {
 			event(ctx, "robotelos.goal.achieved")
@@ -937,7 +939,7 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
 		// A press has no words: the person's latest words are not made up from the goal, whose objective is data a capability returned.
-		facts := []map[string]any{{"id": "f2", "kind": "goal.achieved", "data": data}}
+		facts := []map[string]any{{"id": "f2", "kind": "goal.achieved", "data": st.Affected.addTo(data)}}
 		if st.Request.Text != "" {
 			facts = append([]map[string]any{{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}}}, facts...)
 		}
@@ -1485,6 +1487,14 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 	if state == steps.StateSucceeded {
 		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
 			return err
+		}
+		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+		if o.Kind == "capability" && st.GoalID != "" {
+			if err := e.keepEffect(ctx, tx, st, st.GoalID, o, result); err != nil {
+				return err
+			}
 		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).

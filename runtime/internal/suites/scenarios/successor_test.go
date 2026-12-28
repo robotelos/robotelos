@@ -52,6 +52,13 @@ func (w *world) achievedOnce(c successorCase) {
 	})
 }
 
+// keptAndAchieved says that the goal which booked the effect of the key is achieved. An effect is kept as soon as its step succeeds
+// (robotelos/robotelos#1006), so a report that is to start a successor comes after this.
+func (w *world) keptAndAchieved(key string) bool {
+	w.t.Helper()
+	return w.count(`SELECT count(*) FROM robotelos_goal_effects e JOIN robotelos_goals g USING (goal_id) WHERE e.key = $1 AND e.undone_at IS NULL AND g.status = 'ACHIEVED'`, key) == 1
+}
+
 // yesToTheSuccessor waits until the successor asks, checks that nothing was booked again before the yes, and says yes: nobody started
 // that run, so it writes nothing unasked (ADR 0052 decision 6, robotelos/robotelos#878).
 func (w *world) yesToTheSuccessor(c successorCase) {

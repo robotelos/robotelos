@@ -6,7 +6,7 @@
   "persona": {"name": "Alice", "traits": ["busy"]},
   "start": {"say": "Hier ist das Typenschild, welches Modell ist das?", "intent": "work"},
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Done: Hier ist das Typenschild, welches Modell ist das?", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Hier ist das Typenschild, welches Modell ist das?", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
     {"kind": "state_equals", "key": "told_facts", "value": "maker=Bosch/label | model=SMV 4HTX 24E/label | damage=water at the bottom of the door/seen"},
     {"kind": "state_equals", "key": "told_unread", "value": ""},

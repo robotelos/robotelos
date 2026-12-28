@@ -542,6 +542,10 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Tests.** Integration `TestS34a` (a cancel before the time: one successor, one new booking kept as an effect of its own, the old goal still achieved with one undo event, told once), `TestS34b` (after the time nothing starts and no model is called; with a second effect of the key still in time, only that one is followed), `TestS34c` (a report that it holds, a foreign cancel, the cancel again, an older and a newer one: one successor; a newer cancel never follows a goal twice), `TestS34d` (a report of a source that may not speak about bookings reaches nobody; a report that is wrong books nothing after a no, also when an allowance covers the booking). Each runs with a restaurant and a taxi company. Unit `lasting_test.go` (declaration, key, time in the zone, condition) and `undo_test.go`. pgTAP `goal-effects.test.sql`. Mutations killed (10 of 11): no horizon check in either of its two places, condition ignored, no new key for the successor, effects not kept, the undo changes the status, `again` not set, observations of effects not kept, an undone effect followed again, `follows` not stored. One survives by design: dropping the account from the query of effects, because an observation of another account is not kept and never reaches it.
 
+**Before the goal is achieved** (robotelos/robotelos#1006). An effect is kept as soon as its step succeeds, not only when the goal is achieved. A cancel that arrives while the goal is still worked on stops the run (an ABANDON command the engine writes, migration `20270116100000`), records `goal.undone` on the goal, tells the person once (`work.stopped`, reason `UNDONE`) and books nothing; a cancel of a booking that stayed after the person stopped the work is told once by a run that does nothing else. Scenarios: `observation_early_test.go`.
+
+**What was last agreed** (robotelos/robotelos#1009). The successor is given what the person said and set after they asked (the words of applied changes and answers, and values set directly, the latest ten lines) as later answers, so it offers the changed values and not the first ones. A press keeps what the button does. Scenarios: `successor_agreed_test.go`.
+
 ### 3.27 Standing goals that events start, with a firing limit (robotelos/robotelos#836, ADR 0052 decisions 7 and 8)
 
 **Why.** "Each time the permit changes, tell me" or "when a table at Luigi's frees up, book it" is kept work whose rounds fall due when something happens, not at a time.
@@ -1305,8 +1309,7 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
 connections (ADR 0058) must first be able to name the connection of a call.
-A cancelled thing is not marked as ended yet
-(robotelos/robotelos#982). A provider that moves to another address is another source. If two agents of a person get the same booking from
+A cancelled thing is not marked as ended: whether it is follows from its effect or from the step that ended it. A provider that moves to another address is another source. If two agents of a person get the same booking from
 one provider, it is the thing of the agent that recorded it first.
 
 Scenarios (`things_test.go`): **TH1**, three goals make three things, joined to their effects, and no other account, person or agent reads
@@ -1474,11 +1477,28 @@ PASS share per rubric (of the runs it judged), mean model calls and mean seconds
 a live run is recorded and never fails (`TestALiveRunIsRecordedAndNeverFails`); the rubric gets the request as data and names no use case
 (`TestTheRequestRubricGetsTheRequestAsData`); `EvaluateFor` leaves out other profiles' criteria; the report groups by model and prompts.
 
+**First run (2026-12-27, main d20d24919, qwen3:8b, judge gemma4:12b, 16384 tokens of context, 9 h).** All 86 specs played, none with
+an error, but the result measures the world, not the model: criteria held in 2 of 86 runs, and the planner was called in only 22. Three
+faults of the lane, fixed before the next run:
+- The world never published what its engine offers (`engine.PublishOffer`, as the engine role does at its start), so the interpreter was
+  shown the agent's fallback list (one booking capability) in every spec and answered most requests in words ("I can't check prices in
+  real time"). A check with the same model on six requests from the specs: 0 of 12 taken as work with the fallback list, 12 of 12 with a
+  fitting capability. The world now publishes its catalog when it builds an engine
+  (`TestTheInterpreterIsShownWhatTheEngineOffers`, two unrelated catalogs).
+- The judge passed 35 runs that did no work: it did not know what the agent could use, so a refusal looked justified.
+  `serves_the_request` (version 2) is now sent the ids of the catalog and what of it was tried in vain (calls that failed or were
+  cancelled, capabilities the policy refused). It fails a refusal when a fitting capability was not tried, and a reply that only
+  describes what the agent would do (`TestTheJudgeIsToldWhatWasTriedInVain`).
+- 133 criteria checked the scripted narrator's words (`agent_said`, `agent_said_times`, `agent_said_after_ms`) or the exact number of
+  planner calls (`model_calls`); they are now `"profile": "scripted"`. Invariants (`agent_never_said`, other capabilities called) and the
+  states the work brings about stay in both profiles.
+These numbers are not a baseline. The judge also found two runs that claimed work that never happened (a repair inquiry "created", an
+appointment "noted"); the next run shows whether that stays once the planner is reached.
+
 **Limits.**
-- No result is recorded yet: the first run needs a model server, which the cloud lane does not have; it runs on the owner's machine.
-- Most specs were written against the scripted narrator: `agent_said` with its exact words will often fail live. The first run shows
-  which criteria to mark `"profile": "scripted"` and which live criteria (invariants) to add.
-- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them.
+- The scripted user does not adapt: a branch that waits for the agent's words fires only if the real narrator says them, and a question
+  the real model asks that the script does not foresee goes unanswered (in the first run the model asked to confirm the day of a booking,
+  and nobody answered).
 - Profiles that store a standing goal or an allowance before the conversation skip the model for that step.
 - A judge of the same model as the agent is biased; use a different one.
 
@@ -1558,7 +1578,7 @@ restaurant. So every pick is confirmed. Of the 102 other runs 99 were exact and 
 
 **Limits.** A step that a change of a running goal adds is not asked about. A thing ordered in the same request is no earlier thing: the
 order of the steps joins them within the goal, and no relation is stored. A relation is not shown to the person yet; a change that is traced
-along it is robotelos/robotelos#982. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
+along it is section 3.61. That the type also says what can be done with a thing ("cancel the dinner") is section 3.60.
 
 Scenarios (`references_test.go`): **TR1**, a taxi to the restaurant is for the one table; **TR2**, a pick is confirmed while the model is not
 trusted, and a no leaves no relation; **TR3**, of two tables the person says which; **TR4**, a table that is over, cancelled, of another
@@ -1591,6 +1611,13 @@ capability, so whatever reserves a table and whatever cancels one at the same so
 - **Moving.** Nothing moves a thing that the catalog has no capability for. The catalog entry of a capability that cancels says that a move is then
   told as not possible, never planned as a second booking or as a cancellation. Without such an entry the planner is told nothing about moving. If a model plans both anyway, the cancellation and the new booking each wait for a yes of
   its own, which no allowance replaces, and the new table is never offered as the one to cancel (`Step.Instead`).
+- **A second booking beside one that stays** (robotelos/robotelos#1010): when the person changes a plan after a booking took effect and the
+  new plan books a thing of the same type without ending the first, the new step waits for a yes of its own, which no allowance replaces
+  (`Step.Beside`, `Plan.WithBeside`), and the question carries what stays (`stays`). A changed fact is not asked about this way. Scenarios:
+  `replan_beside_test.go`.
+- **The words of the goal follow a change** (robotelos/robotelos#1013): when the person changes the work, the goal takes the statement of the
+  planner's answer (`goals.Restate`, journal entry `goal.restated`), so the status names what was last asked for. A changed fact and a refused
+  change leave the words. The plan keeps its first statement, which later changes are checked against. Scenarios: `replan_words_test.go`.
 - **What was cancelled stays cancelled** when the operator takes the cancellation out of service (`engine.Config.Known`): the key of a new booking and the
   list of things still count it.
 - **A change of words** while the question is open ("no, the one on Sunday") closes it and asks for the right thing.
@@ -1611,7 +1638,7 @@ today `restaurant.cancel` is offered to tests only.
 told that there are more, and an older one cannot be cancelled this way. Two engines of different versions that both serve a cancellation do not
 exclude each other, because the lock is now the account's: they must not run side by side. The checks read the account's Operations of the ending
 capabilities without an index of their own; one is needed before such a capability enters the product's catalog. What a cancellation means for the
-taxi to that dinner is robotelos/robotelos#982.
+taxi to that dinner is section 3.61.
 
 Scenarios (`endings_test.go`): **TE1**, the dinner of another conversation is cancelled by its number, after the yes and not before; **TE2**, a no
 cancels nothing; **TE3**, the number of one source is not sent to another; **TE4**, a number off the list, an open answer and a model that fails
@@ -1619,6 +1646,39 @@ cancel nothing; **TE5**, a move that nothing can do is told, and nothing is book
 booking waits for a yes to each, in either order and with an allowance, and the new table is not cancelled in place of the old; **TE7**, a correction asks for the yes again; **TE8**, a machine slot is given back the same way, with
 other names and no change to the engine; **TE9**, a taxi is not linked to a table that was cancelled while it waited. The earlier tests of the cancellation (`supersede_test.go`, `cancelpin_test.go`, `heldbyother_test.go`,
 `refusedcancel_test.go`) stay, now with a yes in each.
+
+### 3.61 What was made for a thing is brought up when the thing goes (robotelos/robotelos#982, slice 3 of ADR 0059)
+
+The restaurant reports the table as cancelled. The person gets one message: the table is gone, a taxi and a reminder were made for it, and shall it be
+booked again? Naming them is all that happens. They are cancelled only when the person asks for that, with a yes of its own.
+
+- **Tracing** is code (`engine/affected.go`): from the thing, the relations of section 3.59 are followed backwards, over at most three of them and to at
+  most 50 things. A set of (thing, distance) ends a cycle and names each thing once. Not named are things that are over, undone, ended, of another person or
+  of another agent; what rests on such a thing still is. Of the newest 50, a message names ten at most, the first to take place, and fewer when their texts are
+  long, because it may have 1000 characters. Whatever a limit leaves out is said to exist.
+- **One message.** The run that follows an undone effect (section 3.26) carries the thing in its request. Its first message names what rests on it, whichever
+  that is: the question for the yes, a missing value, or that nothing can be planned. Later messages of the run do not. The things are read when the message is made.
+- **Once.** A report that is repeated starts no second run. When two goals hold an effect of the same thing, only the first of their runs names what rests on it.
+- **The person's own cancellation** (section 3.60) names them in the question before the yes. After it succeeded, the effects of that thing no longer
+  matter: the restaurant's report of it is no news, and nobody asks whether to book it again.
+- **Where others read along**, what was made in another conversation is counted and not named (the rule of robotelos/robotelos#597, `engine.Config.Alone`).
+  When somebody joins before the question is repeated, the repeat counts them.
+- **Without a model** the fixed words of the question name them by type and time.
+- **The narrator** (prompt 54, rule 40) says what was made for the thing and that nothing was changed about it, and asks nothing about it.
+
+**Limits.** The narrator's rule has four new cases in `evalkit/testdata/narrator-proactive.json` and was not measured with a real model. When the person books
+the table again, the taxi stays related to the old one. A report that arrives before the result of the person's own cancellation is recorded still
+starts the question whether to book again. A cancellation that the provider answered without confirming it counts as an end here, as in section 3.60. When two goals of one
+thing report to different conversations, only one of them hears it. Things of one request have no relation to each other (section 3.59), so they are not named. Relations exist only where
+`ROBOTELOS_ENGINE_KEEP_THINGS` is on (`local` and `dev`).
+
+Scenarios (`affected_test.go`): **TC1**, one message names the table, the ride and the reminder and not the ride home, the same report again tells nothing,
+and after a yes, a no or no answer nothing that rests on the table was cancelled; **TC2**, what is over, undone, no longer related or of another agent is
+not named, a cycle ends, and a limit is said; **TC3**, a message that is no question names them too; **TC4**, two goals of one table name them once;
+**TC5**, in a group they are counted; **TC6**, the person's own cancellation names them before the yes, and the report that follows starts nothing;
+**TC7**, a machine slot and the visit of a technician need their declarations and no change to the engine; **TC8**, neither long texts nor a model
+that fails keep the question from being asked; **TC9**, who joins before the question is repeated does not hear them; **TC10**, a table that was given up
+before its goal was achieved is not asked about again.
 
 ### 3.62 Every capability says whether it needs the person's yes (robotelos/robotelos#874)
 

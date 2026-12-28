@@ -8,7 +8,7 @@
   "modifiers": [{"kind": "typos", "seed": 3, "rate": 0.6}, {"kind": "filler", "text": "quick,"}],
   "start": {"say": "Book a table for two at 19:00", "intent": "work"},
   "success_criteria": [
-    {"kind": "agent_said", "value": "Done:"},
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
     {"kind": "state_equals", "key": "runs", "value": "1"},
     {"kind": "state_equals", "key": "reservations", "value": "1"}
   ],

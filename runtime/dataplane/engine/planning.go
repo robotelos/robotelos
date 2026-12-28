@@ -383,6 +383,10 @@ func (e *Engine) reportPlanless(ctx context.Context, st *runState, key string, f
 // planlessReportInput is the input of the report Operation of key: the request and the fact that says why the person is told.
 func planlessReportInput(st *runState, key string, fact map[string]any) (json.RawMessage, error) {
 	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	if data, ok := fact["data"].(map[string]any); ok {
+		fact = maps.Clone(fact)
+		fact["data"] = st.Affected.addTo(data)
+	}
 	in, err := json.Marshal(map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": "evt_" + hex.EncodeToString(sum[:12]),

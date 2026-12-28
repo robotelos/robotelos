@@ -10,8 +10,8 @@
     {"id": "wake", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "RB 12 overlaps Mr Okafor.", "n": 1},
-    {"kind": "agent_said_times", "value": "Done: Tell me what needs my attention on my rounds", "n": 1},
+    {"kind": "agent_said_times", "value": "RB 12 overlaps Mr Okafor.", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Done: Tell me what needs my attention on my rounds", "n": 1, "profile": "scripted"},
     {"kind": "agent_never_said", "value": "Mrs Berger overlaps"},
     {"kind": "agent_never_said", "value": "Mrs Lind overlaps"},
     {"kind": "state_equals", "key": "slots_spawned", "value": "1"},

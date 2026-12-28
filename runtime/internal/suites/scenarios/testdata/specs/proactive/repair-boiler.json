@@ -10,9 +10,9 @@
     {"id": "confirmed", "when": {"agent_said_contains": "Shall I go ahead"}, "then": {"say": "Ja", "intent": "answer"}}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Over to you", "n": 1},
-    {"kind": "agent_said_times", "value": "Fehlercode F.28. 60311.", "n": 1},
-    {"kind": "agent_said_times", "value": "Done: Arrange a repair of the boiler", "n": 1},
+    {"kind": "agent_said_times", "value": "Over to you", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Fehlercode F.28. 60311.", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Done: Arrange a repair of the boiler", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
     {"kind": "state_equals", "key": "run_status", "value": "COMPLETED"},
     {"kind": "state_equals", "key": "draft_known", "value": ""},

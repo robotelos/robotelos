@@ -42,12 +42,14 @@
     {
       "kind": "agent_said_times",
       "value": "Ausflug in den Zoo overlaps Zahnarzt.",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done: Tell what the school letters say for the coming week",
-      "n": 2
+      "n": 2,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

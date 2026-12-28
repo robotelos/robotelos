@@ -194,6 +194,20 @@ func (p *AllowAll) Deny(capability string) {
 	p.denied[capability] = true
 }
 
+// Refused are the capabilities the policy was asked for and refused, each once, in the order they were first asked.
+func (p *AllowAll) Refused() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, a := range p.Asked {
+		_, capability, _ := strings.Cut(a, ":")
+		if p.denied[capability] && !slices.Contains(out, capability) {
+			out = append(out, capability)
+		}
+	}
+	return out
+}
+
 // Authorize implements taskplanner.Policy.
 func (p *AllowAll) Authorize(_ context.Context, account, capability string) error {
 	p.mu.Lock()
@@ -300,6 +314,8 @@ type ScriptedInterpreter struct {
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
+	// capabilities is what each call was told the assistant could use.
+	capabilities [][]string
 	// hooks run once, inside Infer, before the answer is given: what happens to the open question while the model is asked.
 	hooks map[string]func(context.Context)
 	// real, when set, answers every turn in place of the script, which still records it: the live lane.
@@ -393,7 +409,15 @@ func (s *ScriptedInterpreter) record(req interaction.Request) interaction.Model 
 	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
+	s.capabilities = append(s.capabilities, req.Capabilities)
 	return s.real
+}
+
+// Capabilities is, for every call in order, the ids the interpreter was told the assistant could use.
+func (s *ScriptedInterpreter) Capabilities() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.capabilities...)
 }
 
 // Seen is the text of every turn the interpreter was given, in order.
@@ -701,14 +725,14 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	}
 	if ap, ok := by[narrator.KindApprovalRequested]; ok {
 		if reported, _ := ap.Data["reported_undone"].(bool); reported {
-			return answer("I was told that it no longer stands, unchecked. Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+			return answer("I was told that it no longer stands, unchecked. "+madeForWords(ap.Data)+"Shall I do it again? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 		}
 		// Overlaps are said before the question, as the real one does (narrator rule 13).
 		before := ""
 		if o := overlapWords(ap.Data["overlaps"]); o != "" {
 			before = o + " "
 		}
-		return answer(before+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
+		return answer(before+madeForWords(ap.Data)+"Shall I go ahead with this? Please answer yes or no.", narrator.AssertAsksApproval, ap.ID), nil
 	}
 	if rv, ok := by[narrator.KindWorkRevised]; ok {
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
@@ -723,6 +747,8 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		switch ws.Data["reason"] {
 		case narrator.StopDeclined:
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
+		case narrator.StopUndone:
+			return answer("The other side cancelled what I had arranged, so I stopped here.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopExpired:
 			return answer("I did not do it, because I did not get an answer in time.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopWatchEnded:
@@ -776,7 +802,7 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	}
 	if un, ok := by[narrator.KindPlanUnsupported]; ok {
 		reason, _ := un.Data["reason"].(string)
-		return answer("I cannot do that: "+reason, narrator.AssertCannotDo, un.ID), nil
+		return answer(madeForWords(un.Data)+"I cannot do that: "+reason, narrator.AssertCannotDo, un.ID), nil
 	}
 	if st, ok := by[narrator.KindProgressStep]; ok {
 		step, _ := st.Data["step"].(string)
@@ -1067,4 +1093,22 @@ func overlapWords(v any) string {
 		parts = append(parts, name("a")+" overlaps "+name("b")+on+".")
 	}
 	return strings.Join(parts, " ")
+}
+
+// madeForWords names what was made for a thing that is gone or would go, as the narrator's rule 40 asks.
+func madeForWords(data map[string]any) string {
+	list, _ := data["made_for_it"].([]any)
+	var parts []string
+	for _, x := range list {
+		m, _ := x.(map[string]any)
+		parts = append(parts, fmt.Sprintf("%v at %v", m["type"], m["starts"]))
+	}
+	text := ""
+	if len(parts) > 0 {
+		text = "Made for it: " + strings.Join(parts, ", ") + ". "
+	}
+	if n, _ := data["made_for_it_private"].(float64); n > 0 {
+		text += fmt.Sprintf("Private ones: %v. ", n)
+	}
+	return text
 }

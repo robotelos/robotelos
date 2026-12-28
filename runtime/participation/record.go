@@ -86,12 +86,7 @@ func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participatio
 	}
 	c.reserving[e.ID]++
 	c.mu.Unlock()
-	stored, fresh, err := c.store.Reserve(ctx, own, participationstore.Request{
-		ID: e.ID, Principal: e.Scope.Owner.Principal, Agent: e.Scope.Agent, Audience: e.Scope.Audience, Grant: e.Grant,
-		// The length keeps the end of the first from being read as the start of the second.
-		Other:           fmt.Sprintf("%d:%s:%s", len(e.Scope.Other.Tenant), e.Scope.Other.Tenant, e.Scope.Other.Principal),
-		ConsentRevision: int64(e.ConsentRevision), Permission: e.Permission, Provider: c.config.Provider, Resource: e.ResourceID,
-	})
+	stored, fresh, err := c.store.Reserve(ctx, own, storeRequest(e, c.config.Provider))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reserving[e.ID]--
@@ -114,6 +109,21 @@ func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participatio
 		state = participation.Closing // it is not proven gone
 	}
 	return participation.Stored{Fresh: fresh, ResourceID: stored.Resource, State: state, PermissionUntil: stored.ValidUntil}, nil
+}
+
+// storeRequest is what the store keeps for the entry. It is the only place that builds a request of the store.
+func storeRequest(e participation.Entry, provider string) participationstore.Request {
+	return participationstore.Request{
+		ID: e.ID, Principal: e.Scope.Owner.Principal, Agent: e.Scope.Agent, Audience: e.Scope.Audience, Grant: e.Grant,
+		Other: otherOf(e.Scope.Other), ConsentRevision: int64(e.ConsentRevision), Permission: e.Permission, Provider: provider,
+		Resource: e.ResourceID,
+	}
+}
+
+// otherOf is the other person as the store keeps it. The length keeps the end of the tenant from being read as the start of
+// the principal.
+func otherOf(s participation.Subject) string {
+	return fmt.Sprintf("%d:%s:%s", len(s.Tenant), s.Tenant, s.Principal)
 }
 
 // kept is an error when the loop has ended. It requires mu.

@@ -53,12 +53,14 @@ const (
 // RefusalText is the text of the error result a Refusal fixture answers with.
 const RefusalText = "the call was refused by a fixture"
 
-// Fixture is the answer to a matched call. IsError applies to Result and LostAnswer; a Refusal always answers with
+// Fixture is the answer to a matched call. IsError applies to Result and LostAnswer; StructuredContent to Result only; a Refusal always answers with
 // an error result carrying its Text, or RefusalText when Text is empty.
 type Fixture struct {
 	Behavior Behavior
 	Text     string
 	IsError  bool
+	// StructuredContent is the structured content a Result answers with, next to its Text; nil answers none.
+	StructuredContent any
 	// Delay is how long the server waits after the match before it answers; zero answers at once. The wait ends with
 	// the context of the call, and the call is then no effect. A delay below zero or above MaxDelay is a protocol
 	// error, never clamped.
@@ -254,7 +256,7 @@ func (s *fixtureServer) handler(tool string) mcp.ToolHandler {
 			if err := s.applied(ctx, c); err != nil {
 				return nil, err
 			}
-			return &mcp.CallToolResult{IsError: fixture.IsError, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
+			return &mcp.CallToolResult{IsError: fixture.IsError, StructuredContent: fixture.StructuredContent, Content: []mcp.Content{&mcp.TextContent{Text: fixture.Text}}}, nil
 		case Refusal:
 			reason := fixture.Text
 			if reason == "" {

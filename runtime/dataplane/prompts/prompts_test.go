@@ -426,3 +426,17 @@ func TestTheEndingPromptExplainsEveryAnswerAndTag(t *testing.T) {
 		}
 	}
 }
+
+// What was made for a thing that is gone, or that the user is asked to give up, is named in the same message (robotelos/robotelos#982), and nothing
+// is said to have become of it.
+func TestTheNarratorPromptNamesWhatWasMadeForAThing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"made_for_it"`, `"undone_thing"`, `"made_for_it_more"`, `"made_for_it_private"`, "nothing was changed about it", "do not say that they are cancelled or will be"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 54 {
+		t.Errorf("the narrator prompt version is %q, want 54 or later", p.Version)
+	}
+}

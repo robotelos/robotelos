@@ -42,7 +42,8 @@
     {
       "kind": "agent_said_times",
       "value": "Shall I",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     }
   ],
   "stop_conditions": {

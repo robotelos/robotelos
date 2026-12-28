@@ -47,17 +47,20 @@
     {
       "kind": "agent_said_times",
       "value": "Ausflug in den Zoo overlaps Zahnarzt.",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done: Keep that the zoo trip is on Friday",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done: Tell what the school letters say for next week and where it clashes with my calendar",
-      "n": 2
+      "n": 2,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",
