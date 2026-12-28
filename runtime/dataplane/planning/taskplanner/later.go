@@ -20,6 +20,8 @@ type AnsweredLater struct {
 	Requested Outcome `json:"requested"`
 	// Read is the id of the capability that reads one of what this capability makes: a QUERY of the same catalog.
 	Read string `json:"read"`
+	// EverySeconds is how often Read is called while no event brings it forward.
+	EverySeconds int `json:"everySeconds"`
 	// WithinSeconds is the longest time an answer may take.
 	WithinSeconds int `json:"withinSeconds"`
 }
@@ -35,8 +37,8 @@ func checkAnsweredLater(d CapabilityDef) error {
 	if l.Requested.Field == d.Outcome.Field && string(l.Requested.Value) == string(d.Outcome.Value) {
 		return errors.New("requested cannot be what the capability promises")
 	}
-	if l.Read == "" || l.WithinSeconds <= 0 {
-		return errors.New("an answer that comes later needs the capability that reads it and the longest time it may take")
+	if l.Read == "" || l.EverySeconds <= 0 || l.WithinSeconds <= 0 {
+		return errors.New("an answer that comes later needs the capability that reads it, how often and the longest time it may take")
 	}
 	return nil
 }

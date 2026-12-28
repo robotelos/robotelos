@@ -49,6 +49,8 @@ const (
 	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
+	// stopUnanswered: a request was not answered in the time it had (later.go). It may still be confirmed.
+	stopUnanswered = "UNANSWERED"
 	// stopUndoneWork: what the work had arranged was undone by the other side before the goal was reached (effects.go, robotelos#1006).
 	stopUndoneWork = "UNDONE"
 	// stopBudgetSpent (budget.go): the run used up its model calls.
@@ -146,7 +148,7 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra map[string]any) map[string]any {
 	data := map[string]any{
 		"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
-		"uncertain": e.unreadableOf(st),
+		"uncertain": append(e.unreadableOf(st), e.openRequests(st)...),
 	}
 	maps.Copy(data, e.stopSkipped(st))
 	maps.Copy(data, extra)

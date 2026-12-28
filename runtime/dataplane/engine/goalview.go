@@ -355,7 +355,11 @@ func (r *goalRun) steps(v *GoalView) {
 			_, begun := state(later)
 			return begun && slices.Contains(later.DependsOn, s.Key)
 		}))
+		// A request that waits for its answer has a timer and is not done (later.go).
+		waiting := s.Watch == nil && r.timed(s.Key)
 		switch {
+		case waiting:
+			v.Left = append(v.Left, s.Key)
 		case o == steps.StateSucceeded, passed:
 			v.Done = append(v.Done, s.Key)
 		case o == steps.StateUnknown:
@@ -365,6 +369,16 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Left = append(v.Left, s.Key)
 		}
 	}
+}
+
+// timed says whether the step has an open timer.
+func (r *goalRun) timed(step string) bool {
+	for id := range r.timers {
+		if baseKey(id) == r.id+"/timer/cap:"+step {
+			return true
+		}
+	}
+	return false
 }
 
 // waits says whether the goal waits for a time or watches a source now: its timer is open. The first such step of the plan speaks for

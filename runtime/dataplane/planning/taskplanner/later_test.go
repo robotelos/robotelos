@@ -17,7 +17,7 @@ func TestAnAnswerThatComesLaterNeedsAReading(t *testing.T) {
 			InputSchema: object, Outputs: []string{"status", "id"},
 			Outcome:       &Outcome{Field: "status", Op: "equals", Value: value("confirmed")},
 			Makes:         &Thing{Type: "reservation", ID: "id"},
-			AnsweredLater: &AnsweredLater{Requested: Outcome{Field: "status", Op: "equals", Value: value("requested")}, Read: "table.read", WithinSeconds: 60},
+			AnsweredLater: &AnsweredLater{Requested: Outcome{Field: "status", Op: "equals", Value: value("requested")}, Read: "table.read", EverySeconds: 5, WithinSeconds: 60},
 		}
 	}
 	read := CapabilityDef{
@@ -31,6 +31,7 @@ func TestAnAnswerThatComesLaterNeedsAReading(t *testing.T) {
 		"no reading":             func(d *CapabilityDef) { d.AnsweredLater.Read = "" },
 		"a reading nobody has":   func(d *CapabilityDef) { d.AnsweredLater.Read = "table.other" },
 		"a reading that acts":    func(d *CapabilityDef) { d.AnsweredLater.Read = "table.book" },
+		"no period":              func(d *CapabilityDef) { d.AnsweredLater.EverySeconds = 0 },
 		"no time limit":          func(d *CapabilityDef) { d.AnsweredLater.WithinSeconds = 0 },
 		"the promise itself":     func(d *CapabilityDef) { d.AnsweredLater.Requested.Value = value("confirmed") },
 		"an unknown output":      func(d *CapabilityDef) { d.AnsweredLater.Requested.Field = "state" },

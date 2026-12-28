@@ -48,6 +48,9 @@ const (
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
+	// KindWorkRequested says that the provider took a request and has not answered it (ADR 0061): data {"objective"}. Nothing is booked
+	// yet, and the person hears the answer later.
+	KindWorkRequested = "work.requested"
 	// KindWorkPaused and KindWorkResumed say that the person asked the work to wait, and to go on: data {"objective"}.
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
@@ -95,8 +98,10 @@ const (
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
 	// StopUndone: what the work had arranged was undone by the other side (a booking cancelled) before the goal was reached.
-	StopUndone  = "UNDONE"
-	StopExpired = "EXPIRED" // the person did not answer in time
+	StopUndone = "UNDONE"
+	// StopUnanswered: the provider took a request and gave no answer in the time it had. It may still be confirmed.
+	StopUnanswered = "UNANSWERED"
+	StopExpired    = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -163,12 +168,14 @@ const (
 	AssertCancelled       = "CANCELLED"
 	AssertNothingToCancel = "NOTHING_TO_CANCEL"
 	AssertWorkStopped     = "WORK_STOPPED"
-	AssertAsksApproval    = "ASKS_APPROVAL"
-	AssertWorkRevised     = "WORK_REVISED"
-	AssertWorkPaused      = "WORK_PAUSED"
-	AssertWorkResumed     = "WORK_RESUMED"
-	AssertWorkLimit       = "WORK_LIMIT"
-	AssertWhichWork       = "WHICH_WORK"
+	// AssertWorkRequested: the message says that something was only requested.
+	AssertWorkRequested = "WORK_REQUESTED"
+	AssertAsksApproval  = "ASKS_APPROVAL"
+	AssertWorkRevised   = "WORK_REVISED"
+	AssertWorkPaused    = "WORK_PAUSED"
+	AssertWorkResumed   = "WORK_RESUMED"
+	AssertWorkLimit     = "WORK_LIMIT"
+	AssertWhichWork     = "WHICH_WORK"
 	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
 	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
 	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
@@ -274,6 +281,7 @@ var needs = map[string][]string{
 	AssertWorkStopped:     {KindWorkStopped},
 	AssertAsksApproval:    {KindApprovalRequested},
 	AssertWorkRevised:     {KindWorkRevised},
+	AssertWorkRequested:   {KindWorkRequested},
 	AssertWorkPaused:      {KindWorkPaused},
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
@@ -293,7 +301,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -356,6 +364,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopBudgetSpent:
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
+	case StopUnanswered:
+		return "I asked for it and got no answer in time, so it is not confirmed." + done, true
 	case StopUndone:
 		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
@@ -410,6 +420,9 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 func Fallback(f Fact) (text string, ok bool) {
 	if text, ok := StoppedFallback(f); ok {
 		return text, true
+	}
+	if f.Kind == KindWorkRequested {
+		return "I asked for it, but it is not confirmed yet.", true
 	}
 	if f.Kind == KindWorkRevised {
 		return "Something changed, so I am planning the rest again.", true
