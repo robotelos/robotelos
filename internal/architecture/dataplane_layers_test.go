@@ -31,6 +31,7 @@ var dataplaneLayers = map[string][]string{
 	"react":                      {"steps"},
 	"steps":                      {},
 	"prompts":                    {},
+	"terms":                      {}, // what the types of things mean (ADR 0062)
 	"widgets":                    {"foreign", "planning/taskplanner", protocolLayer},
 	"engine": {
 		"foreign", "internal/goals", "internal/planning/behavior", "planning/inputschema", "planning/taskplanner", "prompts", "react", "steps",
@@ -39,6 +40,7 @@ var dataplaneLayers = map[string][]string{
 	},
 	"capabilities": {
 		"engine", "internal/goals", "planning/inputschema", "planning/taskplanner", protocolLayer,
+		"terms",   // CheckTerms compares them with what the capabilities declare
 		"foreign", // a draft names no way to reach somebody that the person did not give (ADR 0057 decision 5)
 	},
 	"goalagent": {"engine", "interaction", "narrator", "planning/taskplanner", protocolLayer},
