@@ -66,7 +66,9 @@ func labeledParagraph(markdown, label string) string {
 
 func renderDomainTermNetwork(terms []*Entity, model *Model) []byte {
 	var output strings.Builder
-	output.WriteString("[Read the glossary](/domain-terms/).\n\n## Related terms\n\n")
+	output.WriteString("[Read the glossary](/domain-terms/).\n\n")
+	writeTermDiagram(&output, terms, model)
+	output.WriteString("## Related terms\n\n")
 	for _, term := range terms {
 		fmt.Fprintf(&output, "- [%s](%s) — %s", term.ID, term.legacyPublicRoute, backlogText(term.Title))
 		seen := make(map[TypedEdge]bool)

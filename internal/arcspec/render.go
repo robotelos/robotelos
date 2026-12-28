@@ -218,7 +218,13 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 	}
 	var index strings.Builder
 	switch projection.entityType {
-	case "building-block", "deployment-node":
+	case "building-block":
+		writeWhiteBoxDiagram(&index, "Level 1", "", model)
+		index.WriteString("## All building blocks\n\n")
+		writeArchitectureTree(&index, entities, model)
+	case "deployment-node":
+		writeDeploymentDiagram(&index, model)
+		index.WriteString("## Nodes\n\n")
 		writeArchitectureTree(&index, entities, model)
 	case "crosscutting-concept":
 		writeConceptGroups(&index, entities, model)
@@ -755,7 +761,14 @@ func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model)
 }
 
 func writeArchitectureInteractions(output *strings.Builder, entity *Entity, model *Model) {
+	switch entity.Type {
+	case "building-block":
+		writeWhiteBoxDiagram(output, "White box", entity.ID, model)
+	case "context":
+		writeContextDiagram(output, entity, model)
+	}
 	if len(entity.RuntimeSteps) > 0 {
+		writeSequenceDiagram(output, entity.RuntimeSteps, model)
 		output.WriteString("## Runtime steps\n\n")
 		for index, step := range entity.RuntimeSteps {
 			fmt.Fprintf(output, "%d. %s → %s — %s", index+1,

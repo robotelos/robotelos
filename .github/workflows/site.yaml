@@ -104,6 +104,7 @@ jobs:
         bash scripts/assert-architecture-navigation.sh /robotelos/
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public
+        node scripts/mermaid-check.mjs public
         node scripts/legacy-architecture-check.mjs public
         node scripts/search-index-check.test.mjs
         node scripts/search-index-check.mjs public
@@ -144,6 +145,7 @@ jobs:
         node scripts/search-index-check.test.mjs
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public
+        node scripts/mermaid-check.mjs public
         node scripts/search-index-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site

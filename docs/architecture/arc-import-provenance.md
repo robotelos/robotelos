@@ -48,8 +48,8 @@ tools around them. The omitted files are the Obsidian folder (`.obsidian/`, 21
 files: editor settings, six themes and a terminal plugin under AGPL-3.0, which
 the dependency policy does not allow), the one-time migrations of older
 Systems42 projects, the scripts and the skill that create or sync further
-Systems42 projects, and the dashboard launcher with its `Makefile`, `CNAME` and
-the two workflows, which GitHub does not run from a subfolder. The originals stay
+Systems42 projects, and the dashboard launcher with its `Makefile`, `CNAME`,
+`.gitignore` and the two workflows, which GitHub does not run from a subfolder. The originals stay
 in robotelos-arc, whose publishing keeps running until the cutover. The method
 guide `docs/GETTING-STARTED.md` still describes some of these tools.
 
@@ -220,6 +220,17 @@ missing object, symlink, or ID/path mismatch reports `baseline-unavailable`.
 The source mode requires a full lowercase commit ID and performs no fetch,
 checkout, or Git mutation. It does not combine with `--include-refinements`.
 
+The Hugo site draws the architecture diagrams from the typed fields of the
+pages, as the dashboard did: the context diagram, the white box of each building
+block, the sequence diagram of each runtime scenario, the deployment diagram and
+the terminology graph. `internal/arcspec/render_diagrams.go` writes them as
+Mermaid text. They show only published pages, and the text on the same page
+names the same relationships. Dashed boxes are planned, faded boxes are
+outdated. The Mermaid script comes from the npm package, is served by the site
+itself and loads only on pages with a diagram.
+`site/scripts/mermaid-check.mjs` parses every diagram in the built site and
+fails the Hugo workflows on a diagram that Mermaid cannot read.
+
 The legacy req42 Supporting Models route is also inventory-gated. It lists
 reviewed public diagram pages and links to the entity diagram projection only
 when that route is present in the inventory. The current imported corpus has no
@@ -277,12 +288,11 @@ and license notice is retained in
 The generator uses the reviewed source path and blob together. A future
 source change requires fresh evidence before it receives the same annotation.
 
-The source notices do not establish the scope of every retained file. The
-manifest rows
-marked `review required; retain source bytes and notices` preserve any
-embedded third-party notices and stay outside the Hugo publication
-allowlist. Review their complete license scope before adapting them or
-adding them to public output.
+The source notices do not name `CHANGELOG.md` and `CLAUDE.md`. Both were
+written in this project, and the owner put them under Apache-2.0 on 2026-12-28.
+Every imported file now has a reviewed license, and a test keeps it that way. A
+new source file that no rule covers gets the scope `review required; retain
+source bytes and notices` and fails that test until its license is reviewed.
 
 The Hugo Pages workflow runs `robotelos-arc verify-import` and the Go
 manifest/license-notice tests, and `robotelos-arc lint` for the metamodel and all

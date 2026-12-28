@@ -234,6 +234,8 @@ func classifyContentOwner(name string) string {
 	case strings.HasPrefix(name, "_system/"), strings.HasPrefix(name, "docs/"), strings.HasPrefix(name, ".agents/skills/"),
 		strings.HasPrefix(name, ".claude/skills/"), name == "AGENTS.md":
 		return "Systems42 contributors (including req42/arc42 attribution)"
+	case name == "CHANGELOG.md", name == "CLAUDE.md":
+		return "Robotelos contributors"
 	case name == "ABOUT-SYSTEMS42.md":
 		return "Systems42 contributors and Robotelos contributors"
 	case name == "LICENSE":
@@ -251,6 +253,8 @@ func classifyLicenseScope(name string) string {
 	case strings.HasPrefix(name, "_system/"), strings.HasPrefix(name, "docs/"), strings.HasPrefix(name, ".agents/skills/"),
 		strings.HasPrefix(name, ".claude/skills/"), name == "AGENTS.md":
 		return "CC-BY-SA-4.0 per ABOUT-SYSTEMS42.md"
+	case name == "CHANGELOG.md", name == "CLAUDE.md":
+		return "Apache-2.0 per owner decision of 2026-12-28"
 	case name == "ABOUT-SYSTEMS42.md":
 		return "CC-BY-SA-4.0 attribution and Apache-2.0 project notice"
 	case name == "LICENSE":

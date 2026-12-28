@@ -90,7 +90,7 @@ weight: 3
 | Path | Purpose |
 |---|---|
 | `hugo.yaml` | Site configuration: menus, Docsy UI options, outputs (`llms.txt`, `llms-full.txt`, and Markdown for docs) |
-| `hugo-go.mod`, `hugo-go.sum`, `package.json` | Pinned Docsy dependencies and PostCSS tooling. `bash build.sh` gives Hugo temporary module files for the build. |
+| `hugo-go.mod`, `hugo-go.sum`, `package.json` | Pinned Docsy dependencies, PostCSS tooling and the Mermaid script for the architecture diagrams. `bash build.sh` gives Hugo temporary module files for the build. |
 | `layouts/index.html` | Landing page |
 | `layouts/index.llms.txt`, `layouts/index.llmsfull.txt` | Index and full text for language models |
 | `layouts/docs/single.markdown` | Rendered Markdown output for individual documentation pages |

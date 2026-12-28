@@ -31,6 +31,8 @@ func TestImportLicensesTrackProvenSystems42Code(t *testing.T) {
 		}
 		if entry.Omitted() {
 			scope = omittedLicenseScope
+		} else if strings.HasPrefix(scope, "review required;") {
+			t.Errorf("%s: imported without a reviewed license", entry.SourcePath)
 		}
 		if owner != entry.ContentOwner || scope != entry.LicenseScope {
 			t.Errorf("%s: generated ownership %q, license %q; manifest has %q, %q",

@@ -1,0 +1,13 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+
+Draws the Mermaid diagrams of a page. build.sh provides the Mermaid script from the npm package.
+Do not call this partial from a cached one: only some pages need it.
+*/ -}}
+{{- if .Page.Store.Get "hasmermaid" -}}
+{{- $mermaid := resources.Get "js/mermaid.min.js" | fingerprint -}}
+{{- $render := resources.Get "js/mermaid-render.js" | minify | fingerprint -}}
+<script src="{{ $mermaid.RelPermalink }}" integrity="{{ $mermaid.Data.Integrity }}" defer></script>
+<script src="{{ $render.RelPermalink }}" integrity="{{ $render.Data.Integrity }}" defer></script>
+{{- end -}}
