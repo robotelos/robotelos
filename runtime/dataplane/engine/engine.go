@@ -284,7 +284,7 @@ type runState struct {
 	// ChangeCmds are the person's changes of values that the engine has not decided on yet.
 	ChangeCmds []changeCmd
 	// Unanswered are the Operations whose provider took the request and has not answered it (later.go): their steps are not done.
-	Unanswered map[string]bool
+	Unanswered map[string]*pending
 	// Affected is what rests on the thing whose undoing the run follows, until the person was told something (affected.go).
 	Affected *affected
 }
@@ -642,6 +642,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 	}
+	if told, err := e.tellRequested(ctx, st, goal.Objective); told || err != nil {
+		return told, err
+	}
 	d, err := nextDecision(st)
 	if err != nil {
 		return false, err
@@ -660,6 +663,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
 		key := opKeyFor(st.Plan, in.NodeKey)
+		if p, ok := st.Unanswered[key]; ok {
+			return true, e.createOp(ctx, st, op{Key: cycleKey(key+readSuffix, observations(st)[in.NodeKey].Cycle), Kind: "capability", Capability: p.read, Input: p.input})
+		}
 		if ob, watched := observations(st)[in.NodeKey]; watched {
 			key = cycleKey(key, ob.Cycle) // one Operation for each call of a watch
 		}
@@ -724,6 +730,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 				why = stopFrozen
 			case watchMissed:
 				why = stopMissed
+			case watchUnanswered:
+				why = stopUnanswered
 			}
 			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
 		}
@@ -774,8 +782,10 @@ func nextDecision(st *runState) (behavior.Decision, error) {
 		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
 			switch o.State {
 			case steps.StateSucceeded:
-				if st.Unanswered[o.Key] {
-					outcomes[nodeKey] = behavior.Started
+				if _, ok := st.Unanswered[o.Key]; ok {
+					if outcome, set := requestedOutcome(st, o.Key, watching[nodeKey]); set {
+						outcomes[nodeKey] = outcome
+					}
 					continue
 				}
 				outcomes[nodeKey] = behavior.Succeeded
@@ -1503,6 +1513,11 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 				return err
 			}
 		}
+		if o.Kind == "capability" && st.Plan != nil {
+			if err := e.settleRequest(ctx, tx, st, o, result); err != nil {
+				return err
+			}
+		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
 	if isAskReport(o.Key) && o.Capability == ReportCapability {
@@ -1534,7 +1549,8 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 		return nil, nil
 	}
 	for _, s := range p.Steps {
-		if opKeyFor(p, "cap:"+s.Key) != baseKey(o.Key) || len(s.Produces) == 0 {
+		// A reading of a request says what the step produces, as the step's own result does (later.go).
+		if opKeyFor(p, "cap:"+s.Key) != strings.TrimSuffix(baseKey(o.Key), readSuffix) || len(s.Produces) == 0 {
 			continue
 		}
 		var fields map[string]json.RawMessage

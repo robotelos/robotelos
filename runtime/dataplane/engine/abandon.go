@@ -392,16 +392,21 @@ func (e *Engine) effectsOf(st *runState) []map[string]any {
 	effects := []map[string]any{}
 	for _, o := range orderedOps(st) {
 		if o.Kind != "capability" || o.State != steps.StateSucceeded || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
-			o.Capability == steps.CapSay {
+			o.Capability == steps.CapSay || st.notDone(o) {
 			continue
 		}
-		what := o.Capability
-		if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
-			what = def.Description
-		}
-		effects = append(effects, map[string]any{"what": what})
+		effects = append(effects, e.whatOf(o))
 	}
 	return effects
+}
+
+// whatOf names an Operation in the words of its capability.
+func (e *Engine) whatOf(o op) map[string]any {
+	what := o.Capability
+	if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
+		what = def.Description
+	}
+	return map[string]any{"what": what}
 }
 
 // uncertainOf lists, in the words of the capabilities, the effects whose outcome is not known: the
@@ -419,7 +424,7 @@ func (e *Engine) uncertainOf(st *runState) []map[string]any {
 		}
 		uncertain = append(uncertain, map[string]any{"what": what})
 	}
-	return uncertain
+	return append(uncertain, e.openRequests(st)...)
 }
 
 // unreadableOf lists the effects that may have been done and cannot be known (issue #46): the
