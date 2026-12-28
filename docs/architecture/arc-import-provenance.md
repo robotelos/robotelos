@@ -273,8 +273,27 @@ shape is inventoried in
 also include titles and fragment IDs. Its custom-domain URL mapping was checked
 against all 20,614 internal `href` links in the published HTML: zero routes or
 fragments were missing. The inventory is the pre-migration URL and fragment
-baseline; it does not yet assert that every route has a new Hugo equivalent.
-Empty inventory cells use `<empty>` explicitly.
+baseline. Empty inventory cells use `<empty>` explicitly.
+
+`site/scripts/legacy-architecture-check.mjs` compares all 458 legacy pages and
+their fragments with the built site; the Hugo Pages workflow runs it for the
+root and the `/robotelos/` build. 437 pages exist at their legacy path. The
+other 21, and every fragment that has no element in the new page, are listed
+with a reason in
+[`legacy-route-mapping.tsv`](../../architecture/legacy-route-mapping.tsv):
+
+- Four dashboard pages (`/changes/`, `/help/`, `/method/`, `/search/`) name a
+  redirect target. The targets are a proposal for the reviewed cutover; no
+  redirect is deployed.
+- The 17 raw source pages (`/source/SRC-NNN-…/`) are excluded, because raw
+  source records stay outside the public site. The owner reviews this before
+  cutover.
+- Retired fragments belong to the dashboard page frame, its filter controls and
+  its script-drawn graphs. The goal index keeps the fragment of each goal.
+
+A missing page or fragment without an entry fails the check, and so does an
+entry that no longer describes a difference. The check compares routes and
+element IDs, not the text of the pages.
 
 The historical question index keeps `/issues/#issues-table`. Legacy
 `?section=…` filters open the complete historical list. Live work is

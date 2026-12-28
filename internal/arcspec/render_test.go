@@ -102,6 +102,27 @@ func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
 	}
 }
 
+func TestGoalIndexKeepsOnlyReviewedLegacyFragments(t *testing.T) {
+	goals := []*Entity{
+		{ID: "GOAL-001", Title: "By ID", Path: "wiki/goals/GOAL-001-by-id.md"},
+		{ID: "GOAL-002", Title: "By slug", Path: "wiki/goals/GOAL-002-by-slug.md"},
+		{ID: "GOAL-003", Title: "New", Path: "wiki/goals/GOAL-003-new.md"},
+	}
+	index := string(renderGoalIndex(goals, map[string]bool{"GOAL-001": true, "GOAL-002-by-slug": true, "menu": true}))
+	for _, expected := range []string{
+		"- {{< anchor \"GOAL-001\" >}}[GOAL-001](",
+		"- {{< anchor \"GOAL-002-by-slug\" >}}[GOAL-002](",
+		"- [GOAL-003](",
+	} {
+		if !strings.Contains(index, expected) {
+			t.Errorf("goal index lacks %q: %s", expected, index)
+		}
+	}
+	if count := strings.Count(index, "{{< anchor"); count != 2 {
+		t.Errorf("goal index has %d anchors, want 2: %s", count, index)
+	}
+}
+
 func TestStoryMapAndBacklogRankingRequireReviewedRequirementRoutes(t *testing.T) {
 	model := &Model{Entities: map[string]*Entity{}, aliases: map[string]string{}, implementableLevels: map[string][]string{"agile": {"epic", "feature", "story"}}}
 	for _, entity := range []*Entity{

@@ -55,8 +55,15 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 	}
 	routes := make(map[string]bool)
 	legacyRoutes := make(map[string]bool)
+	goalFragments := make(map[string]bool)
 	for scanner.Scan() {
-		route, _, _ := strings.Cut(scanner.Text(), "\t")
+		row := scanner.Text()
+		route, _, _ := strings.Cut(row, "\t")
+		if route == "/goals/" {
+			for fragment := range strings.SplitSeq(row[strings.LastIndexByte(row, '\t')+1:], ";") {
+				goalFragments[fragment] = true
+			}
+		}
 		if strings.HasPrefix(route, "/") {
 			legacyRoutes[route] = true
 		}
@@ -68,6 +75,7 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 		return fmt.Errorf("read legacy public route inventory: %w", err)
 	}
 	model.legacyPublicRoutes = legacyRoutes
+	model.legacyGoalFragments = goalFragments
 	for _, entity := range model.Entities {
 		entity.publicRouteReviewed = true
 		entity.legacyPublicRoute = ""
@@ -110,7 +118,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	}
 	goals, requirements := publicEntitiesOfType(model, "goal"), publicEntitiesOfType(model, "functional-requirement")
 	files := make(map[string][]byte, len(goals)+len(requirements)+2)
-	files["goals/_index.md"] = renderGoalIndex(goals)
+	files["goals/_index.md"] = renderGoalIndex(goals, model.legacyGoalFragments)
 	files["req42/functional-requirements/_index.md"] = renderTraceability(requirements, model)
 	for _, entity := range goals {
 		files[path.Join("page/goals", slug(entity)+".md")] = renderEntity(entity, model)
@@ -402,7 +410,9 @@ func sortedEntities(model *Model, entityType string) []*Entity {
 	return entities
 }
 
-func renderGoalIndex(goals []*Entity) []byte {
+// renderGoalIndex keeps the per-goal fragments of the reviewed legacy page, so
+// existing deep links into the goal tree still land on their goal.
+func renderGoalIndex(goals []*Entity, legacyFragments map[string]bool) []byte {
 	var body strings.Builder
 	body.WriteString("# Robotelos goals\n\n")
 	children := make(map[string][]*Entity)
@@ -421,7 +431,13 @@ func renderGoalIndex(goals []*Entity) []byte {
 	var writeTree func(*Entity, int)
 	writeTree = func(entity *Entity, depth int) {
 		body.WriteString(strings.Repeat("  ", depth))
-		body.WriteString("- [")
+		body.WriteString("- ")
+		for _, fragment := range []string{entity.ID, slug(entity)} {
+			if legacyFragments[fragment] {
+				fmt.Fprintf(&body, "{{< anchor %q >}}", fragment)
+			}
+		}
+		body.WriteString("[")
 		body.WriteString(entity.ID)
 		body.WriteString("](")
 		body.WriteString(entityURL(entity))

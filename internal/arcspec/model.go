@@ -164,6 +164,7 @@ type Model struct {
 	deliveryStates      map[string][]string
 	deliveryValues      []string
 	legacyPublicRoutes  map[string]bool
+	legacyGoalFragments map[string]bool
 	sourceSnapshots     map[string][]byte
 	root                string
 }

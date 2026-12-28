@@ -16,6 +16,7 @@ on:
       - 'architecture/arc/_system/anchors/**'
       - 'architecture/arc-history-index.tsv'
       - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/legacy-route-mapping.tsv'
       - 'architecture/backlog/**'
       - 'docs/adr/**'
       - 'cmd/robotelos-arc/**'
@@ -35,6 +36,7 @@ on:
       - 'architecture/arc/_system/anchors/**'
       - 'architecture/arc-history-index.tsv'
       - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/legacy-route-mapping.tsv'
       - 'architecture/backlog/**'
       - 'docs/adr/**'
       - 'cmd/robotelos-arc/**'
@@ -101,6 +103,7 @@ jobs:
         bash scripts/assert-architecture-navigation.sh /robotelos/
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public
+        node scripts/legacy-architecture-check.mjs public
         node scripts/search-index-check.test.mjs
         node scripts/search-index-check.mjs public
     - name: Verify the offline Hugo backlog fixture
@@ -135,6 +138,8 @@ jobs:
       working-directory: site
       run: |
         node scripts/lib/base-path.test.mjs
+        node scripts/legacy-architecture-check.test.mjs
+        node scripts/legacy-architecture-check.mjs public
         node scripts/search-index-check.test.mjs
         node scripts/docs-redirect-check.mjs public
         node scripts/link-check.mjs public

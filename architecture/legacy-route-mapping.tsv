@@ -1,0 +1,63 @@
+legacy_route	fragment	disposition	target	reason
+/changes/	<page>	redirect	https://github.com/robotelos/robotelos/commits/main/architecture/arc	The dashboard listed recent wiki changes; the Git history of the imported tree is the authority.
+/help/	<page>	redirect	/arc42/	Help for the dashboard interface, which Hugo does not reproduce; the architecture overview is the entry point.
+/method/	<page>	redirect	/metamodel/	The Systems42 method overview is covered by the metamodel reference and its attribution.
+/search/	<page>	redirect	/docs/	The dashboard search page is replaced by the search box of the Hugo site, whose index includes goals and functional requirements.
+/source/SRC-001-robotelos-prd-2026-12-02/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-002-robotelos-adrs-and-adr-index-2026-12-08/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-003-robotelos-open-github-issues-2026-12-08/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-004-robotelos-glossary-docs-architecture-readme-md-2026-12-08/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-005-robotelos-target-architecture-deployment-charts-and-binaries/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-006-robotelos-quality-documents-2026-12-08/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-007-robotelos-external-integrations-2026-12-08/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-008-robotelos-goal-reliability-review-issues-291-to-295/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-009-workload-isolation-and-capability-security/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-010-vendor-neutral-ims-assistant-issue-449/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-011-purposeful-autonomy-platform-vision/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-012-goal-readability-and-architecture-review/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-013-dependency-aware-agent-delivery/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-014-persistent-personal-assistant-experience/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-015-principal-aware-shared-agent-definitions/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-016-carrier-multimedia-communications/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+/source/SRC-017-personal-assistant-product-epic-and-daily-life-journeys/	<page>	excluded	<none>	Raw source records stay outside the public site; the publication allowlist rejects SRC-NNN paths. Owner review before cutover.
+*	menu	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	my-nickname	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	my-nickname-label	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	my-nickname-text	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	nav-search	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	presence	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	q	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	s42-site-demo-style	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-cancel	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-dialog	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-form	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-groups	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-note	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-save	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	settings-title	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	theme-toggle	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+*	viewport	retired	<none>	Dashboard page frame (menu, settings, theme or presence control), not content.
+/decisions/	decision-detail	retired	<none>	Dashboard filter control; the decision list is complete without it.
+/decisions/	decision-search	retired	<none>	Dashboard filter control; the decision list is complete without it.
+/decisions/	decision-store	retired	<none>	Dashboard filter control; the decision list is complete without it.
+/decisions/	empty-hint	retired	<none>	Dashboard filter control; the decision list is complete without it.
+/domain-terms/	glossary-sort	retired	<none>	Dashboard sort control; the glossary is sorted by title.
+/graph/domain-terms/	cy	retired	<none>	Script-drawn graph and its controls; the page lists the same relationships as text.
+/graph/domain-terms/	graph-data	retired	<none>	Script-drawn graph and its controls; the page lists the same relationships as text.
+/graph/domain-terms/	graph-layers	retired	<none>	Script-drawn graph and its controls; the page lists the same relationships as text.
+/graph/domain-terms/	graph-layout	retired	<none>	Script-drawn graph and its controls; the page lists the same relationships as text.
+/graph/domain-terms/	graph-reset	retired	<none>	Script-drawn graph and its controls; the page lists the same relationships as text.
+/issues/	category	retired	<none>	Dashboard filter control; live work is on the GitHub issue tracker.
+/issues/	owner	retired	<none>	Dashboard filter control; live work is on the GitHub issue tracker.
+/issues/	section	retired	<none>	Dashboard filter control; live work is on the GitHub issue tracker.
+/issues/	severity	retired	<none>	Dashboard filter control; live work is on the GitHub issue tracker.
+/issues/	status	retired	<none>	Dashboard filter control; live work is on the GitHub issue tracker.
+/metamodel/	mm-cy	retired	<none>	Script-drawn graph and its controls; the page is a textual reference.
+/metamodel/	mm-edge-labels	retired	<none>	Script-drawn graph and its controls; the page is a textual reference.
+/metamodel/	mm-fit	retired	<none>	Script-drawn graph and its controls; the page is a textual reference.
+/metamodel/	mm-graph-data	retired	<none>	Script-drawn graph and its controls; the page is a textual reference.
+/metamodel/	mm-layout	retired	<none>	Script-drawn graph and its controls; the page is a textual reference.
+/page/domain-terms/*	ego-cy	retired	<none>	Script-drawn neighbourhood graph; the page lists the same relationships as text.
+/page/domain-terms/*	ego-data	retired	<none>	Script-drawn neighbourhood graph; the page lists the same relationships as text.
+/page/domain-terms/*	ego-layers	retired	<none>	Script-drawn neighbourhood graph; the page lists the same relationships as text.
+/page/domain-terms/*	term-fields	retired	<none>	Container of the aliases field; the page shows the aliases as text.
