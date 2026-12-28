@@ -317,3 +317,24 @@ func TestInitializeRejectsDifferentDraftAndPreviewDoesNotMutate(t *testing.T) {
 		t.Fatalf("conflict performed %d writes", store.createCount)
 	}
 }
+
+// A cloud session once put a link inside the JSON of a new plan into code
+// marks, which broke the plan.
+func TestNewPlanKeepsLinksOutOfTheStoredData(t *testing.T) {
+	draft := draftFixture()
+	draft.References = []string{"https://github.com/acme/repo/pull/7"}
+	issue := storeFixture().issue
+	issue.Repository, issue.Number = "acme/repo", 42
+	_, body, err := PreviewInitialization(issue, draft, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _, _ := strings.Cut(body, PayloadEnd)
+	if strings.Contains(stored, "https://") {
+		t.Fatalf("stored plan data holds a plain link: %s", stored)
+	}
+	parsed, err := ParseComment(body)
+	if err != nil || len(parsed.References) != 1 || parsed.References[0] != draft.References[0] {
+		t.Fatalf("references = %v, error = %v", parsed.References, err)
+	}
+}

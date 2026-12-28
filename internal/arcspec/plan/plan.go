@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	Marker                  = "robotelos-implementation-plan"
-	SchemaVersion           = compactFormatVersion
+	Marker = "robotelos-implementation-plan"
+	// SchemaVersion is the format of a new plan. Compressed JSON has no text that
+	// a GitHub client can rewrite; a cloud session puts plain links into code marks.
+	SchemaVersion           = compressedFormatVersion
 	legacyVersion           = 1
 	auditCompactionVersion  = 2
 	compactFormatVersion    = 3

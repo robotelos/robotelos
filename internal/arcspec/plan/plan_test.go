@@ -10,7 +10,7 @@ import (
 
 func validPayload() Payload {
 	return Payload{
-		Marker: Marker, SchemaVersion: SchemaVersion, PlanID: strings.Repeat("a", 64), DraftDigest: strings.Repeat("c", 64), Revision: 1,
+		Marker: Marker, SchemaVersion: compactFormatVersion, PlanID: strings.Repeat("a", 64), DraftDigest: strings.Repeat("c", 64), Revision: 1,
 		Repository: "robotelos/robotelos", IssueNumber: 794, IssueDigest: strings.Repeat("b", 64),
 		Objective:  "Consolidate the architecture repository.",
 		Acceptance: []Criterion{{ID: "AC-01", Text: "Preserve the complete source.", IssueText: "Preserve the complete source.", State: CriterionNotVerified, TaskIDs: []string{"T-001"}, Checks: []string{"verify-import"}}},
