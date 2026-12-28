@@ -37,6 +37,7 @@ type Mutation struct {
 	TargetID     string      `json:"targetId,omitempty"`
 	State        string      `json:"state,omitempty"`
 	Value        string      `json:"value,omitempty"`
+	Task         *Task       `json:"task,omitempty"`
 	Evidence     *Evidence   `json:"evidence,omitempty"`
 	Checkpoint   *Checkpoint `json:"checkpoint,omitempty"`
 	DependsOn    []string    `json:"dependsOn,omitempty"`
@@ -266,6 +267,8 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			return nil
 		}
 		return fmt.Errorf("unknown task %q", mutation.TargetID)
+	case "task.add":
+		return addTask(payload, mutation.Task)
 	case "evidence.add":
 		if mutation.Evidence == nil {
 			return errors.New("evidence.add requires an evidence record")
@@ -405,6 +408,31 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 	default:
 		return fmt.Errorf("unsupported plan mutation kind %q", mutation.Kind)
 	}
+}
+
+// addTask appends a pending task and maps it to its criteria. A criterion that
+// had passed becomes stale, because work for it is open again.
+func addTask(payload *Payload, task *Task) error {
+	if task == nil || task.State != "" || task.CompletionProof != "" || len(task.EvidenceIDs)+len(task.Blockers) > 0 {
+		return errors.New("task.add requires a task with only an ID, title, description, dependencies and acceptance IDs")
+	}
+	if len(task.AcceptanceIDs) == 0 {
+		return errors.New("task.add requires at least one acceptance criterion")
+	}
+	added := *task
+	added.State = TaskPending
+	payload.Tasks = append(payload.Tasks, added)
+	for i := range payload.Acceptance {
+		criterion := &payload.Acceptance[i]
+		if !contains(added.AcceptanceIDs, criterion.ID) {
+			continue
+		}
+		criterion.TaskIDs = append(slices.Clone(criterion.TaskIDs), added.ID)
+		if criterion.State == CriterionPassed {
+			criterion.State = CriterionStale
+		}
+	}
+	return Validate(*payload)
 }
 
 // pruneRemoteAccessEvidence drops the records that an earlier checkpoint commit

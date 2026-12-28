@@ -149,9 +149,11 @@ type Checkpoint struct {
 	ObservedAt               string `json:"observedAt,omitempty" yaml:"observedAt,omitempty"`
 }
 
-// IssueBodyDigest returns the SHA-256 digest of the exact GitHub issue body.
+// IssueBodyDigest returns the SHA-256 digest of the scope in a GitHub issue
+// body. The generated status block and check marks report progress, so they do
+// not count as scope. Every other byte does.
 func IssueBodyDigest(body string) string {
-	digest := sha256.Sum256([]byte(body))
+	digest := sha256.Sum256([]byte(issueScope(body)))
 	return hex.EncodeToString(digest[:])
 }
 

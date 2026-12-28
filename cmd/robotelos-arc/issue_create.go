@@ -316,6 +316,7 @@ func (store ghBacklogIssueStore) Create(ctx context.Context, repository, title, 
 	if err := json.Unmarshal(output, &issue); err != nil {
 		return backlogIssue{}, fmt.Errorf("decode created issue: %w", err)
 	}
+	issue.Body = plan.TrimIssueAttribution(issue.Body)
 	return issue, nil
 }
 
@@ -427,10 +428,11 @@ func (store ghBacklogIssueStore) listIssuePage(ctx context.Context, repository, 
 	if err := json.Unmarshal(output, &issues); err != nil {
 		return nil, fmt.Errorf("decode GitHub issue page JSON: %w", err)
 	}
-	for _, issue := range issues {
+	for i, issue := range issues {
 		if issue.ID < 1 || issue.Number < 1 {
 			return nil, errors.New("issue page contains a record without a stable identity")
 		}
+		issues[i].Body = plan.TrimIssueAttribution(issue.Body)
 	}
 	return issues, nil
 }

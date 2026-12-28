@@ -27,6 +27,8 @@ func newPlanCommand(rootDir *string) *cobra.Command {
 	command.AddCommand(newPlanShowCommand(true))
 	command.AddCommand(newPlanNextCommand())
 	command.AddCommand(newPlanApplyCommand())
+	command.AddCommand(newPlanTaskCommand(newLivePlanStores, time.Now))
+	command.AddCommand(newPlanPublishCommand(newLivePlanStores))
 	command.AddCommand(newPlanSnapshotCommand(rootDir))
 	command.AddCommand(newPlanOfflineCommand(rootDir))
 	command.AddCommand(newPlanReconcileCommand(rootDir))

@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+
+	"github.com/robotelos/robotelos/internal/arcspec/plan"
 )
 
 type issueTitleStore interface {
@@ -154,6 +156,7 @@ func (store ghBacklogIssueStore) readIssue(ctx context.Context, repository strin
 	if err := json.Unmarshal(data, &issue); err != nil {
 		return backlogIssue{}, fmt.Errorf("decode GitHub issue response: %w", err)
 	}
+	issue.Body = plan.TrimIssueAttribution(issue.Body)
 	return issue, nil
 }
 
