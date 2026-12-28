@@ -61,7 +61,7 @@ func PublishStatus(body string, payload Payload, commentURL string, done []strin
 		match := -1
 		for i, line := range lines {
 			item := checkListItem.FindStringSubmatch(line)
-			if item == nil || !strings.HasPrefix(item[1], name) {
+			if len(item) != 2 || !strings.HasPrefix(item[1], name) {
 				continue
 			}
 			if match >= 0 {
