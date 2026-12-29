@@ -182,6 +182,8 @@ type AllowAll struct {
 	mu     sync.Mutex
 	Asked  []string
 	denied map[string]bool
+	// rules, when set, answers what was not denied.
+	rules taskplanner.Policy
 }
 
 // Deny makes the policy refuse a capability for every account.
@@ -209,14 +211,17 @@ func (p *AllowAll) Refused() []string {
 }
 
 // Authorize implements taskplanner.Policy.
-func (p *AllowAll) Authorize(_ context.Context, account, capability string) error {
+func (p *AllowAll) Authorize(ctx context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.Asked = append(p.Asked, account+":"+capability)
-	if p.denied[capability] {
-		return taskplanner.ErrNotAuthorized
+	p.Asked = append(p.Asked, q.Account+":"+q.Capability)
+	if p.denied[q.Capability] {
+		return taskplanner.Ruling{}, taskplanner.ErrNotAuthorized
 	}
-	return nil
+	if p.rules != nil {
+		return p.rules.Authorize(ctx, q)
+	}
+	return taskplanner.Ruling{}, nil
 }
 
 // Restaurant is a fake reservation service. It honours the idempotency key like a

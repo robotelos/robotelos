@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -23,35 +24,101 @@ import (
 const (
 	codeNotAllowed        = "NOT_ALLOWED"        // the policy no longer lets the account use the capability
 	codeCapabilityChanged = "CAPABILITY_CHANGED" // the capability is no longer offered, its version is not the one the plan was made for, or it asks for a yes that the plan did not
+	codePolicyUnreadable  = "POLICY_UNREADABLE"  // the policy gave no answer for policyPatience, which is no permission (robotelos/robotelos#411)
 	codeApprovalWithdrawn = "APPROVAL_WITHDRAWN" // the allowance that approved the step was revoked, is over, or does not cover the input as sent
 )
 
-// fireGate says whether the Operation may be sent now: an empty code when it may, or the code of the refusal. An error means that the
-// answer could not be had (the policy was not reachable): nothing was sent, and the engine tries again later.
-func (e *Engine) fireGate(ctx context.Context, st *runState, o op) (string, error) {
-	if st.Plan == nil || o.Kind != "capability" || o.Capability == ReportCapability || o.Capability == ProgressCapability {
-		return "", nil
+// policyPatience is how long an Operation waits for a policy that gives no answer before it is refused.
+const policyPatience = time.Minute
+
+// runPolicy asks the policy of the engine for a run: it adds the person the run acts for and the tool that carries the capability out.
+// It refuses a tool-carried capability that the release of the run does not pin.
+type runPolicy struct {
+	e  *Engine
+	st *runState
+}
+
+// Authorize implements taskplanner.Policy.
+func (p runPolicy) Authorize(ctx context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
+	if !p.e.toolCarried(q.Capability) {
+		return p.ask(ctx, q, nil)
 	}
-	if err := e.cfg.Policy.Authorize(ctx, st.Account, o.Capability); err != nil {
-		if errors.Is(err, taskplanner.ErrNotAuthorized) {
-			return codeNotAllowed, nil
-		}
-		return "", fmt.Errorf("engine: ask the policy about %s: %w", o.Capability, err)
+	carried, err := p.e.carriedFor(ctx, p.st, q.Capability)
+	if errors.Is(err, errNotPinned) {
+		return taskplanner.Ruling{}, taskplanner.ErrNotAuthorized
+	}
+	if err != nil {
+		return taskplanner.Ruling{}, fmt.Errorf("read the pin of %s: %w", q.Capability, err)
+	}
+	return p.ask(ctx, q, carried)
+}
+
+// ask is Authorize with the pin that was read already.
+func (p runPolicy) ask(ctx context.Context, q taskplanner.Question, carried *Carried) (taskplanner.Ruling, error) {
+	q.Account, q.Person = p.st.Account, p.st.Request.Origin.Subject
+	if carried != nil {
+		q.Server, q.Tool = carried.Pin.ServerID, carried.Pin.Tool
+	}
+	return p.e.cfg.Policy.Authorize(ctx, q)
+}
+
+// asksPolicy says whether the policy is asked about the Operation before it is sent: every capability of a plan, and neither what is told
+// to the person nor a model call.
+func asksPolicy(st *runState, o op) bool {
+	return st.Plan != nil && o.Kind == "capability" && o.Capability != ReportCapability && o.Capability != ProgressCapability
+}
+
+// fireGate says whether the Operation may be sent now: an empty code when it may, or the code of the refusal, and the rule that said so.
+// An error means that the answer could not be had: nothing was sent, and the engine tries again until policyPatience is over. sender is
+// what carries the Operation out: the policy is asked about the very pin that is sent, and not at all when there is none to send.
+func (e *Engine) fireGate(ctx context.Context, st *runState, o op, sender carrier) (string, taskplanner.Ruling, error) {
+	var ruling taskplanner.Ruling
+	if !asksPolicy(st, o) {
+		return "", ruling, nil
 	}
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)
 	if !ok {
-		return codeCapabilityChanged, nil
+		return codeCapabilityChanged, ruling, nil
+	}
+	if sender.err == nil {
+		var err error
+		ruling, err = runPolicy{e: e, st: st}.ask(ctx, taskplanner.Question{Capability: o.Capability, Class: def.Kind}, sender.carried)
+		switch {
+		case err == nil:
+		case errors.Is(err, taskplanner.ErrNotAuthorized):
+			return codeNotAllowed, ruling, nil
+		case o.Age >= policyPatience:
+			e.log.Error("a step was refused because the policy gives no answer", "run", st.ID, "op", o.Key, "capability", o.Capability, "error", err)
+			return codePolicyUnreadable, ruling, nil
+		default:
+			return "", ruling, fmt.Errorf("engine: ask the policy about %s: %w", o.Capability, err)
+		}
 	}
 	for _, pin := range st.Plan.Pins {
 		if pin.Capability == o.Capability && pin.Version != def.Version {
-			return codeCapabilityChanged, nil
+			return codeCapabilityChanged, ruling, nil
 		}
 	}
 	if lacksYes(st, o, def) {
 		e.log.Warn("an operation without the person's yes was not sent", "run", st.ID, "op", o.Key, "capability", o.Capability)
-		return codeCapabilityChanged, nil
+		return codeCapabilityChanged, ruling, nil
 	}
-	return "", nil
+	return "", ruling, nil
+}
+
+// carrier is what carries an Operation out: the pin of a tool-carried capability, or why it has none; both empty for compiled-in code.
+type carrier struct {
+	carried *Carried
+	err     error
+}
+
+// carrierOf reads the pin once for the question to the policy and for the call, so that what was admitted is what is sent.
+func (e *Engine) carrierOf(ctx context.Context, st *runState, o op) carrier {
+	if o.Kind != "capability" || !e.toolCarried(o.Capability) {
+		return carrier{}
+	}
+	carried, err := e.carriedFor(ctx, st, o.Capability)
+	return carrier{carried: carried, err: err}
 }
 
 // lacksYes says whether the Operation of a plan needs a yes that nobody gave.
@@ -82,7 +149,7 @@ func (r *refusal) Error() string { return "engine: refused at fire: " + r.code }
 // catalogue say is read before; a change of those that commits between the read and the send is the window that is left (documented in
 // the plan).
 func (e *Engine) lastGate(st *runState, o op) func(tx *sql.Tx) (string, error) {
-	if st.Plan == nil || o.Kind != "capability" || o.Capability == ReportCapability || o.Capability == ProgressCapability {
+	if !asksPolicy(st, o) {
 		return nil
 	}
 	node := nodeOfOp(st, o)
@@ -117,11 +184,11 @@ func nodeOfOp(st *runState, o op) string {
 
 // refuseUnsent settles an AUTHORIZED Operation that the gate refused as FAILED with the code, in a commit fenced by the epoch, and wakes
 // the run. The error text is the code: the person is told by the narrator, not by this word.
-func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code string) error {
+func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code string, ruling taskplanner.Ruling) error {
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_operations SET state = 'FAILED', error = $4, outcome_code = $4, updated_at = now()
-			 WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED' AND attempt = $3`, st.ID, o.Key, o.Attempt, code)
+			UPDATE robotelos_engine_operations SET state = 'FAILED', error = $4, outcome_code = $4, policy_rule = $5, policy_version = $6, updated_at = now()
+			 WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED' AND attempt = $3`, st.ID, o.Key, o.Attempt, code, ruling.Rule, ruling.Version)
 		if err != nil {
 			return fmt.Errorf("refuse the operation: %w", err)
 		}
@@ -144,11 +211,16 @@ func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code stri
 // refusedAtFire is the code of the first Operation of the run that the gate refused, empty when none was.
 func refusedAtFire(st *runState) string {
 	for _, k := range sortedOpKeys(st.Ops) {
-		if o := st.Ops[k]; o.State == steps.StateFailed && (st.Plan == nil || nodeOfOp(st, o) != "") && (o.OutcomeCode == codeNotAllowed || o.OutcomeCode == codeCapabilityChanged || o.OutcomeCode == codeApprovalWithdrawn) {
+		if o := st.Ops[k]; o.State == steps.StateFailed && (st.Plan == nil || nodeOfOp(st, o) != "") && refusedCode(o.OutcomeCode) {
 			return o.OutcomeCode
 		}
 	}
 	return ""
+}
+
+// refusedCode says whether the code is one of the gate.
+func refusedCode(code string) bool {
+	return code == codeNotAllowed || code == codePolicyUnreadable || code == codeCapabilityChanged || code == codeApprovalWithdrawn
 }
 
 func sortedOpKeys(ops map[string]op) []string {

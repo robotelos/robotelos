@@ -261,15 +261,8 @@ func (e *Engine) planningCall(ctx context.Context, st *runState) (planCall, erro
 func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
 	var allowed []taskplanner.CapabilityDef
 	for _, d := range e.cfg.Catalog.List() {
-		if e.toolCarried(d.ID) {
-			// Offered only if the release of the run pins it (ADR 0058 decision 1).
-			if _, cerr := e.carriedFor(ctx, st, d.ID); errors.Is(cerr, errNotPinned) {
-				continue
-			} else if cerr != nil {
-				return nil, fmt.Errorf("engine: read the pin of %s: %w", d.ID, cerr)
-			}
-		}
-		err := e.cfg.Policy.Authorize(ctx, st.Account, d.ID)
+		// A tool-carried capability is offered only if the release of the run pins it (ADR 0058 decision 1): runPolicy refuses it otherwise.
+		_, err := runPolicy{e: e, st: st}.Authorize(ctx, taskplanner.Question{Account: st.Account, Capability: d.ID, Class: d.Kind})
 		switch {
 		case err == nil:
 			allowed = append(allowed, d)
@@ -285,7 +278,7 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 // In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
 // it in advance (coverByAllowance).
 func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
-	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, runPolicy{e: e, st: st})
 	if err != nil {
 		return plan, err
 	}

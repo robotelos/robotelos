@@ -489,7 +489,9 @@ func catalogOf(cat *taskplanner.Registry, c PlannerCase) *taskplanner.Registry {
 
 type allowAll struct{}
 
-func (allowAll) Authorize(context.Context, string, string) error { return nil }
+func (allowAll) Authorize(context.Context, taskplanner.Question) (taskplanner.Ruling, error) {
+	return taskplanner.Ruling{}, nil
+}
 
 // RunPlanner asks the model for a plan K times for every case, the way the engine does: up to
 // three calls, the faults of an answer given back as codes and paths, the decision taken by

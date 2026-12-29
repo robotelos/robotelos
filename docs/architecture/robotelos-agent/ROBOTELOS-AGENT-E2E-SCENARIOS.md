@@ -1977,3 +1977,45 @@ answers that do not fit end the step as unreadable after one call, and nobody is
 with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
 answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
 made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.
+
+### 3.71 Which person may use which capability (robotelos/robotelos#945, #411, ADR 0035)
+
+> Book a table for two at 19:00.
+
+Before this change the engine asked a policy that said yes to everything. Now it asks the rules of the account, before it offers a
+capability to the planner, when it admits the plan, and once more before every send. The question names the account, the person the run
+acts for, the capability, whether it reads or writes, and the tool of a server when one carries it out. None of it comes from a model.
+
+- **The rules are in the data database.** The engine reads them there with its own role, which can only read. It asks no other service,
+  so an outage of the control plane changes nothing here (ADR 0035 decision 6).
+- **How a rule is chosen** (decision 11). A rule that refuses wins over every rule that admits. When an account has rules and none
+  speaks about the question, the answer is no. A tool of a server is admitted only by a rule that names the server and the tool.
+- **An account without rules** may use every compiled-in capability and no tool of a server. Both answers have a name
+  (`default:compiled-in`, `default:tool`), so that they can be found.
+- **The Operation keeps the rule** that admitted or refused its last send, with the version of the rules (`policy_rule`,
+  `policy_version`).
+- **Refused is told.** The step is `FAILED` with `NOT_ALLOWED`, nothing is sent, and the person hears that they may not.
+- **Rules that cannot be read are no permission.** The step waits up to one minute and is then refused with `POLICY_UNREADABLE`.
+- **A write that was sent and never answered** is not sent again when the right was taken away meanwhile. The run stops as uncertain,
+  because nobody knows whether it was done.
+
+**Limits.**
+
+- Nothing writes the rules yet. They arrive with the pull of the fleet agent, in a slice of its own; until then every account is judged
+  by the default. The version of the rules goes only forward, which the database enforces.
+- The right of the person is the rule about them. The signed right that a run carries and renews (ADR 0035 decision 6), and with it the
+  refusal of a run without a person, is not built. A run without a person is judged by the rules that name nobody.
+- A rule speaks about the capability and not about its input, so "up to 50 euros" cannot be said.
+- The `react` path asks with the key `mcp` and no tool, so a rule cannot tell its tools apart.
+- Rules that change between the check and the send, some milliseconds, are seen at the next send.
+- While the rules cannot be read, planning waits and tries again; it sends nothing to a provider.
+
+| ID | Scenario | Test |
+|---|---|---|
+| CR1 | A write the person may not do is neither offered nor planned | `TestCR1_AWriteThePersonMayNotDoIsNeitherOfferedNorPlanned` |
+| CR2 | The right is taken away after the plan: refused, told, zero calls | `TestCR2_AWriteRefusedAfterThePlanIsNotSentAndTold` |
+| CR3 | With the right the step runs and the Operation names the rule | `TestCR3_AWriteThatIsAllowedRecordsItsRule` |
+| CR4 | Two people of one account get their own answer | `TestCR4_TwoPeopleOfOneAccountGetTheirOwnAnswer` |
+| CR5 | Unreadable rules: the step waits, runs when they are back, or is refused | `TestCR5_RulesThatCannotBeReadAreNoPermission` |
+| CR6 | A write with an open outcome is not sent again without the right | `TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight` |
+| CR7 | A tool of a server needs a rule that names it, over two unrelated servers | `TestCR7_AToolOfAServerNeedsARuleThatNamesIt` |
