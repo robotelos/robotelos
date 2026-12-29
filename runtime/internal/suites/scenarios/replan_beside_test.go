@@ -56,6 +56,8 @@ func TestAChangeAfterABookingTookEffectAsksBeforeItBooksASecondOne(t *testing.T)
 		t.Errorf("the question does not carry the booking that stays: %s", payload)
 	}
 	// And the question says so, also when no model can write it.
+	// The approval is open before the person is told, so the last fact can still be the question about the taxi.
+	w.eventually("the person to be told what stays", func() bool { return w.approvalFacts()["stays"] != nil })
 	text, _ := narrator.Fallback(narrator.Fact{ID: "f1", Kind: narrator.KindApprovalRequested, Data: w.approvalFacts()})
 	if !strings.Contains(text, "19:00") || !strings.Contains(text, "stays") {
 		t.Errorf("the question does not say that the first booking stays: %q", text)
