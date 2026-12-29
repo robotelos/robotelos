@@ -148,7 +148,7 @@ func TestAStopWithoutATargetIsAmbiguousWhenTwoGoalsAreOpen(t *testing.T) {
 func TestOpenWorkItemsAreListedWithStableRefs(t *testing.T) {
 	w, first, second := twoRides(t)
 	account, conversation := w.ids()
-	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation)
+	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation, engine.Owner{})
 	if err != nil || len(items) != 2 {
 		t.Fatalf("%+v %v", items, err)
 	}
@@ -162,7 +162,7 @@ func TestOpenWorkItemsAreListedWithStableRefs(t *testing.T) {
 	w.eventually("the first run to be cancelled", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE run_id = $1 AND status = 'CANCELLED'`, first) == 1
 	})
-	items, err = engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation)
+	items, err = engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation, engine.Owner{})
 	if err != nil || len(items) != 1 || items[0].Ref != "g2" || items[0].RunID != second {
 		t.Errorf("g2 keeps its ref after g1 ended: %+v %v", items, err)
 	}

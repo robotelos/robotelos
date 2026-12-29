@@ -678,6 +678,26 @@
       ]
     },
     {
+      "id": "X-goals-of-the-owner",
+      "mechanism": "extra",
+      "title": "A goal belongs to the person, not to the conversation it was set in (ADR 0065)",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestOW1_AGoalSetInOneConversationIsSteeredFromAnother",
+        "TestOW2_NobodyElseFindsThePersonsGoal",
+        "TestOW3_APersonsScheduleIsToldInTheirOtherConversation",
+        "TestOW4_AGoalIsChangedFromAnotherConversation",
+        "TestOW5_WordsNameAGoalOfAnotherConversationAmongSeveral",
+        "TestGS6_GoalsOfAnotherConversationAreToldAndNoneOfAnotherAccount"
+      ],
+      "specs": [
+        "runtime/internal/suites/scenarios/testdata/specs/goal-asked-about-in-another-conversation.json"
+      ]
+    },
+    {
       "id": "X-provider-effect",
       "mechanism": "extra",
       "title": "A reservation is verified at the provider, independently of the engine's own record",

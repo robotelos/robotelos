@@ -35,6 +35,9 @@ type AbandonRequest struct {
 	// RunID names the work the wish is about. Empty: the only piece of work that is going on; with several, ErrAmbiguous and nothing is
 	// recorded.
 	RunID string
+	// Owner is the owner of the principal that said it (ADR 0065): the wish can be about the owner's work in any conversation. Zero: the
+	// work of the conversation only.
+	Owner Owner
 }
 
 // AbandonReceipt says which command was recorded and for which run.
@@ -91,7 +94,7 @@ func RequestAbandon(ctx context.Context, db *sql.DB, r AbandonRequest) (AbandonR
 	case !errors.Is(err, sql.ErrNoRows):
 		return AbandonReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, abandonable)
+	item, err := resolveWork(ctx, tx, scope{r.AccountID, r.ConversationID, r.Owner}, r.RunID, abandonable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return AbandonReceipt{}, ErrNothingToCancel

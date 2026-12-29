@@ -226,7 +226,7 @@ func TestEmptySearchesDoNotBlockNewWork(t *testing.T) {
 		})
 	}
 	conversation := w.str(`SELECT DISTINCT conversation_id FROM robotelos_engine_runs`)
-	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), alice.Account, conversation)
+	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), alice.Account, conversation, engine.Owner{})
 	if err != nil {
 		t.Fatal(err)
 	}

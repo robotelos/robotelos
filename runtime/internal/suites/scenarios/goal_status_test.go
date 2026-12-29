@@ -408,8 +408,9 @@ func TestGS5_AQuestionIsAnsweredAtTheLimitOfOpenGoals(t *testing.T) {
 	}
 }
 
-// GS6: only the goals of the conversation are told: not those of another conversation of the person, and none of another account.
-func TestGS6_GoalsOfAnotherConversationOrAccountAreNotTold(t *testing.T) {
+// GS6: goals belong to the person, not to the conversation (ADR 0065): the goals the person set in another conversation with the same
+// agent are told too, and none of another account.
+func TestGS6_GoalsOfAnotherConversationAreToldAndNoneOfAnotherAccount(t *testing.T) {
 	for _, set := range goalSets() {
 		t.Run(set.name, func(t *testing.T) {
 			goals := []goalOf{set.watching}
@@ -421,14 +422,12 @@ func TestGS6_GoalsOfAnotherConversationOrAccountAreNotTold(t *testing.T) {
 			s.c = s.converse()
 			s.interp.On(set.ended.say, InterpretWork)
 			s.c.say(set.ended.say, "Done:")
-			if got := s.how("What is going on?", "", set.ended.objective+": ACHIEVED"); strings.Contains(got, set.watching.objective) {
-				t.Errorf("a goal of another conversation is told: %q", got)
-			}
-			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here, alice.ID)
+			s.how("What is going on?", "", set.watching.objective+": WATCHING; "+set.ended.objective+": ACHIEVED")
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here, alice.ID, engine.Owner{})
 			if err != nil || len(views) != 1 || views[0].State != engine.GoalWatching || views[0].Until.IsZero() || views[0].Next.IsZero() {
-				t.Fatalf("the views of the first conversation: %+v %v", views, err)
+				t.Fatalf("the views of the first conversation alone: %+v %v", views, err)
 			}
-			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here, alice.ID); err != nil || len(views) != 0 {
+			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here, alice.ID, engine.Owner{Environment: "test", Agent: "concierge", Principal: alice.ID}); err != nil || len(views) != 0 {
 				t.Errorf("another account sees %+v %v", views, err)
 			}
 		})
@@ -662,7 +661,7 @@ func TestGS13_OfTheSchedulesThatAreOverTheLastAreTold(t *testing.T) {
 				t.Errorf("%q tells what ended long ago", got)
 			}
 			// What is left out does not change the ref of the others, and is not read at all.
-			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, conv, alice.ID)
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, conv, alice.ID, engine.Owner{})
 			var refs []string
 			for _, v := range views {
 				refs = append(refs, v.Ref)

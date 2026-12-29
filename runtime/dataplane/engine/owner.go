@@ -74,3 +74,8 @@ func FillOwners(ctx context.Context, db *sql.DB, env string) (int64, error) {
 	}
 	return filled, nil
 }
+
+// ownerLock names the lock of an owner's admissions (ADR 0065 decision 4). The parts are separated by a byte no id holds.
+func ownerLock(account string, o Owner) string {
+	return "goals/" + account + "\x1f" + o.Environment + "\x1f" + o.Agent + "\x1f" + o.Principal
+}

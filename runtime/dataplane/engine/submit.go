@@ -133,6 +133,14 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 		return "", false, fmt.Errorf("engine: set account: %w", err)
 	}
 	runID = RunID(r)
+	// What an owner takes on is one decision per owner (ADR 0065 decision 4): two requests of one person that arrive together in two
+	// conversations are admitted one after the other. The owner is locked before the conversation, always in that order, so that two
+	// admissions never wait for each other.
+	if o := OwnerOf(r); o.Principal != "" {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, ownerLock(r.AccountID, o)); err != nil {
+			return "", false, fmt.Errorf("engine: lock the owner: %w", pglock.Classify(err))
+		}
+	}
 	// The count and the insert are one decision per conversation: two requests that arrive together must not both see room for one.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+r.ConversationID); err != nil {
 		return "", false, fmt.Errorf("engine: lock the conversation: %w", pglock.Classify(err))

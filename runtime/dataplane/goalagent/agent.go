@@ -99,6 +99,11 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// The run acts for the principal that sent the message that triggered it.
 	origin.Subject = last.Sender
+	owner, err := a.turnOwner(ctx, account, last.ConversationID, last.Sender)
+	if err != nil {
+		return protocol.AgentTurn{}, err
+	}
+	ctx = withOwner(ctx, owner)
 	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open question: %w", err)
@@ -131,7 +136,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 
 	// 0d. Work that waits because the person said so: "go on" is about it.
-	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID)
+	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
@@ -139,7 +144,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 0e. What is being worked on decides whether "forget the taxi, I will walk" is a change of it or a request of its own. Work that
 	// stopped by itself (a refusal, an outcome that is not known) the person can only drop, and the interpreter is told about it so that
 	// "cancel the reservation" can be about it.
-	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}
@@ -174,7 +179,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			wait.Paused = pausedOf(items)
 		}
 		wait.Stopped = stopped
-		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender)
+		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender, ownerOf(ctx))
 		if err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the goals: %w", err)
 		}
@@ -418,7 +423,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if amendRun == "" {
 			out.Work = true
 		} else if _, err := engine.RequestReplan(ctx, a.DB, engine.ReplanRequest{
-			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun,
+			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun, Owner: ownerOf(ctx),
 		}); err == nil {
 			facts = append(facts, workAccepted("w2"))
 		} else if errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork) {
@@ -800,7 +805,7 @@ var _ server.Acknowledger = (*Agent)(nil)
 // pause records the wish to let the work wait, or to go on with it. The engine tells the person when it has applied it; when there is
 // nothing to wait or to go on (or the work is another person's) the person is told that nothing is running.
 func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runID string) ([]narrator.Fact, error) {
-	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID}
+	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx)}
 	var err error
 	if resume {
 		_, err = engine.RequestResume(ctx, a.DB, pr)
@@ -819,7 +824,7 @@ func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runI
 
 func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wait, runID string) ([]narrator.Fact, error) {
 	_, err := engine.RequestAbandon(ctx, a.DB, engine.AbandonRequest{
-		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID,
+		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx),
 	})
 	stopped := err == nil
 	// Work that another person started is not this person's to stop: for them nothing is running.
@@ -856,7 +861,7 @@ func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wai
 // always did and no run is named. With several, a small second question picks one (interaction.Chooser); an answer of "none", or no
 // chooser at all, asks the person which, and nothing is recorded. It returns either a run id or a fact for the narrator.
 func (a *Agent) resolveWork(ctx context.Context, account, conversation, text string, prior []protocol.Event, act string, only map[string]bool) (string, *narrator.Fact, error) {
-	items, err := engine.OpenWorkItems(ctx, a.DB, account, conversation)
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, conversation, ownerOf(ctx))
 	if err != nil {
 		return "", nil, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}
