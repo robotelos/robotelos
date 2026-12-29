@@ -208,6 +208,8 @@ type Config struct {
 	Owner string  // identifies this process in the run row
 	Lease time.Duration
 	Poll  time.Duration
+	// Workers is how many runs the engine works on side by side; zero selects 1 (workers.go).
+	Workers int
 	// ModelTimeout bounds one model call of a run; zero selects DefaultModelTimeout. A call that
 	// outlives it has failed: its outcome is unknown, and it is asked again up to the usual limit.
 	ModelTimeout time.Duration

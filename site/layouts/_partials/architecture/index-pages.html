@@ -1,0 +1,13 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Returns the index pages of each area: first the numbered sections, then the other views. */ -}}
+{{- $areas := dict -}}
+{{- $all := where site.Pages "Params.arc.page" "index" -}}
+{{- range slice "requirements" "architecture" "commons" -}}
+  {{- $pages := where $all "Params.arc.area" . -}}
+  {{- $numbered := sort (where $pages "Params.arc.code" "!=" nil) "Params.arc.code" -}}
+  {{- $areas = merge $areas (dict . (append (sort (where $pages "Params.arc.code" nil) "LinkTitle") $numbered)) -}}
+{{- end -}}
+{{- return $areas -}}

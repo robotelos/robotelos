@@ -4,9 +4,6 @@
 (function () {
   "use strict";
   var text = function (cell) { return cell ? cell.textContent.trim() : ""; };
-  // On a phone the navigation scrolls, so show the active entry.
-  var active = document.querySelector(".arc-nav a.is-active");
-  if (active) active.parentNode.scrollLeft = active.offsetLeft - active.parentNode.clientWidth / 3;
   document.querySelectorAll(".arc-table").forEach(function (box) {
     var body = box.querySelector("tbody");
     var rows = body ? Array.prototype.slice.call(body.rows) : [];
