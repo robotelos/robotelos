@@ -26,6 +26,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/releases"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // Service is the agent authoring service. Every method runs in an account-scoped
@@ -206,6 +207,9 @@ func (s Spec) validate() error {
 	}
 	if v := s.MaxOutputTokens; v != nil && *v <= 0 {
 		return core.Errorf(core.ErrInvalid, "max output tokens must be positive")
+	}
+	if _, err := releaseadmit.QuestionLimit(s.RuntimeBehavior); err != nil {
+		return core.Errorf(core.ErrInvalid, "runtime behavior: %v", err)
 	}
 	switch s.ExecutionType {
 	case "", "standard", "state_machine":

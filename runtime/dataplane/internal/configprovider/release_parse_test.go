@@ -266,3 +266,20 @@ func TestAMistypedSkillMetadataIsListed(t *testing.T) {
 		}
 	}
 }
+
+// What a release says about how long a question stays open is read by the rule the control plane checked it by; a value that rule refuses
+// is listed and not guessed.
+func TestTheQuestionLimitComesFromTheRelease(t *testing.T) {
+	const path = "settings.runtimeBehavior.questions.maxOpenSeconds"
+	for setting, want := range map[string]time.Duration{
+		`"runtimeBehavior":{"questions":{"maxOpenSeconds":7200}}`: 2 * time.Hour,
+		`"runtimeBehavior":{}`: 0,
+	} {
+		if cfg := withSetting(t, setting); cfg.QuestionLimit != want || len(cfg.Unreadable) != 0 {
+			t.Errorf("%s = %v, unreadable %v", setting, cfg.QuestionLimit, cfg.Unreadable)
+		}
+	}
+	if cfg := withSetting(t, `"runtimeBehavior":{"questions":{"maxOpenSeconds":-1}}`); cfg.QuestionLimit != 0 || !slices.Equal(cfg.Unreadable, []string{path}) {
+		t.Errorf("a negative limit = %v, unreadable %v", cfg.QuestionLimit, cfg.Unreadable)
+	}
+}

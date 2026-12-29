@@ -19,12 +19,16 @@ import (
 // its own. A step that is a handoff is in no round: its question is opened and told when the tree reaches it (handoff.go). The round of a
 // question is kept in its payload under "round"; a question without one is in round 1.
 
-// inputTTL is how long a question waits for its answer.
-func (e *Engine) inputTTL() time.Duration {
-	if e.cfg.InputTTL > 0 {
-		return e.cfg.InputTTL
+// inputTTL is how long a question waits for its answer where nothing says how long the answer is of use, within the limit of the agent.
+func (e *Engine) inputTTL(ctx context.Context, st *runState) (time.Duration, error) {
+	limit, err := e.questionLimit(ctx, st)
+	if err != nil {
+		return 0, err
 	}
-	return DefaultInputTTL
+	if e.cfg.InputTTL > 0 {
+		return min(e.cfg.InputTTL, limit), nil
+	}
+	return min(DefaultInputTTL, limit), nil
 }
 
 // askRounds numbers the rounds of the steps that ask, from 1, in the order the asks list them (the order of the plan).
@@ -121,11 +125,15 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	if err != nil {
 		return false, err
 	}
+	usual, err := e.inputTTL(ctx, st)
+	if err != nil {
+		return false, err
+	}
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET expires_at = now() + $3 * interval '1 second', updated_at = now()
+			UPDATE robotelos_engine_waits SET expires_at = greatest(expires_at, now() + $3 * interval '1 second'), updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND coalesce((payload::jsonb->>'round')::int, 1) = $2`,
-			st.ID, next, int64(e.inputTTL()/time.Second)); err != nil {
+			st.ID, next, int64(usual/time.Second)); err != nil {
 			return fmt.Errorf("engine: renew the questions of round %d: %w", next, err)
 		}
 		return e.insertOp(ctx, tx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})

@@ -484,7 +484,7 @@ func (e *Engine) giveBack(ctx context.Context, runID string, epoch, seenFactSeq 
 		                        THEN now() + make_interval(secs => $5)
 		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
-		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
+		                   ELSE (SELECT min(`+lastCallSQL("w")+`) FROM robotelos_engine_waits w
 		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT', 'TIMER') AND w.status = 'OPEN') END
 		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay, survived)
 	if err != nil {
@@ -674,6 +674,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	if told, err := e.tellRequested(ctx, st, goal.Objective); told || err != nil {
 		return told, err
+	}
+	if reminded, err := e.remindLapsing(ctx, st); reminded || err != nil {
+		return reminded, err
 	}
 	d, err := nextDecision(st)
 	if err != nil {

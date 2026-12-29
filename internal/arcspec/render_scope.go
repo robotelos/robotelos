@@ -35,28 +35,32 @@ func renderScopeIndex(files map[string][]byte, model *Model) {
 	var body strings.Builder
 	for _, entity := range sortedEntities(model, "context") {
 		if entity.legacyPublicRoute != "" {
+			writeContextDiagram(&body, entity, model)
 			fmt.Fprintf(&body, "## [%s — %s](%s)\n\n", entity.ID, backlogText(entity.Title), entity.legacyPublicRoute)
-			if scope := labeledParagraph(rewriteWikiLinks(entity, model), "In scope"); scope != "" {
-				fmt.Fprint(&body, string(escapeMarkdownPlaceholders([]byte(scope))), "\n\n")
+			if scope := renderedParagraph(entity, "In scope", model); scope != "" {
+				body.WriteString(scope + "\n\n")
 			}
 		}
 	}
-	wroteInterfaces := false
+	var rows [][]string
 	for _, entity := range sortedEntities(model, "external-interface") {
 		if entity.legacyPublicRoute == "" {
 			continue
 		}
-		if !wroteInterfaces {
-			body.WriteString("\n## External interfaces\n\n")
-			wroteInterfaces = true
+		row := []string{idLink(entity), titleLink(entity), "", "", "", "", ""}
+		if entity.ExternalInterface == nil || len(entity.ExternalInterface.Flows) == 0 {
+			rows = append(rows, row)
+			continue
 		}
-		fmt.Fprintf(&body, "### [%s — %s](%s)\n\n", entity.ID, backlogText(entity.Title), entity.legacyPublicRoute)
-		if entity.ExternalInterface != nil {
-			if entity.ExternalInterface.Tier != "" {
-				fmt.Fprintf(&body, "**Tier:** %s\n\n", backlogText(entity.ExternalInterface.Tier))
-			}
-			writeInterfaceFlows(&body, entity.ExternalInterface.Flows)
+		row[2] = chip(entity.ExternalInterface.Tier)
+		for _, flow := range entity.ExternalInterface.Flows {
+			rows = append(rows, []string{row[0], row[1], row[2], backlogText(flow.Direction), backlogText(flow.Data), backlogText(flow.Format), backlogText(flow.Trigger)})
+			row[1], row[2] = "", ""
 		}
+	}
+	if len(rows) > 0 {
+		body.WriteString("## External interfaces\n\n")
+		writeTable(&body, []string{"ID", "Neighbour", "Tier", "Direction", "Data", "Format", "Trigger"}, rows)
 	}
 	if body.Len() == 0 {
 		return
@@ -64,10 +68,10 @@ func renderScopeIndex(files map[string][]byte, model *Model) {
 	if len(files["stakeholders/_index.md"]) != 0 {
 		body.WriteString("\n[Stakeholder roles and data exchanges](/stakeholders/).\n")
 	}
-	files["req42/scope/_index.md"] = frontmatter(map[string]any{"title": "Scope and context"}, body.String())
+	files["req42/scope/_index.md"] = frontmatter(map[string]any{"title": "Scope & Context"}, body.String())
 }
 
-func renderCommonsIndex(files map[string][]byte) {
+func renderCommonsIndex(files map[string][]byte, model *Model) {
 	sections := []struct {
 		id, title, route, file, summary string
 	}{
@@ -77,13 +81,19 @@ func renderCommonsIndex(files map[string][]byte) {
 		{"C4", "Stakeholders", "/stakeholders/", "stakeholders/_index.md", "Stakeholder roles and their data exchanges."},
 		{"C5", "Domain Terms", "/domain-terms/", "domain-terms/_index.md", "Reviewed domain terms, definitions and relationships."},
 		{"C6", "Decisions", "/decisions/", "decisions/_index.md", "Decision records and their current status."},
-		{"C7", "Risks & Assumptions", "/issues/", "issues/_index.md", "Imported historical questions are listed separately; this route does not claim to be a complete risk register."},
+		{"C7", "Risks & Assumptions", "/issues/", "issues/_index.md", "Open questions from the specification. This is not a complete risk register."},
 	}
 	var body strings.Builder
-	body.WriteString("Shared sections of the req42 and arc42 views. Sections link to current projections when those routes are included in the reviewed public inventory.\n\n")
 	for _, section := range sections {
 		if len(files[section.file]) != 0 {
-			fmt.Fprintf(&body, "## %s: [%s](%s) {#tile-%s}\n\n%s\n\n", section.id, section.title, section.route, strings.ToLower(section.id), section.summary)
+			fmt.Fprintf(&body, "## %s: [%s](%s) {#tile-%s}\n\n", section.id, section.title, section.route, strings.ToLower(section.id))
+			if index, found := viewSectionBy(func(view viewSection) bool { return view.route == section.route }); found {
+				body.WriteString(recordCount(publicEntitiesOfType(model, index.entityType), "pages") + "\n\n")
+				if index.entityType != "issue" {
+					writeIssueFlag(&body, sectionEntities(index.entityType, model), model)
+				}
+			}
+			body.WriteString(section.summary + "\n\n")
 			continue
 		}
 		fmt.Fprintf(&body, "## %s: %s {#tile-%s}\n\n%s The projection is not published in the reviewed route set.\n\n", section.id, section.title, strings.ToLower(section.id), section.summary)
@@ -92,24 +102,20 @@ func renderCommonsIndex(files map[string][]byte) {
 }
 
 func writeStakeholderIndex(output *strings.Builder, entities []*Entity, model *Model) {
-	for _, entity := range entities {
-		writeLegacyIndexItem(output, entity)
-		if stakeholder := entity.Stakeholder; stakeholder != nil {
-			if stakeholder.Role != "" {
-				fmt.Fprintf(output, " Role: %s.", backlogText(stakeholder.Role))
+	field := func(read func(*StakeholderFields) string) func(*Entity) string {
+		return func(entity *Entity) string {
+			if entity.Stakeholder == nil {
+				return ""
 			}
-			if stakeholder.Influence != "" {
-				fmt.Fprintf(output, " Influence: %s.", backlogText(stakeholder.Influence))
-			}
-			if stakeholder.Interest != "" {
-				fmt.Fprintf(output, " Interest: %s.", backlogText(stakeholder.Interest))
-			}
+			return read(entity.Stakeholder)
 		}
-		if snapshot := labeledParagraph(rewriteWikiLinks(entity, model), "Snapshot"); snapshot != "" {
-			fmt.Fprintf(output, " Snapshot: %s", escapeMarkdownPlaceholders([]byte(snapshot)))
-		}
-		output.WriteByte('\n')
 	}
+	writeEntityTable(output, entities, []tableColumn{
+		{"Role", field(func(fields *StakeholderFields) string { return backlogText(fields.Role) })},
+		{"Snapshot", func(entity *Entity) string { return renderedParagraph(entity, "Snapshot", model) }},
+		{"Influence", field(func(fields *StakeholderFields) string { return chip(fields.Influence) })},
+		{"Interest", field(func(fields *StakeholderFields) string { return chip(fields.Interest) })},
+	})
 }
 
 func writeStakeholderDetails(output *strings.Builder, stakeholder *StakeholderFields) {
@@ -134,25 +140,12 @@ func writeInterfaceDetails(output *strings.Builder, external *ExternalInterfaceF
 	if external.Tier != "" {
 		fmt.Fprintf(output, "**Tier:** %s\n\n", backlogText(external.Tier))
 	}
-	if len(external.Flows) != 0 {
-		output.WriteString("## Data flows\n\n")
-		writeInterfaceFlows(output, external.Flows)
-	}
 }
 
 func writeInterfaceFlows(output *strings.Builder, flows []InterfaceFlow) {
+	var rows [][]string
 	for _, flow := range flows {
-		fmt.Fprintf(output, "- %s — %s", backlogText(flow.Direction), backlogText(flow.Data))
-		if flow.Label != "" {
-			fmt.Fprintf(output, ". Label: %s", backlogText(flow.Label))
-		}
-		if flow.Format != "" {
-			fmt.Fprintf(output, ". Format: %s", backlogText(flow.Format))
-		}
-		if flow.Trigger != "" {
-			fmt.Fprintf(output, ". Trigger: %s", backlogText(flow.Trigger))
-		}
-		output.WriteByte('\n')
+		rows = append(rows, []string{backlogText(flow.Direction), backlogText(flow.Data), backlogText(flow.Label), backlogText(flow.Format), backlogText(flow.Trigger)})
 	}
-	output.WriteByte('\n')
+	writeTable(output, []string{"Direction", "Data", "Label", "Format", "Trigger"}, rows)
 }

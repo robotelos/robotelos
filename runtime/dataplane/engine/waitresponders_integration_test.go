@@ -62,7 +62,7 @@ func (r *responderRig) ask(trigger, by string) Wait {
 		r.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := r.e.openInputWait(r.ctx, tx, &st, json.RawMessage(`{"ask":[{"field":"time"}]}`)); err != nil {
+	if err := r.e.openInputWait(r.ctx, tx, &st, json.RawMessage(`{"ask":[{"field":"time"}]}`), DefaultInputTTL); err != nil {
 		r.t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

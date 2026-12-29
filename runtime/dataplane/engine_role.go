@@ -65,8 +65,8 @@ const (
 	envEnginePoll          = "ROBOTELOS_ENGINE_POLL"
 	envEngineRestaurantURL = "ROBOTELOS_ENGINE_RESTAURANT_URL"
 	envEngineTaxiURL       = "ROBOTELOS_ENGINE_TAXI_URL"
-	// envEngineInputTTL is how long a question about a missing value of a plan waits for the person's answer (zero selects the default of
-	// the engine).
+	// envEngineInputTTL is how long a question about a missing value of a plan waits for the person's answer, whatever it is about; zero
+	// lets the engine work it out (engine/asklife.go). It holds for the installation, within the limit that an agent sets for itself.
 	envEngineInputTTL = "ROBOTELOS_ENGINE_INPUT_TTL"
 	// envEngineMaxModelCalls is the budget of model calls of one run (robotelos/robotelos#771); empty selects engine.DefaultMaxModelCalls.
 	envEngineMaxModelCalls = "ROBOTELOS_ENGINE_MAX_MODEL_CALLS"

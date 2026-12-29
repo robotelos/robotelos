@@ -97,7 +97,7 @@ func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
 	if !strings.Contains(goalIndex, "GOAL-004") || !strings.Contains(goalIndex, "Public child") {
 		t.Fatalf("public child with unpublished parent was dropped: %s", goalIndex)
 	}
-	if !strings.Contains(goalIndex, "parent relationship omitted because the parent is not published") {
+	if !strings.Contains(goalIndex, "parent relationship is omitted because the parent is not published") {
 		t.Fatalf("public child did not identify its omitted parent relationship: %s", goalIndex)
 	}
 }
@@ -108,11 +108,11 @@ func TestGoalIndexKeepsOnlyReviewedLegacyFragments(t *testing.T) {
 		{ID: "GOAL-002", Title: "By slug", Path: "wiki/goals/GOAL-002-by-slug.md"},
 		{ID: "GOAL-003", Title: "New", Path: "wiki/goals/GOAL-003-new.md"},
 	}
-	index := string(renderGoalIndex(goals, map[string]bool{"GOAL-001": true, "GOAL-002-by-slug": true, "menu": true}))
+	index := string(renderGoalIndex(goals, &Model{legacyGoalFragments: map[string]bool{"GOAL-001": true, "GOAL-002-by-slug": true, "menu": true}}))
 	for _, expected := range []string{
-		"- {{< anchor \"GOAL-001\" >}}[GOAL-001](",
-		"- {{< anchor \"GOAL-002-by-slug\" >}}[GOAL-002](",
-		"- [GOAL-003](",
+		"## {{< anchor \"GOAL-001\" >}}[GOAL-001](",
+		"## {{< anchor \"GOAL-002-by-slug\" >}}[GOAL-002](",
+		"## [GOAL-003](",
 	} {
 		if !strings.Contains(index, expected) {
 			t.Errorf("goal index lacks %q: %s", expected, index)
@@ -362,7 +362,7 @@ func TestRenderedQualityRequirementsMatchLegacyPublicRoutes(t *testing.T) {
 		}
 	}
 	qr := string(files["page/quality-requirements/QR-001-accepted-work-survives-restarts-and-lost-clients.md"])
-	for _, field := range []string{"status: draft", "dimensions:", "priority: must", "testable: false", "**Specification status:** draft", "Scenario (Q42 quality scenario)", "/functional-requirements/FR-004-execute-work-durably-with-safe-effects/", "raw/sources/SRC-001-robotelos-prd-2026-12-02"} {
+	for _, field := range []string{"status: draft", "dimensions:", "priority: must", "testable: false", "labels:\n        - draft\n", "Scenario (Q42 quality scenario)", "/functional-requirements/FR-004-execute-work-durably-with-safe-effects/", "raw/sources/SRC-001-robotelos-prd-2026-12-02"} {
 		if !strings.Contains(qr, field) {
 			t.Errorf("quality route omitted %q", field)
 		}
@@ -432,9 +432,9 @@ func TestRenderedConstraintsAndStrategiesMatchLegacyRoutes(t *testing.T) {
 	}
 	strategy := string(files["page/solution-strategy/SOL-013-workload-specific-isolation-and-trusted-capability-enforcement.md"])
 	for _, field := range []string{
-		"**Specification status:** draft", "state: target", "**Drivers:**", "FR-107", "QR-025", "**Decisions:**",
-		"[DR-002](" + canonicalADRURL + "0002-engine-owned-progression-and-operation-ledger.md) (Accepted by the project owner",
-		"[DR-039](" + canonicalADRURL + "0035-fine-grained-authorization.md) (Proposed,",
+		"labels:\n        - draft\n        - target\n", "state: target", "**Drivers:**", "FR-107", "QR-025", "**Decisions:**",
+		"- [DR-002](/page/decisions/DR-002-engine-owned-progression-and-a-single-operation-ledger/) Engine-owned progression",
+		"- [DR-039](/page/decisions/DR-039-fine-grained-authorization-extend-the-native-model-no-relati/) Fine-grained authorization",
 	} {
 		if !strings.Contains(strategy, field) {
 			t.Errorf("strategy omitted %q", field)
@@ -489,7 +489,7 @@ func TestRenderedBuildingBlocksAndConceptsRetainLegacyRoutes(t *testing.T) {
 	for path, values := range map[string][]string{
 		"arc42/_index.md":                              {"{#tile-a1}", "{#tile-a2}", "{#tile-a5}"},
 		"arc42/building-blocks/_index.md":              {"\n  - [BB-010]", "Uses: [BB-003]"},
-		"arc42/concepts/_index.md":                     {"## safety-security", "Applies to: Whole system."},
+		"arc42/concepts/_index.md":                     {"## Safety and security", "Applies to: whole system."},
 		"page/building-blocks/BB-001-control-plane.md": {"**Child building blocks:**", "[BB-010]"},
 		"page/building-blocks/BB-010-resource-management.md": {
 			"status: draft", "state: current", "**Implementation location:**", "runtime/controlplane",
@@ -554,8 +554,8 @@ func TestRenderedRuntimeAndDeploymentPreserveStructuredRelations(t *testing.T) {
 	}
 	for path, values := range map[string][]string{
 		"arc42/_index.md":            {"{#tile-a3}", "{#tile-a4}"},
-		"arc42/runtime/_index.md":    {"Steps: 7.", "Realizes: [FR-012]"},
-		"arc42/deployment/_index.md": {"Node type: container.", "Hosts: [BB-006]", "Connects to: [DN-006]"},
+		"arc42/runtime/_index.md":    {"/) | 7 | [FR-012](/functional-requirements/"},
+		"arc42/deployment/_index.md": {`{{< arc-chip "container" >}} | [BB-006](/page/building-blocks/BB-006-web-ui/) | [DN-006](/page/deployment-nodes/DN-006-control-plane-pod/) — HTTPS`},
 		"page/runtime-scenarios/RS-001-publish-and-roll-out-a-release.md": {
 			"## Runtime steps", "state: current", "[STK-004](/page/stakeholders/STK-004-tenant-administrator/) → [BB-010]", "**Realizes:**",
 		},
@@ -633,7 +633,7 @@ func TestDecisionViewsKeepHistoricalRoutesAndCanonicalADRIdentity(t *testing.T) 
 		page := string(files["page/decisions/"+name+".md"])
 		if !strings.Contains(index, "[ADR 0033]("+canonicalADRURL+adr+")") ||
 			!strings.Contains(page, "[ADR 0033]("+canonicalADRURL+adr+")") || !strings.Contains(page, "**Canonical ADR status:**") ||
-			strings.Contains(page, "## Context and Problem Statement") {
+			!strings.Contains(page, "## Context and Problem Statement") {
 			t.Errorf("page for %s did not resolve to its authoritative ADR: %s", name, page)
 		}
 	}
@@ -777,8 +777,8 @@ func TestDomainTermNetworkShowsOnlyPublishedEndpointsAndKeepsRelationshipKinds(t
 		"DT-999": {ID: "DT-999", LocalAuthoring: true, Type: "domain-term"},
 	}}
 	page := string(renderDomainTermNetwork([]*Entity{term, other}, model))
-	if strings.Contains(page, "DT-999") || !strings.Contains(page, "related: [DT-002]") ||
-		!strings.Contains(page, "composition: [DT-002]") || !strings.Contains(page, " — Two") {
+	if strings.Contains(page, "DT-999") || !strings.Contains(page, "related: [DT-002](/page/domain-terms/DT-002/) Two") ||
+		!strings.Contains(page, "composition: [DT-002](/page/domain-terms/DT-002/) Two") {
 		t.Fatalf("unexpected domain network: %s", page)
 	}
 }
@@ -811,11 +811,11 @@ func TestScopeAndStakeholdersRetainReviewedRoutesAndInterfaceFlows(t *testing.T)
 	for path, values := range map[string][]string{
 		"req42/scope/_index.md": {
 			"/page/context/CTX-001-robotelos-platform-scope/", "/page/external-interfaces/EIF-001-model-provider/", "/stakeholders/",
-			"**Tier:** supply", "outbound", "Model request", "inbound", "Model response",
+			`{{< arc-chip "supply" >}} | outbound`, "Model request", "inbound", "Model response",
 		},
 		"stakeholders/_index.md": {
-			"/page/stakeholders/STK-004-tenant-administrator/", "Influence: medium.", "Interest: high.",
-			"Role: Founder and core maintainer of Robotelos", "Snapshot: A user role named in the PRD",
+			"/page/stakeholders/STK-004-tenant-administrator/", "| Influence | Interest | Status |", `{{< arc-chip "medium" >}} | {{< arc-chip "high" >}}`,
+			"| Founder and core maintainer of Robotelos |", "| A user role named in the PRD",
 		},
 		"page/external-interfaces/EIF-001-model-provider.md": {
 			"**Partner:** Ollama or Azure OpenAI", "## Data flows", "Engine, one model step at a time", "Reply to each request",
@@ -856,12 +856,12 @@ func TestRoadmapKeepsLegacyRoutesAndSeparatesDeliveryAssignments(t *testing.T) {
 		}
 	}
 	for path, values := range map[string][]string{
-		"section/R5/_index.md": {"url: /section/R5/", "/page/roadmap/RDM-001-abandon-of-paused-goal-work/", "Timing: Open.", "/req42/story-map-by-release/", "/req42/backlog-ranking/"},
+		"section/R5/_index.md": {"url: /section/R5/", "/page/roadmap/RDM-001-abandon-of-paused-goal-work/", `{{< arc-chip "deliverable" >}} | Open |`, "/req42/story-map-by-release/", "/req42/backlog-ranking/"},
 		"page/roadmap/RDM-001-abandon-of-paused-goal-work.md": {
 			"**Kind:** deliverable", "status: draft", "**Targets:**",
 			"/functional-requirements/FR-100-cancel-work-that-stopped/", "/page/stakeholders/STK-001-core-maintainer/",
 		},
-		"req42/story-map-by-release/_index.md": {"No release assignments are recorded.", "## Unplanned", "/functional-requirements/FR-100-cancel-work-that-stopped/", "Priority: Must"},
+		"req42/story-map-by-release/_index.md": {"No release assignments are recorded.", "## Unplanned", "/functional-requirements/FR-100-cancel-work-that-stopped/", `{{< arc-chip "Must" >}}`},
 	} {
 		for _, expected := range values {
 			if !strings.Contains(string(files[path]), expected) {
@@ -921,7 +921,7 @@ func TestHistoricalQuestionsKeepStableRoutesAndGitHubAuthority(t *testing.T) {
 		}
 	}
 	if !strings.Contains(index, "https://github.com/robotelos/robotelos/issues") ||
-		!strings.Contains(index, "Imported status: open.") || !strings.Contains(index, "{#issues-table}") {
+		!strings.Contains(index, `{{< arc-chip "open" >}} |`) || !strings.Contains(index, "{#issues-table}") {
 		t.Fatalf("historical index does not identify GitHub authority and imported status: %s", index)
 	}
 }
@@ -948,9 +948,9 @@ func TestBacklogRankingUsesImplementableRequirementLevels(t *testing.T) {
 		strings.Count(ranking, "](/functional-requirements/FR-") != 115 {
 		t.Fatalf("ranking did not preserve the 115 implementable story links")
 	}
-	firstMust := strings.Index(ranking, "Priority: Must")
-	firstShould := strings.Index(ranking, "Priority: Should")
-	firstCould := strings.Index(ranking, "Priority: Could")
+	firstMust := strings.Index(ranking, `{{< arc-chip "Must" >}}`)
+	firstShould := strings.Index(ranking, `{{< arc-chip "Should" >}}`)
+	firstCould := strings.Index(ranking, `{{< arc-chip "Could" >}}`)
 	if firstMust < 0 || firstMust >= firstShould || firstShould >= firstCould {
 		t.Fatalf("backlog priority ordering differs from the declared scheme")
 	}
@@ -1159,18 +1159,19 @@ func TestRequirementsLandingPreservesReviewedSectionAnchorsCountsAndLinks(t *tes
 	page := string(first["req42/_index.md"])
 	for _, want := range []string{
 		"url: /req42/",
-		"## R1: [Vision & Goals](/goals/) {#tile-r1}\n\n25 goals",
-		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n150 requirements",
-		"## R3: [Supporting Models](/req42/models/) {#tile-r3}\n\n0 model pages",
-		"## R4: [Resources & Team(s)](/section/R4/) {#tile-r4}\n\n0 pages",
-		"## R5: [Roadmap](/section/R5/) {#tile-r5}\n\n6 roadmap entries",
+		"## R1: [Vision & Goals](/goals/) {#tile-r1}\n\n{{< arc-count 25 \"goals\"",
+		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n{{< arc-count 150 \"requirements\"",
+		"## R3: [Supporting Models](/req42/models/) {#tile-r3}\n\n{{< arc-count 0 \"model pages\"",
+		"## R4: [Resources & Team(s)](/section/R4/) {#tile-r4}\n\n{{< arc-count 0 \"pages\"",
+		"## R5: [Roadmap](/section/R5/) {#tile-r5}\n\n{{< arc-count 6 \"roadmap entries\"",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("requirements landing page omitted %q: %s", want, page)
 		}
 	}
-	if strings.Contains(page, "open issue") || strings.Contains(page, "issues/?section=") {
-		t.Fatalf("requirements landing page revived unverified issue-state badges: %s", page)
+	// Only the open issues of the specification count, and only where they link to a page of the section.
+	if strings.Count(page, "[1 open issue](/issues/)") != 2 || strings.Count(page, "open issue") != 2 || strings.Contains(page, "issues/?section=") {
+		t.Fatalf("requirements landing page does not count the open issues of its sections: %s", page)
 	}
 	for name, content := range first {
 		if !bytes.Equal(content, second[name]) {
@@ -1193,7 +1194,7 @@ func TestRequirementsLandingCountsOnlyExactReviewedRecordRoutes(t *testing.T) {
 	files := map[string][]byte{"goals/_index.md": []byte("goals"), "req42/functional-requirements/_index.md": []byte("requirements")}
 	renderRequirementsIndex(files, model)
 	page := string(files["req42/_index.md"])
-	if !strings.Contains(page, "1 goals. Specification status: 1 draft") || !strings.Contains(page, "1 requirements. Specification status: 1 draft") {
+	if !strings.Contains(page, `{{< arc-count 1 "goals" "1 draft" >}}`) || !strings.Contains(page, `{{< arc-count 1 "requirements" "1 draft" >}}`) {
 		t.Fatalf("requirements landing counts include records without exact reviewed detail routes: %s", page)
 	}
 }

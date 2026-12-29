@@ -27,20 +27,24 @@ func renderRoadmapIndex(entries []*Entity, model *Model) []byte {
 	var output strings.Builder
 	output.WriteString("[View the story map by release](/req42/story-map-by-release/).\n\n")
 	output.WriteString("[View the backlog ranking](/req42/backlog-ranking/).\n\n")
-	for _, entity := range sortedRoadmapEntries(entries) {
-		writeLegacyIndexItem(&output, entity)
-		entry := entity.Roadmap
-		if entry != nil {
-			fmt.Fprintf(&output, " Timing: %s.", roadmapTiming(entry.TargetDate))
-			if entry.Kind != "" {
-				fmt.Fprintf(&output, " Kind: %s.", backlogText(entry.Kind))
+	field := func(read func(*RoadmapFields) string) func(*Entity) string {
+		return func(entity *Entity) string {
+			if entity.Roadmap == nil {
+				return ""
 			}
-			if entry.Responsible != "" {
-				fmt.Fprintf(&output, " Responsible: %s.", renderArchitectureEndpoint(entry.Responsible, model))
-			}
+			return read(entity.Roadmap)
 		}
-		output.WriteByte('\n')
 	}
+	writeEntityTable(&output, sortedRoadmapEntries(entries), []tableColumn{
+		{"Kind", field(func(entry *RoadmapFields) string { return chip(entry.Kind) })},
+		{"Target date", field(func(entry *RoadmapFields) string { return roadmapTiming(entry.TargetDate) })},
+		{"Responsible", field(func(entry *RoadmapFields) string {
+			if entry.Responsible == "" {
+				return "—"
+			}
+			return renderArchitectureEndpoint(entry.Responsible, model)
+		})},
+	})
 	return frontmatter(map[string]any{"title": "Roadmap", "url": "/section/R5/"}, output.String())
 }
 
@@ -49,7 +53,7 @@ func renderStoryMap(entries []*Entity, model *Model) []byte {
 	output.WriteString("[Read the roadmap](/section/R5/).\n\n")
 	assigned := writeRoadmapReleaseAssignments(&output, entries, model, isPublicStoryMapRequirement, false)
 	writeUnplannedStories(&output, model, assigned)
-	return frontmatter(map[string]any{"title": "Story map by release"}, output.String())
+	return frontmatter(map[string]any{"title": "Story Map by Release"}, output.String())
 }
 
 func writeRoadmapReleaseAssignments(output *strings.Builder, entries []*Entity, model *Model, include func(*Entity) bool, ranked bool) map[string]bool {
@@ -146,12 +150,9 @@ func writeUnplannedStories(output *strings.Builder, model *Model, assigned map[s
 			return cmp.Or(cmp.Compare(storyMapPriority(a), storyMapPriority(b)), cmp.Compare(a.PlanningOrder, b.PlanningOrder), strings.Compare(a.ID, b.ID))
 		})
 		for _, entry := range entries {
-			fmt.Fprintf(output, "%s- [%s](%s) — %s", strings.Repeat("  ", depth), entry.ID, entityURL(entry), backlogText(entry.Title))
-			if entry.PlanningPriority != "" {
-				fmt.Fprintf(output, ". Priority: %s", backlogText(entry.PlanningPriority))
-			}
-			if entry.PlanningLane != "" {
-				fmt.Fprintf(output, ". Lane: %s", backlogText(entry.PlanningLane))
+			fmt.Fprintf(output, "%s- %s %s", strings.Repeat("  ", depth), idLink(entry), titleLink(entry))
+			if labels := chips([]string{entry.Level, entry.PlanningPriority}); labels != "" {
+				output.WriteString(" " + labels)
 			}
 			output.WriteByte('\n')
 			writeChildren(entry.ID, depth+1)

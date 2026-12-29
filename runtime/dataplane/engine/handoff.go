@@ -232,5 +232,10 @@ func staleReminder(st *runState, key string) bool {
 			return st.Suspended || !st.InputUntil[step].After(st.Now)
 		}
 	}
+	for _, a := range st.Approvals {
+		if a.ID == wait {
+			return st.Suspended || a.state() != taskplanner.ApprovalOpen || !a.ExpiresAt.After(st.Now)
+		}
+	}
 	return true
 }

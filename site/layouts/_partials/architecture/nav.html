@@ -1,0 +1,30 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- $area := .Params.arc.area -}}
+{{- $here := .RelPermalink -}}
+<nav class="arc-nav" aria-label="Architecture and requirements">
+  <div class="arc-nav__bar">
+  <div class="arc-nav__inner">
+    {{- range (slice
+      (dict "name" "Overview" "url" "/architecture/")
+      (dict "name" "Requirements" "url" "/req42/" "area" "requirements")
+      (dict "name" "Architecture" "url" "/arc42/" "area" "architecture")
+      (dict "name" "Commons" "url" "/commons/" "area" "commons")
+      (dict "name" "Domain terms" "url" "/domain-terms/")
+      (dict "name" "Decisions" "url" "/decisions/")
+      (dict "name" "Risks" "url" "/issues/")
+      (dict "name" "Backlog" "url" "/product/backlog/" "area" "backlog")
+      (dict "name" "Metamodel" "url" "/metamodel/")) }}
+    {{- if site.GetPage .url }}
+    {{- $url := partial "lang-url.html" .url }}
+    <a href="{{ $url }}"{{ if eq $url $here }} class="is-active" aria-current="page"{{ else if and .area (eq .area $area) }} class="is-active"{{ end }}>{{ .name }}</a>
+    {{- end }}
+    {{- end }}
+  </div>
+  {{- if site.Params.offlineSearch }}
+  <div class="arc-nav__search">{{ partial "search-input.html" . }}</div>
+  {{- end }}
+  </div>
+</nav>

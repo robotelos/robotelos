@@ -87,7 +87,7 @@ main:
     weight: 5
   - name: "Architektur und Anforderungen"
     parent: developers
-    url: "/goals/"
+    url: "/architecture/"
     pre: "Ziele und Anforderungen mit direkter Rückverfolgbarkeit (Englisch)"
     weight: 6
   - name: "Funktionale Anforderungen"
