@@ -13,6 +13,8 @@
   [ADR 0052](0052-unattended-work-observations-standing-goals-and-successors.md) (standing goals),
   [ADR 0004](0004-retention-erasure-and-gdpr.md) (segments, retention, erasure).
 - **Amends:**
+  - ADR 0063: instances exist for every agent, not only personal ones (decision 1), and the cleanup that removes an instance when its
+    primary conversation expires without a successor keeps it while the owner has open goals (decision 9);
   - the owner decision D2 of 2026-11-25 (`REACT-STRATEGY-PLAN.md`): waiting runs counted toward a limit of five open runs; there is no
     such limit any more (decision 6);
   - `DESIGN-MULTI-GOAL.md` (several goals "in one conversation", the cap of five), `ROBOTELOS-AGENT-ARCHITECTURE.md` section 12 item 11,
@@ -75,8 +77,10 @@ The principal of an owner is a verified person today. A group principal, such as
 exists, the owner of a goal started in a group conversation is the person who asked. When group principals exist, an agent shared with
 a group may own goals as that group, and the group's roles say who may steer them.
 
-A turn with no verified principal (a gateway caller with no subject) starts no work that lives on: the engine refuses to admit a goal
-without an owner, as it refuses one without an account. Anonymous chat that only answers is unchanged.
+A turn with no verified principal (an anonymous caller of a company's agent, such as a reservation line) gets a pseudonymous principal
+that the server makes for that one conversation. Its goals belong to that principal, so the owner rule holds, and they can be found
+and reported only in that conversation, because nobody else can prove to be that principal. (Owner's choice pending, 2026-12-29;
+the alternative is that such callers start no lasting work.)
 
 ### 3. Only the owner instructs
 
@@ -85,7 +89,8 @@ what other participants say is information the agent may use (a friend says "sev
 the owner's goals. The existing starter rule (`requireStarter`) becomes an owner rule: the speaker's verified principal must be the
 goal's owner. A spoken yes is bound to the owner only. Each utterance is attributed to a participant by the server, from that
 participant's own line or sign-in, never by the model; an utterance that cannot be attributed with certainty (several people at one
-loudspeaker) is no instruction, and the agent asks for an important yes in the owner's own app.
+loudspeaker) is no instruction, and the agent asks for an important yes in the owner's own app. Mixed audio of several people is
+untrusted input (ADR 0048): a yes heard in it triggers nothing.
 
 The agent may answer in a call or a group, and the others hear the answer. That is the owner's choice when they bring the agent in.
 
@@ -98,8 +103,9 @@ channel of that owner. A request that repeats one of the owner's open goals is t
   the admission of a standing goal's round, so two channels at once cannot start the same goal twice.
 - The supersede ledger and its lock are scoped by owner, so a booking made by phone is replaced, not doubled, by a change asked in the
   app.
-- The idempotency key sent to a provider stays as it is for a run already in flight: each run keeps the scope stored on it until it
-  ends, and only runs admitted after the migration use the owner scope. No provider sees a new key for an Operation it already got.
+- The idempotency key sent to a provider does not change in this ADR's first slices: it keeps today's scope. Moving it to the owner is
+  its own issue, and only with a lookup first: a new run that repeats an Operation an earlier run of the same owner already sent
+  reuses that Operation's key, so no provider ever sees a second key for the same booking.
 
 ### 5. Reports go to where the owner is
 
@@ -115,10 +121,15 @@ post. Delivery to devices that are offline is robotelos/robotelos#595.
 
 ### 6. No limit on open goals
 
-`MaxOpenGoals` and the refusal `ErrTooManyGoals` go, for goals and for the rounds of standing goals, and so do the limit of standing
-goals (`MaxStandings`, `ErrStandingFull`), the slot decision `SKIPPED_FULL` / `STANDING_FULL` and the narrator's work-limit message.
-Cost and fairness are bounded where they belong: the budget of robotelos/robotelos#771 and the background class of
-robotelos/robotelos#772. A person can have as much open work as their budget allows.
+`MaxOpenGoals` and the refusal `ErrTooManyGoals` go, for goals and for the rounds of standing goals, with the narrator's work-limit
+message. A person can have as much open work as their budget allows.
+
+- The budget today is per run (a bound on model calls), not per owner, so one message could start hundreds of goals. Admission is
+  therefore limited by rate, not by count: how many goals one turn may start, and how many one owner may start in a short window, as
+  settings of the agent release. A refused admission is told in words.
+- The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`, the slot decision `SKIPPED_FULL` / `STANDING_FULL`) stays
+  until a budget per owner exists (robotelos/robotelos#771), then goes.
+- Fairness between interactive and background work is robotelos/robotelos#772. (Owner's choice pending, 2026-12-29.)
 
 ### 7. Only the owner sees the goals
 
@@ -147,6 +158,9 @@ ends one.
   retention period after it ended, set per environment like the segment lifetime of ADR 0004, then purged by a job.
 - **Access and erasure.** ADR 0004's subject index gains the owner principal and names the kinds of rows it covers (goals, runs,
   standing goals, Operations), so access, export and erasure find them without walking conversations.
+- The instance row and its stream stay while the owner has open goals; when the stream's conversation expires without a successor,
+  the next report makes a new stream conversation instead of losing the report.
+- Erasure per owner is its own issue: it depends on the subject index of ADR 0004, which is not built yet.
 - An erased owner's open goals are ended first by the abandon path. An Operation whose outcome is unknown is looked up first; the
   erasure waits for that lookup, so nothing is left in flight and nothing is sent again.
 
