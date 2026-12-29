@@ -37,7 +37,7 @@ foreach ($command in $commands) {
         $pkg = 'github.com/robotelos/robotelos/internal/version'
         $ldflags = "-X $pkg.Version=$($fields['VERSION']) -X $pkg.Commit=$($fields['COMMIT']) -X $pkg.TreeState=$($fields['TREE_STATE']) -X $pkg.Date=$($fields['DATE'])"
         $exe = if ($IsWindows -or $env:OS -eq 'Windows_NT') { '.exe' } else { '' }
-        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-participation', 'robotelos-ims-as') {
+        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-arc', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-participation', 'robotelos-ims-as') {
             & $Go build -mod=readonly -trimpath -ldflags $ldflags -o "dist/$name$exe" "./cmd/$name"
             if ($LASTEXITCODE -ne 0) {
                 throw "go build of $name failed with exit code $LASTEXITCODE"

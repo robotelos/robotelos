@@ -174,7 +174,28 @@ builds:
     goarch:
       - amd64
       - arm64
-  # The tools archive (issue 529): the terminal chat client and the mock MCP server, on the CLI's targets.
+  # The tools archive (issue 529), on the CLI's targets: the specification and issue-plan tool (issue 794), the terminal
+  # chat client and the mock MCP server.
+  - id: robotelos-arc
+    main: ./cmd/robotelos-arc
+    binary: robotelos-arc
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -X github.com/robotelos/robotelos/internal/version.Version={{ .Env.VERSION }}
+      - -X github.com/robotelos/robotelos/internal/version.Commit={{ .Env.COMMIT }}
+      - -X github.com/robotelos/robotelos/internal/version.TreeState={{ .Env.TREE_STATE }}
+      - -X github.com/robotelos/robotelos/internal/version.Date={{ .Env.DATE }}
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
   - id: robotelos-chat
     main: ./cmd/robotelos-chat
     binary: robotelos-chat
@@ -280,7 +301,7 @@ archives:
       - src: build/licenses/robotelos-load/third-party
         dst: third-party
   - id: tools
-    ids: [robotelos-chat, robotelos-mcpmock]
+    ids: [robotelos-arc, robotelos-chat, robotelos-mcpmock]
     name_template: "robotelos-tools_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
@@ -288,6 +309,8 @@ archives:
         formats: [zip]
     files:
       - src: LICENSE
+      - src: build/licenses/robotelos-arc/third-party
+        dst: third-party/robotelos-arc
       - src: build/licenses/robotelos-chat/third-party
         dst: third-party/robotelos-chat
       - src: build/licenses/robotelos-mcpmock/third-party

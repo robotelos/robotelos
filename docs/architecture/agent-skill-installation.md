@@ -10,6 +10,14 @@ GitHub. The installed files are discoverable instructions; the canonical
 bundle remains in `internal/agentinit/bundle` and the manifest records only
 profile selection, managed relative paths and content digests.
 
+## Get the tool
+
+`robotelos-arc` is in the archive `robotelos-tools_<version>_<os>_<arch>` of each
+release and snapshot, and the installers add it with `--tools` (`-Tools` on
+Windows). In a checkout, `go run ./cmd/robotelos-arc` runs the version of that
+commit. `issue` and `plan` commands need an authenticated `gh`; `lint` and
+`generate` need a checkout that holds `architecture/arc`.
+
 ## Supported profiles
 
 | Profile | Skill path | Instruction entry point |

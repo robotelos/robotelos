@@ -111,7 +111,7 @@ mktar="$work/mktar$(go env GOEXE)"
 sum_of() { sha256sum "$1" | awk '{print $1}'; }
 
 # fake_tool FILE NAME VERSION: a fake tool binary that accepts ONLY `--version` (anything else exits 64), like the
-# real robotelos-chat and robotelos-mcpmock. With BAD_TOOL=NAME its --version fails (exit 3).
+# real robotelos-arc, robotelos-chat and robotelos-mcpmock. With BAD_TOOL=NAME its --version fails (exit 3).
 fake_tool() {
   if [ "${BAD_TOOL:-}" = "$2" ]; then
     printf '#!/bin/sh\necho "%s: broken" >&2\nexit 3\n' "$2" >"$1"
@@ -122,14 +122,14 @@ fake_tool() {
 }
 
 # mkrelease VERSION OS ARCH: a good release tree under $rel/download/v<VERSION>, with the CLI archive and, unless
-# NO_TOOLS=1, the tools archive (robotelos-chat, robotelos-mcpmock, LICENSE, third-party/<tool>/... with directory
+# NO_TOOLS=1, the tools archive (robotelos-arc, robotelos-chat, robotelos-mcpmock, LICENSE, third-party/<tool>/... with directory
 # entries, the layout of .goreleaser.yaml).
 mkrelease() {
   local v="$1" os="$2" arch="$3" d="$rel/download/v$1" st name tst tname
   st="$work/stage-$v-$os-$arch"
   tst="$work/stage-tools-$v-$os-$arch"
   rm -rf "$st" "$tst"
-  mkdir -p "$d" "$st" "$tst/third-party/robotelos-chat" "$tst/third-party/robotelos-mcpmock"
+  mkdir -p "$d" "$st" "$tst/third-party/robotelos-arc" "$tst/third-party/robotelos-chat" "$tst/third-party/robotelos-mcpmock"
   printf '#!/bin/sh\necho "robotelos %s (commit abcdef0, built fake)"\n' "$v" >"$st/robotelos"
   chmod +x "$st/robotelos"
   echo license >"$st/LICENSE"
@@ -142,12 +142,14 @@ mkrelease() {
     { grep -v " $tname\$" "$d/checksums.txt"; } >"$d/cs.new"
     mv "$d/cs.new" "$d/checksums.txt"
   else
+    fake_tool "$tst/robotelos-arc" robotelos-arc "$v"
     fake_tool "$tst/robotelos-chat" robotelos-chat "$v"
     fake_tool "$tst/robotelos-mcpmock" robotelos-mcpmock "$v"
     echo license >"$tst/LICENSE"
+    echo dep >"$tst/third-party/robotelos-arc/LICENSE"
     echo dep >"$tst/third-party/robotelos-chat/LICENSE"
     echo dep >"$tst/third-party/robotelos-mcpmock/LICENSE"
-    tar -czf "$d/$tname" -C "$tst" robotelos-chat robotelos-mcpmock LICENSE third-party
+    tar -czf "$d/$tname" -C "$tst" robotelos-arc robotelos-chat robotelos-mcpmock LICENSE third-party
     resum_file "$v" "$tname"
   fi
   echo '{"fake":"bundle"}' >"$d/checksums.txt.sigstore.json"
@@ -374,11 +376,11 @@ snap() {
   [ -d "$bindir" ] || return 0
   (cd "$bindir" && ls -A | while IFS= read -r f; do if [ -f "$f" ]; then printf '%s %s\n' "$f" "$(sum_of "$f")"; else printf '%s other\n' "$f"; fi; done)
 }
-# old_install: --dir holds an earlier robotelos, robotelos-chat and robotelos-mcpmock.
+# old_install: --dir holds an earlier robotelos, robotelos-arc, robotelos-chat and robotelos-mcpmock.
 old_install() {
   rm -rf "$bindir"
   mkdir -p "$bindir"
-  for b in robotelos robotelos-chat robotelos-mcpmock; do
+  for b in robotelos robotelos-arc robotelos-chat robotelos-mcpmock; do
     printf '#!/bin/sh\necho "old %s"\n' "$b" >"$bindir/$b"
     chmod 755 "$bindir/$b"
   done
@@ -392,10 +394,11 @@ tools_name="robotelos-tools_1.2.3_linux_amd64.tar.gz"
 reset
 WITH_COSIGN=1 run --tools --version 1.2.3 --dir "$bindir"
 check "tools: installs" 0 "$code" "$out" "robotelos 1.2.3 (commit abcdef0"
+check "tools: robotelos-arc --version ran" 0 "$code" "$out" "robotelos-arc 1.2.3 (fake tool)"
 check "tools: robotelos-chat --version ran" 0 "$code" "$out" "robotelos-chat 1.2.3 (fake tool)"
 check "tools: robotelos-mcpmock --version ran" 0 "$code" "$out" "robotelos-mcpmock 1.2.3 (fake tool)"
-[ "$(tools_list)" = "robotelos robotelos-chat robotelos-mcpmock " ] && pass "tools: exactly the three binaries in --dir" || bad "tools: --dir holds '$(tools_list)'"
-for b in robotelos robotelos-chat robotelos-mcpmock; do
+[ "$(tools_list)" = "robotelos robotelos-arc robotelos-chat robotelos-mcpmock " ] && pass "tools: exactly the four binaries in --dir" || bad "tools: --dir holds '$(tools_list)'"
+for b in robotelos robotelos-arc robotelos-chat robotelos-mcpmock; do
   [ "$(stat -c %a "$bindir/$b" 2>/dev/null)" = 755 ] && pass "tools: $b mode 755" || bad "tools: $b mode $(stat -c %a "$bindir/$b" 2>/dev/null)"
 done
 absent "tools: no skip notice" "$out" "SKIPPED"
@@ -404,12 +407,12 @@ grep -qF -- "--certificate-identity-regexp $want_re checksums.txt" "$FAKE_LOG" &
 grep -q '^cosign0 /' "$FAKE_LOG" && pass "tools: cosign run by an absolute path" || bad "tools: cosign not run by an absolute path: $(cat "$FAKE_LOG")"
 no_tmp_left "tools"
 
-# re-install over an earlier install replaces all three
+# re-install over an earlier install replaces all four
 old_install
 WITH_COSIGN=1 run --tools --version 1.2.3 --dir "$bindir"
 check "tools: re-install" 0 "$code" "$out" "robotelos-mcpmock 1.2.3"
 "$bindir/robotelos-chat" --version 2>/dev/null | grep -q 'robotelos-chat 1.2.3' && pass "tools: re-install replaced robotelos-chat" || bad "tools: robotelos-chat not replaced"
-[ "$(tools_list)" = "robotelos robotelos-chat robotelos-mcpmock " ] && pass "tools: no backup or staged file left" || bad "tools: --dir holds '$(tools_list)'"
+[ "$(tools_list)" = "robotelos robotelos-arc robotelos-chat robotelos-mcpmock " ] && pass "tools: no backup or staged file left" || bad "tools: --dir holds '$(tools_list)'"
 
 # default (no --tools): only the CLI, even when the release has the tools archive
 reset
@@ -478,21 +481,22 @@ bad_tools() { # NAME SPEC...
   [ ! -e "$work/evil" ] && [ ! -e "$bindir/../evil" ] || bad "tools: $name wrote outside"
   no_tmp_left "tools: $name"
 }
-bad_tools "extra entry" f:robotelos-chat f:robotelos-mcpmock f:LICENSE f:evil
-bad_tools "the CLI in the tools archive" f:robotelos-chat f:robotelos-mcpmock f:robotelos
-bad_tools "dotdot entry" f:robotelos-chat f:robotelos-mcpmock f:../evil
-bad_tools "dotdot under third-party" f:robotelos-chat f:robotelos-mcpmock f:third-party/../../evil
-bad_tools "absolute entry" f:robotelos-chat f:robotelos-mcpmock f:/tmp/evil
-bad_tools "symlink under third-party" f:robotelos-chat f:robotelos-mcpmock s:third-party/x:/etc/passwd
-bad_tools "tool is a symlink" s:robotelos-chat:/bin/sh f:robotelos-mcpmock
-bad_tools "tool is a hardlink" f:robotelos-chat h:robotelos-mcpmock:robotelos-chat
-bad_tools "tool is a directory" d:robotelos-chat/ f:robotelos-mcpmock
-bad_tools "tool missing" f:robotelos-chat f:LICENSE
-bad_tools "tool twice" f:robotelos-chat f:robotelos-mcpmock f:robotelos-mcpmock
+bad_tools "extra entry" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:LICENSE f:evil
+bad_tools "the CLI in the tools archive" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:robotelos
+bad_tools "dotdot entry" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:../evil
+bad_tools "dotdot under third-party" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:third-party/../../evil
+bad_tools "absolute entry" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:/tmp/evil
+bad_tools "symlink under third-party" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock s:third-party/x:/etc/passwd
+bad_tools "tool is a symlink" f:robotelos-arc s:robotelos-chat:/bin/sh f:robotelos-mcpmock
+bad_tools "tool is a hardlink" f:robotelos-arc f:robotelos-chat h:robotelos-mcpmock:robotelos-chat
+bad_tools "tool is a directory" f:robotelos-arc d:robotelos-chat/ f:robotelos-mcpmock
+bad_tools "tool missing" f:robotelos-arc f:robotelos-chat f:LICENSE
+bad_tools "robotelos-arc missing" f:robotelos-chat f:robotelos-mcpmock f:LICENSE
+bad_tools "tool twice" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:robotelos-mcpmock
 mkrelease 1.2.3 linux amd64
 # directory entries under third-party are allowed
 reset
-"$mktar" "$tools_rel/$tools_name" f:robotelos-chat f:robotelos-mcpmock f:LICENSE d:third-party/ d:third-party/robotelos-chat/ f:third-party/robotelos-chat/LICENSE
+"$mktar" "$tools_rel/$tools_name" f:robotelos-arc f:robotelos-chat f:robotelos-mcpmock f:LICENSE d:third-party/ d:third-party/robotelos-chat/ f:third-party/robotelos-chat/LICENSE
 resum_file 1.2.3 "$tools_name"
 WITH_COSIGN=1 run --tools --version 1.2.3 --dir "$bindir"
 check "tools: third-party directory entries accepted" 0 "$code" "$out" "install: "
@@ -518,7 +522,7 @@ WITH_COSIGN=1 run --tools --version 1.2.3 --dir "$bindir"
 check "tools: a directory in place of a tool refused" 1 "$code" "$out" "is a directory"
 unchanged "tools: directory target" "$before"
 
-# rollback: the rename of the last target fails, the two renamed before it are rolled back
+# rollback: the rename of the last target fails, the three renamed before it are rolled back
 mvbin="$work/mvbin"
 mkdir -p "$mvbin"
 real_mv="$(command -v mv)"
