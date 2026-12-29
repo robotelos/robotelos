@@ -20,6 +20,10 @@ Decided on 2026-12-29:
 
 3. The data plane does not have to ask the control plane at run time what a user or an agent may do. Every right the engine checks before it sends something is in the data plane already: stored there, or carried to it signed.
 
+4. A goal that acts while its person is away (a standing goal, a scheduled round, a watch) keeps its right as long as its allowance lives. Only a delivered revocation takes it away earlier.
+5. The right for an ordinary goal lives 24 hours without a word of its person, and a revocation reaches the data plane within 5 minutes. Both are settings; these are the defaults.
+6. A read needs a valid right like every other step. Nothing is exempt.
+
 Nothing else in this ADR is agreed, including the default holders of the invoke right. The direction for customers was decided later that day in [ADR 0036](0036-party-access-to-agents.md): `agents.invoke` is the permission for members; customers are admitted by an audience per deployed agent.
 
 ## Context
@@ -41,9 +45,9 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
    - **Delivered.** Account execution policy and revocations are distributed like releases: the fleet agent pulls them and writes them into its fleet's data database (ADR 0013 decision 5). The engine reads rows. The delay between a change in the control plane and its row in the data plane is a stated and measured bound, as ADR 0013 decision 6 already asks for the revocation of a release. The snapshot of a fleet already carries one such set, the revoked secrets (`fleet.SecretRevocations`).
    - **Carried.** The user's right arrives with the person: the control plane signs it into the short-lived token the person's client presents to the gateway (the conversation token, issued to members only today). The gateway verifies the token (signature, expiry, issuer, audience) against the published keys and asks nobody. When a person starts or changes a goal, approves or answers, the right the token carries is written beside the run as a task grant with an expiry (decision 4). The engine checks the grant, not the token, so a goal that waits for hours does not depend on a token of five minutes. The engine never sees the token: the gateway hands the verified claims on with the message, and the grant is written in the transaction that takes the message in. A grant records the id or issue time of the token it came from and has its own upper bound, so a captured token cannot stretch a right beyond that bound.
 
-   A grant is renewed whenever its person speaks to the agent again with a valid token; another person's message never renews it (ADR 0029 decision 8). A grant that runs out while the goal still needs it pauses the goal with a visible reason; the next message of the person renews it. An effect with no valid grant is refused before anything is sent, which is "not applied"; whether reads are exempt is open (question 4 of the analysis). A refusal on any attempt after the first is to be `UNKNOWN` (ADR 0029 decision 4).
+   A grant is renewed whenever its person speaks to the agent again with a valid token; another person's message never renews it (ADR 0029 decision 8). A grant that runs out while the goal still needs it pauses the goal with a visible reason; the next message of the person renews it. A step with no valid grant, a read included, is refused before anything is sent, which is "not applied" (agreed item 6). A refusal on any attempt after the first is to be `UNKNOWN` (ADR 0029 decision 4).
 
-   **Not decided: goals that act while the person is away.** A standing goal, a scheduled round or a watch acts unattended, bounded today by an allowance of up to 400 days. Either its grant lives as long as that allowance and is taken away only by a delivered revocation (recommended), or it pauses until the person returns. This is question 9 of the analysis. A run with no person (an empty subject) has no user right to intersect; whether it is refused or judged by the account rules alone is open with it.
+   **Lifetimes (agreed items 4 and 5).** The grant of an ordinary goal lives 24 hours from the last message of its person. A standing goal, a scheduled round or a watch acts unattended; its grant lives as long as its allowance (up to 400 days today) and ends earlier only by a delivered revocation. A revocation is in the data database within 5 minutes of its change in the control plane. Both numbers are settings. Still open: a run with no person (an empty subject) has no user right to intersect; whether it is refused or judged by the account rules alone is not decided.
 
    Platform effects are unchanged: a call to the Control API is checked by the Control API in its own transaction through the signed delegation (ADR 0029). That is the Control API protecting itself, not the data plane asking for permission.
 
@@ -78,7 +82,7 @@ These need an amendment before the slice that depends on them; this ADR does not
 ## Consequences
 
 - Rights, ledger and fencing commit together; revocation of a grant is exact at dispatch once its row is in the data database.
-- The user's permission is not exact for data-plane effects. A member who is removed can still act through a running goal until the revocation row arrives or the grant expires. Both bounds are settings with a default to be decided (open question 2 of the analysis) and are measured.
+- The user's permission is not exact for data-plane effects. A member who is removed can still act through a running goal until the revocation row arrives or the grant expires. Both bounds are settings (defaults: 5 minutes and 24 hours; for an unattended goal the revocation is the only bound) and are measured.
 - Every dispatch costs a local check (hypothesis: p99 at most 5 ms added, to be measured) and no call to another service.
 - The data plane keeps working without the control plane until grants run out.
 - Moving to a relationship store later means projecting facts that stay owned by Postgres. The shared conformance cases keep the two comparable, not identical: consistency, list completeness, latency and failure modes differ.
