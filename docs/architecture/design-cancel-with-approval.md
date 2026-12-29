@@ -43,7 +43,7 @@ Proposal: the engine resolves the booking from the ledger. The cancel step carri
 
 - exactly one match: the approval is opened (for a capability that needs one); the engine binds the id when the step is written, after the yes;
 - no match: refused with a reason ("I do not know this booking"), no approval is raised;
-- several matches: as built, refused like no match, with the facts of each booking and never an id, and no approval is raised; asking the person which one is a later step.
+- several matches: as built, refused like no match, with the facts of each booking and never an id, and no approval is raised; asking the person which one is a later step. *Note (2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) lists this section as amended): several matching bookings are asked about, not refused. Until built, the code still refuses.*
 
 This closes the invented id and the id of another account in one place, because only ids the ledger holds for this account can be bound. The provider's own check stays on top and is not assumed.
 
@@ -132,7 +132,7 @@ Each is written first and seen red.
 - A cancel asks first: no cancel is sent before a yes; after a no, no cancel is sent, the goal is abandoned and the booking stays.
 - The approval facts for a cancel contain the booking's restaurant, day, time and party size and not the reservation id.
 - A cancel naming a booking that no succeeded reserve step of this account's lineage has is refused, and no approval is raised.
-- A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step.
+- A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step. *(Note 2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md): the person is to be asked which one; see 3.3.)*
 - A cancel of a booking made in another account's conversation is refused (same references, two accounts).
 - Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the run stops with a reason and the person can ask again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
 - Gap (b), as decided (3.8): a cancel refused with evidence still blocks the rebooking and a second cancel, and the person is told `REFUSED` with `cancel_refused`; a `FAILED` cancel without evidence, or mixed blockers, is told `UNCERTAIN`; another account's cancel is never read. Built (`supersede_integration_test.go`, `resolve_integration_test.go`, `scenarios/refusedcancel_test.go`, narrator tests).

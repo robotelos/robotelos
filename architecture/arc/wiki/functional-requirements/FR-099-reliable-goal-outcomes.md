@@ -4,7 +4,7 @@ type: functional-requirement
 title: Reliable goal outcomes
 status: draft
 created: 2026-12-09
-updated: 2026-12-15
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]]"]
 related: []
 tags: [functional-requirement, issue-295]
@@ -34,9 +34,9 @@ A review of the goal path found it sound inside a running plan and weak at three
 
 | Gap | Story |
 |---|---|
-| [[DT-031-stopped-work]] cannot be cancelled and counts toward the limit of five open pieces of work | [[FR-100-cancel-work-that-stopped]] |
+| [[DT-031-stopped-work]] could not be cancelled. The starter can cancel it today. The limit of five open goals goes ([ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6) | [[FR-100-cancel-work-that-stopped]] |
 | A [[DT-032-plan-revision]] after a changed fact can drop a promised outcome, and the goal is still reported achieved | [[FR-101-keep-every-promised-outcome-when-a-changed-fact-revises-the]] |
-| Work stopped on a refusal cannot be revised, so "then try 20:00" starts a second goal | [[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]] |
+| Work stopped on a refusal could not be revised, so "then try 20:00" started a second goal. Today the starter can change it if the refusal came with evidence that nothing was done | [[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]] |
 | Nothing reacts after achievement or without a message | [[FR-103-decide-how-goals-react-to-the-world-without-a-message]], drafts [[FR-104-rebook-a-confirmed-booking-that-the-provider-cancels]], [[FR-105-offer-a-rebooking-through-a-standing-concern-without-write-a]], [[FR-106-book-on-a-schedule-through-a-standing-concern]] |
 
 **Success metric(s).**
