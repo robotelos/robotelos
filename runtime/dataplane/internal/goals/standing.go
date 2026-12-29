@@ -53,7 +53,7 @@ const (
 	SlotSpawned        SlotDecision = "SPAWNED"
 	SlotSkippedCatchUp SlotDecision = "SKIPPED_CATCHUP" // a later slot is made instead
 	SlotSkippedOverlap SlotDecision = "SKIPPED_OVERLAP" // the round before still works
-	SlotSkippedFull    SlotDecision = "SKIPPED_FULL"    // the conversation has as much open work as it may
+	SlotSkippedFull    SlotDecision = "SKIPPED_FULL"    // no longer decided (ADR 0065 decision 6): kept for the slots that were
 	SlotSkippedBudget  SlotDecision = "SKIPPED_BUDGET"  // all rounds are made: the goal pauses
 	SlotSkippedLate    SlotDecision = "SKIPPED_LATE"    // found later than the catch-up window after its due time
 	SlotSkippedFailed  SlotDecision = "SKIPPED_FAILED"  // the round before it failed: the goal pauses instead
@@ -79,7 +79,6 @@ type SlotFacts struct {
 	Late    bool // the slot was found after its catch-up window
 	Recent  int  // rounds made within the period of the firing limit
 	Working bool // a round before still works
-	Full    bool // the conversation takes no more work
 }
 
 // Decide decides a slot of an active standing goal: whether a round is made, and whether the goal pauses instead. The first rule that
@@ -102,8 +101,6 @@ func (s Standing) Decide(f SlotFacts) (Standing, SlotDecision, error) {
 		return s, SlotSkippedLimit, nil
 	case f.Working && !s.Overlapping:
 		return s, SlotSkippedOverlap, nil
-	case f.Full:
-		return s, SlotSkippedFull, nil
 	}
 	s.Rounds++
 	return s, SlotSpawned, nil

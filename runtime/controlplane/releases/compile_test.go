@@ -157,6 +157,9 @@ func TestValidationRefusesAnIncompleteSource(t *testing.T) {
 		"a question limit in words": func(s *releases.Source) {
 			s.Spec.RuntimeBehavior = map[string]any{"questions": map[string]any{"maxOpenSeconds": "two days"}}
 		},
+		"a rate of new goals in words": func(s *releases.Source) {
+			s.Spec.RuntimeBehavior = map[string]any{"goals": map[string]any{"admissionsPerMinute": "many"}}
+		},
 		"negative max steps": func(s *releases.Source) { v := -1; s.Spec.MaxSteps = &v },
 	}
 	for name, change := range cases {

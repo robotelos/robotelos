@@ -44,6 +44,8 @@ type Config struct {
 	ToolCallTimeout time.Duration
 	// QuestionLimit is how long a question to the person stays open at most; zero when the release names none.
 	QuestionLimit time.Duration
+	// AdmissionsPerMinute is how many new goals one person may start with the agent within a minute; zero when the release names none.
+	AdmissionsPerMinute int
 	// Unreadable lists the fields the release holds in a form this runtime does not read, as paths such as
 	// "tools[0].server.forwardUserToken". Such a field has its default or zero value here, which can permit more
 	// than the release meant, so a caller that acts on tools, skills or limits must refuse a non-empty list.
@@ -147,6 +149,7 @@ func Parse(r releasestore.Release) (Config, error) {
 	cfg.MaxSteps = read.maxSteps(a.Settings)
 	cfg.ToolCallTimeout = read.toolCallTimeout(a.Settings)
 	cfg.QuestionLimit = read.questionLimit(a.Settings)
+	cfg.AdmissionsPerMinute = read.admissionRate(a.Settings)
 	cfg.Unreadable = read.unreadable
 	if a.Instructions.Prompt != nil {
 		cfg.Instructions = a.Instructions.Prompt.Content
@@ -318,6 +321,16 @@ func (r *reader) questionLimit(settings map[string]any) time.Duration {
 		r.note(releaseadmit.QuestionLimitPath)
 	}
 	return limit
+}
+
+// admissionRate reads runtimeBehavior.goals.admissionsPerMinute by the rule the control plane refused other values by.
+func (r *reader) admissionRate(settings map[string]any) int {
+	behavior, _ := settings["runtimeBehavior"].(map[string]any)
+	n, err := releaseadmit.AdmissionRate(behavior)
+	if err != nil {
+		r.note(releaseadmit.AdmissionRatePath)
+	}
+	return n
 }
 
 func validateRelease(r releasestore.Release) (string, error) {

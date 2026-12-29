@@ -292,6 +292,9 @@ func validate(src Source) error {
 	if _, err := releaseadmit.QuestionLimit(src.Spec.RuntimeBehavior); err != nil {
 		return bad("runtime behavior: %v", err)
 	}
+	if _, err := releaseadmit.AdmissionRate(src.Spec.RuntimeBehavior); err != nil {
+		return bad("runtime behavior: %v", err)
+	}
 	seen := map[string]bool{}
 	for _, s := range src.Skills {
 		if s.VersionID == "" || seen["skill:"+s.VersionID] {

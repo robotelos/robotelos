@@ -107,8 +107,8 @@ func (g *slotGoal) facts(ctx context.Context, tx *sql.Tx, late bool) (goals.Slot
 	if f.Working, err = slotWorking(ctx, tx, g.id); err != nil {
 		return f, err
 	}
-	f.Full, err = conversationFull(ctx, tx, g.conversation)
-	return f, err
+	// A round is added to the conversation under the lock Submit takes (insertRunAfter decides its lineage root).
+	return f, lockConversation(ctx, tx, g.conversation)
 }
 
 // request is the request of a run of the goal, keyed by trigger: background work, since the schedule started it and nobody waits for

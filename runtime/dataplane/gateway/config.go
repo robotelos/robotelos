@@ -162,6 +162,11 @@ type Config struct {
 	Environment string
 	EffectsMode string
 
+	// GoalAdmissionsPerMinute is how many new goals one person may start with the goal agent within a minute (ADR 0065 decision 6), from
+	// ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE; zero selects engine.DefaultAdmissionsPerMinute. An agent's own setting, once the
+	// gateway reads releases for goals (robotelos/robotelos#1071), takes its place.
+	GoalAdmissionsPerMinute int
+
 	// Limits per principal (see server.Config). Zero selects the server's defaults, 20 connections,
 	// 100 subscriptions per connection, 20 commands per second with a burst of 40; -1 switches a
 	// limit off. In the environment a limit is a positive number or "off".
@@ -180,6 +185,9 @@ const (
 )
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
+// maxGoalAdmissionsPerMinute bounds the installation's rate of new goals: higher, a loop would start work faster than anyone asks for it.
+const maxGoalAdmissionsPerMinute = 120
+
 func LoadConfig(getenv func(string) string) (Config, error) {
 	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
 }
@@ -358,6 +366,13 @@ func loadConfig(getenv func(string) string) (Config, error) {
 			problems = append(problems, "ROBOTELOS_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
 		}
 		cfg.Environment = v
+	}
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE")); v != "" {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > maxGoalAdmissionsPerMinute {
+			problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE must be a whole number from 1 to %d, not %s", maxGoalAdmissionsPerMinute, v))
+		} else {
+			cfg.GoalAdmissionsPerMinute = n
+		}
 	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PERSONAL_AGENTS")); v != "" {
 		for id := range strings.SplitSeq(v, ",") {

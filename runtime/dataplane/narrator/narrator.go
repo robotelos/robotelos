@@ -54,7 +54,8 @@ const (
 	// KindWorkPaused and KindWorkResumed say that the person asked the work to wait, and to go on: data {"objective"}.
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
-	// KindWorkLimit says that the conversation has as much work open as it can: the new request was not started.
+	// KindWorkLimit says that the new request was not started because the person started as many goals as the rate allows within a
+	// minute (reason RATE): they may ask again in a moment.
 	KindWorkLimit = "work.limit"
 	// KindWhichWork says that the wish could be about more than one piece of work and the person is asked which: data {"works": [the
 	// objectives of the open work, in order]}.
@@ -465,7 +466,7 @@ func Fallback(f Fact) (text string, ok bool) {
 		return "Going on with it again.", true
 	}
 	if f.Kind == KindWorkLimit {
-		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+		return "You started a lot just now, so I did not start this one. Ask me again in a moment.", true
 	}
 	if f.Kind == KindStandingCreated {
 		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.

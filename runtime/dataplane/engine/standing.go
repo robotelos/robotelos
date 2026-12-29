@@ -601,22 +601,7 @@ func lastRoundFailed(ctx context.Context, tx *sql.Tx, standing string) (bool, er
 	return status == "PAUSED", nil
 }
 
-// conversationFull says that the conversation has as much open work as it may.
-func conversationFull(ctx context.Context, tx *sql.Tx, conversation string) (bool, error) {
-	if err := lockConversation(ctx, tx, conversation); err != nil {
-		return false, err
-	}
-	var open int
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
-		 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')) AND NOT `+foundNothing("r"), conversation).Scan(&open); err != nil {
-		return false, fmt.Errorf("engine: count the open work of %s: %w", conversation, err)
-	}
-	return open >= MaxOpenGoals, nil
-}
-
-// lockConversation takes the lock Submit takes, so that counting the open work of a conversation and adding a run is one decision.
+// lockConversation takes the lock Submit takes, so that a round and a request added to a conversation together decide one lineage root.
 func lockConversation(ctx context.Context, tx *sql.Tx, conversation string) error {
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+conversation); err != nil {
 		return fmt.Errorf("engine: lock conversation %s: %w", conversation, pglock.Classify(err))

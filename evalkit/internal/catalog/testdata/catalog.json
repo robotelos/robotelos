@@ -77,8 +77,8 @@
       "tiers": ["full"],
       "go_tests": [
         "TestAQuestionOfOneRequestDoesNotCloseTheQuestionOfAnother",
-        "TestTheSixthRequestIsRefusedAndStartsNoRun",
-        "TestTheSixthRequestIsToldToThePerson"
+        "TestRA1_APersonsNewGoalsAreAdmittedAtARate",
+        "TestRA2_ARequestAboveTheRateIsToldToThePerson"
       ],
       "specs": [
         "evalkit/e2e/testdata/portfolio/portfolio-parallel-goals-en.json"

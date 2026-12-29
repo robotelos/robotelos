@@ -35,7 +35,7 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 		return nil, nil, fmt.Errorf("open the models of the goal agent: %w", err)
 	}
 	agent, _, err := compose.Agent(compose.AgentConfig{
-		Conversations: conversations, DB: appDB, AgentID: GoalAgentID, Environment: cfg.Environment,
+		Conversations: conversations, DB: appDB, AgentID: GoalAgentID, Environment: cfg.Environment, AdmissionsPerMinute: cfg.GoalAdmissionsPerMinute,
 		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser(), Contacts: ms.Contacts()},
 		Capabilities: capabilityIDs(cfg),
 	})

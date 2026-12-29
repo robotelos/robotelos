@@ -51,8 +51,10 @@ type AgentConfig struct {
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
 	Environment   string // the environment the agent serves; it is part of the owner of the work it submits (ADR 0065)
-	Models        Models
-	Capabilities  []string // ids shown to the interpreter while no engine has published its own (engine.PublishOffer); they grant nothing
+	// AdmissionsPerMinute is goalagent.Agent.AdmissionsPerMinute: how many new goals one owner may start within a minute.
+	AdmissionsPerMinute int
+	Models              Models
+	Capabilities        []string // ids shown to the interpreter while no engine has published its own (engine.PublishOffer); they grant nothing
 }
 
 // Agent builds the protocol agent and the narrator it writes with. The same narrator
@@ -76,7 +78,7 @@ func Agent(c AgentConfig) (*goalagent.Agent, *narrator.Narrator, error) {
 		chooser = &interaction.Chooser{Model: c.Models.Chooser}
 	}
 	return &goalagent.Agent{
-		Conversations: c.Conversations, DB: c.DB, AgentID: c.AgentID, Environment: c.Environment,
+		Conversations: c.Conversations, DB: c.DB, AgentID: c.AgentID, Environment: c.Environment, AdmissionsPerMinute: c.AdmissionsPerMinute,
 		Interpreter: &interaction.Interpreter{Model: c.Models.Interpreter}, Narrator: nar, Capabilities: c.Capabilities, Chooser: chooser,
 	}, nar, nil
 }

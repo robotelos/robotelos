@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
 // ownerKey carries the owner of the turn's sender through the turn (withOwner).
@@ -42,4 +43,10 @@ func withOwner(ctx context.Context, o engine.Owner) context.Context {
 func ownerOf(ctx context.Context) engine.Owner {
 	o, _ := ctx.Value(ownerKey{}).(engine.Owner)
 	return o
+}
+
+// workLimit is the fact that a new goal was not started because the person started as many as the rate allows within a minute: they may
+// ask again in a moment. It names no number: the reason is enough to say what to do.
+func workLimit(id string) narrator.Fact {
+	return narrator.Fact{ID: id, Kind: narrator.KindWorkLimit, Data: map[string]any{"reason": "RATE"}}
 }

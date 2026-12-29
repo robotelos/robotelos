@@ -459,7 +459,8 @@ func TestAbandoningAReactRunCancelsTheModelStep(t *testing.T) {
 	}
 }
 
-func TestACompletedReactRunNoLongerCountsAsOpenWork(t *testing.T) {
+// More ReAct runs than the limit of five there was are admitted, and complete (ADR 0065 decision 6).
+func TestManyReactRunsAreAdmittedAndComplete(t *testing.T) {
 	w := newWorld(t)
 	w.agents = &fakeAgents{agent: reactAgent()}
 	conv, err := w.client.Start(w.ctx, "concierge", "Chat")
@@ -473,21 +474,16 @@ func TestACompletedReactRunNoLongerCountsAsOpenWork(t *testing.T) {
 		})
 		return err
 	}
-	for i := range engine.MaxOpenGoals {
+	const runs = 7
+	for i := range runs {
 		if err := submit(i); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := submit(engine.MaxOpenGoals); !errors.Is(err, engine.ErrTooManyGoals) {
-		t.Fatalf("submit beyond the limit = %v, want ErrTooManyGoals", err)
-	}
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, answering(capitalAnswer)))
 	w.eventually("the runs to complete", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == engine.MaxOpenGoals
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == runs
 	})
-	if err := submit(engine.MaxOpenGoals); err != nil {
-		t.Fatalf("submit after the runs completed = %v, want room", err)
-	}
 }
 
 // An answer whose sending was cut short is settled before admission is asked: the agent is
