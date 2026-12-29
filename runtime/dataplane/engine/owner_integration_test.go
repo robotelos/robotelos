@@ -173,7 +173,7 @@ func TestAnOwnersAdmissionsAreOneAfterTheOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = held.Rollback() }()
-	if _, err := held.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, ownerLock("acct_1", ada)); err != nil {
+	if _, err := held.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, ownerLockSpace, ownerLock("acct_1", ada)); err != nil {
 		t.Fatal(err)
 	}
 	submit := func(conversation, subject string) <-chan error {

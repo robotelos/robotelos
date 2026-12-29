@@ -62,7 +62,7 @@ type StandingView struct {
 
 	// For the runtime only.
 	id, starter   string    // the standing goal, and the principal who set it up
-	number        int       // its place among all the standing goals of the conversation, ended or not: it stays the same
+	number        int       // its place among all the standing goals read (the conversation's and the owner's), ended or not
 	next, updated time.Time // when its next round falls due, and when it last changed
 }
 
@@ -118,15 +118,15 @@ func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, sub
 }
 
 // listStanding is ListStandingFor, and also lists the standing goals of the owner in every conversation (ADR 0065); it also lists the last
-// ended ones of the conversation, at most ended of them. The number of a goal counts
-// within its own conversation; for a goal from elsewhere it counts only what the subject set up there, and nothing reads it.
+// ended ones of the conversation, at most ended of them. The number of a goal counts all the standing goals read, ended or not, oldest
+// first, so that two goals of two conversations never share one (GoalViews reads it; ListStandingFor does not).
 func listStanding(ctx context.Context, q querier, account, conversation, subject string, owner Owner, ended int) ([]StandingView, error) {
 	in, args := scope{account, conversation, owner}.runs("robotelos_standing_goals", 5)
 	rows, err := q.QueryContext(ctx, `
 		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
 		       l.due_at, COALESCE(l.decision, ''), COALESCE(`+roundStatus+`, ''), g.conversation_id <> $2
-		  FROM (SELECT *, row_number() OVER (PARTITION BY conversation_id ORDER BY created_at, standing_id) AS number,
+		  FROM (SELECT *, row_number() OVER (ORDER BY created_at, standing_id) AS number,
 		               row_number() OVER (PARTITION BY conversation_id, status = 'ENDED' ORDER BY updated_at DESC, standing_id) AS latest
 		          FROM robotelos_standing_goals
 		         WHERE account_id = $1 AND (`+in+` OR ($3 <> '' AND request->'origin'->>'Subject' = $3))) g

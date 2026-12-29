@@ -14,7 +14,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// Goals belong to an owner, not to a conversation (ADR 0065, robotelos/robotelos#594 slice 0b, plan 3.69). A conversation is only where
+// Goals belong to an owner, not to a conversation (ADR 0065, robotelos/robotelos#594 slice 0b, plan 3.68). A conversation is only where
 // the person's words come in: a goal set in one conversation is told, put on hold, taken up again and stopped from another conversation of
 // the same person with the same agent. Nobody else finds it: not another person, not the same person where others read along, not another
 // agent, environment or account. Each rule runs over two unrelated goals (goalSets): watching a price, and an office appointment.
@@ -143,6 +143,19 @@ func TestOW2_NobodyElseFindsThePersonsGoal(t *testing.T) {
 			if err != nil || len(views) != 1 || views[0].RunID != run || !strings.Contains(views[0].Objective, set.watching.objective) {
 				t.Fatalf("the owner is told %+v %v, want the goal", views, err)
 			}
+
+			// A run whose environment was not filled yet is the owner's in any environment, and an agent that states no environment
+			// finds the owner's runs whatever environment they were given.
+			for name, o := range map[string]engine.Owner{"the environment": owner, "no environment": {Agent: "concierge", Principal: alice.ID}} {
+				if items, err := engine.OpenWorkItems(s.ctx, s.appDB(), alice.Account, "conv_elsewhere", o); err != nil || len(items) != 1 {
+					t.Errorf("with %s the owner finds %+v %v", name, items, err)
+				}
+			}
+			s.exec(`UPDATE robotelos_engine_runs SET owner_environment = NULL WHERE run_id = $1`, run)
+			if items, err := engine.OpenWorkItems(s.ctx, s.appDB(), alice.Account, "conv_elsewhere", owner); err != nil || len(items) != 1 {
+				t.Errorf("a run without its environment yet: %+v %v", items, err)
+			}
+			s.exec(`UPDATE robotelos_engine_runs SET owner_environment = 'test' WHERE run_id = $1`, run) // as the engine fills it
 		})
 	}
 }
@@ -164,9 +177,29 @@ func TestOW3_APersonsScheduleIsToldInTheirOtherConversation(t *testing.T) {
 			})
 
 			s.c = s.converse()
+			s.stand("std_weekly", s.c.conv.ID(), 7*24*time.Hour, 30*24*time.Hour, func(st *engine.Standing) {
+				st.Text, st.Environment, st.Origin = set.schedule+", weekly", "test", engine.Origin{Subject: alice.ID}
+			})
 			got := s.how("What is going on?", "", set.watching.objective+": WATCHING; "+set.schedule+": REPEATS")
-			if strings.Contains(got, "for bob") {
-				t.Errorf("a schedule of another person is told: %q", got)
+			if strings.Contains(got, "for bob") || !strings.Contains(got, set.schedule+", weekly: REPEATS") {
+				t.Errorf("want the person's two schedules and none of another person: %q", got)
+			}
+			// Two schedules of two conversations never share a ref: the one the words name is the one told.
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, s.c.conv.ID(), alice.ID, engine.Owner{Environment: "test", Agent: "concierge", Principal: alice.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			refs := map[string]string{}
+			for _, v := range views {
+				if other, dup := refs[v.Ref]; dup {
+					t.Errorf("%q and %q share the ref %s", other, v.Objective, v.Ref)
+				}
+				refs[v.Ref] = v.Objective
+			}
+			for ref, objective := range refs {
+				if objective == set.schedule+", weekly" {
+					s.how("And the weekly one?", ref, "That one: "+set.schedule+", weekly: REPEATS")
+				}
 			}
 		})
 	}
@@ -220,6 +253,40 @@ func TestOW5_WordsNameAGoalOfAnotherConversationAmongSeveral(t *testing.T) {
 			s.eventually("the goal of the other conversation to be dropped", func() bool { return s.goalOfRun(first) == "ABANDONED" })
 			if got := s.goalOfRun(second); got != "ACTIVE" {
 				t.Errorf("the goal of this conversation is %s", got)
+			}
+		})
+	}
+}
+
+// OW6: a question of a goal in this conversation and the goals of another conversation are numbered alike in one turn: the ref of the
+// run that asks is the same in the questions and in the work.
+func TestOW6_AQuestionAndTheWorkNameTheRunWithOneRef(t *testing.T) {
+	for _, set := range goalSets() {
+		t.Run(set.name, func(t *testing.T) {
+			s := startGoals(t, []goalOf{set.watching, set.value})
+			s.start(s.engine("engine-1", engine.Hooks{}))
+			s.ask([]goalOf{set.watching})
+			s.c = s.converse()
+			s.c.say(set.value.say, set.value.until)
+			s.eventually("the question to be open", func() bool {
+				return s.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'INPUT' AND status = 'OPEN' AND task_key <> ''`) == 1
+			})
+			owner := engine.Owner{Environment: "test", Agent: "concierge", Principal: alice.ID}
+			open, err := engine.OpenObligationsOf(s.ctx, s.appDB(), alice.Account, s.c.conv.ID(), owner)
+			if err != nil || len(open) != 1 {
+				t.Fatalf("the questions: %+v %v", open, err)
+			}
+			items, err := engine.OpenWorkItems(s.ctx, s.appDB(), alice.Account, s.c.conv.ID(), owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range items {
+				if it.RunID == open[0].RunID && it.Ref != open[0].Ref {
+					t.Errorf("the run that asks is %s in the work and %s in the question", it.Ref, open[0].Ref)
+				}
+			}
+			if open[0].Ref != "g2" {
+				t.Errorf("the run that asks is %s, want g2 after the goal of the other conversation", open[0].Ref)
 			}
 		})
 	}

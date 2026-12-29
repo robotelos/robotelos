@@ -14,13 +14,15 @@ type scope struct {
 }
 
 // runs is the condition that a run of alias is in the scope, with its parameters numbered from n, and those parameters. The owner of a
-// run whose environment was not filled yet matches any environment: one engine serves one environment (FillOwners).
+// run whose environment was not filled yet matches any environment: one engine serves one environment (FillOwners). So does an owner
+// whose agent states no environment, as an installation that names none: its engine filled no environment either, or one this agent
+// cannot know.
 func (s scope) runs(alias string, n int) (string, []any) {
 	principal, agent, env := "", "", ""
 	if s.owner.Principal != "" && s.owner.Agent != "" {
 		principal, agent, env = s.owner.Principal, s.owner.Agent, s.owner.Environment
 	}
 	return fmt.Sprintf(`(%[1]s.conversation_id = $%[2]d OR ($%[3]d <> '' AND %[1]s.account_id = $%[6]d AND %[1]s.owner_principal = $%[3]d
-		AND %[1]s.owner_agent = $%[4]d AND COALESCE(%[1]s.owner_environment, $%[5]d) = $%[5]d))`, alias, n, n+1, n+2, n+3, n+4),
+		AND %[1]s.owner_agent = $%[4]d AND ($%[5]d = '' OR COALESCE(%[1]s.owner_environment, $%[5]d) = $%[5]d)))`, alias, n, n+1, n+2, n+3, n+4),
 		[]any{s.conversation, principal, agent, env, s.account}
 }

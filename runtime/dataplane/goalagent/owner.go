@@ -5,7 +5,6 @@ package goalagent
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
@@ -17,19 +16,21 @@ type ownerKey struct{}
 // this environment, when they are alone in the conversation. In a conversation with others the owner is zero, and only the work of that
 // conversation is found, as before: nothing of what a person set up elsewhere is read where others read along (decision 7), until the
 // answers to the owner's own words are kept apart there (robotelos/robotelos#594 slice 2). Without a sender, or without the conversation
-// store, it is zero too.
-func (a *Agent) turnOwner(ctx context.Context, account, conversation, sender string) (engine.Owner, error) {
+// store, or when who is in the conversation cannot be read, it is zero too.
+func (a *Agent) turnOwner(ctx context.Context, account, conversation, sender string) engine.Owner {
 	if sender == "" || a.AgentID == "" || a.Conversations == nil {
-		return engine.Owner{}, nil
+		return engine.Owner{}
 	}
 	alone, err := Alone(a.Conversations)(ctx, account, conversation, sender)
 	if err != nil {
-		return engine.Owner{}, fmt.Errorf("goalagent: read who is in %s: %w", conversation, err)
+		// Who reads along is not known: the turn finds the conversation's work only, which tells nobody else anything.
+		a.log().Warn("goalagent: who is in the conversation cannot be read; only its own work is found", "conversation", conversation, "error", err)
+		return engine.Owner{}
 	}
 	if !alone {
-		return engine.Owner{}, nil
+		return engine.Owner{}
 	}
-	return engine.Owner{Environment: a.Environment, Agent: a.AgentID, Principal: sender}, nil
+	return engine.Owner{Environment: a.Environment, Agent: a.AgentID, Principal: sender}
 }
 
 // withOwner keeps the turn's owner in ctx, so that every read and every wish of the turn finds the same work.

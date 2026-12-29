@@ -67,8 +67,9 @@ func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string
 	return out, err
 }
 
-// openWorkItems numbers every run of the scope, ended or not, so that a ref is stable and is never reused, and keeps those that are
-// open.
+// openWorkItems numbers every run of the scope, ended or not, oldest first, and keeps those that are open. A ref names one run as long
+// as the scope stays the same: a person who joins or leaves the conversation, or old work that gets its owner (FillOwners), changes
+// which runs are numbered. Every read of one turn numbers the same way, and a ref is resolved within the turn that read it.
 func openWorkItems(ctx context.Context, tx *sql.Tx, s scope) ([]WorkItem, error) {
 	in, args := s.runs("r", 1)
 	rows, err := tx.QueryContext(ctx, `

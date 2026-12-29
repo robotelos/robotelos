@@ -100,7 +100,7 @@ const (
 // the phone is told in the app.
 func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner) ([]GoalView, error) {
 	// What the person is asked is read as the turn that answers it reads it, so both speak of the same questions.
-	obligations, err := OpenObligations(ctx, db, account, conversation)
+	obligations, err := OpenObligationsOf(ctx, db, account, conversation, owner)
 	if err != nil {
 		return nil, err
 	}

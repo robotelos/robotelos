@@ -1919,13 +1919,17 @@ work of the sender's owner (3.67) in every other conversation.
 - **When the owner counts.** The goal agent takes the owner of a turn only when the sender is the one person who has joined the
   conversation. Where others read along, a turn finds the work of that conversation only: nothing the person set up elsewhere is told
   or steered there (decision 7) until answers to the owner's own words are kept apart in a shared conversation (slice 2). A turn
-  without a verified principal has no owner and finds the conversation's work.
-- **What is found by owner**: the open work (the refs `g1`, … number the runs found, so a ref stays stable), the goals told when asked,
-  the standing goals among them, and the work on hold. A wish to stop, to wait, to go on or to change names a run from that work; the
-  rule that only the person who asked may steer it is unchanged. The command is recorded where it was said; the engine applies it to
-  the run wherever it runs.
+  without a verified principal has no owner and finds the conversation's work, and so does a turn when who is in the conversation
+  cannot be read. An agent that states no environment finds its owner's runs in any environment.
+- **What is found by owner**: the open work, the goals told when asked, the standing goals among them, and the work on hold. The refs
+  `g1`, … number the runs found, oldest first, and `s1`, … the standing goals found, so two goals of two conversations never share a
+  ref; the questions of the conversation number their runs the same way. A ref names one run while the scope stays the same: a person
+  who joins or leaves, or old work that gets its owner, renumbers; a ref is resolved in the turn that read it. A wish to stop, to wait, to go on or to change names a run from that work; the
+  rule that only the person who asked may steer it is unchanged. The command's conversation is where it was said, not the run's; the
+  engine applies it to the run wherever it runs, and nothing reads commands by conversation.
 - **Admission per owner.** Submitting takes a lock per owner before the lock per conversation, always in that order: two requests of
-  one person in two conversations are admitted one after the other.
+  one person in two conversations are admitted one after the other. Owner locks have two keys and conversation locks one, so the two
+  never meet in reverse order.
 - **Not in this slice**: questions, approvals and the values that may change with an answer stay those of the conversation (the
   choice and its responder follow in slice 3); what the engine tells when it applied a wish still goes to the conversation of the goal
   (reports go to the owner's stream in slice 2); the supersede ledger stays with the idempotency key, both per conversation lineage,
@@ -1940,12 +1944,15 @@ personal now means another conversation of the same person.
 Tests: integration `TestOW1` (a goal set in one conversation is told, put on hold, taken up again and stopped from another; the
 commands are of the second conversation, the run stays in the first, no new run), `TestOW2` (another person in their own conversation
 and the person in a shared conversation say stop and nothing changes; the engine finds the work for its owner from any conversation
-and not for another person, agent, environment or account), `TestOW3` (a schedule of the person's other conversation is told, one of
-another person is not), `TestOW4` (a goal is changed from another conversation, no new goal), `TestOW5` (with goals in two
-conversations the words name the one of the other conversation, which stops while the other stays), `TestGS6` (a goal of the person's
+and not for another person, agent, environment or account, also a run whose environment is not filled yet and for an agent
+without one), `TestOW3` (schedules of both of the person's conversations are told
+under refs of their own, one of another person is not), `TestOW4` (a goal is changed from another conversation, no new goal), `TestOW5` (with goals in two
+conversations the words name the one of the other conversation, which stops while the other stays), `TestOW6` (a question and the
+work give the run that asks one ref), `TestGS6` (a goal of the person's
 other conversation is told), each over two unrelated goals (a camera price, an office appointment), and the spec. The engine test
 holds an owner's lock and checks that the same owner's request in another conversation waits while another owner's and an anonymous
-one do not. Mutations killed (14 of 14): the owner left out of the scope, or its agent or environment; the owner taken where others
+one do not. Mutations killed (17 of 17): the owner left out of the scope, or its agent or environment; the owner taken where others
 read along; no owner lock; the owner left out of the open work, of the work a wish is resolved from, of the work on hold, of the goals
-told, of the standing goals, and of the wish to wait, to stop and to change. Leaving the account out of the scope is caught by row
+told, of the standing goals, and of the wish to wait, to stop and to change; standing goals numbered per conversation; questions
+numbered per conversation; an agent without an environment finding nothing. Leaving the account out of the scope is caught by row
 level security, which binds every read to the account.

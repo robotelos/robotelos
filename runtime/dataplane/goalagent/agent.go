@@ -99,11 +99,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// The run acts for the principal that sent the message that triggered it.
 	origin.Subject = last.Sender
-	owner, err := a.turnOwner(ctx, account, last.ConversationID, last.Sender)
-	if err != nil {
-		return protocol.AgentTurn{}, err
-	}
-	ctx = withOwner(ctx, owner)
+	ctx = withOwner(ctx, a.turnOwner(ctx, account, last.ConversationID, last.Sender))
 	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open question: %w", err)
@@ -123,7 +119,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 
 	// 0c2. So does a step of a plan that waits for values the person did not give: the interpreter is told which, by name.
-	obligations, err := engine.OpenObligations(ctx, a.DB, account, last.ConversationID)
+	obligations, err := engine.OpenObligationsOf(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for open obligations: %w", err)
 	}

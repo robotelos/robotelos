@@ -75,7 +75,12 @@ func FillOwners(ctx context.Context, db *sql.DB, env string) (int64, error) {
 	return filled, nil
 }
 
-// ownerLock names the lock of an owner's admissions (ADR 0065 decision 4). The parts are separated by a byte no id holds.
+// ownerLockSpace keeps the locks of owners apart from the one-key locks of conversations: a lock of two keys is never the same lock as a
+// lock of one, so an owner and a conversation whose names hash alike never wait for each other in reverse order.
+const ownerLockSpace = 594
+
+// ownerLock names the lock of an owner's admissions (ADR 0065 decision 4), in ownerLockSpace. The parts are separated by a byte no id
+// holds.
 func ownerLock(account string, o Owner) string {
 	return "goals/" + account + "\x1f" + o.Environment + "\x1f" + o.Agent + "\x1f" + o.Principal
 }

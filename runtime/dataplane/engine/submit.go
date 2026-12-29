@@ -137,7 +137,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	// conversations are admitted one after the other. The owner is locked before the conversation, always in that order, so that two
 	// admissions never wait for each other.
 	if o := OwnerOf(r); o.Principal != "" {
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, ownerLock(r.AccountID, o)); err != nil {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, ownerLockSpace, ownerLock(r.AccountID, o)); err != nil {
 			return "", false, fmt.Errorf("engine: lock the owner: %w", pglock.Classify(err))
 		}
 	}
