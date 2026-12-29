@@ -1,7 +1,7 @@
 # ADR 0062: What the types of things mean is kept in reviewed term files
 
 - **Status:** Proposed, 2026-12-28.
-- **Implemented:** the package `runtime/dataplane/terms` with the terms of the types that capabilities make. The question what a new thing is for can carry them (`ROBOTELOS_ENGINE_TERMS`, off; prompt `refer-terms`), and `robotelos-eval refer --terms` measures that. `robotelos-eval terms` asks whether meanings and relations help a model to understand at all. `robotelos-eval glossary` asks whether an agent answers better with the words of its company. The product asks without them (decision 7).
+- **Implemented:** the package `runtime/dataplane/terms` with the terms of the types that capabilities make. The question what a new thing is for can carry them (`ROBOTELOS_ENGINE_TERMS`, off; prompt `refer-terms`), and `robotelos-eval refer --terms` measures that. `robotelos-eval terms` asks whether meanings and relations help a model to understand at all. `robotelos-eval glossary` asks whether an agent answers better with the words of its company: it does, and as text in its instructions as well as in a block of its own (section 3.63 of the scenarios). The product asks without them (decision 7).
 - **Date:** 2026-12-28
 - **Scope:** Where the assistant's knowledge of what a type such as `reservation` means is written, how the types relate, and how a model gets the part it needs.
   - Out of scope: which capability a request needs (robotelos/robotelos#962); concrete things and their links (ADR 0059); terms that a workspace or a connector brings, which need their own decision.

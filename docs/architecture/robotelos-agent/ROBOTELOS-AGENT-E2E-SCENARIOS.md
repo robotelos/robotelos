@@ -1766,6 +1766,20 @@ The block exists only in the measurement. The bars were set before the first run
 points more of the answers about the company are right than without one; a block is better when it is at least 10 points above the text, which
 an operator can write today; and of the twelve questions that need no glossary, at most one of the held half may be lost (`evalkit/glossary.go`).
 
+Measured on 2026-12-29 with `qwen3:8b`, held, k=3; `qwen3.8:27b` read the answers (`--judge-model`), because `qwen3:8b` misread 8 of 144 on the
+dev half:
+
+| Arm | company, right | of them with two relations | control questions, right | input tokens p50 |
+|---|---|---|---|---|
+| `none` | 18/90 | 0/48 | 12/18 | 568 |
+| `text` | 66/90 | 27/48 | 15/18 | 877 |
+| `block` | 69/90 | 30/48 | 18/18 | 1056 |
+| `block-german` | 72/90 | 30/48 | 15/18, 3 calls failed | 1146 |
+
+A glossary helps (53.3 and 56.7 points). The block is not better than the text: 3.3 points are one question, so it is not built. The three runs of
+a case never differed in whether they were right, so the 90 runs are 30 independent questions. All answers were read again by hand: the judge
+misread three cases (9 of 432 runs), and no verdict changes with them. What a glossary leaves open are the questions with two relations.
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
