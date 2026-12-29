@@ -146,7 +146,9 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 				}
 			}
 			count := len(views)
-			arcspec.HideFolders(views)
+			if err := arcspec.HideFolders(views, filepath.Join(*rootDir, "site", "content")); err != nil {
+				return err
+			}
 			if err := arcspec.WriteViews(outputDir, views); err != nil {
 				return err
 			}

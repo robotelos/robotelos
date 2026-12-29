@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -364,8 +365,9 @@ func renderOverview(files map[string][]byte, model *Model) {
 }
 
 // HideFolders stops Hugo from making an empty page for a folder that has no
-// index page, such as /page/goals/.
-func HideFolders(files map[string][]byte) {
+// index page, such as /page/goals/. It leaves a folder alone that has an index
+// page in siteContent, the hand-written content, because both are merged.
+func HideFolders(files map[string][]byte, siteContent string) error {
 	folders := make(map[string]bool)
 	for name := range files {
 		for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
@@ -374,8 +376,16 @@ func HideFolders(files map[string][]byte) {
 	}
 	for folder := range folders {
 		index := path.Join(folder, "_index.md")
-		if len(files[index]) == 0 {
+		if len(files[index]) != 0 {
+			continue
+		}
+		written, err := filepath.Glob(filepath.Join(siteContent, filepath.FromSlash(folder), "_index*.md"))
+		if err != nil {
+			return fmt.Errorf("find the index page of %s: %w", folder, err)
+		}
+		if len(written) == 0 {
 			files[index] = frontmatter(map[string]any{"title": path.Base(folder), "build": map[string]string{"render": "never", "list": "never"}}, "")
 		}
 	}
+	return nil
 }
