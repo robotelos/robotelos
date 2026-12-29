@@ -113,7 +113,16 @@ func taxiBook() taskplanner.CapabilityDef {
 		// The taxi company can drop the ride until its time, and reports it under the ride's key.
 		Lasting: cancelledBefore("taxi/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
-		Refers:  &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation}},
+		// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
+		// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
+		Refers: &taskplanner.Reference{
+			Relation: taskplanner.RelationFor, Types: []string{ThingReservation},
+			Takes: []taskplanner.Take{
+				{Type: ThingReservation, Input: "date", Starts: true},
+				{Type: ThingReservation, Input: "destination", Value: "restaurant_name"},
+				{Type: ThingReservation, Input: "time", Starts: true, Suggest: true},
+			},
+		},
 	}
 }
 

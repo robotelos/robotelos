@@ -62,7 +62,7 @@ func TestARelationHoldsForTheStepThatWasAskedAbout(t *testing.T) {
 		`{"date":"2030-06-15","people":2,"time":"18:00","destination":""}`: false,
 		`"2030-06-15"`: false,
 	} {
-		if got := call.sentAsAsked(json.RawMessage(sent)); got != want {
+		if got := call.sentAsAsked(json.RawMessage(sent), nil); got != want {
 			t.Errorf("%s: %v, want %v", sent, got, want)
 		}
 	}

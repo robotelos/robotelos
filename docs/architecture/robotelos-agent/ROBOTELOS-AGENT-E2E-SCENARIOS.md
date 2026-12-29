@@ -1872,3 +1872,28 @@ the next turn. The selection test places 2,000 cohorts with four conversations e
 a 30 % candidate, and raising the share keeps all of them; the router test does the same for two segments each on a real data
 database, including the rising share; the release agent tests check that only a personal agent's direct conversation gets a cohort
 and follows, that a group conversation stays ordinary, and that instances do not share one.
+
+### 3.67 A new step takes values from the thing it is for (robotelos/robotelos#1055)
+
+"And a taxi there", after a table was reserved. Section 3.59 settles that the table is meant; from then on the day and the place are known,
+and the person is not asked for them again.
+
+- **The capability declares it** (`Reference.Takes`): `taxi.book` takes `date` from the start of a `reservation`, `destination` from its
+  `restaurant_name`, and offers the time of the reservation for `time`. Another domain needs its own declaration and no code.
+- **Code copies the values** after it is settled which thing is meant, from the list in the recorded question (`refer/<step>`). That record
+  says where each value came from, and an engine that takes over fills in the same ones. The model sees and writes none of them.
+- **Only what nobody gave is taken.** What the person said stays. A guess of the model for a taken value gives way to the thing; for an
+  offered one it stays the guess that is asked about. A value outside the contract of the input is not taken.
+- **The day is not asked together with the thing** when each thing on offer has one. The time is asked there, because the person can say it
+  at once.
+- **A step with a taken value waits for a yes**, also when its capability asks for none, and the question shows the values.
+- **A plan that leaves the day out** (`Decision.Undated`) is asked about in the same way, and goes on when the thing has the day.
+
+**Limits.** Without `KeepThings` nothing is taken. A step that a change of a running goal adds takes nothing, as it is not asked what it is
+for. A place that the planner writes from the words of the person, such as "there", counts as said by them and stays. When the planner asks
+a question of its own instead of making a plan, there is no step that could take a value. Not measured with a real model.
+
+Scenarios (`taken_test.go`): **TK1**, only the time is asked, with 19:00 on offer, and the yes-question shows day, time and place, also when
+the planner leaves the day out; **TK2**, while the pick is not trusted, the thing and the time are asked, not the day; **TK3**, nothing is
+taken when the words mean none, or from a table of another person or agent; **TK4**, what the person said is not replaced. Unit tests:
+`take_test.go` in `taskplanner`; `capabilities/terms_test.go` checks that each value taken is one that the thing keeps.

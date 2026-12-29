@@ -166,6 +166,7 @@ Every "expected effect" below is a hypothesis with the measurement that can refu
 
 ### PI-7. Fill from history before asking: PROTOTYPE FIRST
 
+- **Built for a request that refers to an earlier thing** (robotelos/robotelos#1055, `taskplanner/take.go`): the values come from the thing that is meant, not from the newest run of the conversation. The mechanism below, for a request that refers to nothing, is not built.
 - **Problem and evidence.** The planner sees only the request; nothing from earlier turns or earlier goals reaches it (VERIFIED, section 1). Asking is the main planner cost in the data. QUOTED: 18 needless questions and 30 slot questions in 156 planner runs (baseline `ri/evalkit/testdata/baselines/planner-qwen3-8b.json`, ledger E07). Context fill was decided in [DESIGN-TASK-CONTRACT.md](DESIGN-TASK-CONTRACT.md) (decision 4) and is not built (ledger G3).
 - **Mechanism (prototype scope: source `history`, the same conversation only).**
   1. A person-given input gets a port type with `FromPerson: true` (for example `party.size` on `party_size`). These types do not exist yet on the domain capabilities.
