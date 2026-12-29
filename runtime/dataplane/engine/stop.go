@@ -54,6 +54,9 @@ const (
 	// stopDisputed and stopCancelledWait: what was asked for was cancelled meanwhile (later.go).
 	stopDisputed      = "DISPUTED"
 	stopCancelledWait = "CANCELLED_WAIT"
+	// stopTermsChanged and stopNothingToCancel: a cancel refused too early is not sent again (again.go).
+	stopTermsChanged    = "TERMS_CHANGED"
+	stopNothingToCancel = "NOTHING_TO_CANCEL"
 	// stopUndoneWork: what the work had arranged was undone by the other side before the goal was reached (effects.go, robotelos#1006).
 	stopUndoneWork = "UNDONE"
 	// stopBudgetSpent (budget.go): the run used up its model calls.

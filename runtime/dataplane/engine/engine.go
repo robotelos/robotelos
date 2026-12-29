@@ -285,6 +285,8 @@ type runState struct {
 	ChangeCmds []changeCmd
 	// Unanswered are the Operations whose provider took the request and has not answered it (later.go): their steps are not done.
 	Unanswered map[string]*pending
+	// Early are the cancels refused while their booking was only requested, by Operation key (again.go).
+	Early map[string]*early
 	// Affected is what rests on the thing whose undoing the run follows, until the person was told something (affected.go).
 	Affected *affected
 }
@@ -337,6 +339,9 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	}
 	e.markUnanswered(&st)
 	if err := e.markCancelled(ctx, &st); err != nil {
+		return st, err
+	}
+	if err := e.markEarly(ctx, &st); err != nil {
 		return st, err
 	}
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
@@ -665,7 +670,15 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return e.openNextRound(ctx, st)
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
-		key := opKeyFor(st.Plan, in.NodeKey)
+		key := st.current(opKeyFor(st.Plan, in.NodeKey))
+		if a, ok := st.Early[key]; ok {
+			if ob := observations(st)[in.NodeKey]; !ob.Set {
+				return true, e.createOp(ctx, st, op{Key: cycleKey(key+earlySuffix, ob.Cycle), Kind: "capability", Capability: a.read, Input: a.input})
+			}
+			// The same booking, at the terms of the yes: a new Operation, not a retry.
+			sent := st.Ops[key]
+			return true, e.createOp(ctx, st, op{Key: key + againSuffix, Kind: "capability", Capability: sent.Capability, Input: sent.Input})
+		}
 		if p, ok := st.Unanswered[key]; ok {
 			return true, e.createOp(ctx, st, op{Key: cycleKey(key+readSuffix, observations(st)[in.NodeKey].Cycle), Kind: "capability", Capability: p.read, Input: p.input})
 		}
@@ -724,6 +737,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 	case d.Status == behavior.Failure:
 		if why := st.cancelledWait(); why != "" {
 			return e.stopWith(ctx, st, strings.ToLower(why), "what was asked for was cancelled meanwhile", why, nil)
+		}
+		if why, extra := st.earlyStop(); why != "" {
+			return e.stopWith(ctx, st, strings.ToLower(why), "the cancel was not sent again", why, extra)
 		}
 		code, why := "operation_failed", stopRefused
 		if end := watchEnd(st); end != "" {
@@ -785,7 +801,16 @@ func nextDecision(st *runState) (behavior.Decision, error) {
 		if n.Kind != behavior.Capability {
 			continue
 		}
-		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
+		if o, ok := st.Ops[st.current(opKeyFor(st.Plan, nodeKey))]; ok {
+			if _, ok := st.Early[o.Key]; ok {
+				// Not set while a reading is due or the cancel is to be sent again (again.go).
+				if ob := watching[nodeKey]; ob.Set && ob.Outcome != behavior.Succeeded {
+					outcomes[nodeKey] = ob.Outcome
+				} else if why, _ := st.verdict(o.Key); ob.Set && why != earlyResends {
+					outcomes[nodeKey] = behavior.Failed
+				}
+				continue
+			}
 			switch o.State {
 			case steps.StateSucceeded:
 				if _, ok := st.Unanswered[o.Key]; ok {
@@ -1556,7 +1581,7 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 	}
 	for _, s := range p.Steps {
 		// A reading of a request says what the step produces, as the step's own result does (later.go).
-		if opKeyFor(p, "cap:"+s.Key) != strings.TrimSuffix(baseKey(o.Key), readSuffix) || len(s.Produces) == 0 {
+		if opKeyFor(p, "cap:"+s.Key) != stepOpKey(o.Key) || len(s.Produces) == 0 {
 			continue
 		}
 		var fields map[string]json.RawMessage

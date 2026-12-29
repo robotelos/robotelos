@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -238,10 +239,10 @@ func (e *Engine) cancellable(capability string) (taskplanner.Thing, bool) {
 // The terms are taken out of the values.
 func cancelTermsOf(values map[string]any) map[string]any {
 	terms := map[string]any{"fee": "unknown"}
-	if fee, ok := values[taskplanner.KeptFee]; ok {
+	if fee := values[taskplanner.KeptFee]; fee != nil {
 		terms["fee"] = fee
 	}
-	if until, ok := values[taskplanner.KeptFreeUntil]; ok {
+	if until := values[taskplanner.KeptFreeUntil]; until != nil {
 		terms["freeUntil"] = until
 	}
 	delete(values, taskplanner.KeptFee)
@@ -271,31 +272,45 @@ func (e *Engine) openRequests(st *runState) []map[string]any {
 
 // notDone says whether the Operation is nothing that was done: a reading, or a request that is not confirmed.
 func (st *runState) notDone(o op) bool {
-	if strings.HasSuffix(baseKey(o.Key), readSuffix) {
+	if strings.HasSuffix(baseKey(o.Key), readSuffix) || strings.HasSuffix(baseKey(o.Key), earlySuffix) {
 		return true
 	}
 	how, ok := st.standing(o.Key)
 	return ok && how != requestConfirmed
 }
 
-// tellRequested tells the person, once for each request, that it was taken and is not confirmed yet. It reports whether it did anything.
+// tellRequested tells the person, once for each, that a request was taken and is not confirmed yet, or that a cancel is sent again once
+// the booking is. It reports whether it did anything.
 func (e *Engine) tellRequested(ctx context.Context, st *runState, objective string) (bool, error) {
-	keys := make([]string, 0, len(st.Unanswered))
-	for k := range st.Unanswered {
-		keys = append(keys, k)
+	keys := slices.Collect(maps.Keys(st.Unanswered))
+	for k := range st.Early {
+		if _, ok := st.Unanswered[k]; !ok {
+			keys = append(keys, k)
+		}
 	}
 	slices.Sort(keys)
 	for _, opKey := range keys {
-		if _, _, read := lastCycleOp(st.Ops, opKey+readSuffix); read {
+		_, early := st.Early[opKey]
+		suffix := readSuffix
+		if early {
+			suffix = earlySuffix
+		}
+		if _, _, read := lastCycleOp(st.Ops, opKey+suffix); read || st.current(opKey) != opKey {
 			continue
 		}
 		key := "r/requested/" + opKey
+		if early {
+			key = "r/requested/early/" + opKey
+		}
 		rep, made := st.Ops[key]
 		switch {
 		case !made:
 			data := map[string]any{"objective": objective}
 			if _, ends := e.ends(st.Ops[opKey].Capability); ends {
 				data["cancel"] = true // what was asked for is that something is cancelled
+			}
+			if early {
+				data["early"] = true // refused for now: it is sent again once the booking is confirmed
 			}
 			in, err := e.reportInput(st, key, st.Request.Text, "work.requested", data)
 			if err != nil {
@@ -321,6 +336,12 @@ func (e *Engine) settleRequest(ctx context.Context, tx *sql.Tx, st *runState, o 
 		}
 		return nil
 	}
+	if parent, ok := strings.CutSuffix(baseKey(o.Key), earlySuffix); ok {
+		if a, ok := st.Early[parent]; ok {
+			return e.keepTerms(ctx, tx, st, o, st.Ops[parent].Capability, a.thing, result)
+		}
+		return nil
+	}
 	parent, isReading := strings.CutSuffix(baseKey(o.Key), readSuffix)
 	p, ok := st.Unanswered[parent]
 	if !isReading || !ok {
@@ -329,6 +350,12 @@ func (e *Engine) settleRequest(ctx context.Context, tx *sql.Tx, st *runState, o 
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(result, &fields) != nil {
 		return nil
+	}
+	made := st.Ops[parent].Capability
+	if def, ok := e.cfg.Catalog.Lookup(made); ok && def.Makes != nil {
+		if err := e.keepTerms(ctx, tx, st, o, made, *def.Makes, result); err != nil {
+			return err
+		}
 	}
 	if promiseHolds(p.confirmed, fields) {
 		// A cancel that is accepted now ends what a report could have undone, as one accepted at once does.

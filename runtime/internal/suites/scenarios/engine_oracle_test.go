@@ -75,6 +75,10 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			  -- the rule
 			  AND NOT (o.state = 'FAILED' AND o.outcome_code = 'NOT_APPLIED' AND r.plan_revision > 1 AND o.op_key LIKE 'c/%' AND NOT EXISTS (
 			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'steps') st WHERE substr(o.op_key, 12) = st ->> 'key'))
+			  -- except a cancel refused because the booking was not processed yet, which was sent again and succeeded (ADR 0061)
+			  AND NOT (o.state = 'FAILED' AND o.outcome_code = 'NOT_APPLIED' AND EXISTS (
+			    SELECT 1 FROM robotelos_engine_operations s
+			    WHERE s.run_id = o.run_id AND s.op_key = o.op_key || '~again' AND s.state = 'SUCCEEDED'))
 			  -- except a branch that was refused while another branch of its set succeeded
 			  AND NOT (o.state = 'FAILED' AND EXISTS (
 			    SELECT 1 FROM jsonb_array_elements(r.plan::jsonb -> 'alternatives') a,
