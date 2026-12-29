@@ -525,7 +525,38 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
-	return "May I go ahead? " + what + " Please answer yes or no.", true
+	return "May I go ahead? " + what + staysBeside(f.Data) + " Please answer yes or no.", true
+}
+
+// staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
+// never given without knowing that there will be two.
+func staysBeside(data map[string]any) string {
+	var entries []any
+	switch l := data["stays"].(type) {
+	case []any:
+		entries = l
+	case []map[string]any:
+		for _, m := range l {
+			entries = append(entries, m)
+		}
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	said := make([]string, 0, len(entries))
+	for _, x := range entries {
+		m, _ := x.(map[string]any)
+		details, _ := m["details"].(map[string]any)
+		values := make([]string, 0, len(details))
+		for _, k := range slices.Sorted(maps.Keys(details)) {
+			values = append(values, fmt.Sprint(details[k]))
+		}
+		if len(values) == 0 { // without its values, what it was made by still tells it apart
+			values = append(values, strings.TrimRight(fmt.Sprint(m["what"]), "."))
+		}
+		said = append(said, strings.Join(values, ", "))
+	}
+	return " What was made before stays and is not cancelled: " + strings.Join(said, "; ") + "."
 }
 
 // maxFallbackObjective bounds what a fixed sentence repeats of a goal's words.

@@ -460,3 +460,16 @@ func TestThePromptWithTermsDiffersOnlyInWhatItSaysOfThem(t *testing.T) {
 		t.Errorf("the lines that begin with %q differ, want the input and the rules 1 and 3", changed)
 	}
 }
+
+// A question about a second thing says that the first one stays (robotelos/robotelos#1010), and the prompt version moved with it.
+func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`A "stays" list`, "a yes gives them a second one", "do not offer to cancel the first"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 61 {
+		t.Errorf("the narrator prompt version is %q, want 61 or later", p.Version)
+	}
+}
