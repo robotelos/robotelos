@@ -25,6 +25,8 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	cpmodels "github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/releases"
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/releaseagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
@@ -484,5 +486,39 @@ func TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn(t *testing.T) {
 	}
 	if r.log.Count() != before {
 		t.Fatalf("the model was asked %d times with no release eligible", r.log.Count()-before)
+	}
+}
+
+// ADR 0063 decision 3 (robotelos/robotelos#593): a canary takes whole assistants. The rollout places the person's assistant,
+// not the conversation, in a bucket, so a share just above that bucket puts the assistant on the candidate and a share at it
+// keeps the assistant on the stable release, at the next turn of the same conversation.
+func TestACanaryTakesTheWholeAssistant(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"canary-user-token", "par_canary_user", account}
+	r := newReleaseRigWith(t, func(c *Config) { c.PersonalAgents = []string{agentID} }, false, u)
+	stable, cand := compileRelease(t, agentID, "Answer as the stable release."), compileRelease(t, agentID, "Answer as the candidate.")
+	candID := uuid.NewString()
+	bucket := split.Bucket(candID, releaseagent.Cohort("dev", agentID, u.id))
+	withShare := func(generation int64, percent int) {
+		t.Helper()
+		item := fleet.Item{
+			AccountID: account, AgentID: agentID, Environment: "dev", Generation: generation, State: "ACTIVE",
+			ReleaseID: uuid.NewString(), Digest: stable.Digest, SchemaVersion: stable.SchemaVersion, Artifact: string(stable.Bytes),
+		}
+		c := &releasestore.Candidate{ReleaseID: candID, Digest: cand.Digest, SchemaVersion: cand.SchemaVersion, Artifact: string(cand.Bytes), Percent: percent}
+		if err := r.writer.Activate(ctx(t), item, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withShare(1, bucket+1)
+	assistant := r.open(t, u, agentID)
+	assistant.say(t, "Hello?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as the candidate.") {
+		t.Fatalf("with a share above the assistant's bucket the model was asked with %q", r.log.Latest())
+	}
+	withShare(2, bucket)
+	assistant.say(t, "And now?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as the stable release.") {
+		t.Fatalf("with a share at the assistant's bucket the model was asked with %q", r.log.Latest())
 	}
 }

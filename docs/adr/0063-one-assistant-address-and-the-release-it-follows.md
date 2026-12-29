@@ -6,8 +6,9 @@
   conversation a principal starts with a personal agent is the primary conversation, with no new kind of conversation (the owner's
   choice of 2026-12-28; other conversations of an instance can come later). Decision 1 is in for chat (plan section 3.65): a
   conversation with a personal released agent chooses the eligible release at every turn, and its pin stays the record of where it
-  started. Moving a running goal between two steps waits until the goal engine admits releases in production. The canary per
-  instance, the release on the Operation row and revocation are later slices of robotelos/robotelos#593; the personalization of an
+  started. Moving a running goal between two steps waits until the goal engine admits releases in production. Decision 3 is in
+  (plan section 3.66): the rollout places a personal agent's conversations in the bucket of their instance. The release on the
+  Operation row and revocation are later slices of robotelos/robotelos#593; the personalization of an
   instance is robotelos/robotelos#642.
 - **Date:** 2026-12-28
 - **Scope:** What one personal assistant is, how every client of the same person finds the same one and its primary conversation, and

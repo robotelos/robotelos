@@ -199,6 +199,36 @@ func TestAPersonalAgentAdmitsItsConversationToFollowTheRelease(t *testing.T) {
 	}
 }
 
+// A personal agent places the whole assistant in one rollout cohort (ADR 0063 decision 3): its instance, the environment, the
+// agent and the person, never the conversation. Another agent has no cohort.
+func TestAPersonalAgentAdmitsItsConversationInTheCohortOfItsInstance(t *testing.T) {
+	e := setup(t, account)
+	if _, err := e.a.Reply(context.Background(), history()); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.ad.got.conv.Attributes.Cohort; c != "" {
+		t.Fatalf("an agent that is not personal has cohort %q", c)
+	}
+	e.a.cfg.Personal = true
+	if _, err := e.a.Reply(context.Background(), history()); err != nil {
+		t.Fatal(err)
+	}
+	got := e.ad.got.conv.Attributes
+	if got.Cohort != Cohort("dev", "agent-1", got.Subject) || got.Subject == "" {
+		t.Fatalf("attributes = %+v, want the cohort of the instance", got)
+	}
+	distinct := map[string]bool{
+		Cohort("dev", "agent-1", "alice"): true, Cohort("prod", "agent-1", "alice"): true,
+		Cohort("dev", "agent-2", "alice"): true, Cohort("dev", "agent-1", "bob"): true,
+	}
+	if len(distinct) != 4 {
+		t.Fatalf("instances share a cohort: %v", distinct)
+	}
+	if len(Cohort("dev", "a", "b")) != 64 {
+		t.Fatal("a cohort is not a fixed-length digest of its instance")
+	}
+}
+
 func TestRefusalsAreFailedTurnsWithoutAnErrorOrAModelCall(t *testing.T) {
 	withCfg := func(f func(*configprovider.Config)) *configprovider.Admission {
 		a := goodAdmission()

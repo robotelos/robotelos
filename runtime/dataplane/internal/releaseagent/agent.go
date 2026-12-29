@@ -13,8 +13,10 @@ package releaseagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,6 +99,23 @@ func refuse(msg string) protocol.AgentTurn {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(msg)}, Outcome: "failed"}
 }
 
+// cohort is the rollout cohort of a turn from the principal: for a personal agent its instance (ADR 0063: environment, agent
+// and verified principal; the account is the candidate's own), so the whole assistant is on one variant. Other agents have
+// none, and each conversation is placed on its own.
+func (a *Agent) cohort(principal string) string {
+	if !a.cfg.Personal || principal == "" {
+		return ""
+	}
+	return Cohort(a.cfg.Environment, a.cfg.AgentID, principal)
+}
+
+// Cohort is the rollout cohort of the assistant instance of a principal: a fixed-length digest of the environment, the agent
+// and the principal.
+func Cohort(environment, agentID, principal string) string {
+	sum := sha256.Sum256([]byte(environment + "\x00" + agentID + "\x00" + principal))
+	return hex.EncodeToString(sum[:])
+}
+
 // Reply implements server.Agent. A refusal is a failed turn with a message and no error; an outage is
 // server.ErrAgentUnavailable only while ctx is live; every other failure is a plain error.
 func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.AgentTurn, error) {
@@ -115,6 +134,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		ID: last.ConversationID,
 		Attributes: split.Attributes{
 			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender, Follows: a.cfg.Personal,
+			Cohort: a.cohort(last.Sender),
 		},
 	})
 	if err != nil {

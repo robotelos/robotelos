@@ -330,3 +330,36 @@ func TestStartingAConversationThatFollowsOnManyNodesAtOnceGivesOneChoice(t *test
 		t.Fatalf("%d pins, %d of them follow (%v); want one that follows", r.pins(t), follows, err)
 	}
 }
+
+// ADR 0063 decision 3: conversations of one cohort that follow, such as the segments of an assistant's conversation, run one
+// variant on a real data database, and the share counts cohorts.
+func TestTheConversationsOfACohortRunOneVariant(t *testing.T) {
+	r := newRig(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 30, "")); err != nil {
+		t.Fatal(err)
+	}
+	const cohorts = 200
+	onCandidate := 0
+	for i := range cohorts {
+		var first split.Variant
+		for seg := range 2 {
+			c, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+				ID: fmt.Sprintf("assistant-%d-segment-%d", i, seg), Attributes: split.Attributes{Follows: true, Cohort: fmt.Sprintf("assistant-%d", i)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seg == 0 {
+				first = c.Variant
+			} else if c.Variant != first {
+				t.Fatalf("assistant %d: the second segment runs %s, the first %s", i, c.Variant, first)
+			}
+		}
+		if first == split.Candidate {
+			onCandidate++
+		}
+	}
+	if onCandidate < 40 || onCandidate > 80 {
+		t.Fatalf("%d of %d assistants on a 30%% candidate", onCandidate, cohorts)
+	}
+}
