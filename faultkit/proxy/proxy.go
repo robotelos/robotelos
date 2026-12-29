@@ -115,6 +115,7 @@ func (p *Proxy) Active() bool {
 func (p *Proxy) SetLatency(d time.Duration) { p.latency.Store(int64(d)) }
 
 type trigger struct {
+	after []byte // lower case; when set, match counts only on a connection that sent after since the trigger was armed
 	match []byte // lower case
 	delay time.Duration
 }
@@ -131,6 +132,15 @@ func (p *Proxy) CutAfterClientBytes(match string, delay time.Duration) {
 	p.mu.Unlock()
 }
 
+// CutAfterClientBytesFollowing is CutAfterClientBytes for one connection: match counts only on a connection whose client sent after
+// (compared without regard to case) since the fault was armed. Use it where several connections commit side by side and the fault is
+// for the commit of one statement, for example the commit after a statement that binds a key: the commits of other connections pass.
+func (p *Proxy) CutAfterClientBytesFollowing(after, match string, delay time.Duration) {
+	p.mu.Lock()
+	p.trigger = &trigger{after: bytes.ToLower([]byte(after)), match: bytes.ToLower([]byte(match)), delay: delay}
+	p.mu.Unlock()
+}
+
 // Triggered is how many times CutAfterClientBytes has fired.
 func (p *Proxy) Triggered() int { return int(p.triggered.Load()) }
 
@@ -143,14 +153,26 @@ func (p *Proxy) Heal() {
 }
 
 // fire checks a client chunk (with the end of the one before it) for the armed trigger and returns the bytes to keep for the next check.
-func (p *Proxy) fire(chunk []byte) []byte {
+// seen is the trigger whose after this connection has sent, if any.
+func (p *Proxy) fire(chunk []byte, seen **trigger) []byte {
 	p.mu.Lock()
 	tr := p.trigger
 	if tr == nil {
 		p.mu.Unlock()
 		return nil
 	}
-	if !bytes.Contains(bytes.ToLower(chunk), tr.match) {
+	lower := bytes.ToLower(chunk)
+	if tr.after != nil && *seen != tr {
+		i := bytes.Index(lower, tr.after)
+		if i < 0 {
+			p.mu.Unlock()
+			keep := min(max(len(tr.after), len(tr.match))-1, len(chunk))
+			return append([]byte(nil), chunk[len(chunk)-keep:]...)
+		}
+		*seen = tr
+		lower = lower[i+len(tr.after):] // match counts only after it
+	}
+	if !bytes.Contains(lower, tr.match) {
 		p.mu.Unlock()
 		keep := min(len(tr.match)-1, len(chunk))
 		return append([]byte(nil), chunk[len(chunk)-keep:]...)
@@ -199,7 +221,8 @@ func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
 	defer p.wg.Done()
 	defer func() { _ = dst.Close(); _ = src.Close() }()
 	buf := make([]byte, 32*1024)
-	var tail []byte // the end of the previous client chunk, so a trigger split across two reads still matches
+	var tail []byte   // the end of the previous client chunk, so a trigger split across two reads still matches
+	var seen *trigger // the trigger whose after this connection sent
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
@@ -209,7 +232,7 @@ func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
 			if !fromServer {
 				// Arm the fault before the bytes go on: once the server has them its reply can come back at any moment,
 				// and it must already be dropped by then.
-				tail = p.fire(append(tail, buf[:n]...))
+				tail = p.fire(append(tail, buf[:n]...), &seen)
 			}
 			if !fromServer || !p.dropReplies.Load() {
 				if _, werr := dst.Write(buf[:n]); werr != nil {

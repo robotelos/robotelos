@@ -543,7 +543,9 @@ func TestLostAcknowledgementOfTheDispatchMark(t *testing.T) {
 	var armed atomic.Bool
 	hooks := engine.Hooks{AfterIntent: func(key string) error {
 		if strings.HasPrefix(key, "c/") && armed.CompareAndSwap(false, true) {
-			px.CutAfterClientBytes("commit", 50*time.Millisecond) // the next commit is the dispatch mark
+			// the next commit of the connection that names the Operation is the dispatch mark; the engine's clock commits on its own
+			// connection beside it
+			px.CutAfterClientBytesFollowing(key, "commit", 50*time.Millisecond)
 		}
 		return nil
 	}}
@@ -571,7 +573,8 @@ func TestLostAcknowledgementOfTheRecordedResult(t *testing.T) {
 	var armed atomic.Bool
 	hooks := engine.Hooks{AfterDispatch: func(key string) error {
 		if strings.HasPrefix(key, "c/") && armed.CompareAndSwap(false, true) {
-			px.CutAfterClientBytes("commit", 50*time.Millisecond) // the next commit records the result
+			// the next commit of the connection that names the Operation records the result
+			px.CutAfterClientBytesFollowing(key, "commit", 50*time.Millisecond)
 		}
 		return nil
 	}}

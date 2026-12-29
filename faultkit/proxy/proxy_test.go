@@ -232,3 +232,35 @@ func TestCutAfterClientBytesMatchesAWordSplitAcrossTwoReads(t *testing.T) {
 		t.Fatalf("triggered %d times, server received %d bytes", p.Triggered(), received.Load())
 	}
 }
+
+func TestCutAfterClientBytesFollowingSparesOtherConnections(t *testing.T) {
+	addr, _ := counter(t)
+	p := proxy.New(t, addr)
+	p.CutAfterClientBytesFollowing("op-1", "commit", 50*time.Millisecond)
+	other := dial(t, p.Addr())
+	named := dial(t, p.Addr())
+	if _, err := named.Write([]byte("update op-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(named, 2*time.Second); err != nil {
+		t.Fatalf("the statement that names the key must be answered: %v", err)
+	}
+	if _, err := other.Write([]byte("commit")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(other, 2*time.Second); err != nil {
+		t.Fatalf("the commit of another connection must pass: %v", err)
+	}
+	if p.Triggered() != 0 {
+		t.Fatalf("triggered %d times by another connection", p.Triggered())
+	}
+	if _, err := named.Write([]byte("commit")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(named, 2*time.Second); err == nil {
+		t.Fatal("the reply to the commit of the connection that named the key arrived")
+	}
+	if p.Triggered() != 1 {
+		t.Fatalf("triggered %d times, want 1", p.Triggered())
+	}
+}
