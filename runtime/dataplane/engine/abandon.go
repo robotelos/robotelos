@@ -296,7 +296,7 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 			if err != nil {
 				return fmt.Errorf("engine: end run %s as cancelled: %w", st.ID, err)
 			}
-			return nil
+			return e.offerToCancel(ctx, tx, st)
 		})
 		if err == nil {
 			e.runEnded(ctx, st, "cancelled")

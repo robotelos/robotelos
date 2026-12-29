@@ -23,7 +23,7 @@
 #      release workflow at refs/heads/main or refs/tags/v* (ADR decision 2)
 #   4. gh attestation verify of the linux_amd64 CLI and tools archives and of each image (oci://<digest>). The archives
 #      are attested through checksums.txt (release.yml, subject-checksums), so every archive it lists is covered.
-#   5. `robotelos version` of the extracted linux_amd64 CLI, `robotelos-chat --version` and `robotelos-mcpmock --version`
+#   5. `robotelos version` of the extracted linux_amd64 CLI, `--version` of robotelos-arc, robotelos-chat and robotelos-mcpmock
 #      of the extracted linux_amd64 tools archive (a missing tool fails), and `docker run --rm <digest> --version` of
 #      each image print exactly the prefix `<name> <version> (commit <first 7 of the commit>, built `. A dirty build
 #      prints `dirty, ` there (internal/version/version.go) and fails. <name> is the binary name, for an image the
@@ -53,7 +53,7 @@ ATTEST_REPO="robotelos/robotelos"
 ATTEST_SIGNER="robotelos/robotelos/.github/workflows/release.yml"
 PLATFORM_FILTER='.manifests[]? | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | "\(.platform.architecture) \(.digest)"'
 # The binaries of the tools archive.
-TOOLS="robotelos-chat robotelos-mcpmock"
+TOOLS="robotelos-arc robotelos-chat robotelos-mcpmock"
 # The Helm charts of a release (issue 659) and the arguments that make each render (scripts/chart-registry-check.sh).
 CHARTS="robotelos-control robotelos-data"
 chart_render_args() {
