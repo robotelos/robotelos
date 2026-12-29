@@ -101,11 +101,15 @@ channel of that owner. A request that repeats one of the owner's open goals is t
 
 ### 5. Reports go to where the owner is
 
-A report, a question or a result goes to the origin conversation while the owner is still a member of it. When the owner is not (the
-call ended, the group was left), it goes to the owner's stream (decision 1). The target conversation is decided once, when the report's
-Operation is authorized, and stored in its input; a retry posts to the same conversation, and the head segment is found by following
-its successors. A membership change after that point never makes a second post. Delivery to devices that are offline is
-robotelos/robotelos#595. A report in a conversation with others says only what the owner would say aloud there (decision 7).
+A report, a question or a result goes to the owner's stream (decision 1), the conversation where only the owner is. There is one
+exception: a goal the owner started in a conversation with others (a call with a friend, a group) answers there while it is the same
+turn, or the owner still takes part and the goal was started there, and only with what the owner asked for ("the table for two at
+seven is booked"). Everything else, including every later report the agent makes on its own, goes to the owner's stream only, so
+"your appointment is confirmed" never appears in a group.
+
+The target conversation is decided once, when the report's Operation is authorized, and stored in its input; a retry posts to the same
+conversation, and the head segment is found by following its successors. A membership change after that point never makes a second
+post. Delivery to devices that are offline is robotelos/robotelos#595.
 
 ### 6. No limit on open goals
 
@@ -116,9 +120,9 @@ robotelos/robotelos#772. A person can have as much open work as their budget all
 
 ### 7. Only the owner sees the goals
 
-A goal, its state and its history are visible to its owner only, and to an operator of the account through audited tools. Another
-participant of the same conversation sees nothing of it: no state event, no list, no "someone else's work" line (`Others`). In a
-conversation with more than the owner, the agent speaks about a goal only in answer to the owner.
+A goal, its state and its history are visible to its owner only. An operator of the account sees it only with the owner's consent,
+through audited tools. Another participant of the same conversation sees nothing of it: no state event, no list, no "someone else's
+work" line (`Others`). In a conversation with more than the owner, the agent speaks about a goal only in answer to the owner.
 
 ### 8. Placement and rollout follow the owner
 
@@ -153,10 +157,10 @@ ends one.
   The fallback owner `conversation/<id>` that standing goals use today goes.
 - A row with no subject (work started before subjects were recorded) is left without an owner. It finishes under today's
   per-conversation rules, and nothing new is added to it. Once no such row is open, the old path is removed.
-- Row-level security adds the owner check for the application role on every table above. The application sets `robotelos.principal`
-  per transaction from the verified sender, as it sets `robotelos.account_id`. The policy is `owner_principal = robotelos.principal`,
-  or, for a row with no owner, today's rule. The engine role keeps its account-wide access; operator access goes through a separate,
-  audited role.
+- Row-level security adds the owner check for the application role on every table above. The application sets `robotelos.principal` per
+  transaction from the verified sender, as it sets `robotelos.account_id`. The policy is `owner_principal = robotelos.principal`, or,
+  for a row with no owner, today's rule. The engine role keeps its account-wide access; operator access, with the owner's consent, goes
+  through a separate, audited role.
 
 ## Consequences
 
@@ -179,4 +183,3 @@ ends one.
 ## Open questions
 
 - Who may steer a goal of a group principal, and how roles are recorded: the group principal issue.
-- Whether an account operator may see goal state without the owner's consent beyond audited support tools.
