@@ -51,7 +51,8 @@ func carriedServers() []carriedServer {
 		output:    map[string]string{"busy": "calendars.primary.busy", "busy.start": "calendars.primary.busy.start", "busy.end": "calendars.primary.busy.end"},
 		arguments: `{"timeMin":"2026-12-01T00:00:00+01:00","timeMax":"2026-12-02T00:00:00+01:00"}`,
 		answer: map[string]any{"kind": "freeBusy", "calendars": map[string]any{"primary": map[string]any{
-			"busy": []any{map[string]any{"start": "2026-12-01T08:30:00Z", "end": "2026-12-01T10:00:00Z"}}}}},
+			"busy": []any{map[string]any{"start": "2026-12-01T08:30:00Z", "end": "2026-12-01T10:00:00Z"}},
+		}}},
 	}}
 }
 
