@@ -71,24 +71,14 @@ func FromAuth(a auth.Authenticator) Authenticator {
 	}
 }
 
-// FromAuthWithIdentity is FromAuth for a server that also accepts the end user's token in the
+// FromAdmission is FromAuth for a server whose Admission also reads the end user's token, from the
 // x-auth-identity metadata.
-func FromAuthWithIdentity(a, identity auth.Authenticator) Authenticator {
-	base := FromAuth(a)
+func FromAdmission(a *auth.Admission) Authenticator {
+	identityKey := strings.ToLower(auth.IdentityHeader)
 	return func(md metadata.MD) (server.Principal, bool) {
-		p, ok := base(md)
-		if !ok {
-			return server.Principal{}, false
-		}
-		token := ""
-		for _, v := range md.Get(strings.ToLower(auth.IdentityHeader)) {
-			if token = auth.Bearer(v); token != "" {
-				break
-			}
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		p, err := auth.WithIdentity(ctx, p, token, identity)
+		p, err := a.Admit(ctx, md.Get("authorization"), md.Get(identityKey))
 		return p, err == nil
 	}
 }
