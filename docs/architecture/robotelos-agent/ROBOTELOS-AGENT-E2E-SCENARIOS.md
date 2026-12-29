@@ -1842,20 +1842,26 @@ every admission and reads the pin once; pgTAP checks the column and that not eve
 
 > (on the phone) Hello? … (on the laptop, weeks later, in the next segment) And now?
 
-A canary of a personal agent takes a person's whole assistant: every device, every segment of its conversation and, once goals of
-released agents are admitted, its goals, all run the same release. The share of a rollout counts assistants, not conversations.
+One agent definition with versioned releases serves every person of the account; each person has an instance of it, a record and
+not a copy. A canary of a personal agent takes a person's whole assistant: every device and every segment of its conversation run
+the same release, and the share of a rollout counts assistants, not conversations. Goals are meant to join in once the goal engine
+admits releases; that is not built yet.
 
 - **The cohort.** The rollout places a conversation in a bucket by its id, unless the server gives it a cohort; then it places the
   cohort. Nothing else changes: an ordinary agent's conversations have no cohort and are placed as before. Only the server sets a
   cohort, never a client or a label.
-- **The cohort of a personal agent is its instance**: a fixed-length digest of the environment, the agent and the verified principal
+- **The cohort of a personal agent's direct conversation is its instance**: a fixed-length digest of the environment, the agent and the verified principal
   of the turn (the account is the candidate's own, and the candidate's release id salts the bucket as before). A new segment after a
-  rollover (ADR 0004) has a new id but the same cohort, so the assistant no longer changes variant at a rollover.
+  rollover (ADR 0004) has a new id but the same cohort, so the assistant no longer changes variant at a rollover. A group
+  conversation of a personal agent is ordinary (decision 4): it keeps its first pin and is placed by its own id, so its variant does
+  not change with whoever speaks. A direct conversation that existed before the agent became personal and has had no turn yet is
+  pinned at its first turn as the assistant's (an edge of decision 5).
 - **With 3.65 it acts at the next turn.** A conversation that follows chooses again at every turn, by its cohort, so raising the share
   only adds assistants and lowering it or a rollback takes them back at once.
 - **The match still reads the conversation's labels** (channel, caller class and the labels its creator gave it). Labels of the
   instance itself come with its personalization (#642).
-- **Not in this slice**: the release on the Operation row, revocation and pausing a goal.
+- **Not in this slice**: the release on the Operation row, revocation and pausing a goal, and the goal engine's admission, which
+  names no cohort yet.
 
 **Evals.** No spec, as for 3.65: the spec format starts no release.
 
@@ -1863,4 +1869,5 @@ Tests: the gateway test `TestACanaryTakesTheWholeAssistant` sets a candidate's s
 which then answers with the candidate's instructions, and at that bucket, which puts the same conversation back on the stable release at
 the next turn. The selection test places 2,000 cohorts with four conversations each: each cohort runs one variant, about 30 % are on
 a 30 % candidate, and raising the share keeps all of them; the router test does the same for two segments each on a real data
-database; the release agent test checks that only a personal agent gives a cohort and that instances do not share one.
+database, including the rising share; the release agent tests check that only a personal agent's direct conversation gets a cohort
+and follows, that a group conversation stays ordinary, and that instances do not share one.

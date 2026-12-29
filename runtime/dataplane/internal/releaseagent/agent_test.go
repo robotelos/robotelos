@@ -91,9 +91,15 @@ type env struct {
 
 func seed(t *testing.T, homeAccount string) store.Store {
 	t.Helper()
+	return seedKind(t, homeAccount, "direct")
+}
+
+// seedKind is seed for a conversation of the kind.
+func seedKind(t *testing.T, homeAccount, kind string) store.Store {
+	t.Helper()
 	st := memstore.New()
 	body, err := json.Marshal(protocol.ConversationContent{
-		Kind: "direct", ConversationVersion: 1, HomeAccount: homeAccount,
+		Kind: kind, ConversationVersion: 1, HomeAccount: homeAccount,
 		Channel: "ws", CallerClass: "gateway", Labels: map[string]string{"tier": "gold"},
 	})
 	if err != nil {
@@ -226,6 +232,25 @@ func TestAPersonalAgentAdmitsItsConversationInTheCohortOfItsInstance(t *testing.
 	}
 	if len(Cohort("dev", "a", "b")) != 64 {
 		t.Fatal("a cohort is not a fixed-length digest of its instance")
+	}
+}
+
+// A group conversation of a personal agent is ordinary (ADR 0063 decision 4): it keeps its first pin and is placed by its own
+// id, whoever speaks, so its variant does not change with the speaker.
+func TestAGroupConversationOfAPersonalAgentIsOrdinary(t *testing.T) {
+	ad := &fakeAdmitter{adm: goodAdmission()}
+	a, err := New(Config{
+		Admitter: ad, Completer: &fakeCompleter{text: "hi"}, Conversations: seedKind(t, account, "group"),
+		Environment: "dev", AgentID: "agent-1", Personal: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Reply(context.Background(), history()); err != nil {
+		t.Fatal(err)
+	}
+	if at := ad.got.conv.Attributes; at.Follows || at.Cohort != "" {
+		t.Fatalf("a group conversation was admitted with %+v", at)
 	}
 }
 

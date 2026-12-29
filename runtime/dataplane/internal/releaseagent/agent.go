@@ -55,7 +55,7 @@ type Config struct {
 	Conversations store.Store
 	Environment   string
 	AgentID       string
-	// Personal says that the agent is personal (ADR 0063): a conversation first admitted to it follows the eligible
+	// Personal says that the agent is personal (ADR 0063): a direct conversation first admitted to it follows the eligible
 	// release instead of keeping its first pin.
 	Personal bool
 }
@@ -99,11 +99,21 @@ func refuse(msg string) protocol.AgentTurn {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(msg)}, Outcome: "failed"}
 }
 
-// cohort is the rollout cohort of a turn from the principal: for a personal agent its instance (ADR 0063: environment, agent
-// and verified principal; the account is the candidate's own), so the whole assistant is on one variant. Other agents have
-// none, and each conversation is placed on its own.
-func (a *Agent) cohort(principal string) string {
-	if !a.cfg.Personal || principal == "" {
+// kindDirect is the protocol's kind of a conversation between one person and one agent.
+const kindDirect = "direct"
+
+// assistant says whether the conversation is a personal agent's conversation with its person (ADR 0063): a direct one. Its
+// one member who is not the agent is the instance's verified principal, because a direct conversation never changes its
+// members and the server refuses a gateway credential there. A group conversation of a personal agent is ordinary.
+func (a *Agent) assistant(conv protocol.ConversationContent) bool {
+	return a.cfg.Personal && conv.Kind == kindDirect
+}
+
+// cohort is the rollout cohort of a turn from the principal: for a personal agent's conversation with its person, the
+// instance (ADR 0063: environment, agent and verified principal; the account is the candidate's own), so the whole assistant
+// is on one variant. Other conversations have none, and each is placed on its own.
+func (a *Agent) cohort(conv protocol.ConversationContent, principal string) string {
+	if !a.assistant(conv) || principal == "" {
 		return ""
 	}
 	return Cohort(a.cfg.Environment, a.cfg.AgentID, principal)
@@ -133,8 +143,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	adm, err := a.cfg.Admitter.Admit(ctx, conv.HomeAccount, a.cfg.AgentID, a.cfg.Environment, split.Conversation{
 		ID: last.ConversationID,
 		Attributes: split.Attributes{
-			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender, Follows: a.cfg.Personal,
-			Cohort: a.cohort(last.Sender),
+			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender, Follows: a.assistant(conv),
+			Cohort: a.cohort(conv, last.Sender),
 		},
 	})
 	if err != nil {

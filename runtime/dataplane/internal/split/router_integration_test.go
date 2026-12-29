@@ -335,7 +335,8 @@ func TestStartingAConversationThatFollowsOnManyNodesAtOnceGivesOneChoice(t *test
 // variant on a real data database, and the share counts cohorts.
 func TestTheConversationsOfACohortRunOneVariant(t *testing.T) {
 	r := newRig(t)
-	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 30, "")); err != nil {
+	stable, first := r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 30, "")
+	if err := r.writer.Activate(ctx, stable, first); err != nil {
 		t.Fatal(err)
 	}
 	const cohorts = 200
@@ -361,5 +362,29 @@ func TestTheConversationsOfACohortRunOneVariant(t *testing.T) {
 	}
 	if onCandidate < 40 || onCandidate > 80 {
 		t.Fatalf("%d of %d assistants on a 30%% candidate", onCandidate, cohorts)
+	}
+	// Raising the share keeps every assistant on the candidate and adds more, at their next call.
+	raised, c := stable, *first
+	raised.Generation, c.Percent = 2, 60
+	if err := r.writer.Activate(ctx, raised, &c); err != nil {
+		t.Fatal(err)
+	}
+	stillOn := 0
+	for i := range cohorts {
+		got, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+			ID: fmt.Sprintf("assistant-%d-segment-0", i), Attributes: split.Attributes{Cohort: fmt.Sprintf("assistant-%d", i)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Variant == split.Candidate {
+			stillOn++
+		}
+		if split.Bucket(c.ReleaseID, fmt.Sprintf("assistant-%d", i)) < 30 && got.Variant != split.Candidate {
+			t.Fatalf("assistant %d left the candidate when the share rose", i)
+		}
+	}
+	if stillOn <= onCandidate {
+		t.Fatalf("raising the share to 60%% left %d assistants on the candidate, %d before", stillOn, onCandidate)
 	}
 }
