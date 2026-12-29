@@ -166,11 +166,20 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 					return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 				}
 			}
+			lives := map[string]time.Duration{}
+			for _, s := range plan.Steps {
+				if len(s.Open) == 0 {
+					continue
+				}
+				if lives[s.Key], err = e.questionLife(ctx, st, s, s.Input, e.cfg.InputTTL, DefaultInputTTL); err != nil {
+					return false, err
+				}
+			}
 			return e.adoptWith(ctx, st, plan, func(tx *sql.Tx) error {
 				// The person is told the first round; the steps of the later rounds wait as well, and are told in their turn.
 				first := d
 				first.Asks = firstRoundAsks(d.Asks)
-				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1])
+				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1], lives)
 			})
 		}
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
