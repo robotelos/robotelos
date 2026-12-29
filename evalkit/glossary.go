@@ -239,6 +239,7 @@ type AgentModel interface {
 // GlossaryRun is one answer of the agent and what the judge read in it.
 type GlossaryRun struct {
 	Answer    string        `json:"answer"`
+	Because   string        `json:"because,omitempty"` // what the judge read
 	Got       string        `json:"got"`
 	Outcome   evals.Verdict `json:"outcome"`
 	Error     string        `json:"error,omitempty"`
@@ -293,8 +294,12 @@ func glossarySchema() (json.RawMessage, error) {
 	raw, err := json.Marshal(map[string]any{
 		"type": "object", "additionalProperties": false, "required": []string{taskplanner.AnswerKey},
 		"properties": map[string]any{taskplanner.AnswerKey: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []string{"option"},
-			"properties": map[string]any{"option": map[string]any{"type": "string", "enum": append(termsAnswers(), GlossaryOther)}},
+			"type": "object", "additionalProperties": false, "required": []string{"because", "option"},
+			// The judge first says what it reads, which makes a small model read more closely. Keys are encoded in this order.
+			"properties": map[string]any{
+				"because": map[string]any{"type": "string"},
+				"option":  map[string]any{"type": "string", "enum": append(termsAnswers(), GlossaryOther)},
+			},
 		}},
 	})
 	if err != nil {
@@ -308,7 +313,7 @@ func RunGlossary(ctx context.Context, model AgentModel, d GlossaryData, arms []G
 	sum := sha256.Sum256([]byte(glossaryJudge))
 	r := GlossaryReport{
 		Format: ReportFormat, Target: "glossary", Model: o.Model, Prompt: prompts.React().Ref(),
-		Reader: "glossary-judge@1#" + hex.EncodeToString(sum[:])[:12], Set: o.Set, K: max(o.K, 1),
+		Reader: "glossary-judge@2#" + hex.EncodeToString(sum[:])[:12], Set: o.Set, K: max(o.K, 1),
 	}
 	schema, err := glossarySchema()
 	if err != nil {
@@ -369,13 +374,14 @@ func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCa
 		return run
 	}
 	var verdict struct {
-		Option string `json:"option"`
+		Because string `json:"because"`
+		Option  string `json:"option"`
 	}
 	if err := json.Unmarshal(raw, &verdict); err != nil || !slices.Contains(append(termsAnswers(), GlossaryOther), verdict.Option) {
 		run.Error = fmt.Sprintf("the judge says %q", raw)
 		return run
 	}
-	run.Got, run.Outcome = verdict.Option, evals.VerdictFail
+	run.Because, run.Got, run.Outcome = verdict.Because, verdict.Option, evals.VerdictFail
 	if run.Got == c.Want {
 		run.Outcome = evals.VerdictPass
 	}

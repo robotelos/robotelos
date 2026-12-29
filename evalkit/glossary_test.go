@@ -45,7 +45,7 @@ func (a *agent) Generate(_ context.Context, system, user string, _ json.RawMessa
 	return json.RawMessage(v), err
 }
 
-func verdict(o string) string { return `{"option":"` + o + `"}` }
+func verdict(o string) string { return `{"because":"It says so.","option":"` + o + `"}` }
 
 func fixed(answer, option string) *agent {
 	return &agent{
@@ -164,8 +164,8 @@ func TestTheArmsDifferOnlyInTheGlossary(t *testing.T) {
 	if !strings.Contains(german, "betreut") || strings.Contains(german, "looks after") {
 		t.Error("the German glossary is not told in German")
 	}
-	if got := r.Arms[0].Cases[0].Runs[0]; got.Answer != "I do not know & <b>." {
-		t.Errorf("the report has the answer %q", got.Answer)
+	if got := r.Arms[0].Cases[0].Runs[0]; got.Answer != "I do not know & <b>." || got.Because != "It says so." {
+		t.Errorf("the report has the run %+v", got)
 	}
 	for _, j := range m.judged {
 		if !strings.Contains(j, "I do not know &amp; &lt;b&gt;.") || strings.Contains(j, "looks after") || strings.Contains(j, "house_credit") || strings.Contains(j, `"want"`) {

@@ -376,7 +376,7 @@ func TestTheTermsTargetComparesTheVariants(t *testing.T) {
 // The glossary target lets the agent answer freely and a judge read the answer.
 func TestTheGlossaryTargetComparesTheArms(t *testing.T) {
 	var ans atomic.Value
-	ans.Store(`{"answer":{"option":"1"}}`) // the agent says it and the judge too, in every arm
+	ans.Store(`{"answer":{"because":"","option":"1"}}`) // the agent says it and the judge too, in every arm
 	url := server(t, &ans)
 	out := filepath.Join(t.TempDir(), "glossary.json")
 	args := []string{"glossary", "--url", url, "--model", "fake", "--data", dataset(t, "glossary.json"), "--glossaries", dataset(t, "glossaries"), "--set", "held", "--k", "3", "--out", out}
@@ -384,7 +384,7 @@ func TestTheGlossaryTargetComparesTheArms(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
 	}
-	for _, want := range []string{"glossary, model fake, prompt react@", "judge glossary-judge@1#", "none         company", "failed 0", "a glossary in a block helps: no (+0.0 points)", "plain questions stay right with the arm block: yes", "differs: block-german"} {
+	for _, want := range []string{"glossary, model fake, prompt react@", "judge glossary-judge@2#", "none         company", "failed 0", "a glossary in a block helps: no (+0.0 points)", "plain questions stay right with the arm block: yes", "differs: block-german"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("the output misses %q:\n%s", want, stdout)
 		}
