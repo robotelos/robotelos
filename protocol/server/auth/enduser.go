@@ -108,3 +108,10 @@ func (e *endUserTokens) verify(ctx context.Context, token string) (EndUser, erro
 	}
 	return EndUser{Principal: p, Gateway: text("gateway")}, nil
 }
+
+// isEndUserID reports whether id has the form the control plane gives an end user: the prefix and 128 random bits in
+// base32. A name that only begins with the same letter is not one.
+func isEndUserID(id string) bool {
+	random, ok := strings.CutPrefix(id, endUserSubjectPrefix)
+	return ok && len(random) == 26 && strings.Trim(strings.ToLower(random), "abcdefghijklmnopqrstuvwxyz234567") == ""
+}

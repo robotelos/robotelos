@@ -89,7 +89,7 @@ func serve(ctx context.Context, listen string, delay time.Duration, token string
 		if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != token {
 			return server.Principal{}, false
 		}
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/ws", websocket.Handler(srv, auth))

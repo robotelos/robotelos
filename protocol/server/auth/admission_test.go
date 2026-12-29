@@ -16,6 +16,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,10 +137,11 @@ func (d door) admit(t *testing.T, credential string, identity ...string) (server
 	return d.admission.Admit(t.Context(), []string{"Bearer " + credential}, identity)
 }
 
-func TestAGatewayIsAdmittedWithTheIdentityTokenIssuedToIt(t *testing.T) {
+func TestAGatewayIsAdmittedAsTheEndUserOfTheIdentityTokenIssuedToIt(t *testing.T) {
 	d := newDoor(t)
 	p, err := d.admit(t, "shop-token", d.sign(endUserType, identityClaims("tier", "beta")))
-	if err != nil || p.CallerClass != auth.CallerGateway || p.Account != "acct_1" || p.Claims["tier"] != "beta" {
+	if err != nil || p.CallerClass != auth.CallerGateway || p.Account != "acct_1" || p.Claims["tier"] != "beta" ||
+		p.ID != "par_xuna" || p.Display != "par_xuna" || p.Via != "gateway:par_gw-shop" {
 		t.Fatalf("principal = %+v, err = %v", p, err)
 	}
 }
@@ -147,12 +149,42 @@ func TestAGatewayIsAdmittedWithTheIdentityTokenIssuedToIt(t *testing.T) {
 func TestAPersonWhoSignsInDirectlyIsAdmittedWithoutAnIdentityToken(t *testing.T) {
 	d := newDoor(t)
 	p, err := d.admit(t, "alice-token")
-	if err != nil || p.ID != "par_alice" || p.CallerClass != "" {
+	if err != nil || p.ID != "par_alice" || p.CallerClass != "" || p.Via != server.ViaDirect {
 		t.Fatalf("principal = %+v, err = %v", p, err)
 	}
 	token := d.sign("JWT", with(identityClaims(), "aud", credentialAudience, "sub", "par_bob"))
 	if p, err = d.admit(t, token); err != nil || p.ID != "par_bob" {
 		t.Fatalf("with a JWT: principal = %+v, err = %v", p, err)
+	}
+}
+
+// Conversations belong to an id. The issuer of the credentials may choose ids freely, so where gateways act for end users it
+// cannot hand out one of theirs. A name that only begins with the same letters stays usable.
+func TestADirectCredentialWithTheIDOfAnEndUserIsRefused(t *testing.T) {
+	d := newDoor(t)
+	const endUser = "par_xabcdefghijklmnopqrstuvwx27"
+	direct := func(sub string) string {
+		return d.sign("JWT", with(identityClaims(), "aud", credentialAudience, "sub", sub))
+	}
+	for _, sub := range []string{endUser, "par_x" + strings.ToUpper(endUser[len("par_x"):])} {
+		if _, err := d.admit(t, direct(sub)); !errors.Is(err, auth.ErrUnauthenticated) {
+			t.Errorf("%s: err = %v, want refused", sub, err)
+		}
+	}
+	for _, sub := range []string{"par_xavier", endUser + "a", "par_xabcdefghijklmnopqrstuvwx-7"} {
+		if p, err := d.admit(t, direct(sub)); err != nil || p.ID != sub {
+			t.Errorf("%s: principal = %+v, err = %v", sub, p, err)
+		}
+	}
+	if p, err := d.admit(t, "shop-token", d.sign(endUserType, identityClaims("sub", endUser))); err != nil || p.ID != endUser {
+		t.Errorf("through the gateway: principal = %+v, err = %v", p, err)
+	}
+	withoutGateways, err := auth.NewAdmission(auth.AdmissionConfig{Credentials: auth.Static(map[string]server.Principal{"t": {ID: endUser, Account: "acct_1"}})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := withoutGateways.Admit(t.Context(), []string{"Bearer t"}, nil); err != nil {
+		t.Errorf("without gateways: %v", err)
 	}
 }
 
@@ -281,7 +313,7 @@ func TestARefreshIsRefusedForAGatewayAndWorksForAPerson(t *testing.T) {
 	if _, err := d.admission.Reauthenticate(t.Context(), "shop-token"); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Errorf("gateway: %v, want refused", err)
 	}
-	if p, err := d.admission.Reauthenticate(t.Context(), "alice-token"); err != nil || p.ID != "par_alice" {
+	if p, err := d.admission.Reauthenticate(t.Context(), "alice-token"); err != nil || p.ID != "par_alice" || p.Via != server.ViaDirect {
 		t.Errorf("person: %+v, %v", p, err)
 	}
 }
@@ -338,15 +370,15 @@ func TestAGatewayConnectionEndsWithTheTokenThatExpiresFirst(t *testing.T) {
 	}
 }
 
-// What an authenticator says about the caller class is not believed.
-func TestTheCallerClassIsNotTheAuthenticatorsToSay(t *testing.T) {
+// What an authenticator says about how the person came is not believed.
+func TestThePathIsNotTheAuthenticatorsToSay(t *testing.T) {
 	a, err := auth.NewAdmission(auth.AdmissionConfig{Credentials: auth.Static(map[string]server.Principal{
-		"alice-token": {ID: "par_alice", Account: "acct_1", CallerClass: auth.CallerGateway, Channel: "ws"},
+		"alice-token": {ID: "par_alice", Account: "acct_1", CallerClass: auth.CallerGateway, Channel: "ws", Via: "gateway:forged"},
 	})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := a.Admit(t.Context(), []string{"Bearer alice-token"}, nil); err != nil || p.CallerClass != "" || p.Channel != "" {
+	if p, err := a.Admit(t.Context(), []string{"Bearer alice-token"}, nil); err != nil || p.CallerClass != "" || p.Channel != "" || p.Via != server.ViaDirect {
 		t.Fatalf("principal = %+v, err = %v", p, err)
 	}
 }

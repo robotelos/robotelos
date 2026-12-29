@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/transport"
 )
 
-var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
+var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
 
 // connect returns a client wired to a fresh in-memory server.
 func connect(tb testing.TB) *robotelos.Client {

@@ -37,7 +37,7 @@ func converse(t *testing.T, name string) *robotelos.Conversation {
 	}
 	t.Cleanup(srv.Close)
 	auth := func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_c", Account: "acct_c", Display: "C"}, true
+		return server.Principal{ID: "par_c", Account: "acct_c", Display: "C", Via: server.ViaDirect}, true
 	}
 	ts := httptest.NewServer(websocket.Handler(srv, auth))
 	t.Cleanup(ts.Close)

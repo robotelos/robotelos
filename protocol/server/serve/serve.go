@@ -38,7 +38,7 @@ type Config struct {
 	// Auth decides who a bearer token belongs to, for all three transports. Use
 	// auth.JWT for tokens from your identity provider, or auth.Chain to combine
 	// providers. To let clients refresh a token on an open connection, also set
-	// server.Config.Reauthenticate to Auth.Authenticate when you build the server.
+	// server.Config.Reauthenticate to auth.Reauthenticate(Auth) when you build the server.
 	Auth auth.Authenticator
 	// Admission, when set, is used instead of Auth and Tokens. It also reads the end user's token in the
 	// X-Auth-Identity header (x-auth-identity metadata on gRPC), which a gateway sends next to its own

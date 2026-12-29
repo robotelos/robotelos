@@ -48,7 +48,7 @@ func TestRefreshKeepsAWebSocketPastTheFirstTokensExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv, err := server.New(server.Config{
-		Reauthenticate: jwt.Authenticate, AuthGrace: -1,
+		Reauthenticate: auth.Reauthenticate(jwt), AuthGrace: -1,
 		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{}}},
 	})
 	if err != nil {

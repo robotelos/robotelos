@@ -18,6 +18,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server"
+	"github.com/robotelos/robotelos/protocol/server/auth"
 	"github.com/robotelos/robotelos/protocol/transport"
 )
 
@@ -36,7 +37,7 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 			return server.Principal{}, false
 		}
 		p, ok := tokens[h[len(prefix):]]
-		return p, ok
+		return auth.Direct(p), ok
 	}
 }
 

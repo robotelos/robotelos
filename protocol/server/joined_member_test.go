@@ -131,8 +131,8 @@ func newLagRig(t *testing.T) *lagRig {
 		c.Store = ls
 		c.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	})}
-	r.alice = r.dial(Principal{ID: "par_a", Account: "acct"})
-	r.bob = r.dial(Principal{ID: "par_b", Account: "acct"})
+	r.alice = r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
+	r.bob = r.dial(Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
 	rc, err := r.alice.CreateGroup(t.Context(), "g", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +365,7 @@ func TestALeaveRightAfterTheReadOfAPullStopsItsUnsentFrames(t *testing.T) {
 		synctest.Wait()
 		r.srv.limits.MaxMessageBytes = 1024 // a push for every frame
 		var conn *slowConn
-		r.bob, conn = r.dialSlow(Principal{ID: "par_b", Account: "acct"})
+		r.bob, conn = r.dialSlow(Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
 		release := r.store.holdPull()
 		f := follow(t.Context(), r.subscribeBob(&prior))
 		synctest.Wait()
@@ -397,7 +397,7 @@ func TestARemovalTheFeedReadBeforeTheSubscriptionIsFoundByThePull(t *testing.T) 
 		r.member(r.alice, "par_b", "leave")
 		synctest.Wait()
 		peer, conn := transport.Pipe()
-		se := &session{s: r.srv, p: Principal{ID: "par_b", Account: "acct"}, ctx: store.WithAccount(t.Context(), "acct"), conn: conn, transport: "test"}
+		se := &session{s: r.srv, p: Principal{ID: "par_b", Account: "acct", Via: ViaDirect}, ctx: store.WithAccount(t.Context(), "acct"), conn: conn, transport: "test"}
 		sub := newSubscription(se, r.conv, at, true)
 		sub.memberAt = at
 		go sub.run(se.ctx)

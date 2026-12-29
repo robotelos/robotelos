@@ -145,13 +145,13 @@ func contiguous(seqs []uint64, first, last uint64) error {
 func TestOneEventCostsOneReadForAllFollowers(t *testing.T) {
 	const followers, events = 40, 20
 	r := newFeedRig(t, nil)
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
 	ctx := t.Context()
 	var fs []*follower
 	var firsts []uint64
 	for range followers {
-		sub, err := r.dial(Principal{ID: "par_a", Account: "acct"}).Subscribe(ctx, conv, nil)
+		sub, err := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect}).Subscribe(ctx, conv, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -181,13 +181,13 @@ func TestOneEventCostsOneReadForAllFollowers(t *testing.T) {
 func TestFollowersJoiningUnderLoadGetEveryEventOnceInOrder(t *testing.T) {
 	const writers, each, followers = 4, 60, 12
 	r := newFeedRig(t, nil)
-	owner := r.dial(Principal{ID: "par_o", Account: "acct"})
+	owner := r.dial(Principal{ID: "par_o", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(owner)
 	ctx := t.Context()
 
 	var wg sync.WaitGroup
 	for w := range writers {
-		wc := r.dial(Principal{ID: "par_o", Account: "acct"})
+		wc := r.dial(Principal{ID: "par_o", Account: "acct", Via: ViaDirect})
 		wg.Go(func() {
 			for range each {
 				if _, err := wc.SendText(ctx, conv, protocol.NewID("cmd"), fmt.Sprintf("w%d", w)); err != nil {
@@ -204,7 +204,7 @@ func TestFollowersJoiningUnderLoadGetEveryEventOnceInOrder(t *testing.T) {
 	var js []joined
 	for i := range followers {
 		time.Sleep(time.Duration(i%4) * time.Millisecond)
-		sub, err := r.dial(Principal{ID: "par_o", Account: "acct"}).Subscribe(ctx, conv, nil)
+		sub, err := r.dial(Principal{ID: "par_o", Account: "acct", Via: ViaDirect}).Subscribe(ctx, conv, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
