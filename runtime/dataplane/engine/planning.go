@@ -80,6 +80,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if st.Request.Press != nil {
 		return e.pressed(ctx, st)
 	}
+	if st.Request.Cancel != nil {
+		return e.cancelPlan(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)
@@ -132,6 +135,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if ix := taskplanner.NextInteraction(d.Asks, st.Request.Asked, e.cfg.MaxAsks); ix.Kind == taskplanner.InteractionBlocked || (len(d.Asks) == 0 && st.Request.Asked >= e.maxAsks()) {
 			return true, e.reportPlanless(ctx, st, reportBlocked, narratorFact("plan.blocked", data))
 		}
+		undated := d
+		if d.Undated != nil {
+			d = *d.Undated
+		}
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
 			// What a step is for is asked before there is a plan, together with the first values that nobody gave. A guess is not asked here:
 			// the answer is planned anew, and a plain yes would leave it a guess. The step waits for it in the next plan.
@@ -141,8 +148,18 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			}
 			if len(which) > 0 {
 				some := d
-				some.Asks = slices.DeleteFunc(firstRoundAsks(d.Asks), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
+				some.Asks = slices.DeleteFunc(firstRoundAsks(e.unlessTaken(st, d.Asks)), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
 				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(needsInput(some, seen), which)))
+			}
+			d, taken, err := e.takeOver(st, d)
+			if err != nil {
+				return false, err
+			}
+			if lacksDay(undated, d) {
+				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
+			}
+			if len(d.Asks) == 0 {
+				return e.adoptProposal(ctx, st, d.Proposal, taken)
 			}
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
@@ -152,6 +169,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
 				}
 				return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopInternal)
+			}
+			if plan, err = confirmTaken(plan, taken); err != nil {
+				return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 			}
 			// The plan says which steps wait and for which values, so that the tree holds them back: what may not be sent is decided in
 			// the plan, not beside it.
@@ -205,14 +225,11 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if len(which) > 0 {
 			return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(map[string]any{}, which)))
 		}
-		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
+		d, taken, err := e.takeOver(st, d)
 		if err != nil {
-			if errors.Is(err, taskplanner.ErrNotAuthorized) {
-				return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
-			}
-			return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopInternal)
+			return false, err
 		}
-		return e.adopt(ctx, st, plan)
+		return e.adoptProposal(ctx, st, d.Proposal, taken)
 	}
 	return e.stop(ctx, st, "planning_stopped", d.Reason, stopInternal)
 }

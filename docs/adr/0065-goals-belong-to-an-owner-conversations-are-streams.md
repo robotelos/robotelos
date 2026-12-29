@@ -4,9 +4,9 @@
   pending" are updated when answered. The owner set the principle on 2026-12-29: goals belong to an owner for every agent, never to a
   conversation; a conversation is only an input and output stream, or the agent cannot work on its goals when nobody is talking.
 - **Implemented:** in part. Runs, goals and standing goals record their owner (robotelos/robotelos#594 slice 0a, plan section
-  3.67). Words find, tell and steer the owner's work in every conversation where the person is alone with the agent, and admission
-  takes the owner's lock (slice 0b, plan section 3.68). New goals are admitted at a rate per owner, and any number may be open (plan
-  section 3.69). The supersede ledger still has the scope of the idempotency key: the two move
+  3.68). Words find, tell and steer the owner's work in every conversation where the person is alone with the agent, and admission
+  takes the owner's lock (slice 0b, plan section 3.69). New goals are admitted at a rate per owner, and any number may be open (plan
+  section 3.70). The supersede ledger still has the scope of the idempotency key: the two move
   to the owner together, in the issue of the key, because a ledger wider than the key would give a live booking a new key.
 - **Date:** 2026-12-29
 - **Scope:** Who a goal, a run, a standing goal and an Operation belong to, who may steer them, where their reports go, who sees them,

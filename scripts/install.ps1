@@ -10,8 +10,9 @@
 #             Default: the latest release (the redirect of https://github.com/robotelos/robotelos/releases/latest);
 #             a default that is not a plain vX.Y.Z is refused.
 #   -Dir      target directory, default %LOCALAPPDATA%\robotelos\bin. Created if missing. Only robotelos.exe is written
-#             (with -Tools also robotelos-chat.exe and robotelos-mcpmock.exe).
-#   -Tools    also install robotelos-chat.exe and robotelos-mcpmock.exe from robotelos-tools_<version>_windows_<arch>.zip.
+#             (with -Tools also robotelos-arc.exe, robotelos-chat.exe and robotelos-mcpmock.exe).
+#   -Tools    also install robotelos-arc.exe, robotelos-chat.exe and robotelos-mcpmock.exe from
+#             robotelos-tools_<version>_windows_<arch>.zip.
 #             With it cosign is REQUIRED: without cosign on PATH nothing is downloaded or written.
 #
 # What it does: downloads robotelos_<version>_windows_<arch>.zip (with -Tools also the tools archive), checksums.txt and
@@ -22,9 +23,8 @@
 # the target directory is touched. Then it stages the executables in the target directory, refuses when an existing one
 # cannot be replaced (for example because it is running) or is a link, replaces the old ones with the new ones
 # ([IO.File]::Replace keeps the old one as a backup, the target is never missing) and rolls all of them back on any
-# failure. It runs `robotelos.exe version` (with -Tools also `robotelos-chat.exe
-# --version` and `robotelos-mcpmock.exe --version`; a failing check with -Tools rolls all three back to the previous
-# files). It edits no profile and no registry; it prints a hint when the directory is not on PATH.
+# failure. It runs `robotelos.exe version` (with -Tools also `--version` of robotelos-arc.exe,
+# robotelos-chat.exe and robotelos-mcpmock.exe; a failing check with -Tools rolls all four back to the previous files). It edits no profile and no registry; it prints a hint when the directory is not on PATH.
 #
 # TEST-ONLY: ROBOTELOS_INSTALL_BASE_URL. When set, it must be a file:// URL of a local tree with the layout of the
 # release downloads (<base>v<version>/<file>, and <base>latest-location.txt in place of the GitHub redirect). It prints
@@ -345,8 +345,8 @@ function Install-Robotelos([string]$Version, [string]$Dir, [bool]$Tools = $false
         Expand-Executables (Join-Path $tmp $archive) @('robotelos.exe') $x
         $names = @('robotelos.exe')
         if ($Tools) {
-            Expand-Executables (Join-Path $tmp $toolsArchive) @('robotelos-chat.exe', 'robotelos-mcpmock.exe') $x
-            $names += @('robotelos-chat.exe', 'robotelos-mcpmock.exe')
+            Expand-Executables (Join-Path $tmp $toolsArchive) @('robotelos-arc.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe') $x
+            $names += @('robotelos-arc.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe')
         }
         # 4. only now touch the target directory: stage, move the old files aside, rename the new ones into place
         if (-not (Test-Path -LiteralPath $Dir)) { New-Item -ItemType Directory -Path $Dir -Force | Out-Null }
@@ -356,8 +356,8 @@ function Install-Robotelos([string]$Version, [string]$Dir, [bool]$Tools = $false
         }
         $txOpen = $true
         Install-Targets $targets $Dir
-        # Without -Tools a failing `robotelos.exe version` keeps the new file, as before. With -Tools the three checks run
-        # inside the transaction: any failure rolls all three back to the previous files.
+        # Without -Tools a failing `robotelos.exe version` keeps the new file, as before. With -Tools the four checks run
+        # inside the transaction: any failure rolls all four back to the previous files.
         if (-not $Tools) { $txOpen = $false; Complete-Targets $targets }
         foreach ($t in $targets) { Write-Host "install: installed $($t.Final)" }
         if (-not (Test-OnPath $Dir)) {
@@ -367,7 +367,7 @@ function Install-Robotelos([string]$Version, [string]$Dir, [bool]$Tools = $false
         & $final version
         if ($LASTEXITCODE -ne 0) { Fail "$final version exited with $LASTEXITCODE" }
         if ($Tools) {
-            foreach ($n in @('robotelos-chat.exe', 'robotelos-mcpmock.exe')) {
+            foreach ($n in @('robotelos-arc.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe')) {
                 $tool = Join-Path $Dir $n
                 & $tool --version
                 if ($LASTEXITCODE -ne 0) { Fail "$tool --version exited with $LASTEXITCODE" }
