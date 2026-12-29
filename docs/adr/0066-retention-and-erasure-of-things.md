@@ -1,6 +1,6 @@
 # ADR 0066: How long things are kept and how they are erased
 
-- **Status:** Proposed, 2026-12-29 (robotelos/robotelos#300). Not accepted: the owner decides the points under "For the owner".
+- **Status:** Accepted, 2026-12-29 (robotelos/robotelos#300). The owner accepted it with the three recommendations under "Decided by the owner".
 - **Date:** 2026-12-29
 - **Scope:** The retention and erasure of the things of [ADR 0059](0059-a-graph-of-the-things-capabilities-return.md): `robotelos_things`,
   `robotelos_thing_links` and the facts of scope `resource`.
@@ -57,10 +57,11 @@ than the conversation.
 - **Encrypt the values and destroy a key (ADR 0004, decision 3).** Covers backups. It needs key management that is not built; things can
   take it over when it is.
 
-## For the owner
+## Decided by the owner
 
-1. **The period.** Recommended: 90 days after a thing is over. It covers questions about a recent booking and keeps little. A lawyer has
-   not reviewed it.
-2. **The exception to "do not delete data"** (decision 4). Recommended: allow it, limited to these rows.
-3. **Production before ADR 0004.** Recommended: yes for things, because the same data is already in the ledger. The other choice is to
-   keep things in `local` and `dev` until ADR 0004 is accepted.
+Accepted on 2026-12-29:
+
+1. **The period** is 90 days after a thing is over. It covers questions about a recent booking and keeps little. A lawyer has not
+   reviewed it.
+2. **The exception to "do not delete data"** (decision 4) is allowed, limited to these rows.
+3. **Production before ADR 0004** is allowed for things, because the same data is already in the ledger.
