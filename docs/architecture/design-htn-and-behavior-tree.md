@@ -17,7 +17,7 @@ The product is described as a Goal Manager, a Task Planner and a Behavior Tree (
 | Backward derivation: a typed input the model left out is bound to the step that produces it, and that step is added, up to depth 3 | built | `taskplanner/derive.go:17-18, 30-117` |
 | Dependencies between steps (`dependsOn`), topological order, a cycle is refused | built | `taskplanner/plan.go:223-288`, `answer.go:300-302` |
 | A revision in the middle of a run: kept steps plus new ones, at most 6 | built | `taskplanner/revise.go:13, 30-130` |
-| Several goals in one conversation, each its own run, at most 5 | built | `engine/submit.go:68` |
+| Several goals in one conversation, each its own run, at most 5 | built | `engine/submit.go:68` *Note (2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the limit of 5 goes. Until built, the code still has it.* |
 | Tasks under tasks, methods, sub-goals, relations between goals, planning to the next boundary | **not built** | `taskplanner/proposal.go:33-35` says so; PI-12 is deferred |
 
 **Tree control**

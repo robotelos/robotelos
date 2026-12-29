@@ -83,7 +83,7 @@ Not built: cancelled/dismissed answers, edited arguments, `required_assurance`, 
 | 3 | Postgres journal and receipts, row level security, durable agent turns and the cross-process wake-up are **built** (see [slice-3-plan.md](slice-3-plan.md)); the `gateway` role and its deployment files are not | slice 0a |
 | 4 | Capabilities in `initialize` used for real: markdown, surfaces with plain-text fallback, `assurance_required` and step-up | slice 1 |
 | 5 | Keepalive in the bindings; `closed` marker for finished conversations; reactive local store and live selectors for TypeScript clients (materialize once, query reactively) | slice 0a |
-| 6 | `robotelos.request_cancellation` and `robotelos.execution` state; wire the real execution engine behind the agent port | ADR 0002 engine |
+| 6 | `robotelos.request_cancellation` and `robotelos.execution` state; wire the real execution engine behind the agent port. *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md)): `robotelos.request_cancellation` is dropped; words steer goals.* | ADR 0002 engine |
 | 7 | Ephemeral frames: **progress built** (slices P1 to P6: ephemeral frames, presence, engine progress, choice obligation, bound voice and text answers; capability `delivery.ephemeral`, push `ephemeral`, `Server.PublishEphemeral`, `Subscription.Ephemeral`); typing and token deltas not built | slice 0a |
 | 8 | Snapshot paging (`older_token`) or a snapshot streamed as bracketed frames (`snapshot_start`, `snapshot_end`, as in the Durable Streams state protocol), which also suits small-message transports; limits enforced on message size | slice 0a |
 | 9 | Gateway (webhook ingress, `command_id = <gateway>:<id>`), parties and verification levels | slice 2 |

@@ -32,11 +32,18 @@ func (a engineAdmitter) Admit(ctx context.Context, accountID, agentID, conversat
 		return engine.Agent{}, err
 	}
 	c := adm.Config
+	var pins []engine.Pin
+	for _, p := range c.Capabilities {
+		pins = append(pins, engine.Pin{
+			Capability: p.Capability, ContractVersion: p.ContractVersion, ServerID: p.ServerID, Tool: p.Tool,
+			Access: p.Access, ReadOnlyHint: p.ReadOnlyHint, Input: p.Input, Output: p.Output,
+		})
+	}
 	return engine.Agent{
 		Digest: adm.Choice.Release.Digest, Variant: string(adm.Choice.Variant),
 		Provider: c.Model.Provider, Model: c.Model.Name, Parameters: c.Model.Parameters, SecretRef: c.Model.SecretRef,
 		Instructions: c.Instructions, Personality: c.Personality,
-		EffectiveRevision: adm.Choice.Release.EffectiveRevision, QuestionLimit: c.QuestionLimit,
+		EffectiveRevision: adm.Choice.Release.EffectiveRevision, QuestionLimit: c.QuestionLimit, Capabilities: pins,
 	}, nil
 }
 

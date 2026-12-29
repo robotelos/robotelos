@@ -4,7 +4,7 @@ type: crosscutting-concept
 title: Run-time configuration from the pinned release (R-DYN)
 status: draft
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-005-robotelos-target-architecture-deployment-charts-and-binaries]]"]
 related: []
 tags: [crosscutting-concept]
@@ -23,4 +23,4 @@ superseded-by:
 - A rollout never needs a redeployment of the gateway or the engine.
 - Everything that varies per agent or release is read at run time from the release store.
 - What a process cannot run is refused at admission with a named reason, never discovered mid-run.
-- Not met today: the gateway serves a fixed agent and the engine has no release admitter.
+- Partly met today: the gateway serves released agents in chat; the engine has no release admitter.

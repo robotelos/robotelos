@@ -89,7 +89,7 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {
 		return Admission{}, ErrSubjectNotAllowed
 	}
-	strategy, err := validateRelease(choice.Release)
+	strategy, err := validateRelease(environment, choice.Release)
 	if err != nil {
 		return Admission{}, err
 	}
@@ -98,7 +98,7 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	}
 	cfg, ok := p.configs.get(choice.Release.Digest)
 	if !ok {
-		if cfg, err = Parse(choice.Release); err != nil {
+		if cfg, err = ParseIn(environment, choice.Release); err != nil {
 			return Admission{}, err
 		}
 		p.configs.put(choice.Release.Digest, cfg)

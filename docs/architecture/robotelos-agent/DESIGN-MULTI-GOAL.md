@@ -1,6 +1,6 @@
 # Design: several goals in one conversation
 
-> Status: TARGET | 2026-11-25 | Built: layer 1, by its own status line and the ledger; verified by existence: migration `20261125100000_waits_per_run.sql`. Not yet run live. Layers 2 and 3 are not designed. Path pinned by that migration.
+> Status: TARGET | 2026-11-25 | Built: layer 1, by its own status line and the ledger; verified by existence: migration `20261125100000_waits_per_run.sql`. Not yet run live. Layers 2 and 3 are not designed. Path pinned by that migration. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)): goals belong to an owner, not to a conversation, for every agent, and the cap of five goes (decision 6). The text below describes the code of layer 1: goals found per conversation and a cap of five. Until built, the code still does both.*
 
 **Place in the whole design (added 2026-11-25).** This note stays the authority for several goals in one conversation. Seen in the code on 2026-11-25 (not rerun): `engine.OpenWorkItems` (`runtime/dataplane/engine/workitems.go`), the cap `MaxOpenGoals = 5` (`engine/submit.go`), questions and approvals per run (`db/migrations/20261125100000_waits_per_run.sql`), the chooser, and the scenario tests of `runtime/internal/suites/scenarios/multigoal_test.go`. In [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md): layer 1 is part of "what is built" (section 1); layer 2 (`dependsOn` between goals) is a precondition of hierarchical planning (PI-12, deferred); a Goal Manager service with priorities and a shared fact store stay rejected (its section 7, N2 and N3); the chooser pattern (a closed list of refs plus "none") is reused by the prototype PI-8. Still true and against the rule of owner decision O12: `runtime/dataplane/goalagent/bind.go` holds ordinal words in English and German (item 7 of section 6 below says it is not used for this design; whether it is removed is an open question of the new design, question 6).
 
@@ -49,7 +49,7 @@ A fact with a scope wider than one goal (`account` or `conversation`), readable 
 
 - **Interpreter:** new `target` member and changed context; the interpreter evaluation must be run again on the dev and held sets (qwen3:8b) and the older cases must not get worse; new cases with two open works (naming, ambiguity, no target). The known regression `ans-h4` (held) is not to be made worse.
 - **A second request while one runs is not always a second goal.** Today it always is. "Also remind me tomorrow" is a second goal (correct); "make it eight people" is an amendment of the first (the interpreter decides). Nothing changes there.
-- **Concurrency limit:** none today. A cap (for example five open goals per conversation, then a refusal that tells the person) is proposed so that a prompt injection cannot start hundreds of runs.
+- **Concurrency limit:** none today. A cap (for example five open goals per conversation, then a refusal that tells the person) is proposed so that a prompt injection cannot start hundreds of runs. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): no cap is wanted; admission is limited by rate per turn and per owner instead.*
 - **Pause and resume of the earlier slice** (`PausedWork`, `OpenWork`) become lists; their tests are extended, not replaced.
 
 ## 4. Changes (layer 1)
@@ -69,7 +69,7 @@ A fact with a scope wider than one goal (`account` or `conversation`), readable 
 
 1. **Ambiguity:** when the person says "forget it" and two goals are open, ask which (proposed), or take the newest as today, or stop both?
 2. **Is a second request always a second goal** (as today), or should a request that clearly belongs to the first goal join it? (Proposed: unchanged; the interpreter's AMEND_WORK already covers "change that".)
-3. **Cap:** is five open goals per conversation right?
+3. **Cap:** is five open goals per conversation right? *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): answered. There is no cap of open goals.*
 4. **Order:** layer 1 now, layers 2 and 3 as separate designs after the interpreter measurement?
 
 ## 6. Review of 2026-11-25 (an independent reviewer, read-only, verdict GO WITH CHANGES) and what changes in layer 1
