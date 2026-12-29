@@ -1,15 +1,15 @@
 # ADR 0035: Fine-grained authorization: extend the native model, no relationship store now
 
-- **Status:** Proposed, 2026-11-30. Not agreed by the owner, except the decisions under "Agreed so far". **Revised 2026-12-29** on the owner's decision that the data plane does not ask the control plane at run time (context, decisions 2, 5, 6 and 10, the conflicts, the consequences and the open points).
+- **Status:** Accepted by the project owner on 2026-12-29, as revised that day. Proposed 2026-11-30. What the text names as open or not decided stays open. The revision of 2026-12-29 followed the owner's decision that the data plane does not ask the control plane at run time (context, decisions 2, 5, 6, 10 and 11, the conflicts, the consequences and the open points).
 - **Implemented:** no.
 - **Date:** 2026-11-30
 - **Scope:** How Robotelos decides what a person, an agent and an execution may do; delegation and task-scoped rights; whether an authorization engine is added. Not authentication, not tenant isolation in storage (ADR 0013, 0023), not user credentials for third-party servers (ADR 0025).
 - **Depends on:** ADR 0002, 0013, 0018 (decision 18), 0019, 0020 (decision 10), 0029.
 - **Evidence:** for the revision of 2026-12-29: read on that day, nothing executed: `runtime/dataplane/engine/planning.go` (`allowedCatalog`), `fire.go` (`fireGate`), `runtime/dataplane/engine_role.go` (`allowAll`), `runtime/controlplane/internal/conversationaccess/issuer.go`, `protocol/server/auth/jwt.go`, `fleet/agent.go`, and the sources under "Practice elsewhere". For the rest: the analysis, model, threat model, plan and test scenarios in [architecture/authorization/README.md](../architecture/authorization/README.md); the relationship model in [architecture/authorization/MODEL.md](../architecture/authorization/MODEL.md). Code was read, not run. External facts are from a research pass of 2026-11-30.
 
-## Agreed so far (2026-11-30)
+## Owner decisions behind this ADR
 
-The owner decided:
+Decided on 2026-11-30:
 
 1. OpenFGA is not introduced for now.
 2. Robotelos needs a separate invoke right (proposed name `agents.invoke`, following the permission names in `runtime/controlplane/core/core.go`).
@@ -19,13 +19,12 @@ Product requirement: a tenant (owners, maintainers, developers) defines and depl
 Decided on 2026-12-29:
 
 3. The data plane does not have to ask the control plane at run time what a user or an agent may do. Every right the engine checks before it sends something is in the data plane already: stored there, or carried to it signed.
-
 4. The user's right is a short-lived signed token that the data plane validates itself. That a person who was locked out keeps acting until the token runs out is accepted. Default lifetime: 1 hour, a setting.
 5. A goal that outlives its token gets a new one in the background, never by a question at dispatch. A goal that acts while its person is away (a standing goal, a scheduled round, a watch) is renewed as long as its allowance lives; an ordinary goal for 24 hours after the last word of its person.
 6. A read needs a valid right like every other step. Nothing is exempt.
-7. The assistant keeps working when the control plane is down. How long, and by which mechanism, is proposed in decision 6 and not agreed yet.
+7. The assistant keeps working when the control plane is down. How long is a setting, 24 hours by default (decision 6).
 
-Nothing else in this ADR is agreed, including the default holders of the invoke right. The direction for customers was decided later that day in [ADR 0036](0036-party-access-to-agents.md): `agents.invoke` is the permission for members; customers are admitted by an audience per deployed agent.
+Still open: the default holders of the invoke right. The direction for customers was decided later that day in [ADR 0036](0036-party-access-to-agents.md): `agents.invoke` is the permission for members; customers are admitted by an audience per deployed agent.
 
 ## Context
 
@@ -35,7 +34,7 @@ What is missing is of another kind. The capability policy allows everything (`al
 
 ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table in Postgres until it is not enough.
 
-## Decision (proposed)
+## Decision
 
 1. **Do not introduce OpenFGA now.** There is no relationship graph to evaluate. The hard problem is transactional state next to the ledger, which a separate store cannot give: it offers no consistency token, and it would add a second source of truth and an availability dependency for a data plane that runs on its own.
 2. **Extend the existing seams; add no third interface.** The account execution policy is an implementation of `taskplanner.Policy.Authorize(account, key)` (its question is widened by decision 10). Control Plane permission checks stay behind the check ADR 0018 calls the `Authorizer` (today `core.Require`; no Go interface of that name exists yet). No provider interface for an external engine is added before a trigger fires.
@@ -47,13 +46,13 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
    - **Carried.** The user's right arrives with the person: the control plane signs it into the short-lived token the person's client presents to the gateway (the conversation token, issued to members only today). The gateway verifies the token (signature, expiry, issuer, audience) against the published keys and asks nobody. When a person starts or changes a goal, approves or answers, the gateway hands the verified token on with the message, and a task grant (decision 4) is written beside the run in the transaction that takes the message in. The grant holds the signed right itself and ends when that right ends.
    - **Renewed.** A goal usually outlives a token. The fleet agent, in the pull it makes anyway, names the grants of its fleet that are still needed and receives a newly signed right for each. The control plane decides every renewal afresh: is the person still a member, with which role, does the invoke right still hold, what does the account policy say now. A refused renewal is the revocation; there is no revocation list in the data plane. This follows the delegated refresh token of the IETF draft named under "Practice elsewhere".
 
-   **One chain of renewals per goal (agreed items 4 and 5).** A renewed right lives 1 hour. A chain belongs to one goal, never to a person as a whole; it never widens, and it ends with the goal. Its longest life is fixed when it starts: 24 hours after the last word of its person for an ordinary goal, the life of the allowance (up to 400 days today) for a standing goal, a scheduled round or a watch. Another person's message never renews it (ADR 0029 decision 8). A chain for an unattended goal starts only with the person's yes to that goal.
+   **One chain of renewals per goal (owner decisions 4 and 5).** A renewed right lives 1 hour. A chain belongs to one goal, never to a person as a whole; it never widens, and it ends with the goal. Its longest life is fixed when it starts: 24 hours after the last word of its person for an ordinary goal, the life of the allowance (up to 400 days today) for a standing goal, a scheduled round or a watch. Another person's message never renews it (ADR 0029 decision 8). A chain for an unattended goal starts only with the person's yes to that goal.
 
    **What the engine checks.** Before every send, a read included, it reads the grant in the dispatch transaction: the signed right is not expired by the database's time, belongs to this run's person and goal, and covers the capability. A step with no valid right is refused before anything is sent, which is "not applied", and the goal pauses with a visible reason until a renewal or the person's next message brings a right. A refusal on any attempt after the first is to be `UNKNOWN` (ADR 0029 decision 4). A run started by a schedule acts for the person who set the goal up; a run with no person has no right and sends nothing.
 
    Platform effects are unchanged: a call to the Control API is checked by the Control API in its own transaction through the signed delegation (ADR 0029). That is the Control API protecting itself, not the data plane asking for permission.
 
-   **When the control plane is down (agreed item 7; the mechanism and the 24 hours are proposed).** A refusal and a silence are different answers. Every signed right carries two times: *renew from* (1 hour) and *ends at the latest* (24 hours, a setting).
+   **When the control plane is down (owner decision 7).** A refusal and a silence are different answers. Every signed right carries two times: *renew from* (1 hour) and *ends at the latest* (24 hours, a setting).
    - The control plane answers and refuses: the fleet agent ends the grant at once. In normal operation a locked-out person therefore acts for at most about 1 hour.
    - The control plane does not answer: the right stays valid until its latest end, and the fleet agent keeps trying. Goals run on, reads and writes alike.
    - After the latest end the goal pauses with a visible reason and goes on by itself once a renewal arrives.
@@ -67,7 +66,7 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
 
 10. **What every check sees and leaves behind.** The check runs in the engine, outside the model, before every send; the model's text is never an input to it. The question names the account, the person the run acts for, the capability and its class (read or write). Predicates may read the arguments that are about to be sent (decision 3), so a rule can bound an amount or a recipient. A capability whose release pins an MCP tool (ADR 0058) is refused unless a rule allows it; a capability carried out by compiled-in code stays allowed until an account has rules, so nothing that works today stops. This decision is for `goal_task`; `react` keeps its one key `mcp` (decision 7), where class and arguments have no meaning. The Operation records the rule that admitted it.
 
-11. **Rules from the security review of 2026-12-29 (proposed; none is agreed).** An independent review read this design as an attacker would. Its findings become these rules:
+11. **Rules from the security review of 2026-12-29.** An independent review read this design as an attacker would. Its findings become these rules:
     1. *What ends a right.* The control plane refuses a renewal when a member was removed, a role changed so that the right no longer follows from it, the invoke right was withdrawn, the account was suspended, the agent's owner changed or a party's audience changed. The renewed right is computed from the state at that moment, so a downgrade takes effect within one lifetime.
     2. *Delivered data never goes back.* Account policy has a version per account that the engine stores and never accepts below, also across control epochs. The Operation records rule id, policy version and digest and the grant id, for a refusal as for an admission, and the writer role may not change or delete an older version.
     3. *Rule precedence.* A deny wins over an allow, the more specific rule over the general one, and no match is a refusal once an account has any rule. Before that the account has a visible default rule set, not an absence of rules. A compiled-in write is never without its approval rule ([#874](https://github.com/robotelos/robotelos/issues/874)).
@@ -83,11 +82,11 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
 
 These need an amendment before the slice that depends on them; this ADR does not make them.
 
-- **ADR 0013** needs two amendments. Decision 5 limits the fleet agent's database role to releases and pointers; policy rows and renewed rights need a grant on new tables or a role of their own. Decision 6 promises that control plane downtime stops neither running nor new executions. With this ADR that holds up to the latest end of a right, 24 hours as proposed: after it goals pause until the control plane renews again.
-- **ADR 0020 decision 10** says no second field is added to the engine's policy and provider seams. Its words are "No second field is added for the executor", and it names the interface `Authorize(account, key)`, which carries no person and no class. Decision 10 here widens the question of the one interface; it adds no second interface or field and keeps the disjoint keys of the two strategies. The amendment is needed before the first slice.
+- **ADR 0013** needs two amendments. Decision 5 limits the fleet agent's database role to releases and pointers; policy rows and renewed rights need a grant on new tables or a role of their own. Decision 6 promises that control plane downtime stops neither running nor new executions. With this ADR that holds up to the latest end of a right, 24 hours by default: after it goals pause until the control plane renews again.
+- **ADR 0020 decision 10** says no second field is added to the engine's policy and provider seams. Its words are "No second field is added for the executor", and it names the interface `Authorize(account, key)`, which carries no person and no class. Decision 10 here widens the question of the one interface; it adds no second interface or field and keeps the disjoint keys of the two strategies. ADR 0020 is amended together with this acceptance.
 - **The conversation token** carries the account and the member's role today (`role` claim); the gateway does not use the role and does not hand it to the engine. Carrying the invoke right, and passing role and right on to the engine, changes what the gateway hands to the data plane (ADR 0029 open point 3 names scopes on conversation tokens as open). It is a bearer token of five minutes without an id; development still allows a shared secret, with which a gateway could forge a right, so the carried right counts only with the asymmetric key.
 - **ADR 0036 and ADR 0050 depend on this ADR.** ADR 0050 open questions 1 and 10 ("live check or snapshot with a bound") are answered by decision 6; only the bound is open. ADR 0036 confirmed default 7 checks a party's audience again at dispatch, so the audience must be delivered or carried too. ADR 0036 decision 9 lets a broker in the control plane open a party's connection at call time; whether that falls under the owner's rule or is exempt like a platform effect is not decided.
-- **ADR 0060 (Proposed, in review) decision 8** asks the Control API about membership "at every dispatch and at every release of an access token", with no cache, and fails closed. That is the question at run time which agreed item 3 rules out. One of the two has to give way: the broker's check is a named exception, or the broker checks the same local right as the engine, perhaps with a shorter lifetime for stored personal access. Not decided.
+- **ADR 0060 (Proposed, in review) decision 8** asks the Control API about membership "at every dispatch and at every release of an access token", with no cache, and fails closed. That is the question at run time which owner decision 3 rules out. The owner's rule wins: the broker checks the same local right as the engine. ADR 0060 decision 8 is reworded before that ADR is accepted.
 - **ADR 0029 decision 8** gives stopping to the run owner only. An account-level stop or revocation would widen it.
 
 ## Alternatives considered
@@ -104,7 +103,7 @@ These need an amendment before the slice that depends on them; this ADR does not
 ## Consequences
 
 - Rights, ledger and fencing commit together; a right that ended is refused exactly at dispatch.
-- The user's permission is not exact for data-plane effects. A member who is removed or downgraded can still act through a running goal until the right in the data plane runs out, at most one lifetime (1 hour by default), and during an outage of the control plane until the latest end (24 hours as proposed). The owner accepted that a locked-out person acts until the token runs out.
+- The user's permission is not exact for data-plane effects. A member who is removed or downgraded can still act through a running goal until the right in the data plane runs out, at most one lifetime (1 hour by default), and during an outage of the control plane until the latest end (24 hours by default). The owner accepted that a locked-out person acts until the token runs out.
 - Every dispatch costs a local check (hypothesis: p99 at most 5 ms added, to be measured) and no call to another service.
 - The data plane works without the control plane until the latest end of its rights. The two times separate two wishes that one lifetime would mix: a fast lock-out in normal operation and a long tolerance for an outage.
 - Renewal is load on the control plane that grows with the number of running goals: one decision per goal and lifetime, batched in the fleet agent's pull. To be measured.

@@ -1,6 +1,6 @@
 # Fine-grained authorization: analysis, model, enforcement and plan
 
-> Status: PROPOSED | 2026-11-30 | Not agreed by the owner, except the two decisions recorded under "Agreed so far" in ADR 0035. Code claims were spot-read on the authorization branch of this pull request (read, not run); external facts come from a research pass of 2026-11-30. Do not implement from this document.
+> Status: PROPOSED | 2026-11-30 | The analysis behind ADR 0035, which the owner accepted on 2026-12-29; where the two differ, the ADR counts. Code claims were spot-read on the authorization branch of this pull request (read, not run); external facts come from a research pass of 2026-11-30. Do not implement from this document.
 
 Decision record: [ADR 0035](../../adr/0035-fine-grained-authorization.md). Relationship model and its tests:
 [MODEL.md](MODEL.md), [model.fga](model.fga), [model.fga.yaml](model.fga.yaml). This is not the index of all security
@@ -180,7 +180,7 @@ another agent than the acting one is refused (tested). A user who holds
 [writer invariants in MODEL.md](MODEL.md#invariants-for-whoever-writes-tuples).
 
 **OpenFGA triggers and parties.** Not introducing OpenFGA is decided "for now" (2026-11-30). The triggers are in ADR 0035
-decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
+decision 8. [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
 audiences of parties without a stored row per party and agent, and records that sharing or per-resource roles re-open
 "no OpenFGA".
 
@@ -473,7 +473,7 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 
 ## 12. Open questions for the owner
 
-1. **Decided 2026-11-30:** OpenFGA is not introduced for now. The rest of ADR 0035 is not agreed.
+1. **Decided 2026-11-30:** OpenFGA is not introduced for now. ADR 0035 as a whole was accepted on 2026-12-29.
 2. **Decided 2026-12-29:** no live user check. The data plane does not ask the control plane at run time; rights are
    delivered or carried and checked locally (ADR 0035 decision 6 as revised). What sections 6.2, 6.3 and 6.6, section 8 (T6, T12),
    section 10 (slice 4) and section 11 (AZ06, AZ12) say about a live check for data-plane effects is superseded by it and
