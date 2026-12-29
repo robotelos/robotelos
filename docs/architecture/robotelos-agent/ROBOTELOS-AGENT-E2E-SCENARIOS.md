@@ -1871,3 +1871,33 @@ the next turn. The selection test places 2,000 cohorts with four conversations e
 a 30 % candidate, and raising the share keeps all of them; the router test does the same for two segments each on a real data
 database, including the rising share; the release agent tests check that only a personal agent's direct conversation gets a cohort
 and follows, that a group conversation stays ordinary, and that instances do not share one.
+
+### 3.67 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
+
+> (on the phone) Book a table for Friday. … (in the app, later) How is the table going?
+
+A goal belongs to its owner, never to the conversation it was asked in (ADR 0065). This slice only records the owner; nothing finds,
+counts or steers work by it yet, so no conversation behaves differently. Slice 0b turns the engine and the goal agent to the owner,
+and the question in the app above then finds the goal set on the phone.
+
+- **The owner** is the instance of ADR 0063 without the account, which every row holds already: the environment the agent serves, the
+  agent and the verified principal that asked. Runs, goals and standing goals store it in `owner_environment`, `owner_agent` and
+  `owner_principal` (the name `owner` on runs is the lease holder). A row has all three or none.
+- **Who sets it.** The goal agent puts its environment into every request; the engine records the owner of a run from its request, a
+  goal takes the owner of the run that proposes it, a standing goal the owner of the run that sets it up, and a round, a follow-up or
+  a notice the owner of what it comes from. Work asked without a verified principal records no owner and works as before.
+- **Work from before.** The migration fills open runs, goals and standing goals from their requests; the environment was not in an
+  old request, so the engine fills it with the environment it serves when it starts. Ended work stays without an owner: nothing will
+  read it by owner.
+- **Not in this slice**: the other tables of ADR 0065 decision 10 (goal events, Operations, waits, commands, slots), which get the
+  owner when goal data is placed by owner (decision 8); every query by owner; row level security by principal.
+
+**Evals.** No spec: nothing a person or a client can see changes, and the spec format reads no engine rows.
+
+Tests: the scenario oracle checks, at the end of every scenario of the suite, that each run's owner is the principal, agent and
+environment of its request, that a goal has the owner of the run that made it, that a standing goal has the owner of the run that set
+it up, and that each round has the owner of its standing goal; the dinner, the household repair and the schedules run under it. The
+engine test applies the migration again over rows stored without an owner and checks that open work gets its owner, ended and
+anonymous work does not, the engine gives open rows its environment once, and a run of an old request goes on with that environment.
+pgTAP checks the columns, the indexes and the rule that a row has all of the owner or none. Mutation checks: dropping the environment
+from the owner, the owner of a goal, the environment of a standing goal or the environment of an old run's request each fails a test.

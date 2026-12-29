@@ -107,6 +107,13 @@ func New(cfg Config) (*Engine, error) {
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash.
 func (e *Engine) Run(ctx context.Context) error {
+	// Owners of open work from before the owner was recorded get this engine's environment (ADR 0065 decision 10). A failure only
+	// leaves them without one; nothing reads the owner yet.
+	if n, err := FillOwnerEnvironment(ctx, e.cfg.DB, e.cfg.Environment); err != nil && ctx.Err() == nil {
+		e.log.Error("engine could not fill the environment of owners", "owner", e.cfg.Owner, "error", err)
+	} else if n > 0 {
+		e.log.Info("engine filled the environment of owners", "rows", n)
+	}
 	for ctx.Err() == nil {
 		worked, err := e.RunOnce(ctx)
 		if !errors.Is(err, ErrCrash) { // a crashed engine does no more work
@@ -298,15 +305,23 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var request []byte
 	var goal sql.NullString
 	var plan []byte
+	var ownerEnv string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak,
+		       COALESCE(owner_environment, '')
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak,
+			&ownerEnv)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
 	if err := json.Unmarshal(request, &st.Request); err != nil {
 		return st, fmt.Errorf("engine: decode request of %s: %w", runID, err)
+	}
+	if st.Request.Environment == "" {
+		// A run asked before requests carried the environment: the one its owner was given (FillOwnerEnvironment), so that the work it
+		// makes (a goal, a standing goal, a follow-up) has the same owner.
+		st.Request.Environment = ownerEnv
 	}
 	st.GoalID = goal.String
 	if len(plan) > 0 {

@@ -35,7 +35,7 @@ func (a *Agent) Press(ctx context.Context, history []protocol.Event, press proto
 		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: the press's lineage: %w", server.ErrAgentUnavailable, err)
 	}
 	req := engine.Request{
-		AccountID: account, ConversationID: press.ConversationID, TriggerEventID: press.EventID, AgentID: a.AgentID, Origin: origin,
+		AccountID: account, ConversationID: press.ConversationID, TriggerEventID: press.EventID, AgentID: a.AgentID, Environment: a.Environment, Origin: origin,
 		LineageRoot: root, Press: &engine.PressRef{Surface: pc.SurfaceID, Action: pc.ActionID, Anchor: pc.AnchorEventID},
 	}
 	switch _, _, err := engine.Submit(ctx, a.DB, req); {

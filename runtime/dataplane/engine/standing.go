@@ -55,6 +55,8 @@ type Standing struct {
 	AccountID      string
 	ConversationID string
 	AgentID        string
+	// Environment is the environment the agent serves: with AgentID and the principal of Origin it is the owner (OwnerOf).
+	Environment string
 	// Text is what each slot asks for, as the person said it.
 	Text   string
 	Origin Origin
@@ -173,7 +175,8 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if (s.CatchUp != CatchUpLatest && s.CatchUp != CatchUpAll) || (s.Overlap != OverlapSkip && s.Overlap != OverlapQueue) {
 		return false, errors.New("engine: a standing goal has a catch-up and an overlap policy that does not exist")
 	}
-	body, err := json.Marshal(Request{AccountID: s.AccountID, ConversationID: s.ConversationID, AgentID: s.AgentID, Text: s.Text, Origin: s.Origin})
+	request := Request{AccountID: s.AccountID, ConversationID: s.ConversationID, AgentID: s.AgentID, Environment: s.Environment, Text: s.Text, Origin: s.Origin}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return false, fmt.Errorf("engine: encode the request of %s: %w", s.ID, err)
 	}
@@ -216,13 +219,16 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if len(s.On) == 0 && first.After(s.Until) { // an event may come at any time before the end
 		return false, ErrStandingNoRound
 	}
+	ownerEnv, ownerAgent, ownerPrincipal := OwnerOf(request).Columns()
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, trigger_keys, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, max_per_period, limit_period_seconds)
+		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, trigger_keys, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, max_per_period, limit_period_seconds,
+		                                      owner_environment, owner_agent, owner_principal)
 		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, CASE WHEN $8::jsonb IS NULL THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text($8::jsonb)) END,
-		        $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		        $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		ON CONFLICT (standing_id) DO NOTHING`,
 		s.ID, s.AccountID, s.ConversationID, s.AgentID, string(body), every, calendar, keys, first.UTC(), s.Until.UTC(), s.MaxSlots, s.CatchUp, s.Overlap,
-		int64(s.CatchUpWindow/time.Second), int64(s.Jitter/time.Second), s.MaxPerPeriod, int64(s.LimitPeriod/time.Second))
+		int64(s.CatchUpWindow/time.Second), int64(s.Jitter/time.Second), s.MaxPerPeriod, int64(s.LimitPeriod/time.Second),
+		ownerEnv, ownerAgent, ownerPrincipal)
 	if err != nil {
 		return false, fmt.Errorf("engine: stand %s: %w", s.ID, pglock.Classify(err))
 	}
@@ -648,9 +654,11 @@ func insertRunAfter(ctx context.Context, tx *sql.Tx, r Request, delay time.Durat
 		root = r.ConversationID
 	}
 	runID := RunID(r)
+	env, agent, principal := OwnerOf(r).Columns()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at)
-		VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), delay.Seconds()); err != nil {
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, owner_environment, owner_agent, owner_principal)
+		VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $7, $8, $9) ON CONFLICT (run_id) DO NOTHING`,
+		runID, r.AccountID, r.ConversationID, root, string(body), delay.Seconds(), env, agent, principal); err != nil {
 		return "", fmt.Errorf("engine: make run %s: %w", runID, pglock.Classify(err))
 	}
 	return runID, nil

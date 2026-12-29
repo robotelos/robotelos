@@ -50,6 +50,7 @@ type AgentConfig struct {
 	Conversations store.Store // to read the conversation's home account
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
+	Environment   string // the environment the agent serves; it is part of the owner of the work it submits (ADR 0065)
 	Models        Models
 	Capabilities  []string // ids shown to the interpreter while no engine has published its own (engine.PublishOffer); they grant nothing
 }
@@ -75,7 +76,7 @@ func Agent(c AgentConfig) (*goalagent.Agent, *narrator.Narrator, error) {
 		chooser = &interaction.Chooser{Model: c.Models.Chooser}
 	}
 	return &goalagent.Agent{
-		Conversations: c.Conversations, DB: c.DB, AgentID: c.AgentID,
+		Conversations: c.Conversations, DB: c.DB, AgentID: c.AgentID, Environment: c.Environment,
 		Interpreter: &interaction.Interpreter{Model: c.Models.Interpreter}, Narrator: nar, Capabilities: c.Capabilities, Chooser: chooser,
 	}, nar, nil
 }

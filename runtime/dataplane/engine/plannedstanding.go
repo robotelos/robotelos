@@ -35,7 +35,7 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 		return e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": "a scheduled round cannot set up another schedule"}))
 	}
 	g := Standing{
-		ID: standingIDOf(st.ID), AccountID: st.Account, ConversationID: st.Conversation, AgentID: st.Request.AgentID,
+		ID: standingIDOf(st.ID), AccountID: st.Account, ConversationID: st.Conversation, AgentID: st.Request.AgentID, Environment: st.Request.Environment,
 		Text: s.Task, Origin: st.Request.Origin, Every: s.Every, Until: s.Until, MaxSlots: s.MaxSlots, CatchUpWindow: s.CatchUpWindow, Jitter: s.Jitter,
 		On: s.On, MaxPerPeriod: s.MaxPerDay,
 	}

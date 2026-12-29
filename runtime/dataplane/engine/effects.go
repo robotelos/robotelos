@@ -170,7 +170,7 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		// same report, without a model), and nothing of the waits of the first run. For a goal that was not achieved, a run that only
 		// tells the person.
 		r := Request{
-			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: first.Text,
+			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment, Text: first.Text,
 			Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History, Press: first.Press,
 			TriggerEventID: trigger,
 			Class:          ClassBackground,
@@ -186,7 +186,7 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		}
 		if !achieved {
 			r = Request{
-				AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: goal.Objective,
+				AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment, Text: goal.Objective,
 				Origin: first.Origin, TriggerEventID: trigger, Class: ClassBackground, Notice: &Notice{Reason: stopUndoneWork},
 			}
 		}

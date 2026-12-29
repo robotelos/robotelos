@@ -126,7 +126,7 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	t.Cleanup(func() { _ = w.conv.Close() })
 
 	agent, nar, err := compose.Agent(compose.AgentConfig{
-		Conversations: w.conv, DB: pgtest.OpenDB(t, sch.App, 4), AgentID: "concierge",
+		Conversations: w.conv, DB: pgtest.OpenDB(t, sch.App, 4), AgentID: "concierge", Environment: "test",
 		Models:       w.modelSet(),
 		Capabilities: []string{"restaurant.reserve"},
 	})
