@@ -55,6 +55,10 @@ type Attributes struct {
 	Labels      map[string]string
 	// Subject is the principal the call comes from. It is not a label: no rollout matches on it.
 	Subject string
+	// Follows is set by the server for a conversation of a personal agent (ADR 0063 decision 1): it runs the release the
+	// rollout makes eligible at each admission, not the one it was first pinned to. It counts only at the first admission,
+	// when the pin is written.
+	Follows bool
 }
 
 // Conversation is what is known about a conversation when it starts.
@@ -95,6 +99,8 @@ func (c Conversation) matchLabels() map[string]string {
 type Choice struct {
 	Release releasestore.Release
 	Variant Variant
+	// Follows says that the conversation follows the eligible release: the choice holds for this admission only.
+	Follows bool
 }
 
 // Bucket places a conversation in 0 to 99 for a candidate. The candidate's release id is the

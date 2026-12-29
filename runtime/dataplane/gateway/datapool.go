@@ -253,6 +253,7 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	build := func(agentID string) (server.Agent, error) {
 		a, err := releaseagent.New(releaseagent.Config{
 			Admitter: provider, Completer: completer, Conversations: conversations, Environment: cfg.Environment, AgentID: agentID,
+			Personal: cfg.personal(agentID),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("release agent: %w", err)

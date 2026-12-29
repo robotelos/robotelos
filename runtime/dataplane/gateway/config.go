@@ -38,7 +38,7 @@ const RequiredSchemaVersion = "20270117100000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
-const RequiredDataSchemaVersion = "20261215090000"
+const RequiredDataSchemaVersion = "20270118100000"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {
