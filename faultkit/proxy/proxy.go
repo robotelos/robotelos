@@ -141,7 +141,7 @@ func (p *Proxy) CutAfterClientBytesFollowing(after, match string, delay time.Dur
 	p.mu.Unlock()
 }
 
-// Triggered is how many times CutAfterClientBytes has fired.
+// Triggered is how many times CutAfterClientBytes or CutAfterClientBytesFollowing has fired.
 func (p *Proxy) Triggered() int { return int(p.triggered.Load()) }
 
 // Heal stops dropping replies and ends a cut at once.
@@ -163,7 +163,7 @@ func (p *Proxy) fire(chunk []byte, seen **trigger) []byte {
 	}
 	lower := bytes.ToLower(chunk)
 	if tr.after != nil && *seen != tr {
-		i := bytes.Index(lower, tr.after)
+		i := bytes.LastIndex(lower, tr.after)
 		if i < 0 {
 			p.mu.Unlock()
 			keep := min(max(len(tr.after), len(tr.match))-1, len(chunk))
@@ -172,7 +172,10 @@ func (p *Proxy) fire(chunk []byte, seen **trigger) []byte {
 		*seen = tr
 		lower = lower[i+len(tr.after):] // match counts only after it
 	}
-	if !bytes.Contains(lower, tr.match) {
+	if tr.after != nil && bytes.Contains(lower, []byte("rollback")) {
+		*seen = nil // the transaction that named after ended without its commit; the connection may next commit something else
+	}
+	if !bytes.Contains(lower, tr.match) || *seen != tr && tr.after != nil {
 		p.mu.Unlock()
 		keep := min(len(tr.match)-1, len(chunk))
 		return append([]byte(nil), chunk[len(chunk)-keep:]...)

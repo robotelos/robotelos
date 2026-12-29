@@ -264,3 +264,38 @@ func TestCutAfterClientBytesFollowingSparesOtherConnections(t *testing.T) {
 		t.Fatalf("triggered %d times, want 1", p.Triggered())
 	}
 }
+
+func TestCutAfterClientBytesFollowingForgetsTheKeyAfterARollback(t *testing.T) {
+	addr, _ := counter(t)
+	p := proxy.New(t, addr)
+	p.CutAfterClientBytesFollowing("op-1", "commit", 50*time.Millisecond)
+	c := dial(t, p.Addr())
+	for _, chunk := range []string{"update op", "-1", "rollback", "commit"} {
+		if _, err := c.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+		if err := readOK(c, 2*time.Second); err != nil {
+			t.Fatalf("%q must be answered: %v", chunk, err)
+		}
+	}
+	if p.Triggered() != 0 {
+		t.Fatalf("triggered %d times by a commit after the rollback", p.Triggered())
+	}
+	for _, chunk := range []string{"update o", "p-1"} { // a key split across two reads still counts
+		if _, err := c.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+		if err := readOK(c, 2*time.Second); err != nil {
+			t.Fatalf("%q must be answered: %v", chunk, err)
+		}
+	}
+	if _, err := c.Write([]byte("commit")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c, 2*time.Second); err == nil {
+		t.Fatal("the reply to the commit after the key arrived")
+	}
+	if p.Triggered() != 1 {
+		t.Fatalf("triggered %d times, want 1", p.Triggered())
+	}
+}

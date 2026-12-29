@@ -545,7 +545,7 @@ func TestLostAcknowledgementOfTheDispatchMark(t *testing.T) {
 		if strings.HasPrefix(key, "c/") && armed.CompareAndSwap(false, true) {
 			// the next commit of the connection that names the Operation is the dispatch mark; the engine's clock commits on its own
 			// connection beside it
-			px.CutAfterClientBytesFollowing(key, "commit", 50*time.Millisecond)
+			px.CutAfterClientBytesFollowing(key, "commit\x00", 50*time.Millisecond)
 		}
 		return nil
 	}}
@@ -574,7 +574,7 @@ func TestLostAcknowledgementOfTheRecordedResult(t *testing.T) {
 	hooks := engine.Hooks{AfterDispatch: func(key string) error {
 		if strings.HasPrefix(key, "c/") && armed.CompareAndSwap(false, true) {
 			// the next commit of the connection that names the Operation records the result
-			px.CutAfterClientBytesFollowing(key, "commit", 50*time.Millisecond)
+			px.CutAfterClientBytesFollowing(key, "commit\x00", 50*time.Millisecond)
 		}
 		return nil
 	}}
