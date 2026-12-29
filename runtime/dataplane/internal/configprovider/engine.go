@@ -23,7 +23,9 @@ func (p *Provider) ForEngine(environment string) engine.AgentAdmitter {
 	return engineAdmitter{p: p, environment: environment}
 }
 
-// Admit implements engine.AgentAdmitter.
+// Admit implements engine.AgentAdmitter. It does not yet say that a personal agent's conversation follows the eligible release
+// or name its cohort (ADR 0063 decisions 1 and 3): the engine admits no release in production, and when it does, it must pass
+// both as the release agent does, and admit again only between two steps.
 func (a engineAdmitter) Admit(ctx context.Context, accountID, agentID, conversationID string, origin engine.Origin) (engine.Agent, error) {
 	adm, err := a.p.Admit(ctx, accountID, agentID, a.environment, split.Conversation{ID: conversationID, Attributes: split.Attributes{Channel: origin.Channel, CallerClass: origin.CallerClass, Labels: routableLabels(origin.Labels), Subject: origin.Subject}})
 	if err != nil {

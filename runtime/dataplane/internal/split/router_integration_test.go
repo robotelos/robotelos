@@ -330,3 +330,61 @@ func TestStartingAConversationThatFollowsOnManyNodesAtOnceGivesOneChoice(t *test
 		t.Fatalf("%d pins, %d of them follow (%v); want one that follows", r.pins(t), follows, err)
 	}
 }
+
+// ADR 0063 decision 3: conversations of one cohort that follow, such as the segments of an assistant's conversation, run one
+// variant on a real data database, and the share counts cohorts.
+func TestTheConversationsOfACohortRunOneVariant(t *testing.T) {
+	r := newRig(t)
+	stable, first := r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 30, "")
+	if err := r.writer.Activate(ctx, stable, first); err != nil {
+		t.Fatal(err)
+	}
+	const cohorts = 200
+	onCandidate := 0
+	for i := range cohorts {
+		var first split.Variant
+		for seg := range 2 {
+			c, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+				ID: fmt.Sprintf("assistant-%d-segment-%d", i, seg), Attributes: split.Attributes{Follows: true, Cohort: fmt.Sprintf("assistant-%d", i)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seg == 0 {
+				first = c.Variant
+			} else if c.Variant != first {
+				t.Fatalf("assistant %d: the second segment runs %s, the first %s", i, c.Variant, first)
+			}
+		}
+		if first == split.Candidate {
+			onCandidate++
+		}
+	}
+	if onCandidate < 40 || onCandidate > 80 {
+		t.Fatalf("%d of %d assistants on a 30%% candidate", onCandidate, cohorts)
+	}
+	// Raising the share keeps every assistant on the candidate and adds more, at their next call.
+	raised, c := stable, *first
+	raised.Generation, c.Percent = 2, 60
+	if err := r.writer.Activate(ctx, raised, &c); err != nil {
+		t.Fatal(err)
+	}
+	stillOn := 0
+	for i := range cohorts {
+		got, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+			ID: fmt.Sprintf("assistant-%d-segment-0", i), Attributes: split.Attributes{Cohort: fmt.Sprintf("assistant-%d", i)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Variant == split.Candidate {
+			stillOn++
+		}
+		if split.Bucket(c.ReleaseID, fmt.Sprintf("assistant-%d", i)) < 30 && got.Variant != split.Candidate {
+			t.Fatalf("assistant %d left the candidate when the share rose", i)
+		}
+	}
+	if stillOn <= onCandidate {
+		t.Fatalf("raising the share to 60%% left %d assistants on the candidate, %d before", stillOn, onCandidate)
+	}
+}
