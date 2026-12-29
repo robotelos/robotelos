@@ -97,6 +97,12 @@ func newPlanTaskAddCommand(newStores func() planStores, clock func() time.Time) 
 		return runPlanTask(cmd, newStores(), target, clock, "add", func(payload plan.Payload) (plan.Mutation, error) {
 			added := task
 			if added.ID == "" {
+				// A retry after an unclear write must not add the task twice.
+				for _, existing := range payload.Tasks {
+					if existing.Title == added.Title && existing.State != plan.TaskCancelled {
+						return plan.Mutation{}, fmt.Errorf("%s already has this title, perhaps from an earlier try; use --task with a new ID to add another one", existing.ID)
+					}
+				}
 				added.ID = nextTaskID(payload)
 			}
 			return plan.Mutation{Kind: "task.add", TargetID: added.ID, Task: &added}, nil
@@ -190,35 +196,43 @@ func newPlanPublishCommand(newStores func() planStores) *cobra.Command {
 	return command
 }
 
-func readCurrentPlan(ctx context.Context, store plan.Store, target planTarget) (plan.Payload, string, error) {
+func readCurrentPlan(ctx context.Context, store plan.Store, target planTarget) (plan.Payload, plan.GitHubComment, error) {
 	if !validBacklogRepository(target.repository) || target.issue < 1 {
-		return plan.Payload{}, "", errors.New("--repo and a positive --issue are required")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("--repo and a positive --issue are required")
 	}
 	comments, err := store.ListIssueComments(ctx, target.repository, target.issue)
 	if err != nil {
-		return plan.Payload{}, "", err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	comment, err := plan.FindCanonical(comments)
 	if err != nil {
-		return plan.Payload{}, "", err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if comment == nil {
-		return plan.Payload{}, "", errors.New("the issue has no managed plan; create one with plan init")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("the issue has no managed plan; create one with plan init")
 	}
 	payload, err := plan.ParseComment(comment.Body)
 	if err != nil {
-		return plan.Payload{}, "", err
+		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if !strings.EqualFold(payload.Repository, target.repository) || payload.IssueNumber != target.issue {
-		return plan.Payload{}, "", errors.New("managed plan belongs to a different repository or issue")
+		return plan.Payload{}, plan.GitHubComment{}, errors.New("managed plan belongs to a different repository or issue")
 	}
-	return payload, comment.URL, nil
+	return payload, *comment, nil
 }
 
 func publishPlanStatus(ctx context.Context, stores planStores, target planTarget, done []string, dryRun bool) (planPublishResult, error) {
-	payload, commentURL, err := readCurrentPlan(ctx, stores.plan, target)
+	payload, comment, err := readCurrentPlan(ctx, stores.plan, target)
 	if err != nil {
 		return planPublishResult{}, err
+	}
+	// Anyone can comment on a public issue, so publish only a plan of this user.
+	user, err := stores.plan.AuthenticatedUser(ctx)
+	if err != nil {
+		return planPublishResult{}, err
+	}
+	if comment.Author != user {
+		return planPublishResult{}, fmt.Errorf("the plan comment belongs to %q, not to the authenticated user %q", comment.Author, user)
 	}
 	// GitHub has no conditional issue update, so read the body last before the write.
 	before, err := stores.body.readIssue(ctx, target.repository, target.issue)
@@ -228,7 +242,7 @@ func publishPlanStatus(ctx context.Context, stores planStores, target planTarget
 	if !matchesIssueIdentity(before, target.repository, target.issue) {
 		return planPublishResult{}, errors.New("GitHub response did not identify the requested issue")
 	}
-	body, err := plan.PublishStatus(before.Body, payload, commentURL, done)
+	body, err := plan.PublishStatus(before.Body, payload, comment.URL, done)
 	if err != nil {
 		return planPublishResult{}, err
 	}

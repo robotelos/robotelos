@@ -125,10 +125,18 @@ func newDeliveryDriftCommand(rootDir *string) *cobra.Command {
 					entity := model.Entities[id]
 					line += fmt.Sprintf("; compare with: git diff %s:%s architecture/arc/%s", result.BaselineCommit, result.BaselinePath, entity.Path)
 					if write && entity.Delivery != "outdated" {
-						if err := arcspec.MarkDeliveryOutdated(model, id); err != nil {
+						committed, err := arcspec.DeliveryRecordCommitted(cmd.Context(), repositoryRoot, model, id, ref)
+						if err != nil {
 							return err
 						}
-						line += " (marked outdated)"
+						if committed {
+							if err := arcspec.MarkDeliveryOutdated(model, id); err != nil {
+								return err
+							}
+							line += " (marked outdated)"
+						} else {
+							line += " (not marked: the delivery record is not committed yet)"
+						}
 					}
 				}
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -24,6 +25,7 @@ const (
 // planIssueStore holds one issue and its plan comment in memory.
 type planIssueStore struct {
 	body, comment string
+	author        string // of the plan comment; "me" when empty
 	patchErr      error
 	lostPatch     bool
 	patches       int
@@ -39,7 +41,7 @@ func (store *planIssueStore) ListIssueComments(context.Context, string, int) ([]
 	if store.comment == "" {
 		return nil, nil
 	}
-	return []plan.GitHubComment{{ID: 1, Author: "me", Body: store.comment, URL: planTaskCommentURL}}, nil
+	return []plan.GitHubComment{{ID: 1, Author: cmp.Or(store.author, "me"), Body: store.comment, URL: planTaskCommentURL}}, nil
 }
 
 func (store *planIssueStore) CreateIssueComment(context.Context, string, int, string) (plan.GitHubComment, error) {
@@ -142,5 +144,27 @@ func TestPlanTaskAndPublishReportFailedWrites(t *testing.T) {
 	store.comment = ""
 	if _, err := runPlanStoreCommand(store, newPlanPublishCommand); err == nil || !strings.Contains(err.Error(), "no managed plan") {
 		t.Fatalf("missing plan error = %v", err)
+	}
+}
+
+func TestPlanTaskAddRefusesARepeatedTitle(t *testing.T) {
+	store := newPlanIssueStore(t)
+	add := []string{"add", "--title", "Document it", "--acceptance", "AC-01"}
+	if output, err := runPlanStoreCommand(store, planTaskCommand, add...); err != nil {
+		t.Fatalf("add: %s, %v", output, err)
+	}
+	if output, err := runPlanStoreCommand(store, planTaskCommand, add...); err == nil || !strings.Contains(err.Error(), "T-002 already has this title") {
+		t.Fatalf("retry added the task again: %s, %v", output, err)
+	}
+	if output, err := runPlanStoreCommand(store, planTaskCommand, append(add, "--task", "T-003")...); err != nil {
+		t.Fatalf("an explicit ID was refused: %s, %v", output, err)
+	}
+}
+
+func TestPlanPublishRefusesThePlanOfAnotherUser(t *testing.T) {
+	store := newPlanIssueStore(t)
+	store.author = "mallory"
+	if output, err := runPlanStoreCommand(store, newPlanPublishCommand); err == nil || store.patches != 0 || !strings.Contains(err.Error(), "mallory") {
+		t.Fatalf("published a foreign plan: %s, %v, patches %d", output, err, store.patches)
 	}
 }

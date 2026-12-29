@@ -67,6 +67,33 @@ func (model *Model) DeliveredRequirementIDs(selected []string) ([]string, error)
 	return slices.Compact(ids), nil
 }
 
+// DeliveryRecordCommitted reports whether ref holds the same delivery record as
+// the checked page. A record that differs is a check that nobody committed yet.
+func DeliveryRecordCommitted(ctx context.Context, repositoryRoot string, model *Model, requirementID, ref string) (bool, error) {
+	entity := model.Entities[requirementID]
+	checked, ok := model.RequirementSnapshot(requirementID)
+	if entity == nil || !ok {
+		return false, fmt.Errorf("unknown functional requirement %q", requirementID)
+	}
+	commit, err := resolveDeliveryHistoryRef(ctx, repositoryRoot, ref)
+	if err != nil {
+		return false, err
+	}
+	blob, err := deliveryGit(ctx, repositoryRoot, "cat-file", "blob", commit+":"+deliveryRequirementPath(entity))
+	if err != nil {
+		return false, nil //nolint:nilerr // the page is not in ref, so its record is not committed
+	}
+	committed, err := parseDeliveryHistoryMetadata(blob)
+	if err != nil {
+		return false, fmt.Errorf("read the committed delivery record of %s: %w", requirementID, err)
+	}
+	current, err := parseDeliveryHistoryMetadata(checked)
+	if err != nil {
+		return false, fmt.Errorf("read the delivery record of %s: %w", requirementID, err)
+	}
+	return !deliveryFieldsChanged(&committed, current), nil
+}
+
 // MarkDeliveryOutdated records that a delivered requirement changed after its
 // check. It changes only the delivery field, and only while the file still has
 // the content that was checked.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -744,5 +745,27 @@ func TestReconcileOfflinePersistFailureDoesNotClaimComplete(t *testing.T) {
 	result, err := ReconcileOffline(context.Background(), store, base.Repository, base.IssueNumber, cache, time.Now(), func(OfflineCache) error { return errors.New("disk full") })
 	if err == nil || result.Complete || len(result.Cache.Operations) != 1 {
 		t.Fatalf("failed local persist was reported complete: result=%+v error=%v", result, err)
+	}
+}
+
+func TestOfflineQueueRefusesAChangeThatCouldNeverBePublished(t *testing.T) {
+	base := validPayload()
+	base.SchemaVersion, base.ReceiptEpoch = receiptEpochVersion, 1
+	base.Tasks[0].State, base.Tasks[0].CompletionProof = TaskDone, "commit"
+	base.Tasks = append(base.Tasks, Task{ID: "T-900", Title: "Next", State: TaskDone, CompletionProof: "commit", DependsOn: []string{base.Tasks[0].ID}, AcceptanceIDs: base.Tasks[0].AcceptanceIDs})
+	for i := range base.Acceptance {
+		if slices.Contains(base.Tasks[0].AcceptanceIDs, base.Acceptance[i].ID) {
+			base.Acceptance[i].TaskIDs = append(base.Acceptance[i].TaskIDs, "T-900")
+		}
+	}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	cache, err := NewOfflineCache(base, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := 1
+	reopen := Mutation{OperationID: "reopen", Kind: "task.state", TargetID: base.Tasks[0].ID, State: TaskInProgress, ReceiptEpoch: &epoch}
+	if _, err := QueueOfflineOperation(cache, reopen, now.Add(time.Minute)); err == nil {
+		t.Fatal("reopening a task below a done task was queued")
 	}
 }

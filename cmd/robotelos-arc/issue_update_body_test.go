@@ -223,3 +223,9 @@ func TestIssueBodyCommentScanRejectsMissingPageEntries(t *testing.T) {
 		t.Fatalf("short scan passed: protected %t, %v, calls %v", protected, err, runner.args)
 	}
 }
+
+func TestExactBodyDigestSeesACheckMark(t *testing.T) {
+	if exactBodyDigest("- [ ] a") == exactBodyDigest("- [x] a") {
+		t.Fatal("an update would undo a check mark that was set after the preview")
+	}
+}

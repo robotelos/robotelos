@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	issueSnapshotQuery          = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner url visibility isPrivate issues(first:100,states:[OPEN,CLOSED],after:$after,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number title body state updatedAt labels(first:100){nodes{name} pageInfo{hasNextPage}} issueType{name} parent{number repository{nameWithOwner}}} pageInfo{hasNextPage endCursor}}}}`
+	issueSnapshotQuery          = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner url visibility isPrivate issues(first:100,states:[OPEN,CLOSED],after:$after,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number title body state updatedAt authorAssociation labels(first:100){nodes{name} pageInfo{hasNextPage}} issueType{name} parent{number repository{nameWithOwner}}} pageInfo{hasNextPage endCursor}}}}`
 	issueSnapshotMaxBodyBytes   = 32 << 20
 	issueSnapshotMaxOutputBytes = 16 << 20
 	issueSnapshotMaxAge         = 24 * time.Hour
@@ -40,6 +40,8 @@ type issueSnapshotPage struct {
 	HasNextPage    bool
 	EndCursor      string
 	LabelsComplete bool
+	// Outside counts the issues of the page that people outside the project opened.
+	Outside int
 }
 
 type issueSnapshotSource interface {
@@ -72,7 +74,9 @@ type githubGraphQLIssueResponse struct {
 					Body      string `json:"body"`
 					State     string `json:"state"`
 					UpdatedAt string `json:"updatedAt"`
-					Labels    struct {
+					// Relation of the author to the repository, such as MEMBER or NONE.
+					AuthorAssociation string `json:"authorAssociation"`
+					Labels            struct {
 						Nodes []struct {
 							Name string `json:"name"`
 						} `json:"nodes"`
@@ -154,6 +158,13 @@ func (store ghBacklogIssueStore) IssuePage(ctx context.Context, repository, curs
 	}
 	page := issueSnapshotPage{TotalCount: connection.TotalCount, HasNextPage: connection.PageInfo.HasNextPage, EndCursor: connection.PageInfo.EndCursor, LabelsComplete: true, Issues: make([]arcspec.RemoteIssue, 0, len(connection.Nodes))}
 	for _, node := range connection.Nodes {
+		// The page is part of the product site, so it takes no text from outside the project.
+		switch node.AuthorAssociation {
+		case "OWNER", "MEMBER", "COLLABORATOR":
+		default:
+			page.Outside++
+			continue
+		}
 		state := strings.ToLower(node.State)
 		if state != "open" && state != "closed" || node.Number < 1 {
 			return issueSnapshotPage{}, errors.New("GitHub issue snapshot page has an invalid issue record")
@@ -197,6 +208,7 @@ func fetchIssueSnapshot(ctx context.Context, source issueSnapshotSource, reposit
 	totalCount := -1
 	pageCount := 0
 	bodyBytes := 0
+	outside := 0
 	complete := true
 	for pageNumber := 1; pageNumber <= issueSearchMaxPages; pageNumber++ {
 		page, err := source.IssuePage(ctx, repository, cursor)
@@ -216,6 +228,7 @@ func fetchIssueSnapshot(ctx context.Context, source issueSnapshotSource, reposit
 			complete = false
 			break
 		}
+		outside += page.Outside
 		for _, issue := range page.Issues {
 			bodyBytes += len(issue.Body)
 			if bodyBytes > issueSnapshotMaxBodyBytes {
@@ -234,7 +247,7 @@ func fetchIssueSnapshot(ctx context.Context, source issueSnapshotSource, reposit
 			break
 		}
 		if !page.HasNextPage {
-			if len(issues) != totalCount {
+			if len(issues)+outside != totalCount {
 				fetchErrors = append(fetchErrors, "snapshot retrieval incomplete")
 				complete = false
 			}
@@ -252,7 +265,7 @@ func fetchIssueSnapshot(ctx context.Context, source issueSnapshotSource, reposit
 		}
 		cursor = page.EndCursor
 	}
-	return arcspec.BuildIssueSnapshot(catalogPath, model, repository, retrievedAt, "state=all;order=createdAtAsc", pageCount, complete, fetchErrors, issues)
+	return arcspec.BuildIssueSnapshot(catalogPath, model, repository, retrievedAt, "state=all;order=createdAtAsc;author=project", pageCount, complete, fetchErrors, issues)
 }
 
 func newIssueSnapshotCommand(rootDir *string) *cobra.Command {

@@ -162,6 +162,7 @@ jobs:
       working-directory: site
       run: |
         node scripts/lib/base-path.test.mjs
+        node scripts/lib/html-tags.test.mjs
         node scripts/legacy-architecture-check.test.mjs
         node scripts/legacy-architecture-check.mjs public
         node scripts/search-index-check.test.mjs
@@ -170,6 +171,8 @@ jobs:
         node scripts/mermaid-check.mjs public
         node scripts/search-index-check.mjs public
         grep -Fq 'Epics with their features and stories' public/product/backlog/index.html
+        # No page may name the temporary content directory of build.sh.
+        if grep -rlF '.hugo-content.' public; then exit 1; fi
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

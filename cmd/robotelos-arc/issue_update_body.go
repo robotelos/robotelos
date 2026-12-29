@@ -6,6 +6,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,8 +163,8 @@ func updateIssueBody(ctx context.Context, store issueBodyUpdateStore, request bo
 		proposed = issueCreateBody(proposed, marker)
 	}
 	result := bodyUpdateResult{
-		URL: before.URL, Number: before.Number, PriorDigest: plan.IssueBodyDigest(before.Body),
-		BodyDigest: plan.IssueBodyDigest(proposed), Body: proposed,
+		URL: before.URL, Number: before.Number, PriorDigest: exactBodyDigest(before.Body),
+		BodyDigest: exactBodyDigest(proposed), Body: proposed,
 	}
 	if !request.dryRun && result.BodyDigest != request.proposedDigest {
 		return bodyUpdateResult{}, errors.New("proposed body differs from --expect-proposed-digest; preview again")
@@ -218,6 +220,13 @@ func updateIssueBody(ctx context.Context, store issueBodyUpdateStore, request bo
 		result.Status = "recovered"
 	}
 	return result, nil
+}
+
+// exactBodyDigest covers every byte, also the check marks that a plan digest
+// ignores, so that an update never undoes a tick made after the preview.
+func exactBodyDigest(body string) string {
+	digest := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(digest[:])
 }
 
 func existingIssueCreationMarker(current string) (string, error) {

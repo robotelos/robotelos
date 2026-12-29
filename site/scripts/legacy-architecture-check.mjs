@@ -14,6 +14,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startTags } from "./lib/html-tags.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const architecture = join(here, "..", "..", "architecture");
@@ -44,7 +45,7 @@ const pageFile = (route) => join(build, route.replace(/^\//, ""), "index.html");
 const matches = (pattern, route) => (pattern.endsWith("*") ? route.startsWith(pattern.slice(0, -1)) : pattern === route);
 
 function idsOf(html) {
-  return new Set([...html.matchAll(/\sid=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)].map((m) => m[1] ?? m[2] ?? m[3]));
+  return new Set(startTags(html).flatMap((tag) => tag.attributes.get("id") ?? []));
 }
 
 const failures = [];

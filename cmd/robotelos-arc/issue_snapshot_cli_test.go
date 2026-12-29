@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -368,7 +369,7 @@ func TestGenerateBacklogRejectsSnapshotForAnotherRepository(t *testing.T) {
 }
 
 func TestGitHubIssuePageAdapterRetainsOnlyPublicTypedFieldsAndParentIdentity(t *testing.T) {
-	runner := &scriptedGHRunner{outputs: [][]byte{[]byte(`{"data":{"repository":{"nameWithOwner":"acme/repo","url":"https://github.com/acme/repo","visibility":"PUBLIC","isPrivate":false,"issues":{"totalCount":1,"nodes":[{"number":2,"title":"Child","body":"private raw body","state":"CLOSED","updatedAt":"2026-12-19T12:00:00Z","labels":{"nodes":[{"name":"work"}],"pageInfo":{"hasNextPage":false}},"issueType":{"name":"task"},"parent":{"number":1,"repository":{"nameWithOwner":"acme/repo"}}}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}`)}}
+	runner := &scriptedGHRunner{outputs: [][]byte{[]byte(`{"data":{"repository":{"nameWithOwner":"acme/repo","url":"https://github.com/acme/repo","visibility":"PUBLIC","isPrivate":false,"issues":{"totalCount":1,"nodes":[{"number":2,"title":"Child","body":"private raw body","state":"CLOSED","authorAssociation":"MEMBER","updatedAt":"2026-12-19T12:00:00Z","labels":{"nodes":[{"name":"work"}],"pageInfo":{"hasNextPage":false}},"issueType":{"name":"task"},"parent":{"number":1,"repository":{"nameWithOwner":"acme/repo"}}}],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}`)}}
 	store := ghBacklogIssueStore{runner: runner}
 	page, err := store.IssuePage(context.Background(), "acme/repo", "cursor-0")
 	if err != nil {
@@ -438,5 +439,28 @@ func TestRepositoryInfoAcceptsOnlyCanonicalPublicGitHubURL(t *testing.T) {
 		if (err == nil) != test.wantOK {
 			t.Errorf("unexpected validation result for %s: %v", test.response, err)
 		}
+	}
+}
+
+func TestSnapshotLeavesOutIssuesOfPeopleOutsideTheProject(t *testing.T) {
+	node := func(number int, association string) string {
+		return fmt.Sprintf(`{"number":%d,"title":"Title %d","body":"","state":"OPEN","authorAssociation":%q,"updatedAt":"2026-12-19T12:00:00Z","labels":{"nodes":[],"pageInfo":{"hasNextPage":false}}}`, number, number, association)
+	}
+	response := `{"data":{"repository":{"nameWithOwner":"acme/repo","url":"https://github.com/acme/repo","visibility":"PUBLIC","isPrivate":false,"issues":{"totalCount":3,"nodes":[` +
+		node(1, "OWNER") + "," + node(2, "NONE") + "," + node(3, "") + `],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}`
+	store := ghBacklogIssueStore{runner: &scriptedGHRunner{outputs: [][]byte{[]byte(response)}}}
+	page, err := store.IssuePage(t.Context(), "acme/repo", "")
+	if err != nil || len(page.Issues) != 1 || page.Issues[0].Number != 1 || page.Outside != 2 {
+		t.Fatalf("page = %+v, error = %v", page, err)
+	}
+	root, _, _ := snapshotCommandFixture(t)
+	model, err := arcspec.LoadModel(filepath.Join(root, "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &fakeIssueSnapshotSource{info: snapshotRepositoryInfo{FullName: "acme/repo", Visibility: "public"}, pages: []issueSnapshotPage{page}}
+	snapshot, err := fetchIssueSnapshot(t.Context(), source, "acme/repo", "2026-12-19T13:00:00Z", filepath.Join(root, "architecture", "backlog", "v1", "template-catalog.yaml"), model)
+	if err != nil || len(snapshot.Issues) != 1 || slices.Contains(snapshot.Completeness.Errors, "snapshot retrieval incomplete") {
+		t.Fatalf("snapshot = %+v, error = %v", snapshot, err)
 	}
 }

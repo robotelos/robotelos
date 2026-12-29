@@ -10,20 +10,18 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import mermaid from "mermaid";
+import { decodeEntities, startTags } from "./lib/html-tags.mjs";
 
 const root = resolve(process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), "..", "public"));
-const entities = { amp: "&", lt: "<", gt: ">", quot: '"' };
-const decode = (html) =>
-  html.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (match, decimal, hex, name) =>
-    name ? (entities[name] ?? match) : String.fromCodePoint(decimal ? Number(decimal) : Number.parseInt(hex, 16)),
-  );
-
 let diagrams = 0;
 const failures = [];
 for (const file of readdirSync(root, { recursive: true }).filter((name) => name.endsWith(".html"))) {
   const html = readFileSync(join(root, file), "utf8");
-  const sources = [...html.matchAll(/<pre class="?mermaid"?>([\s\S]*?)<\/pre>/g)].map((match) => decode(match[1]));
-  const scripts = [...html.matchAll(/<script[^>]*\ssrc="?[^">\s]*\/js\/mermaid[.-]/g)].length;
+  const tags = startTags(html);
+  const sources = tags
+    .filter((tag) => tag.name === "pre" && tag.attributes.get("class")?.split(/\s+/).includes("mermaid"))
+    .map((tag) => decodeEntities(html.slice(tag.end, html.indexOf("</pre>", tag.end))));
+  const scripts = tags.filter((tag) => tag.name === "script" && /\/js\/mermaid[.-]/.test(tag.attributes.get("src") ?? "")).length;
   if (scripts !== (sources.length > 0 ? 2 : 0)) {
     failures.push(`${file}: ${sources.length} diagrams, but ${scripts} of the 2 Mermaid scripts`);
   }

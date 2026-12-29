@@ -72,6 +72,16 @@ func TestDeliveryDriftMarksOnlyChangedRequirementsOutdated(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, changed, string(unwritten), "the default only reports")
 
+	rechecked := strings.Replace(changed, "2026-10-28T10", "2026-12-28T10", 1)
+	require.NoError(t, os.WriteFile(storyPath, []byte(rechecked), 0o644))
+	output, err = drift("--write")
+	require.Error(t, err)
+	require.Contains(t, output, "not marked: the delivery record is not committed yet")
+	kept, err := os.ReadFile(storyPath)
+	require.NoError(t, err)
+	require.Equal(t, rechecked, string(kept), "a new check that is not committed stays")
+	require.NoError(t, os.WriteFile(storyPath, []byte(changed), 0o644))
+
 	output, err = drift("--write")
 	require.Error(t, err)
 	require.Contains(t, output, "FR-002.md (marked outdated)")

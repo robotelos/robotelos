@@ -33,7 +33,8 @@ this skill sets the order and where a second opinion goes.
    changes through the authenticated CLI and verify the read-back. Keep explicit offline changes
    in an untracked cache and reconcile them deliberately. Never commit an issue-specific plan or
    progress checklist by default. For work without an issue, keep a few planning notes in the
-   task context. Do not pause for approval unless the user or a governing instruction requires it.
+   task context. For Full weight, show the plan to the person and wait for approval before the first
+   change.
 5. **Build.** Test first when behaviour changes: write the test, watch it fail, then implement
    (see the project's test-driven rule in memory). Add focused tests for idempotency, retries,
    fencing, cancellation, failure mapping and resource cleanup where they apply.

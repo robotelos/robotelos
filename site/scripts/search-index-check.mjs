@@ -9,6 +9,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inferBasePath, stripBasePath } from "./lib/base-path.mjs";
+import { startTags } from "./lib/html-tags.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] || join(here, "..", "public"));
@@ -88,9 +89,8 @@ walk(root);
 
 const indexURLs = new Set();
 for (const file of htmlFiles) {
-  const html = readFileSync(file, "utf8");
-  for (const match of html.matchAll(/data-offline-search-index-json-src=["']?([^\s"'>]+)/g)) {
-    indexURLs.add(match[1]);
+  for (const { attributes } of startTags(readFileSync(file, "utf8"))) {
+    if (attributes.has("data-offline-search-index-json-src")) indexURLs.add(attributes.get("data-offline-search-index-json-src"));
   }
 }
 if (indexURLs.size === 0) {

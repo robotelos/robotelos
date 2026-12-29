@@ -127,6 +127,10 @@ func QueueOfflineOperation(cache OfflineCache, mutation Mutation, now time.Time)
 	if err := applyMutation(&working, mutation); err != nil {
 		return OfflineCache{}, err
 	}
+	// Some mutations leave an invalid plan, which could never be reconciled.
+	if err := Validate(working); err != nil {
+		return OfflineCache{}, err
+	}
 	cache.Operations = append(append([]QueuedOperation(nil), cache.Operations...), QueuedOperation{
 		Mutation: mutation, Digest: operationDigest, TargetBeforeDigest: beforeDigest,
 		QueuedAt: now.UTC().Format(time.RFC3339),

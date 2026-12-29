@@ -53,6 +53,7 @@ func RenderBacklogView(model *Model, snapshot IssueSnapshot, stale bool) []byte 
 	var body strings.Builder
 	fmt.Fprintf(&body, "Snapshot for %s retrieved at %s.\n\n", backlogText(snapshot.Repository), backlogText(snapshot.RetrievedAt))
 	writeSnapshotWarnings(&body, snapshot, stale)
+	body.WriteString("The page lists the issues that project members opened. ")
 	body.WriteString("An open or closed issue is a work state. It does not show that a requirement is fulfilled. ")
 	fmt.Fprintf(&body, "%s in this issue snapshot: it holds no test results.\n\n", verificationNotKnown)
 	if len(snapshot.Issues) == 0 {

@@ -114,3 +114,26 @@ func TestTaskAddMapsCriteriaAndMakesPassedOnesStale(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishStatusKeepsTextThatAPersonWroteInTheBlock(t *testing.T) {
+	payload := statusPayload()
+	published, err := PublishStatus(statusScope, payload, "u", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(published, "**Tasks:", "Please wait for legal.\n\n**Tasks:", 1)
+	if _, err := PublishStatus(edited, payload, "u", nil); err == nil || !strings.Contains(err.Error(), "someone edited") {
+		t.Fatalf("edited block error = %v", err)
+	}
+	if IssueBodyDigest(edited) != payload.IssueDigest {
+		t.Error("a note in the block made the plan stale")
+	}
+	clicked := strings.Replace(published, "- [ ] **T-001**", "- [x] **T-001**", 1)
+	if got, err := PublishStatus(clicked, payload, "u", nil); err != nil || clicked == published || got != published {
+		t.Errorf("a clicked check mark was not reset: %v", err)
+	}
+	seal := published[strings.Index(published, statusSeal):strings.Index(published, statusEnd)]
+	if got, err := PublishStatus(strings.Replace(published, seal, "", 1), payload, "u", nil); err != nil || got != published {
+		t.Errorf("a block without a digest was not replaced: %v", err)
+	}
+}

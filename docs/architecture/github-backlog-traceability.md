@@ -78,7 +78,7 @@ The CLI refuses description changes when it sees a managed plan marker or cannot
 
 The page keeps three facts apart: the work state of the issue, the status of the specification, and test evidence. A snapshot holds no test results, so the page never shows a requirement as fulfilled. It also names each gap: a snapshot older than 24 hours, issues that could not be read, and issues without a trace block.
 
-The Hugo Pages workflow reads the public issues in a separate step with a token that can only read, and gives the file to the build. The build itself sends no request to GitHub. The workflow also runs once a day, so that the page follows the issues. A pull request checks the same steps and publishes nothing. A second build uses the committed fixture and needs no network access to GitHub issues.
+The snapshot leaves out issues that people outside the project opened (author association other than `OWNER`, `MEMBER` or `COLLABORATOR`), because the page is part of the product site. The Hugo Pages workflow reads the public issues in a separate step with a token that can only read, and gives the file to the build. The build itself sends no request to GitHub. The workflow also runs once a day, so that the page follows the issues. A pull request checks the same steps and publishes nothing. A second build uses the committed fixture and needs no network access to GitHub issues.
 
 ## Snapshot contract
 
