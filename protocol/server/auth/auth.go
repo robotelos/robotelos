@@ -116,7 +116,7 @@ func Bearer(header string) string {
 // credential came through a gateway; any other connected directly.
 const (
 	CallerDirect  = "direct"
-	CallerGateway = "gateway"
+	CallerGateway = server.CallerGateway
 )
 
 // IdentityHeader carries the end user's own token when the request comes through a gateway that

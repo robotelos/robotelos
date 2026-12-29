@@ -178,12 +178,24 @@ func TestReplyAdmitsWithTheConversationAccountAndOrigin(t *testing.T) {
 			t.Errorf("admit got %+v", g)
 		}
 		at := g.conv.Attributes
-		if at.Channel != "ws" || at.CallerClass != "gateway" || at.Labels["tier"] != "gold" || at.Subject != "alice" {
+		if at.Channel != "ws" || at.CallerClass != "gateway" || at.Labels["tier"] != "gold" || at.Subject != "alice" || at.Follows {
 			t.Errorf("attributes = %+v", at)
 		}
 	}
 	if e.ad.calls.Load() != 2 {
 		t.Errorf("admit calls = %d", e.ad.calls.Load())
+	}
+}
+
+// A personal agent's conversation follows the eligible release (ADR 0063 decision 1): the agent says so at admission.
+func TestAPersonalAgentAdmitsItsConversationToFollowTheRelease(t *testing.T) {
+	e := setup(t, account)
+	e.a.cfg.Personal = true
+	if _, err := e.a.Reply(context.Background(), history()); err != nil {
+		t.Fatal(err)
+	}
+	if !e.ad.got.conv.Attributes.Follows {
+		t.Errorf("attributes = %+v, want Follows", e.ad.got.conv.Attributes)
 	}
 }
 

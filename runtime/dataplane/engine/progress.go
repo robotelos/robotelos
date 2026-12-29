@@ -59,7 +59,10 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 	if made >= most {
 		return false, nil
 	}
-	stepOp := func(i int) (op, bool) { o, ok := st.Ops[opKeyFor(st.Plan, "cap:"+planSteps[i].Key)]; return o, ok }
+	stepOp := func(i int) (op, bool) {
+		o, ok := st.Ops[st.current(opKeyFor(st.Plan, "cap:"+planSteps[i].Key))]
+		return o, ok
+	}
 
 	// The current milestone: the plan if no step has started; else the last finished step, if
 	// the next step has not started.
