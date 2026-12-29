@@ -145,7 +145,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 		if err := tx.QueryRowContext(ctx, `
 			SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
 			 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, r.ConversationID).Scan(&open); err != nil {
+			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')) AND NOT `+foundNothing("r"), r.ConversationID).Scan(&open); err != nil {
 			return "", false, fmt.Errorf("engine: count the open work of %s: %w", r.ConversationID, err)
 		}
 		if open >= MaxOpenGoals {

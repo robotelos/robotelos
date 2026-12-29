@@ -33,6 +33,7 @@ func TestRevisableStopIsOnlyABusinessStopWithNothingInDoubt(t *testing.T) {
 	}{
 		{"a refusal with evidence, reported", run(stopRefused, done, refused), stopRefused, true},
 		{"criteria unmet after every step succeeded", run(stopUnmet, done), stopUnmet, true},
+		{"a search found nothing", run(stopNothingFound, done), stopNothingFound, true},
 		{"criteria unmet after a refused branch", run(stopUnmet, done, refused), stopUnmet, true},
 		// engine.go: a failed plan sets stopRefused even when the failed step carries no NOT_APPLIED.
 		{"a refused-class stop whose failed step has no evidence", run(stopRefused, done,

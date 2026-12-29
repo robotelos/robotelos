@@ -461,6 +461,20 @@ func TestThePromptWithTermsDiffersOnlyInWhatItSaysOfThem(t *testing.T) {
 	}
 }
 
+// A search that found nothing (robotelos/robotelos#1053) is told as not reached, with the reasons its outputs give, and the prompt version
+// moved with it.
+func TestTheNarratorPromptTellsASearchThatFoundNothing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"NOTHING_FOUND", `from "outputs" what you looked at and why nothing fits`, "Never say that it is done"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 60 {
+		t.Errorf("the narrator prompt version is %q, want 60 or later", p.Version)
+	}
+}
+
 // A question about a second thing says that the first one stays (robotelos/robotelos#1010), and the prompt version moved with it.
 func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 	p := Narrator()

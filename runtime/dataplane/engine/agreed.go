@@ -5,7 +5,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -24,8 +23,8 @@ const maxAgreedLines = 10
 
 // agreedSince lists, one line each and in the order they were taken up, what the person said or set for the run after it was asked: the
 // words of the changes that revised its plan, the words of their answers, and the values they set directly.
-func agreedSince(ctx context.Context, tx *sql.Tx, runID string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `
+func agreedSince(ctx context.Context, db querier, runID string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `
 		SELECT kind, reason, payload::text FROM robotelos_engine_commands
 		 WHERE run_id = $1 AND status = 'APPLIED' AND (kind IN ('ANSWER', 'CHANGE') OR kind = 'REPLAN' AND outcome = 'REVISED')
 		 ORDER BY created_at, command_id`, runID)

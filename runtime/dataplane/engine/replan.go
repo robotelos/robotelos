@@ -239,7 +239,8 @@ func sentSteps(st *runState) []string {
 	return sent
 }
 
-// changeScope says what the revision keeps. A change that the person asked for keeps what took effect.
+// changeScope says what the revision keeps. A change that the person asked for keeps what took effect, but not a search that found nothing
+// (withoutEmpty).
 // A change of a fact keeps that and also the steps nobody has sent that the change does not touch: they
 // are told to the planner as unchanged, and what took effect on the changed fact is told as stale. A
 // fact that no step produces is no change (taskplanner.ErrUnknownFact).
@@ -247,7 +248,8 @@ func changeScope(st *runState) (kept []string, stale, unchanged map[string]bool,
 	effective := keptSteps(st)
 	kept = slices.Clone(effective)
 	if !st.Replan.factChanged() {
-		return kept, nil, nil, nil
+		kept, stale = withoutEmpty(st, kept)
+		return kept, stale, nil, nil
 	}
 	inv, err := taskplanner.Invalidate(*st.Plan, []string{st.Replan.Fact.Fact})
 	if err != nil {
@@ -323,6 +325,14 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 			}
 		}
 		call.Input.Change = cmd.Words
+		if !cmd.factChanged() {
+			// What was answered and changed since the request is part of what a step that is planned again has to keep.
+			agreed, err := agreedSince(ctx, e.cfg.DB, st.ID)
+			if err != nil {
+				return false, err
+			}
+			call.Input.Request = taskplanner.RequestWithAnswers(call.Input.Request, agreed)
+		}
 		// Frozen into the first call and copied to every repair, so that a restart between the calls judges on the same list.
 		call.Input.Refused = refusedSteps(st)
 		in, err := json.Marshal(call)
@@ -337,6 +347,9 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 	}
 	seen := frozenCatalog(first.Input.Catalog)
 	when := taskplanner.When{Request: cmd.Words, Now: first.Input.Now, Zone: first.Input.Zone}
+	if !cmd.factChanged() {
+		when.Earlier = first.Input.Request
+	}
 	staleKeys := make([]string, 0, len(stale))
 	for k := range stale {
 		staleKeys = append(staleKeys, k)
@@ -473,11 +486,22 @@ func withRestated(st *runState, plan taskplanner.Plan, rev taskplanner.Revision)
 // carryOpKeys keeps the Operations of the steps that stay as they were although the revision pinned their capability anew, which would
 // give them another name (taskplanner.StepIdentity). A step whose Operation was sent, or may have been, keeps its name, so that it is
 // not sent again. The Operation of a step that was never sent is returned to be cancelled, so that it is not sent with the old pin. The
-// revised plan is compiled without the names carried before, so this holds for every revision.
-func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []string, error) {
+// revised plan is compiled without the names carried before, so this holds for every revision. kept are the steps that the revision keeps.
+func carryOpKeys(st *runState, plan taskplanner.Plan, kept []string) (taskplanner.Plan, []string, error) {
 	var unsent []string
 	out := plan
+	empty := emptySearches(st)
 	for _, s := range plan.Steps {
+		if name := opKeyFor(&plan, "cap:"+s.Key); empty[s.Key] && !slices.Contains(kept, s.Key) {
+			// The same search was asked for again: it looks again, under a name of its own.
+			if _, sent := st.Ops[name]; sent {
+				var err error
+				if out, err = out.WithStepOpKey(s.Key, againName(name, st.PlanRevision+1)); err != nil {
+					return taskplanner.Plan{}, nil, fmt.Errorf("engine: name the search %s anew: %w", s.Key, err)
+				}
+			}
+			continue
+		}
 		before, ok := planStep(st.Plan, s.Key)
 		// With no plan around them, the identities compare the key, the capability and the input alone.
 		if !ok || taskplanner.StepIdentity(taskplanner.Plan{}, before) != taskplanner.StepIdentity(taskplanner.Plan{}, s) {
@@ -503,11 +527,12 @@ func carryOpKeys(st *runState, plan taskplanner.Plan) (taskplanner.Plan, []strin
 // what was never sent is cancelled, the approval that waited is closed, the criteria of the Goal are the
 // ones the new plan promises, and the command is done. The Goal stays the same Goal.
 func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal, plan taskplanner.Plan, rev taskplanner.Revision, dropped []taskplanner.Issue) error {
-	revised, evs, err := goal.ReviseCriteria(plan.Goal.Criteria, time.Now().UTC())
+	criteria := criteriaOf(st, plan)
+	revised, evs, err := goal.ReviseCriteria(criteria, time.Now().UTC())
 	if !st.Replan.factChanged() && rev.Statement != "" && rev.Statement != goal.Objective {
 		// The person changed what they want: the goal is told in the words of the change from now on (robotelos/robotelos#1013). A fact
 		// that changed leaves what they want as it is.
-		revised, evs, err = goal.Restate(rev.Statement, plan.Goal.Criteria, time.Now().UTC())
+		revised, evs, err = goal.Restate(rev.Statement, criteria, time.Now().UTC())
 	}
 	if err != nil {
 		if st.Replan.factChanged() && len(dropped) > 0 {
@@ -520,7 +545,7 @@ func (e *Engine) applyReplan(ctx context.Context, st *runState, goal goals.Goal,
 		return fmt.Errorf("engine: encode the plan that is replaced: %w", err)
 	}
 	// cancel starts with the never-sent Operations of kept steps that the revision pinned anew.
-	plan, cancel, err := carryOpKeys(st, plan)
+	plan, cancel, err := carryOpKeys(st, plan, rev.Kept)
 	if err != nil {
 		return err
 	}

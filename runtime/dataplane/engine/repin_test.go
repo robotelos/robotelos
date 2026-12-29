@@ -57,7 +57,7 @@ func TestWhichStepKeepsItsOperationWhenItIsPinnedAnew(t *testing.T) {
 			if tc.op != nil {
 				st.Ops[old] = *tc.op
 			}
-			got, unsent, err := carryOpKeys(st, now)
+			got, unsent, err := carryOpKeys(st, now, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func TestACarriedNameLastsThroughASecondRevision(t *testing.T) {
 	old := opKeyFor(&first, "cap:walk")
 	st := &runState{Plan: &first, Ops: map[string]op{old: {State: "SUCCEEDED", Attempt: 1}}}
 	for _, version := range []string{"2", "3"} {
-		next, unsent, err := carryOpKeys(st, walkAt(t, "route.walk", version, to))
+		next, unsent, err := carryOpKeys(st, walkAt(t, "route.walk", version, to), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

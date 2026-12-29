@@ -191,13 +191,13 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH n AS (
-			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at,
+			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at, `+leftBehind("r")+` AS left_behind,
 			       row_number() OVER (ORDER BY created_at, run_id) AS rank
-			  FROM robotelos_engine_runs WHERE conversation_id = $1
+			  FROM robotelos_engine_runs r WHERE conversation_id = $1
 		), known AS (
 			SELECT n.*, coalesce(g.objective, '') AS objective, coalesce(g.status, '') AS goal,
 			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question,
-			       n.status IN ('RUNNING', 'PAUSED') AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
+			       n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
 			  FROM n
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 			  LEFT JOIN robotelos_engine_waits w ON w.run_id = n.run_id AND w.kind = 'INPUT' AND w.task_key = '' AND w.status = 'OPEN' AND w.expires_at > now()
