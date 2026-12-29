@@ -1,0 +1,13 @@
+---
+type: Term
+title: Blue list
+description: The goods that are not sold abroad.
+status: draft
+generated: { by: claude-code/claude-opus-5-6, at: "2026-12-29T12:10:00Z" }
+x-robotelos-words:
+  de: ["Blaue Liste"]
+  en: ["blue list"]
+  fr: ["liste bleue"]
+---
+
+A term of the dataset `glossary.json`, not of the product.
