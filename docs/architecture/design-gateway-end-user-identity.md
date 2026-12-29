@@ -43,7 +43,7 @@ Since robotelos/robotelos#570 (ADR 0050 decisions 3 and 7), `requireStarter`, `r
 - O7. Protocol-server approvals and choices are answered only through the path of the agent's owner (`owner_via`, section 4); reading and membership stay keyed on ID. An empty `owner_via` counts as direct.
 - O8. Each marked credential lists the clients whose identity tokens it may present (section 5). Replaced 2026-12-17, see the note above.
 
-Out of scope: parties (ADR 0036), an authorization store (ADR 0035, Proposed), the cancel of #300. ADR 0023, ADR 0029 and ADR 0050 apply.
+Out of scope: parties (ADR 0036), an authorization store (ADR 0035), the cancel of #300. ADR 0023, ADR 0029 and ADR 0050 apply.
 
 ## 3. The principal and the path
 
