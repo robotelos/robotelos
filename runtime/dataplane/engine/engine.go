@@ -48,21 +48,10 @@ type Engine struct {
 	cfg Config
 	log *slog.Logger
 	tel *telemetry
-	// passStarted is when the running pass began, as the time since passEpoch plus one; zero between passes.
-	passStarted atomic.Int64
-}
-
-// passEpoch is the origin of passStarted: a duration since it keeps the monotonic clock in one word.
-var passEpoch = time.Now()
-
-// PassRunningFor says how long the current pass (RunOnce) has been running, and whether there is one. It is safe to call from any
-// goroutine. Run makes one pass at a time; a caller that overlaps calls of RunOnce reads the latest one only.
-func (e *Engine) PassRunningFor() (time.Duration, bool) {
-	started := e.passStarted.Load()
-	if started == 0 {
-		return 0, false
-	}
-	return time.Since(passEpoch) - time.Duration(started-1), true
+	// passes are the passes that are running (workers.go).
+	passes passes
+	// held are the runs that the workers of this engine are on.
+	held held
 }
 
 // New returns an Engine. Lease, Poll, ModelTimeout and AbandonPoll default to 75 s, 100 ms,
@@ -98,6 +87,9 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = 1
+	}
 	e := &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}
 	if err := e.checkSources(); err != nil {
 		return nil, err
@@ -105,56 +97,27 @@ func New(cfg Config) (*Engine, error) {
 	return e, nil
 }
 
-// Run claims and processes runs until ctx ends or a hook simulates a crash.
-func (e *Engine) Run(ctx context.Context) error {
-	for ctx.Err() == nil {
-		worked, err := e.RunOnce(ctx)
-		if !errors.Is(err, ErrCrash) { // a crashed engine does no more work
-			if spawned, serr := e.SpawnDue(ctx); errors.Is(serr, ErrCrash) {
-				return serr
-			} else if serr != nil && ctx.Err() == nil {
-				e.log.Error("engine standing pass failed", "owner", e.cfg.Owner, "error", serr)
-			} else if spawned {
-				worked = true
-			}
-			if told, terr := e.TellDue(ctx); errors.Is(terr, ErrCrash) {
-				return terr
-			} else if terr != nil && ctx.Err() == nil {
-				e.log.Error("engine telling pass failed", "owner", e.cfg.Owner, "error", terr)
-			} else if told {
-				worked = true
-			}
-			if took, oerr := e.TakeObservations(ctx); oerr != nil && ctx.Err() == nil {
-				e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
-			} else if took {
-				worked = true
-			}
-		}
-		switch {
-		case errors.Is(err, ErrCrash):
-			return err
-		case err != nil && ctx.Err() == nil:
-			e.log.Error("engine pass failed", "owner", e.cfg.Owner, "error", err)
-		}
-		if worked {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(e.cfg.Poll):
-		}
-	}
-	return ctx.Err()
-}
-
 // RunOnce claims one run that has something to do and processes it. It reports
 // whether there was one. A pending command claims its run before wake_at, except while a failed model
 // call waits for its retry: then only ABANDON does. A run whose lease was never given back is claimed once the lease ends.
 func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
-	e.passStarted.Store(int64(time.Since(passEpoch)) + 1)
-	defer e.passStarted.Store(0) // a pass that failed is a finished pass
-	var runID, conversation, traceparent string
-	var epoch int64
+	defer e.passes.begin()() // a pass that failed is a finished pass
+	c, err := e.claim(ctx)
+	if c == nil {
+		return false, err
+	}
+	return true, e.work(ctx, *c)
+}
+
+// claimed is a run that this engine holds the lease of.
+type claimed struct {
+	runID, conversation, traceparent string
+	epoch                            int64
+}
+
+// claim takes the next run that has something to do; nil when there is none.
+func (e *Engine) claim(ctx context.Context) (*claimed, error) {
+	var c claimed
 	err := e.cfg.DB.QueryRowContext(ctx, `
 		UPDATE robotelos_engine_runs
 		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now(),
@@ -188,6 +151,8 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
 			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
 			  AND r.crash_streak < $4
+			  -- A run that a worker of this engine is on is not taken by another one, also when its pass outlived the lease (workers.go).
+			  AND r.run_id <> ALL($6::text[])
 			-- A run a person waits for comes first; background work waits behind it, but never longer than the fairness bound
 			-- (claimclass.go). Background work is a run a schedule started, or a run whose plan watches a source. A run with a person's
 			-- command pending, or woken by a command only (no wake time), keeps its place: a command is a person's.
@@ -199,16 +164,23 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
-		e.cfg.BackgroundWait.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
+		e.cfg.BackgroundWait.Seconds(), e.held.list()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("engine: claim: %w", err)
+		return nil, fmt.Errorf("engine: claim: %w", err)
 	}
-	ctx, span := e.tel.startProcess(ctx, runID, conversation, traceparent)
+	e.held.add(c.runID)
+	return &c, nil
+}
+
+// work processes a claimed run.
+func (e *Engine) work(ctx context.Context, c claimed) error {
+	defer e.held.remove(c.runID)
+	ctx, span := e.tel.startProcess(ctx, c.runID, c.conversation, c.traceparent)
 	defer span.End()
-	return true, e.process(ctx, runID, epoch)
+	return e.process(ctx, c.runID, c.epoch)
 }
 
 // ---- the run ------------------------------------------------------------------

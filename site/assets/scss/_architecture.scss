@@ -34,58 +34,9 @@
   --arc-area: #5144b8;
 }
 
-.arc-nav {
-  border-bottom: 2px solid var(--arc-area);
-  background: rgba(17, 23, 43, .6);
-
-  &__bar { display: flex; align-items: center; max-width: 1180px; margin: 0 auto; }
-
-  @media (max-width: 991.98px) { &__bar { display: block; } }
-
-  &__inner {
-    display: flex;
-    flex: 1;
-    gap: .25rem;
-    min-width: 0;
-    padding: .5rem 1.25rem;
-    overflow-x: auto;
-  }
-
-  &__search {
-    flex: none;
-    width: 13rem;
-    margin-right: 1.25rem;
-
-    @media (max-width: 991.98px) { width: 100%; margin: 0; padding: 0 1.25rem .5rem; }
-  }
-
-  a {
-    flex: none;
-    padding: .35rem .7rem;
-    border-radius: 6px;
-    color: var(--arc-soft);
-    font-size: .9rem;
-    text-decoration: none;
-
-    &:hover, &.is-active { background: var(--arc-card-2); color: var(--arc-ink); }
-    &.is-active { font-weight: 600; }
-  }
-}
-
 .arc__inner {
   max-width: 1180px;
-  margin: 0 auto;
-  padding: 1.75rem 1.25rem 4rem;
-}
-
-.arc-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-  margin-bottom: 1.25rem;
-  font-size: .9rem;
-
-  a { text-decoration: none; }
+  padding-bottom: 4rem;
 }
 
 .arc-header { margin-bottom: 1.75rem; }
@@ -153,8 +104,7 @@
   h3 { margin: 1.5rem 0 .75rem; font-size: 1.1rem; font-weight: 700; }
 }
 
-// Docsy pads every section of a page, so the selector needs two classes.
-.arc .arc-section { margin-bottom: 2.25rem; padding: 0; scroll-margin-top: 6rem; }
+.arc-section { margin-bottom: 2.25rem; scroll-margin-top: 6rem; }
 .arc-intro { margin-bottom: 1.5rem; }
 
 // ---------- overview, requirements, architecture and commons: cards ----------
