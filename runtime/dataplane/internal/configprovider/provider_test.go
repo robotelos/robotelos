@@ -323,6 +323,18 @@ func TestThePointerCacheNeverKeepsAFailureAndRefusesNonsense(t *testing.T) {
 	}
 }
 
+func TestTheEngineLearnsHowLongTheAgentsQuestionsStayOpen(t *testing.T) {
+	limited := strings.Replace(artifactJSON, `"settings":{`, `"settings":{"runtimeBehavior":{"questions":{"maxOpenSeconds":7200}},`, 1)
+	if limited == artifactJSON {
+		t.Fatal("the artifact has no settings to put the limit in")
+	}
+	p, _ := configprovider.New(&countingRouter{release: release(limited)}, configprovider.Sizes{})
+	agent, err := p.ForEngine("dev").Admit(context.Background(), "acct", "agent", "conv", engine.Origin{})
+	if err != nil || agent.QuestionLimit != 2*time.Hour {
+		t.Fatalf("limit = %v, %v", agent.QuestionLimit, err)
+	}
+}
+
 func TestTheEngineViewOfTheProviderCarriesTheReleaseToTheRun(t *testing.T) {
 	p, _ := configprovider.New(&countingRouter{release: release(artifactJSON)}, configprovider.Sizes{})
 	agent, err := p.ForEngine("dev").Admit(context.Background(), "acct", "agent", "conv", engine.Origin{})

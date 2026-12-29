@@ -18,6 +18,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // SchemaVersion is the current release artifact format. It pins the effective execution strategy with all resolved
@@ -286,6 +288,9 @@ func validate(src Source) error {
 	}
 	if v := src.Spec.MaxOutputTokens; v != nil && *v <= 0 {
 		return bad("max output tokens must be positive")
+	}
+	if _, err := releaseadmit.QuestionLimit(src.Spec.RuntimeBehavior); err != nil {
+		return bad("runtime behavior: %v", err)
 	}
 	seen := map[string]bool{}
 	for _, s := range src.Skills {

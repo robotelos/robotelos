@@ -211,15 +211,11 @@ func waitID(runID string) string {
 	return "wait_" + hex.EncodeToString(sum[:12])
 }
 
-// openInputWait opens the question that the run's report asked, in the decision that completes the run. The question is the
+// openInputWait opens the question that the run's report asked, for ttl, in the decision that completes the run. The question is the
 // question of the principal that started the run: only they answer it or put it aside (SubmitAnswer, CancelWait). Their question of
 // the conversation that belongs to no step (no plan has asked it yet) is superseded: a person has one of those open at a time. The
 // questions of other members and the questions that the steps of goals ask are theirs and stay open.
-func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, payload json.RawMessage) error {
-	ttl := e.cfg.InputTTL
-	if ttl <= 0 {
-		ttl = DefaultInputTTL
-	}
+func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, payload json.RawMessage, ttl time.Duration) error {
 	id := waitID(st.ID)
 	responders := respondersOf(st.Request.Origin.Subject)
 	if _, err := tx.ExecContext(ctx, `

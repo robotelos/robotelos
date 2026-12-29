@@ -154,7 +154,10 @@ func TestValidationRefusesAnIncompleteSource(t *testing.T) {
 		"duplicate skill":      func(s *releases.Source) { s.Skills[1].VersionID = s.Skills[0].VersionID },
 		"tool without name":    func(s *releases.Source) { s.Tools[0].Definition = map[string]any{} },
 		"temperature too high": func(s *releases.Source) { v := 3.0; s.Spec.Temperature = &v },
-		"negative max steps":   func(s *releases.Source) { v := -1; s.Spec.MaxSteps = &v },
+		"a question limit in words": func(s *releases.Source) {
+			s.Spec.RuntimeBehavior = map[string]any{"questions": map[string]any{"maxOpenSeconds": "two days"}}
+		},
+		"negative max steps": func(s *releases.Source) { v := -1; s.Spec.MaxSteps = &v },
 	}
 	for name, change := range cases {
 		src := baseSource()

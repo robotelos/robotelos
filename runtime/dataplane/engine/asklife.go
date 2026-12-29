@@ -20,7 +20,8 @@ import (
 // that the step is about, as its capability declares it (taskplanner.Lasting.Until), or until the next round of a schedule. Where nothing
 // says that, it stays open for the default. A lifetime that the operator set is used as it is.
 
-// MaxQuestionLife is how long a question stays open at most, however far away the matter is.
+// MaxQuestionLife is how long a question stays open at most, however far away the matter is, unless the agent sets a limit of its own
+// (Agent.QuestionLimit, robotelos/robotelos#1067).
 const MaxQuestionLife = 24 * time.Hour
 
 // A question that stays open for at least longQuestion is asked once more lastCall before it lapses.
@@ -30,10 +31,14 @@ const (
 )
 
 // questionLife is how long a question about the step stays open. input is what the step would run with, configured what the operator set,
-// or zero, and usual the default.
+// or zero, and usual the default. The limit of the agent holds for both.
 func (e *Engine) questionLife(ctx context.Context, st *runState, step taskplanner.Step, input json.RawMessage, configured, usual time.Duration) (time.Duration, error) {
+	limit, err := e.questionLimit(ctx, st)
+	if err != nil {
+		return 0, err
+	}
 	if configured > 0 {
-		return configured, nil
+		return min(configured, limit), nil
 	}
 	var matters time.Time
 	if def, ok := e.capDef(step.Capability); ok && def.Lasting != nil && !slices.ContainsFunc(def.Lasting.Until, func(f string) bool { return slices.Contains(step.Open, f) }) {
@@ -48,13 +53,31 @@ func (e *Engine) questionLife(ctx context.Context, st *runState, step taskplanne
 			return 0, fmt.Errorf("engine: read the next round of %s: %w", st.Request.Slot.Standing, err)
 		}
 	}
-	return lifeUntil(time.Now(), matters, round, usual), nil
+	return lifeUntil(time.Now(), matters, round, usual, limit), nil
+}
+
+// questionLimit is how long a question of the run's agent stays open at most: what its release says, else MaxQuestionLife. An agent that
+// is not available to the conversation says nothing.
+func (e *Engine) questionLimit(ctx context.Context, st *runState) (time.Duration, error) {
+	if e.cfg.Agents == nil || st.Request.AgentID == "" {
+		return MaxQuestionLife, nil
+	}
+	agent, err := e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+	switch {
+	case errors.Is(err, ErrRefused):
+		return MaxQuestionLife, nil
+	case err != nil:
+		return 0, fmt.Errorf("engine: read how long a question of %s stays open: %w", st.Request.AgentID, err)
+	case agent.QuestionLimit <= 0:
+		return MaxQuestionLife, nil
+	}
+	return agent.QuestionLimit, nil
 }
 
 // lifeUntil is how long a question asked now stays open when its matter comes at matters and the next round of its schedule at round; each
 // may be unknown (zero). A matter that is near ends the question early, since a later answer is of no use; the next round does not, so
-// that a frequent schedule leaves the person the usual time. What is past says nothing.
-func lifeUntil(now, matters, round time.Time, usual time.Duration) time.Duration {
+// that a frequent schedule leaves the person the usual time. What is past says nothing. No question lives longer than limit.
+func lifeUntil(now, matters, round time.Time, usual, limit time.Duration) time.Duration {
 	life := usual
 	if left := round.Sub(now); !round.IsZero() && left > usual {
 		life = left
@@ -62,7 +85,7 @@ func lifeUntil(now, matters, round time.Time, usual time.Duration) time.Duration
 	if left := matters.Sub(now); !matters.IsZero() && left > 0 && (left < life || round.IsZero()) {
 		life = left
 	}
-	return min(life, max(usual, MaxQuestionLife))
+	return min(life, limit)
 }
 
 // lastCallSQL is when the run has to look at the open wait of the alias again: at the last call of a long question while that is still to

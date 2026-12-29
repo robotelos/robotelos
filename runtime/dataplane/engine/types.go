@@ -63,6 +63,8 @@ type Agent struct {
 	// EffectiveRevision is the revision of the release and its connections the conversation was pinned with (ADR
 	// 0049); empty for a pin made without one. The engine hands it to react, which writes it into every MCP call.
 	EffectiveRevision string
+	// QuestionLimit is how long a question of this agent to the person stays open at most; zero selects MaxQuestionLife.
+	QuestionLimit time.Duration
 }
 
 // Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes

@@ -7,6 +7,7 @@ package scenarios
 
 import (
 	"testing"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
@@ -134,5 +135,34 @@ func TestALongQuestionForAValueIsAskedOnceMore(t *testing.T) {
 	c.say(party, "Done:")
 	if n, _ := w.rest.Counts(); n != 1 {
 		t.Errorf("%d bookings, want one", n)
+	}
+}
+
+// The definition of an agent says how long its questions stay open at most (robotelos/robotelos#1067): the same request is asked about
+// for two hours by one agent and for three days by another, and for a day by one that says nothing.
+func TestAnAgentSaysHowLongItsQuestionsStayOpen(t *testing.T) {
+	for limit, minutes := range map[time.Duration]int{2 * time.Hour: 120, 72 * time.Hour: 72 * 60, 0: 24 * 60} {
+		t.Run(limit.String(), func(t *testing.T) {
+			c := successorCases()[0]
+			w := newWorld(t, c.answer)
+			w.agents = &fakeAgents{agent: engine.Agent{QuestionLimit: limit}}
+			w.achievedOnce(c)
+			w.eventually("the goal to be achieved", func() bool { return w.keptAndAchieved(c.key) })
+			w.observe(cancelled(c.key, 1))
+			open := `SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`
+			w.eventually("the successor to ask", func() bool { return w.count(open) == 1 })
+			if n := w.count(`SELECT round(extract(epoch FROM expires_at - created_at) / 60)::int FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`); n != minutes {
+				t.Errorf("the question stays open for %d minutes, want %d", n, minutes)
+			}
+			w.hoursPass(3)
+			if limit == 2*time.Hour {
+				w.eventually("the question to lapse", func() bool { return w.count(open) == 0 })
+				return
+			}
+			if err := w.decide("APPROVE", "evt_late_yes"); err != nil {
+				t.Fatalf("the yes after three hours: %v", err)
+			}
+			w.eventually("the booking to be made again", func() bool { n, _ := c.provider(w).Counts(); return n == 2 })
+		})
 	}
 }
