@@ -224,6 +224,14 @@ func TestRA1_APersonsNewGoalsAreAdmittedAtARate(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE owner_principal = $1 AND status = 'RUNNING'`, alice.ID); n != rate+1 {
 		t.Errorf("%d of the person's runs are open, want %d: there is no limit of open goals", n, rate+1)
 	}
+	// The rate is reached again. A run the engine made to ask whether to cancel what a stop found is no goal the person started.
+	if _, _, err := submit("conv_app", "evt_seventh", alice.ID); !errors.Is(err, engine.ErrAdmissionRate) {
+		t.Fatalf("the seventh request: %v", err)
+	}
+	w.exec(`UPDATE robotelos_engine_runs SET request = jsonb_set(request::jsonb, '{cancel}', '{"thing_id": "thg_1", "type": "booking"}')::json WHERE run_id = $1`, runs[1])
+	if _, created, err := submit("conv_app", "evt_seventh", alice.ID); err != nil || !created {
+		t.Errorf("with an offer to cancel among the runs: %v %v", created, err)
+	}
 }
 
 // RA2: the person hears it: with the rate reached, the next request starts nothing, and they are told to ask again in a moment.
