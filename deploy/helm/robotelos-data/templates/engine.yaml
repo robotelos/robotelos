@@ -65,6 +65,9 @@ spec:
             {{- with .Values.engine.passLimit }}
             - {name: ROBOTELOS_ENGINE_PASS_LIMIT, value: {{ . | quote }}}
             {{- end }}
+            {{- with .Values.engine.workers }}
+            - {name: ROBOTELOS_ENGINE_WORKERS, value: {{ . | toString | quote }}}
+            {{- end }}
             # The shutdown bounds and the grace period they must fit; the engine checks the budget at start.
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT, value: {{ required "shutdown.runTimeout must be set (a Go duration such as 10s)" .Values.shutdown.runTimeout | quote }}}
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT, value: {{ required "shutdown.releaseTimeout must be set (a Go duration such as 5s)" .Values.shutdown.releaseTimeout | quote }}}

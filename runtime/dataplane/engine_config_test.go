@@ -912,3 +912,23 @@ func TestReferencesAreTrustedOnRequestOnly(t *testing.T) {
 		}
 	}
 }
+
+// How many runs an engine works on side by side (robotelos/robotelos#1054): several with a hosted model, one with a model server that the
+// operator runs, unless the operator says otherwise. A number out of range is named.
+func TestTheNumberOfWorkersIsConfiguredAndChecked(t *testing.T) {
+	const setting = "ROBOTELOS_ENGINE_WORKERS"
+	m := engineEnv()
+	if cfg, err := LoadEngineConfig(env(m)); err != nil || cfg.Workers != 1 {
+		t.Errorf("with a model server of the operator: %d workers, %v, want 1", cfg.Workers, err)
+	}
+	m[setting] = "6"
+	if cfg, err := LoadEngineConfig(env(m)); err != nil || cfg.Workers != 6 {
+		t.Errorf("as configured: %d workers, %v, want 6", cfg.Workers, err)
+	}
+	for _, bad := range []string{"0", "-1", "33", "many"} {
+		m[setting] = bad
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), setting) {
+			t.Errorf("%s: %v, want a refusal that names the setting", bad, err)
+		}
+	}
+}
