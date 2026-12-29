@@ -60,11 +60,10 @@ func (p Plan) withStep(key string, change func(*Step)) (Plan, error) {
 			continue
 		}
 		change(&out.Steps[i])
-		d, err := digest(out)
+		out, err := sealed(out)
 		if err != nil {
 			return Plan{}, fmt.Errorf("taskplanner: digest of the changed plan: %w", err)
 		}
-		out.Digest = d
 		return out, nil
 	}
 	return Plan{}, fmt.Errorf("%w: %s", ErrNoSuchStep, key)
