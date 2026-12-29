@@ -117,6 +117,13 @@ func (e *Engine) Run(ctx context.Context) error {
 			} else if spawned {
 				worked = true
 			}
+			if told, terr := e.TellDue(ctx); errors.Is(terr, ErrCrash) {
+				return terr
+			} else if terr != nil && ctx.Err() == nil {
+				e.log.Error("engine telling pass failed", "owner", e.cfg.Owner, "error", terr)
+			} else if told {
+				worked = true
+			}
 			if took, oerr := e.TakeObservations(ctx); oerr != nil && ctx.Err() == nil {
 				e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
 			} else if took {
@@ -1541,7 +1548,13 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
 			return err
 		}
+		if err := e.keepTelling(ctx, tx, st, o, result); err != nil {
+			return err
+		}
 		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+		if err := e.endTelling(ctx, tx, st, o, result); err != nil {
 			return err
 		}
 		if o.Kind == "capability" && st.GoalID != "" {
