@@ -27,7 +27,7 @@ import (
 func (w *world) standOn(id, conv, text string, keys []string, tune func(*engine.Standing)) {
 	w.t.Helper()
 	s := engine.Standing{
-		ID: id, AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Text: text, On: keys, Until: time.Now().Add(24 * time.Hour),
+		ID: id, AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Environment: "test", Text: text, On: keys, Until: time.Now().Add(24 * time.Hour),
 		Origin: engine.Origin{Subject: alice.ID},
 	}
 	if tune != nil {
