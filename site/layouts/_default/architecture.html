@@ -1,0 +1,53 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Frame of the generated architecture and requirements pages. robotelos-arc writes the
+     field "arc" (internal/arcspec/render_layout.go) and the Markdown below it. */ -}}
+{{ define "main" -}}
+{{- $arc := .Params.arc -}}
+<div class="arc arc--{{ $arc.area | default "overview" }} arc--{{ $arc.page }}{{ with $arc.code }} arc--{{ lower . }}{{ end }}">
+  <div class="arc__inner">
+    {{- with $arc.crumbs }}
+    <nav aria-label="breadcrumb" class="td-breadcrumbs">
+      <ol class="breadcrumb">
+        {{- range . }}
+        <li class="breadcrumb-item"><a href="{{ partial "lang-url.html" .url }}">{{ .name }}</a></li>
+        {{- end }}
+        <li class="breadcrumb-item active" aria-current="page">{{ if eq $arc.page "entity" }}{{ $.Params.id }}{{ else }}{{ $.Title }}{{ end }}</li>
+      </ol>
+    </nav>
+    {{- end }}
+    {{- if not (index $arc "own-title") }}
+    <header class="arc-header">
+      {{- if eq $arc.page "entity" }}
+      <p class="arc-meta">
+        <span class="arc-chip arc-chip--kind">{{ $arc.kind }}</span>
+        <span class="arc-id">{{ .Params.id }}</span>
+        {{- range $arc.labels }} {{ partial "architecture/chip.html" . }}{{ end }}
+        {{- with $arc.format }}<span class="arc-meta__format">Format: {{ . | $.RenderString }}</span>{{ end }}
+      </p>
+      {{- end }}
+      <h1>{{ with $arc.code }}<span class="arc-code">{{ . }}</span> {{ end }}{{ replace .Title "`" "" }}{{ with $arc.count }} <span class="arc-total" title="Pages">{{ . }}</span>{{ end }}</h1>
+      {{- with $arc.lead }}<p class="arc-lead">{{ . }}</p>{{ end }}
+      {{- if $arc.created }}<p class="arc-dates">created {{ $arc.created }} · updated {{ $arc.updated }}</p>{{ end }}
+    </header>
+    {{- end }}
+    {{- /* Each section with a heading becomes one block, so that CSS can draw it as a card. */ -}}
+    {{- $content := .Content | replaceRE `<table([ >])` `<div class="arc-table" tabindex="0" role="region" aria-label="Table"><table$1` | replaceRE `</table>` `</table></div>` -}}
+    <div class="arc-content">
+      {{- range $index, $part := split $content "<h2" }}
+      {{- if and (eq $arc.page "entity") (gt $index 0) (not (strings.TrimSpace (replaceRE `(?s)^.*?</h2>` "" $part))) }}
+      {{- /* A heading without text, such as an empty history. */ -}}
+      {{- else if gt $index 0 }}
+      <section class="arc-section">{{ printf "<h2%s" $part | safeHTML }}</section>
+      {{- else if strings.TrimSpace $part }}
+      <div class="arc-intro">{{ $part | safeHTML }}</div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</div>
+{{- $script := resources.Get "js/architecture.js" | minify | fingerprint }}
+<script src="{{ $script.RelPermalink }}" integrity="{{ $script.Data.Integrity }}" defer></script>
+{{- end }}

@@ -28,6 +28,7 @@ import (
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -62,6 +63,8 @@ type Agent struct {
 	// EffectiveRevision is the revision of the release and its connections the conversation was pinned with (ADR
 	// 0049); empty for a pin made without one. The engine hands it to react, which writes it into every MCP call.
 	EffectiveRevision string
+	// QuestionLimit is how long a question of this agent to the person stays open at most; zero selects MaxQuestionLife.
+	QuestionLimit time.Duration
 }
 
 // Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes
@@ -205,6 +208,8 @@ type Config struct {
 	Owner string  // identifies this process in the run row
 	Lease time.Duration
 	Poll  time.Duration
+	// Workers is how many runs the engine works on side by side; zero selects 1 (workers.go).
+	Workers int
 	// ModelTimeout bounds one model call of a run; zero selects DefaultModelTimeout. A call that
 	// outlives it has failed: its outcome is unknown, and it is asked again up to the usual limit.
 	ModelTimeout time.Duration
@@ -232,6 +237,9 @@ type Config struct {
 	// Joined says whether a person has joined a conversation. A round of a standing goal is made only while the person who set it up is
 	// in the conversation it reports to (standingleft.go). Without it that is not looked at.
 	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
+	// Alone says whether a person is the only one who has joined a conversation. What they made in other conversations is named only to them
+	// alone (affected.go). Without it nobody is.
+	Alone func(ctx context.Context, account, conversation, subject string) (bool, error)
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter
@@ -272,4 +280,7 @@ type Config struct {
 	// TrustReferences stores the thing that the model picks for a new one without asking the person (refer.go). It is off by default: a wrong
 	// reference is worse than a question, so it waits until the model has met the bar of the measurement (robotelos/robotelos#981).
 	TrustReferences bool
+	// Terms say what the types of the things mean, in the question what a new thing is for (refer.go, ADR 0062). Nil is the default: the prompt
+	// says it itself, until a measurement shows that the terms do it at least as well.
+	Terms *terms.Graph
 }

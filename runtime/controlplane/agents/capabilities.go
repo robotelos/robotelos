@@ -112,20 +112,23 @@ func checkCapability(c CapabilityPin, tool toolFacts) error {
 			return bad("it reads, but the server of the tool %q does not say readOnlyHint, so the tool counts as one that writes", c.Tool)
 		}
 	}
-	for _, f := range contract.Inputs {
-		if f.Required && c.Input[f.Name] == "" {
-			return bad("the input %q is required and has no tool field", f.Name)
-		}
+	if err := contract.CheckMapping(c.Input, c.Output); err != nil {
+		return bad("%s", err.Error())
 	}
 	properties, _ := tool.inputSchema["properties"].(map[string]any)
 	mapped := map[string]bool{}
 	for _, ours := range slices.Sorted(maps.Keys(c.Input)) {
 		theirs := c.Input[ours]
-		if !contract.HasInput(ours) {
-			return bad("it has no input %q", ours)
-		}
-		if _, ok := properties[theirs]; !ok {
+		field, ok := properties[theirs].(map[string]any)
+		if !ok {
 			return bad("the tool %q has no input field %q", c.Tool, theirs)
+		}
+		// The call sends an instant in RFC3339, so the field is a string that takes more than a calendar date.
+		if kind, _ := field["type"].(string); kind != "string" {
+			return bad("the input field %q of the tool %q must be a string", theirs, c.Tool)
+		}
+		if format, _ := field["format"].(string); format == "date" {
+			return bad("the input field %q of the tool %q has the format \"date\", but the call sends a date and time", theirs, c.Tool)
 		}
 		mapped[theirs] = true
 	}
@@ -135,32 +138,59 @@ func checkCapability(c CapabilityPin, tool toolFacts) error {
 			return bad("the tool %q requires the input field %q, which no input is mapped to", c.Tool, name)
 		}
 	}
+	if tool.outputSchema == nil {
+		return nil
+	}
 	for _, ours := range slices.Sorted(maps.Keys(c.Output)) {
-		theirs := c.Output[ours]
-		if !contract.HasOutput(ours) {
-			return bad("it has no output %q", ours)
+		if strings.Contains(ours, ".") {
+			continue
 		}
-		if tool.outputSchema != nil && !hasField(tool.outputSchema, theirs) {
+		theirs := c.Output[ours]
+		field, ok := fieldSchema(tool.outputSchema, theirs)
+		if !ok {
 			return bad("the tool %q has no output field %q", c.Tool, theirs)
+		}
+		var children []string
+		for _, other := range slices.Sorted(maps.Keys(c.Output)) {
+			if strings.HasPrefix(other, ours+".") {
+				children = append(children, other)
+			}
+		}
+		if len(children) == 0 {
+			continue
+		}
+		// The output has a field for each element, so it is a list; the fields of the elements are relative to its items.
+		if kind, _ := field["type"].(string); kind != "" && kind != "array" {
+			return bad("the output %q is a list, but the field %q of the tool %q is not one", ours, theirs, c.Tool)
+		}
+		items, _ := field["items"].(map[string]any)
+		for _, child := range children {
+			if _, ok := fieldSchema(items, strings.TrimPrefix(c.Output[child], theirs+".")); !ok {
+				return bad("the tool %q has no output field %q", c.Tool, c.Output[child])
+			}
 		}
 	}
 	return nil
 }
 
-// hasField follows a dotted path through the properties of a schema; a list is passed through to its elements.
-func hasField(schema map[string]any, path string) bool {
+// fieldSchema follows a dotted path through the properties of the objects of a schema and returns the schema of the field. A
+// list on the way is not passed: the path of a list ends at it, and the fields of its elements are a path of their own.
+func fieldSchema(schema map[string]any, path string) (map[string]any, bool) {
+	if schema == nil {
+		return nil, false
+	}
 	for name := range strings.SplitSeq(path, ".") {
-		for items, ok := schema["items"].(map[string]any); ok; items, ok = schema["items"].(map[string]any) {
-			schema = items
+		if kind, _ := schema["type"].(string); kind == "array" || schema["items"] != nil {
+			return nil, false
 		}
 		properties, _ := schema["properties"].(map[string]any)
-		next, ok := properties[name]
+		next, ok := properties[name].(map[string]any)
 		if !ok {
-			return false
+			return nil, false
 		}
-		schema, _ = next.(map[string]any)
+		schema = next
 	}
-	return true
+	return schema, true
 }
 
 // resolveCapabilities checks every entry against the tool version that the pins hold, and returns what a release freezes.

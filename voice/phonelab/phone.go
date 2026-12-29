@@ -219,7 +219,7 @@ func (p *Phone) logMediaStats(call *softphone.Call) {
 	s := call.MediaStats()
 	p.cfg.Log.Info("phone call media statistics", "call_id", call.ID(), "packets_received", s.PacketsReceived,
 		"packets_sent", s.PacketsSent, "packets_lost", s.PacketsLost, "fraction_lost", s.FractionLost, "jitter", s.Jitter,
-		"complete", complete)
+		"codec", s.Codec, "rtcp_mux", s.RTCPMux, "rtcp_received", s.RTCPReceived, "complete", complete)
 }
 
 // from24kHz makes 24 kHz speech into 8 kHz by averaging each three samples; a last short group is averaged with silence.

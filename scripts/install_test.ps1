@@ -43,7 +43,7 @@ $fakeExe = Join-Path $work 'fake-robotelos.exe'
 & go build -o $fakeExe $goSrc
 if ($LASTEXITCODE -ne 0) { throw 'go build of the fake robotelos.exe failed' }
 
-# A fake tool (robotelos-chat.exe, robotelos-mcpmock.exe): accepts ONLY `--version`, like the real ones; anything else
+# A fake tool (robotelos-arc.exe, robotelos-chat.exe, robotelos-mcpmock.exe): accepts ONLY `--version`, like the real ones; anything else
 # exits 64. It prints its own file name, so the output shows which tool ran.
 $toolSrc = Join-Path $work 'tool.go'
 Set-Content -Path $toolSrc -Encoding ASCII -Value @'
@@ -147,12 +147,13 @@ function New-Zip([string]$Path, $Entries) {
     $zip.Dispose(); $fs.Dispose()
 }
 
-# The good tools archive: both tools, LICENSE, third-party/<tool>/ with directory entries (.goreleaser.yaml).
+# The good tools archive: the three tools, LICENSE, third-party/<tool>/ with directory entries (.goreleaser.yaml).
 function Get-ToolEntries([string]$Broken = '') {
     $chat = if ($Broken -eq 'robotelos-chat.exe') { $script:badTool } else { $script:fakeTool }
     $mock = if ($Broken -eq 'robotelos-mcpmock.exe') { $script:badTool } else { $script:fakeTool }
-    return @(@{ Name = 'robotelos-chat.exe'; File = $chat }, @{ Name = 'robotelos-mcpmock.exe'; File = $mock },
+    return @(@{ Name = 'robotelos-arc.exe'; File = $script:fakeTool }, @{ Name = 'robotelos-chat.exe'; File = $chat }, @{ Name = 'robotelos-mcpmock.exe'; File = $mock },
         @{ Name = 'LICENSE'; Text = 'license' }, @{ Name = 'third-party/'; Text = '' },
+        @{ Name = 'third-party/robotelos-arc/LICENSE'; Text = 'dep' },
         @{ Name = 'third-party/robotelos-chat/'; Text = '' }, @{ Name = 'third-party/robotelos-chat/LICENSE'; Text = 'dep' },
         @{ Name = 'third-party/robotelos-mcpmock/LICENSE'; Text = 'dep' })
 }
@@ -447,7 +448,7 @@ else { Write-Host '  SKIP reparse point target: mklink /J did not create a junct
 
 # --- -Tools ------------------------------------------------------------------------------------------------------
 Write-Host 'tools'
-$threeExes = 'robotelos-chat.exe,robotelos-mcpmock.exe,robotelos.exe'
+$fourExes = 'robotelos-arc.exe,robotelos-chat.exe,robotelos-mcpmock.exe,robotelos.exe'
 function Ordinal-Sort($Items) { $a = [string[]]@($Items); [Array]::Sort($a, [StringComparer]::Ordinal); return , $a }
 function Sorted-Files([string]$Dir) { (Ordinal-Sort (Dir-Files $Dir)) -join ',' }
 function Hash-Of([string]$Path) { if (Test-Path -LiteralPath $Path -PathType Leaf) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash } else { '' } }
@@ -458,10 +459,10 @@ function Snap([string]$Dir) {
             if ($_.PSIsContainer) { "$($_.Name) dir" } else { "$($_.Name) $(Hash-Of $_.FullName)" } })
     return (Ordinal-Sort $items) -join ';'
 }
-# An earlier install: robotelos.exe, robotelos-chat.exe and robotelos-mcpmock.exe with old content.
+# An earlier install: robotelos.exe, robotelos-arc.exe, robotelos-chat.exe and robotelos-mcpmock.exe with old content.
 function New-OldInstall([string]$Dir) {
     New-Item -ItemType Directory -Path $Dir -Force | Out-Null
-    foreach ($b in @('robotelos.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe')) {
+    foreach ($b in @('robotelos.exe', 'robotelos-arc.exe', 'robotelos-chat.exe', 'robotelos-mcpmock.exe')) {
         Set-Content -Path (Join-Path $Dir $b) -Value "old-$b" -Encoding ASCII
     }
 }
@@ -470,8 +471,9 @@ $c = New-Case 'tools-ok'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
 $dest = Join-Path $c 'bin'
 $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
 Check 'tools: exit 0' ($r.Code -eq 0) $r.Out
-Check 'tools: exactly the three exes in the target dir' ((Sorted-Files $dest) -ceq $threeExes) (Sorted-Files $dest)
+Check 'tools: exactly the four exes in the target dir' ((Sorted-Files $dest) -ceq $fourExes) (Sorted-Files $dest)
 Check 'tools: robotelos version ran' ($r.Out.Contains($marker)) $r.Out
+Check 'tools: robotelos-arc.exe --version ran' ($r.Out.Contains('robotelos-arc.exe 9.9.9 (fake tool)')) $r.Out
 Check 'tools: robotelos-chat.exe --version ran' ($r.Out.Contains('robotelos-chat.exe 9.9.9 (fake tool)')) $r.Out
 Check 'tools: robotelos-mcpmock.exe --version ran' ($r.Out.Contains('robotelos-mcpmock.exe 9.9.9 (fake tool)')) $r.Out
 $log = if (Test-Path (Join-Path $c 'cosign.log')) { Get-Content -Raw (Join-Path $c 'cosign.log') } else { '' }
@@ -482,7 +484,7 @@ Check 'tools: the installed tool exe is the fake tool' ((Hash-Of (Join-Path $des
 $c = New-Case 'tools-reinstall'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
 $dest = Join-Path $c 'bin'; New-OldInstall $dest
 $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c)
-Check 'tools: re-install over an earlier install' ($r.Code -eq 0 -and (Sorted-Files $dest) -ceq $threeExes) "$($r.Out) $(Sorted-Files $dest)"
+Check 'tools: re-install over an earlier install' ($r.Code -eq 0 -and (Sorted-Files $dest) -ceq $fourExes) "$($r.Out) $(Sorted-Files $dest)"
 Check 'tools: re-install replaced robotelos-mcpmock.exe' ((Hash-Of (Join-Path $dest 'robotelos-mcpmock.exe')) -eq (Hash-Of $fakeTool))
 
 $c = New-Case 'tools-default'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
@@ -518,17 +520,19 @@ foreach ($id in @('https://github.com/attacker/robotelos/.github/workflows/relea
     Check "tools: wrong signing identity leaves the dir unchanged" ((Snap $dest) -ceq $before) (Snap $dest)
 }
 
+$fakeArcEntry = @{ Name = 'robotelos-arc.exe'; File = $fakeTool }
 $fakeToolEntry = @{ Name = 'robotelos-chat.exe'; File = $fakeTool }
 $fakeMockEntry = @{ Name = 'robotelos-mcpmock.exe'; File = $fakeTool }
 $badTools = @{
-    'extra-entry' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'evil.dll'; Text = 'x' })
-    'cli-in-tools' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'robotelos.exe'; File = $fakeExe })
-    'dotdot' = @($fakeToolEntry, $fakeMockEntry, @{ Name = '../evil.exe'; Text = 'x' })
-    'dotdot-in-third-party' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party/../../evil.dll'; Text = 'x' })
-    'backslash' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party\evil.dll'; Text = 'x' })
-    'missing-tool' = @($fakeToolEntry, @{ Name = 'LICENSE'; Text = 'x' })
-    'tool-twice' = @($fakeToolEntry, $fakeMockEntry, $fakeMockEntry)
-    'tool-as-directory' = @(@{ Name = 'robotelos-chat.exe/'; Text = '' }, $fakeMockEntry)
+    'extra-entry' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, @{ Name = 'evil.dll'; Text = 'x' })
+    'cli-in-tools' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, @{ Name = 'robotelos.exe'; File = $fakeExe })
+    'dotdot' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, @{ Name = '../evil.exe'; Text = 'x' })
+    'dotdot-in-third-party' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party/../../evil.dll'; Text = 'x' })
+    'backslash' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, @{ Name = 'third-party\evil.dll'; Text = 'x' })
+    'missing-tool' = @($fakeArcEntry, $fakeToolEntry, @{ Name = 'LICENSE'; Text = 'x' })
+    'missing-arc' = @($fakeToolEntry, $fakeMockEntry, @{ Name = 'LICENSE'; Text = 'x' })
+    'tool-twice' = @($fakeArcEntry, $fakeToolEntry, $fakeMockEntry, $fakeMockEntry)
+    'tool-as-directory' = @($fakeArcEntry, @{ Name = 'robotelos-chat.exe/'; Text = '' }, $fakeMockEntry)
 }
 foreach ($k in $badTools.Keys) {
     $c = New-Case "tools-zip-$k"; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3' 'amd64' $null 'ok' $badTools[$k]
@@ -548,14 +552,14 @@ $dest2 = Join-Path $c 'bin2'
 $r = Invoke-Install @('-Version', '1.2.5', '-Dir', $dest2) (Std-Env $rel $c)
 Check 'default: a release without a tools archive still installs the CLI' ($r.Code -eq 0 -and (Sorted-Files $dest2) -ceq 'robotelos.exe') $r.Out
 
-# rollback: a locked (running) tool exe refuses the install before any rename; all three stay as they were
+# rollback: a locked (running) tool exe refuses the install before any rename; all four stay as they were
 $c = New-Case 'tools-locked'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.3'
 $dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest
 $lock = [IO.File]::Open((Join-Path $dest 'robotelos-mcpmock.exe'), 'Open', 'Read', 'None')
 try { $r = Invoke-Install @('-Version', '1.2.3', '-Dir', $dest, '-Tools') (Std-Env $rel $c) }
 finally { $lock.Dispose() }
 Check 'tools: locked tool exe refused with a clear message' ($r.Code -ne 0 -and $r.Out -match 'robotelos-mcpmock\.exe' -and $r.Out -match 'running') $r.Out
-Check 'tools: locked tool exe leaves all three unchanged, no temp or backup left' ((Snap $dest) -ceq $before) (Snap $dest)
+Check 'tools: locked tool exe leaves all four unchanged, no temp or backup left' ((Snap $dest) -ceq $before) (Snap $dest)
 # rollback: a failing --version check after the renames puts the previous files back
 $c = New-Case 'tools-badversion'; $rel = Join-Path $c 'rel'; New-Release $rel '1.2.6' 'amd64' $null 'ok' (Get-ToolEntries 'robotelos-mcpmock.exe')
 $dest = Join-Path $c 'bin'; New-OldInstall $dest; $before = Snap $dest

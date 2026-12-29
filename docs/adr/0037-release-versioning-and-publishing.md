@@ -83,7 +83,7 @@ What exists on `main` (read at `418aca1`):
     | CLI archive `robotelos_<version>_<os>_<arch>` | `robotelos`, `LICENSE`, third-party license texts | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64 | GitHub Release |
     | Server archive `robotelos-server_<version>_<os>_<arch>` | `robotelos-control-plane`, `robotelos-data-plane`, `robotelos-fleet-agent`, `robotelos-mcp-server`, `robotelos-migrate`, licenses | the same | GitHub Release |
     | Load test archive `robotelos-load_<version>_<os>_<arch>` | `robotelos-load` (developer load test tool), `LICENSE`, third-party license texts | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; archive only, no image, not installed by the installers | GitHub Release |
-    | Tools archive `robotelos-tools_<version>_<os>_<arch>` (added 2026-12-15, issue 529) | `robotelos-chat` (terminal chat client), `robotelos-mcpmock` (the mock MCP server without its database mode), `LICENSE`, third-party license texts per binary | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; installed by the installers only with `--tools` (`-Tools` on Windows), issue 530 | GitHub Release |
+    | Tools archive `robotelos-tools_<version>_<os>_<arch>` (added 2026-12-15, issue 529) | `robotelos-arc` (specification and issue-plan tool, added 2026-12-29, issue 794), `robotelos-chat` (terminal chat client), `robotelos-mcpmock` (the mock MCP server without its database mode), `LICENSE`, third-party license texts per binary | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; installed by the installers only with `--tools` (`-Tools` on Windows), issue 530 | GitHub Release |
     | `checksums.txt`, its signature, SBOMs | | GoReleaser `checksum`, `sboms`; signed by a workflow step (decision 21) | GitHub Release |
     | Image `robotelos-control-plane` | the binary, licenses | GoReleaser `dockers_v2`, linux amd64 and arm64 | `ghcr.io/robotelos/robotelos-control-plane` |
     | Image `robotelos-data-plane` | the binary (roles `gateway`, `engine`, `dispatch`), licenses | the same | `ghcr.io/robotelos/robotelos-data-plane` |
@@ -163,6 +163,11 @@ Each release publishes `robotelos-control` and `robotelos-data` to `oci://ghcr.i
 4. **Per-installation trust.** Each installation makes its own local certificate authority for the control API, the fleet connection and the MCP server, so no insecure flag is needed. The server rules do not change.
 5. **Not production.** `dev up` is for local development and trying the platform out. It is never a production deployment; production is the Helm charts (decision 18).
 6. **Open before it is built:** how the local certificate authority is generated and trusted on each operating system; the image list of the stack; the Ollama image. The data database of `dev up` must get per-installation names or an ownership check before any test may give it access to Docker, because today `dev up` adopts an existing container and volume of the same name (see `cli/journey/README.md`).
+
+## Amendment 2026-12-29: robotelos-arc in the tools archive (issue 794)
+
+The tools archive also holds `robotelos-arc`, the tool that checks the specification under `architecture/arc` and keeps issue plans. Every contributor and coding agent uses it, so it gets the same builds, signature and installers as the other developer tools. It stays out of the CLI archive, the server archive and the images, because no production binary may contain it. The number of archives and release assets does not change.
+
 ## Not verified
 
 1. (Resolved 2026-12-03, R8.1.) `dockers_v2` builds linux/amd64 and linux/arm64 images from prebuilt binaries on a Linux runner without QEMU: in the CI log of job 144107525976 `docker buildx inspect --bootstrap` lists no linux/arm64 platform, and the arm64 images were built and their architecture inspected. Copy-only Dockerfiles need no emulation. The arm64 images were inspected, not run.

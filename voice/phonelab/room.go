@@ -6,18 +6,13 @@ package phonelab
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/coder/websocket"
 
 	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/asterisk"
@@ -50,9 +45,8 @@ type RoomConfig struct {
 type ariRoom struct {
 	*asterisk.Client
 	cfg    RoomConfig
-	http   *http.Client
 	bridge string
-	events *websocket.Conn
+	events *asterisk.Events
 	people chan string
 	stop   context.CancelFunc
 
@@ -68,44 +62,44 @@ func NewRoom(cfg RoomConfig) (Room, error) {
 		return nil, fmt.Errorf("phonelab: the room: %w", err)
 	}
 	return &ariRoom{
-		Client: client, cfg: cfg, http: &http.Client{Timeout: 5 * time.Second},
+		Client: client, cfg: cfg,
 		bridge: "phone-lab-" + rand.Text(), people: make(chan string, 8), legs: map[string]*net.UDPConn{},
 	}, nil
 }
 
 // Open implements Room. It listens for callers first, so that none is missed.
 func (r *ariRoom) Open(ctx context.Context) (string, error) {
-	events, err := r.request(ctx, http.MethodGet, url.Values{"app": {r.cfg.App}}, "events")
-	if err != nil {
-		return "", err
-	}
-	target := *events.URL
-	target.Scheme = "ws" + strings.TrimPrefix(target.Scheme, "http")
-	conn, _, err := websocket.Dial(ctx, target.String(), &websocket.DialOptions{HTTPClient: r.http, HTTPHeader: events.Header}) //nolint:bodyclose // Dial closes it
+	events, err := r.Events(ctx)
 	if err != nil {
 		return "", fmt.Errorf("phonelab: listen for callers of the room: %w", err)
 	}
-	conn.SetReadLimit(1 << 20)
-	r.events = conn
+	r.events = events
 	listening, stop := context.WithCancel(context.WithoutCancel(ctx))
 	r.stop = stop
 	go r.listen(listening)
-	return r.bridge, r.call(ctx, http.MethodPost, url.Values{"bridgeId": {r.bridge}, "type": {"mixing,proxy_media"}}, "bridges")
+	if err := r.CreateBridge(ctx, r.bridge); err != nil {
+		return r.bridge, roomError(http.MethodPost, err)
+	}
+	return r.bridge, nil
+}
+
+// roomError says what a request about the room's bridge ran into.
+func roomError(method string, err error) error {
+	if refused, ok := errors.AsType[*asterisk.StatusError](err); ok {
+		return fmt.Errorf("phonelab: the room answered %d to %s bridges: %w", refused.Code, method, err)
+	}
+	return fmt.Errorf("phonelab: ask the room: %w", err)
 }
 
 func (r *ariRoom) listen(ctx context.Context) {
 	defer close(r.people)
 	for {
-		_, body, err := r.events.Read(ctx)
+		event, err := r.events.Next(ctx)
 		if err != nil {
 			return
 		}
-		var event struct {
-			Type    string
-			Channel struct{ ID, Name string }
-		}
 		// Media legs enter the same application, so only SIP channels are people.
-		if json.Unmarshal(body, &event) != nil || event.Type != "StasisStart" || !strings.HasPrefix(event.Channel.Name, "PJSIP/") {
+		if event.Type != "StasisStart" || !strings.HasPrefix(event.Channel.Name, "PJSIP/") {
 			continue
 		}
 		select {
@@ -175,7 +169,7 @@ func (r *ariRoom) Close(ctx context.Context) error {
 		return nil // never opened
 	}
 	r.stop()
-	_ = r.events.CloseNow()
+	_ = r.events.Close()
 	r.mu.Lock()
 	channels := r.in
 	for id, conn := range r.legs {
@@ -190,40 +184,11 @@ func (r *ariRoom) Close(ctx context.Context) error {
 	for _, id := range channels {
 		errs = append(errs, r.Remove(ctx, id))
 	}
-	errs = append(errs, r.call(ctx, http.MethodDelete, nil, "bridges", r.bridge))
+	if err := r.DestroyBridge(ctx, r.bridge); err != nil {
+		errs = append(errs, roomError(http.MethodDelete, err))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("phonelab: close the room: %w", err)
-	}
-	return nil
-}
-
-func (r *ariRoom) request(ctx context.Context, method string, query url.Values, path ...string) (*http.Request, error) {
-	base, err := url.Parse(r.cfg.Endpoint)
-	if err != nil {
-		return nil, fmt.Errorf("phonelab: the address of the room: %w", err)
-	}
-	target := base.JoinPath(path...)
-	target.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(ctx, method, target.String(), http.NoBody)
-	if err != nil {
-		return nil, fmt.Errorf("phonelab: ask the room: %w", err)
-	}
-	req.SetBasicAuth(r.cfg.User, r.cfg.Password)
-	return req, nil
-}
-
-func (r *ariRoom) call(ctx context.Context, method string, query url.Values, path ...string) error {
-	req, err := r.request(ctx, method, query, path...)
-	if err != nil {
-		return err
-	}
-	res, err := r.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("phonelab: ask the room: %w", err)
-	}
-	_ = res.Body.Close()
-	if res.StatusCode/100 != 2 && (method != http.MethodDelete || res.StatusCode != http.StatusNotFound) {
-		return fmt.Errorf("phonelab: the room answered %s to %s %s", res.Status, method, path[0])
 	}
 	return nil
 }

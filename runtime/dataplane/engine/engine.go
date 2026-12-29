@@ -21,7 +21,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/protocol/usage"
-	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -39,7 +38,8 @@ const maxModelAttempts = 3
 // DefaultReleaseTimeout bounds giving a claim back when Config.ReleaseTimeout is zero.
 const DefaultReleaseTimeout = 5 * time.Second
 
-// MaxReportAttempts is how often a message of the system (a report, a status line) is tried before it is given up. A model that cannot write it
+// MaxReportAttempts is how often a message of the system (a report, a status line) is tried before it is given up. The last try of a report
+// that a goal was reached posts a fixed sentence when no model can write it (goalagent.Reporter), so it fails only when nothing can be posted. A model that cannot write it
 // after this many tries will not on the next one; trying for ever kept the model busy and starved every other run.
 const MaxReportAttempts = 5
 
@@ -48,21 +48,10 @@ type Engine struct {
 	cfg Config
 	log *slog.Logger
 	tel *telemetry
-	// passStarted is when the running pass began, as the time since passEpoch plus one; zero between passes.
-	passStarted atomic.Int64
-}
-
-// passEpoch is the origin of passStarted: a duration since it keeps the monotonic clock in one word.
-var passEpoch = time.Now()
-
-// PassRunningFor says how long the current pass (RunOnce) has been running, and whether there is one. It is safe to call from any
-// goroutine. Run makes one pass at a time; a caller that overlaps calls of RunOnce reads the latest one only.
-func (e *Engine) PassRunningFor() (time.Duration, bool) {
-	started := e.passStarted.Load()
-	if started == 0 {
-		return 0, false
-	}
-	return time.Since(passEpoch) - time.Duration(started-1), true
+	// passes are the passes that are running (workers.go).
+	passes passes
+	// held are the runs that the workers of this engine are on.
+	held held
 }
 
 // New returns an Engine. Lease, Poll, ModelTimeout and AbandonPoll default to 75 s, 100 ms,
@@ -98,6 +87,9 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = 1
+	}
 	e := &Engine{cfg: cfg, log: cfg.Logger, tel: newTelemetry(cfg.Telemetry)}
 	if err := e.checkSources(); err != nil {
 		return nil, err
@@ -105,49 +97,27 @@ func New(cfg Config) (*Engine, error) {
 	return e, nil
 }
 
-// Run claims and processes runs until ctx ends or a hook simulates a crash.
-func (e *Engine) Run(ctx context.Context) error {
-	for ctx.Err() == nil {
-		worked, err := e.RunOnce(ctx)
-		if !errors.Is(err, ErrCrash) { // a crashed engine does no more work
-			if spawned, serr := e.SpawnDue(ctx); errors.Is(serr, ErrCrash) {
-				return serr
-			} else if serr != nil && ctx.Err() == nil {
-				e.log.Error("engine standing pass failed", "owner", e.cfg.Owner, "error", serr)
-			} else if spawned {
-				worked = true
-			}
-			if took, oerr := e.TakeObservations(ctx); oerr != nil && ctx.Err() == nil {
-				e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
-			} else if took {
-				worked = true
-			}
-		}
-		switch {
-		case errors.Is(err, ErrCrash):
-			return err
-		case err != nil && ctx.Err() == nil:
-			e.log.Error("engine pass failed", "owner", e.cfg.Owner, "error", err)
-		}
-		if worked {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(e.cfg.Poll):
-		}
-	}
-	return ctx.Err()
-}
-
 // RunOnce claims one run that has something to do and processes it. It reports
 // whether there was one. A pending command claims its run before wake_at, except while a failed model
 // call waits for its retry: then only ABANDON does. A run whose lease was never given back is claimed once the lease ends.
 func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
-	e.passStarted.Store(int64(time.Since(passEpoch)) + 1)
-	defer e.passStarted.Store(0) // a pass that failed is a finished pass
-	var runID, conversation, traceparent string
-	var epoch int64
+	defer e.passes.begin()() // a pass that failed is a finished pass
+	c, err := e.claim(ctx)
+	if c == nil {
+		return false, err
+	}
+	return true, e.work(ctx, *c)
+}
+
+// claimed is a run that this engine holds the lease of.
+type claimed struct {
+	runID, conversation, traceparent string
+	epoch                            int64
+}
+
+// claim takes the next run that has something to do; nil when there is none.
+func (e *Engine) claim(ctx context.Context) (*claimed, error) {
+	var c claimed
 	err := e.cfg.DB.QueryRowContext(ctx, `
 		UPDATE robotelos_engine_runs
 		SET epoch = epoch + 1, owner = $1, lease_until = now() + make_interval(secs => $2), updated_at = now(),
@@ -181,6 +151,8 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
 			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
 			  AND r.crash_streak < $4
+			  -- A run that a worker of this engine is on is not taken by another one, also when its pass outlived the lease (workers.go).
+			  AND r.run_id <> ALL($6::text[])
 			-- A run a person waits for comes first; background work waits behind it, but never longer than the fairness bound
 			-- (claimclass.go). Background work is a run a schedule started, or a run whose plan watches a source. A run with a person's
 			-- command pending, or woken by a command only (no wake time), keeps its place: a command is a person's.
@@ -192,16 +164,23 @@ func (e *Engine) RunOnce(ctx context.Context) (bool, error) {
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
-		e.cfg.BackgroundWait.Seconds()).Scan(&runID, &epoch, &conversation, &traceparent)
+		e.cfg.BackgroundWait.Seconds(), e.held.list()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("engine: claim: %w", err)
+		return nil, fmt.Errorf("engine: claim: %w", err)
 	}
-	ctx, span := e.tel.startProcess(ctx, runID, conversation, traceparent)
+	e.held.add(c.runID)
+	return &c, nil
+}
+
+// work processes a claimed run.
+func (e *Engine) work(ctx context.Context, c claimed) error {
+	defer e.held.remove(c.runID)
+	ctx, span := e.tel.startProcess(ctx, c.runID, c.conversation, c.traceparent)
 	defer span.End()
-	return true, e.process(ctx, runID, epoch)
+	return e.process(ctx, c.runID, c.epoch)
 }
 
 // ---- the run ------------------------------------------------------------------
@@ -223,6 +202,8 @@ type op struct {
 	UpdatedAt time.Time
 	// CreatedAt is when the Operation was stored, which is before it was sent.
 	CreatedAt time.Time
+	// Age is how long ago the Operation last changed and SinceMade how long ago it was stored, by the clock of the database when it was read.
+	Age, SinceMade time.Duration
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -283,6 +264,12 @@ type runState struct {
 	PauseCmds []pauseCmd
 	// ChangeCmds are the person's changes of values that the engine has not decided on yet.
 	ChangeCmds []changeCmd
+	// Unanswered are the Operations whose provider took the request and has not answered it (later.go): their steps are not done.
+	Unanswered map[string]*pending
+	// Early are the cancels refused while their booking was only requested, by Operation key (again.go).
+	Early map[string]*early
+	// Affected is what rests on the thing whose undoing the run follows, until the person was told something (affected.go).
+	Affected *affected
 }
 
 func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
@@ -312,7 +299,8 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at,
+		       extract(epoch FROM now() - updated_at)::float8, extract(epoch FROM now() - created_at)::float8
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -322,13 +310,22 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt); err != nil {
+		var age, made float64
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt, &age, &made); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
+		o.Age, o.SinceMade = time.Duration(age*float64(time.Second)), time.Duration(made*float64(time.Second))
 		st.Ops[o.Key] = o
 	}
 	if err := rows.Err(); err != nil {
+		return st, err
+	}
+	e.markUnanswered(&st)
+	if err := e.markCancelled(ctx, &st); err != nil {
+		return st, err
+	}
+	if err := e.markEarly(ctx, &st); err != nil {
 		return st, err
 	}
 	if st.Abandon, err = e.loadAbandon(ctx, runID); err != nil {
@@ -363,7 +360,10 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if err := e.loadPauseCommands(ctx, &st); err != nil {
 		return st, err
 	}
-	err = e.loadReplan(ctx, &st)
+	if err := e.loadReplan(ctx, &st); err != nil {
+		return st, err
+	}
+	err = e.loadAffected(ctx, &st)
 	return st, err
 }
 
@@ -397,6 +397,7 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 			progressed, err = e.stop(ctx, &st, "budget_spent", fmt.Sprintf("the run used up its %d model calls", e.cfg.MaxModelCalls), stopBudgetSpent)
 		}
 		var retry *modelRetry
+		var later *tryLater
 		switch {
 		case errors.Is(err, errFenced):
 			return nil
@@ -408,6 +409,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 			// Before the shutdown case: the failure is recorded, and a restarted engine keeps the pause.
 			e.release(ctx, runID, epoch, seen, true, modelRetryPauses[retry.attempt-1])
 			return nil
+		case errors.As(err, &later) && ctx.Err() == nil:
+			e.giveBack(ctx, runID, epoch, seen, true, later.after, false)
+			return later.err
 		case ctx.Err() != nil:
 			// Shutting down: the claim is given back, so that a restarted engine need not wait for the lease.
 			e.release(ctx, runID, epoch, seen, true, 0)
@@ -430,6 +434,12 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 // call is UNKNOWN (see RunOnce).
 // It also runs when ctx has ended, within Config.ReleaseTimeout.
 func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq int64, again bool, pause time.Duration) {
+	e.giveBack(ctx, runID, epoch, seenFactSeq, again, pause, true)
+}
+
+// giveBack is release. survived says that the pass did something and the engine lived through it, which ends the count of deaths in a row
+// (quarantine.go); a pass that only found that it is too early to try again says nothing about what the try does to an engine.
+func (e *Engine) giveBack(ctx context.Context, runID string, epoch, seenFactSeq int64, again bool, pause time.Duration, survived bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.ReleaseTimeout)
 	defer cancel()
 	delay := pause.Seconds()
@@ -438,7 +448,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	}
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = 0,
+		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = CASE WHEN $6 THEN 0 ELSE crash_streak END,
 		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
 		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
@@ -446,9 +456,9 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 		                        THEN now() + make_interval(secs => $5)
 		                   WHEN status <> 'RUNNING' THEN NULL
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
-		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
+		                   ELSE (SELECT min(`+lastCallSQL("w")+`) FROM robotelos_engine_waits w
 		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT', 'TIMER') AND w.status = 'OPEN') END
-		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay)
+		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay, survived)
 	if err != nil {
 		e.log.Error("engine: release failed; the lease will expire", "run", runID, "error", err)
 	}
@@ -634,6 +644,12 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 	}
+	if told, err := e.tellRequested(ctx, st, goal.Objective); told || err != nil {
+		return told, err
+	}
+	if reminded, err := e.remindLapsing(ctx, st); reminded || err != nil {
+		return reminded, err
+	}
 	d, err := nextDecision(st)
 	if err != nil {
 		return false, err
@@ -651,7 +667,18 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		return e.openNextRound(ctx, st)
 	case len(d.Intents) > 0:
 		in := d.Intents[0] // one at a time: the tree is a sequence
-		key := opKeyFor(st.Plan, in.NodeKey)
+		key := st.current(opKeyFor(st.Plan, in.NodeKey))
+		if a, ok := st.Early[key]; ok {
+			if ob := observations(st)[in.NodeKey]; !ob.Set {
+				return true, e.createOp(ctx, st, op{Key: cycleKey(key+earlySuffix, ob.Cycle), Kind: "capability", Capability: a.read, Input: a.input})
+			}
+			// The same booking, at the terms of the yes: a new Operation, not a retry.
+			sent := st.Ops[key]
+			return true, e.createOp(ctx, st, op{Key: key + againSuffix, Kind: "capability", Capability: sent.Capability, Input: sent.Input})
+		}
+		if p, ok := st.Unanswered[key]; ok {
+			return true, e.createOp(ctx, st, op{Key: cycleKey(key+readSuffix, observations(st)[in.NodeKey].Cycle), Kind: "capability", Capability: p.read, Input: p.input})
+		}
 		if ob, watched := observations(st)[in.NodeKey]; watched {
 			key = cycleKey(key, ob.Cycle) // one Operation for each call of a watch
 		}
@@ -688,6 +715,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		ev := goals.Evaluate(goal.Criteria, facts)
 		achieved, evs, err := goal.Achieve(ev, time.Now().UTC())
+		if errors.Is(err, goals.ErrNotSatisfied) && onlyNothingFound(goal.Criteria, ev) {
+			return e.stopNothingFound(ctx, st, facts)
+		}
 		if errors.Is(err, goals.ErrNotSatisfied) {
 			// The steps were carried out and what the person asked for was not reached: its own reason (UNMET), not a fault of ours
 			// (robotelos/robotelos#293). A run caught mid-stop at a deploy with r/stop/internal reports once more under r/stop/unmet.
@@ -697,17 +727,20 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 			return false, err
 		}
 		err = e.decide(ctx, st, func(tx *sql.Tx) error {
-			if err := goals.Save(ctx, tx, achieved, goal.Revision, evs); err != nil {
-				return err
-			}
-			// What the goal reached and the world can undo before a time is kept with it, so that a successor can follow (effects.go).
-			return e.recordEffects(ctx, tx, st, goal.ID)
+			// What the goal reached and the world can undo before a time was kept with it when each step succeeded (effects.go).
+			return goals.Save(ctx, tx, achieved, goal.Revision, evs)
 		})
 		if err == nil {
 			event(ctx, "robotelos.goal.achieved")
 		}
 		return true, err
 	case d.Status == behavior.Failure:
+		if why := st.cancelledWait(); why != "" {
+			return e.stopWith(ctx, st, strings.ToLower(why), "what was asked for was cancelled meanwhile", why, nil)
+		}
+		if why, extra := st.earlyStop(); why != "" {
+			return e.stopWith(ctx, st, strings.ToLower(why), "the cancel was not sent again", why, extra)
+		}
 		code, why := "operation_failed", stopRefused
 		if end := watchEnd(st); end != "" {
 			// A watch that ended without its condition says why, and is not a fault: the horizon passed, or nothing could be seen.
@@ -719,6 +752,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 				why = stopFrozen
 			case watchMissed:
 				why = stopMissed
+			case watchUnanswered:
+				why = stopUnanswered
 			}
 			return e.stopWith(ctx, st, code, failedSteps(st), why, nil)
 		}
@@ -740,8 +775,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		// Steps left out after a refusal (robotelos/robotelos#49) are added by stopWith, as for every stop.
 		var extra map[string]any
-		if why == stopRefused && e.ownCancelRefused(st) {
-			// The run's own cancel was refused with evidence: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
+		if why == stopRefused && (e.ownCancelRefused(st) || e.cancelRefusedLater(st)) {
+			// The run's own cancel was refused, at once with evidence or by a later reading: the person is told that it was not carried out (design-cancel-with-approval.md, 3.8).
 			extra = map[string]any{cancelRefusedKey: true}
 		}
 		return e.stopWith(ctx, st, code, failedSteps(st), why, extra)
@@ -766,9 +801,24 @@ func nextDecision(st *runState) (behavior.Decision, error) {
 		if n.Kind != behavior.Capability {
 			continue
 		}
-		if o, ok := st.Ops[opKeyFor(st.Plan, nodeKey)]; ok {
+		if o, ok := st.Ops[st.current(opKeyFor(st.Plan, nodeKey))]; ok {
+			if _, ok := st.Early[o.Key]; ok {
+				// Not set while a reading is due or the cancel is to be sent again (again.go).
+				if ob := watching[nodeKey]; ob.Set && ob.Outcome != behavior.Succeeded {
+					outcomes[nodeKey] = ob.Outcome
+				} else if why, _ := st.verdict(o.Key); ob.Set && why != earlyResends {
+					outcomes[nodeKey] = behavior.Failed
+				}
+				continue
+			}
 			switch o.State {
 			case steps.StateSucceeded:
+				if _, ok := st.Unanswered[o.Key]; ok {
+					if outcome, set := requestedOutcome(st, o.Key, watching[nodeKey]); set {
+						outcomes[nodeKey] = outcome
+					}
+					continue
+				}
 				outcomes[nodeKey] = behavior.Succeeded
 			case steps.StateFailed:
 				// Only a refusal with evidence lets a set of alternatives go on (issue #46).
@@ -890,12 +940,11 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 	key := "r/" + goal.ID + "/achieved"
 	if _, ok := st.Ops[key]; !ok {
 		sum := sha256.Sum256([]byte(st.ID + "/" + key))
-		outputs := map[string]any{}
 		recorded, err := e.goalFacts(ctx, st.Account, goal.ID)
 		if err != nil {
 			return false, err
 		}
-		recorded = e.withoutInternal(st.Plan, recorded)
+		recorded = e.withoutInternal(st.Plan, st.withoutReplaced(recorded))
 		// Where two times the goal found take up the same holder at once, the person is told first (robotelos/robotelos#780). A round of
 		// a standing goal tells each entry of its news, and each such overlap, once (news.go, ADR 0056 decision 5).
 		found := e.overlaps(st.Plan, recorded)
@@ -903,16 +952,8 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return false, err
 		}
-		for k, v := range recorded {
-			var x any
-			if json.Unmarshal(v, &x) == nil {
-				outputs[k] = x
-			}
-		}
-		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
-		if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
-			data[foreign.OwnWords] = own
-		}
+		data := e.toldOf(st, recorded)
+		data["objective"] = goal.Objective
 		if toldBefore > 0 {
 			data["told_before"] = toldBefore
 		}
@@ -929,15 +970,10 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
 			data["again"] = true
 		}
-		if st.Plan != nil {
-			if dates := e.saidDates(st, st.Plan.Steps); len(dates) > 0 {
-				data["dates"] = dates
-			}
-		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
 		// A press has no words: the person's latest words are not made up from the goal, whose objective is data a capability returned.
-		facts := []map[string]any{{"id": "f2", "kind": "goal.achieved", "data": data}}
+		facts := []map[string]any{{"id": "f2", "kind": "goal.achieved", "data": st.Affected.addTo(data)}}
 		if st.Request.Text != "" {
 			facts = append([]map[string]any{{"id": "f1", "kind": "user.message", "data": map[string]any{"text": st.Request.Text}}}, facts...)
 		}
@@ -955,7 +991,8 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	// The report succeeded (other states were handled before). What a round told is kept with its end, so a crash keeps both or neither.
 	var recorded map[string]json.RawMessage
-	if e.hasNews(st.Plan) {
+	// Fixed words said only that the round is done: its news were not told, so they are kept as new for the next round.
+	if e.hasNews(st.Plan) && !fixedReport(st.Ops[key]) {
 		var err error
 		if recorded, err = e.goalFacts(ctx, st.Account, goal.ID); err != nil {
 			return false, err
@@ -1457,6 +1494,13 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 	}
 	if abandoned {
 		facts = nil
+		// What a result that became known only now made stands against the person's word (leftover.go).
+		if state == steps.StateSucceeded && o.Kind == "capability" {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE robotelos_engine_operations SET error = $3 WHERE run_id = $1 AND op_key = $2`, st.ID, o.Key, foundAfterStop); err != nil {
+				return fmt.Errorf("engine: mark %s as found after the stop: %w", o.Key, err)
+			}
+		}
 		// A run that paused for lack of evidence about this effect can now be finished: the
 		// person is told what stayed, and the run ends.
 		if _, err := tx.ExecContext(ctx,
@@ -1485,6 +1529,19 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 	if state == steps.StateSucceeded {
 		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
 			return err
+		}
+		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+		if o.Kind == "capability" && st.GoalID != "" {
+			if err := e.keepEffect(ctx, tx, st, st.GoalID, o, result); err != nil {
+				return err
+			}
+		}
+		if o.Kind == "capability" && st.Plan != nil {
+			if err := e.settleRequest(ctx, tx, st, o, result); err != nil {
+				return err
+			}
 		}
 	}
 	// A report that asks and was posted told its questions; one that failed for good left them untold (untold.go).
@@ -1517,7 +1574,8 @@ func factsFor(p *taskplanner.Plan, o op, result json.RawMessage) (map[string]jso
 		return nil, nil
 	}
 	for _, s := range p.Steps {
-		if opKeyFor(p, "cap:"+s.Key) != baseKey(o.Key) || len(s.Produces) == 0 {
+		// A reading of a request says what the step produces, as the step's own result does (later.go).
+		if opKeyFor(p, "cap:"+s.Key) != stepOpKey(o.Key) || len(s.Produces) == 0 {
 			continue
 		}
 		var fields map[string]json.RawMessage
@@ -1602,7 +1660,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		result, found, err = p.Lookup(ctx, callFor(st, o, o.Attempt))
 	}
 	if err != nil {
-		return fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		return e.lookupFailed(ctx, st, o, err)
 	}
 	if found {
 		facts, ferr := factsFor(st.Plan, o, result)
@@ -1625,6 +1683,12 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
 			return e.setState(ctx, st, o, steps.StateFailed, fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))
+		}
+		if pause := resendPause(o); pause > 0 {
+			if told, err := e.tellUnclear(ctx, st, o); told || err != nil {
+				return err
+			}
+			return &tryLater{after: pause}
 		}
 		return e.setState(ctx, st, o, steps.StateAuthorized, "")
 	}

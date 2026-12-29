@@ -1,0 +1,9 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Usage: {{< anchor "GOAL-001" >}}
+     An empty link target, for places where Markdown has no attribute syntax
+     (list items). Generated architecture pages use it to keep legacy fragments. */ -}}
+<span id="{{ .Get 0 }}"></span>
+{{- /**/ -}}

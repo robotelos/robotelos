@@ -444,7 +444,7 @@ func TestMediaStatsGivesTheJitterAsATime(t *testing.T) {
 	if c.stats, err = newMediaStats(); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.MediaStats(); got != (MediaStats{}) {
+	if got := c.MediaStats(); got != (MediaStats{Codec: "PCMU"}) { // newCall presets PCMU until the answer says otherwise
 		t.Errorf("stats before any packet %+v", got)
 	}
 	at := time.Now()
@@ -659,5 +659,82 @@ func TestBeforeAnythingWasSentTheReportIsAReceiverReport(t *testing.T) {
 	c.cname = "" // cannot be written
 	if data, err := c.report(now, true); err == nil {
 		t.Errorf("report %x without a CNAME", data)
+	}
+}
+
+func TestMediaStatsNameTheCodecAndTheMux(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func(b *behavior, other int)
+		codec  string
+		mux    bool
+	}{
+		"PCMA without mux": {func(b *behavior, _ int) { b.audio, b.noRTCP = "8", true }, "PCMA", false},
+		"PCMU with mux":    {nil, "PCMU", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRTCPRig(t, never, tc.answer)
+			if got := r.call.MediaStats(); got.Codec != tc.codec || got.RTCPMux != tc.mux {
+				t.Errorf("stats %+v, want codec %s and mux %v", got, tc.codec, tc.mux)
+			}
+			r.hangup()
+			if got := r.call.MediaStats(); got.Codec != tc.codec || got.RTCPMux != tc.mux {
+				t.Errorf("stats after Done %+v, want codec %s and mux %v", got, tc.codec, tc.mux)
+			}
+		})
+	}
+}
+
+func TestRTCPReceivedCountsPacketsNotDatagrams(t *testing.T) {
+	r := newRTCPRig(t, never, nil)
+	if got := r.call.MediaStats().RTCPReceived; got != 0 {
+		t.Fatalf("%d RTCP packets before any arrived", got)
+	}
+	rr, err := rtcp.BuildRR(rtcp.RR{SSRC: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdes, err := rtcp.BuildSDES(7, "far")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRTCP := func(n uint32) {
+		t.Helper()
+		eventually(t, fmt.Sprintf("%d RTCP packets counted", n), func() bool { return r.call.MediaStats().RTCPReceived == n })
+	}
+	r.send(senderReport(t, 7, 1<<16), senderReport(t, 99, 2<<16), rr) // the SR of its stream and two others
+	waitRTCP(3)
+	r.send(slices.Concat(senderReport(t, 7, 3<<16), sdes)) // one compound datagram of two packets
+	waitRTCP(5)
+	r.hangup()
+	if got := r.call.MediaStats().RTCPReceived; got != 5 {
+		t.Errorf("%d RTCP packets after Done, want 5", got)
+	}
+}
+
+func TestRTCPReceivedLeavesOutWhatIsNotRTCPFromAnAcceptedAddress(t *testing.T) {
+	r := newRTCPRig(t, never, nil)
+	whole := senderReport(t, 7, 1<<16)
+	for n := range whole {
+		r.send(whole[:n]) // the heads of a packet
+	}
+	r.send(slices.Concat(whole, []byte{0x9f, 201, 0, 0})) // a good packet, then a bad one: the datagram is dropped whole
+	r.send(audioOf(t, 1, 2)...)                           // RTP
+	r.sendFrom(r.next, senderReport(t, 7, 2<<16))         // from a foreign address
+	r.send(senderReport(t, 7, 3<<16))                     // the one that counts, after all the others
+	eventually(t, "the marker", func() bool { return r.call.MediaStats().RTCPReceived >= 1 })
+	r.received(2)
+	if got := r.call.MediaStats().RTCPReceived; got != 1 {
+		t.Errorf("%d RTCP packets counted, want only the last one", got)
+	}
+	r.hangup()
+}
+
+func TestRTCPReceivedIsZeroWhenOnlyRTPCame(t *testing.T) {
+	r := newRTCPRig(t, never, nil)
+	r.send(audioOf(t, 1, 2, 3)...)
+	r.received(3)
+	r.hangup()
+	if got := r.call.MediaStats().RTCPReceived; got != 0 {
+		t.Errorf("%d RTCP packets counted, want 0", got)
 	}
 }

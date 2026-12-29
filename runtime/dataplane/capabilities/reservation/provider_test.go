@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -245,5 +246,46 @@ func TestTheSourceIsTheAddressWithoutItsLogin(t *testing.T) {
 				t.Errorf("%s at %s: %q, want %q", capability, endpoint, got, want)
 			}
 		}
+	}
+}
+
+// A provider that may answer later says "requested" (ADR 0061, robotelos/robotelos#1033). Only a provider set up to take requests
+// reads that as done; for any other the outcome stays unknown. The reading of a booking tells every way it can stand.
+func TestARequestIsAnOutcomeOnlyWhereRequestsAreTaken(t *testing.T) {
+	for _, c := range []struct {
+		name, capability, status string
+		later, applied           bool
+	}{
+		{"confirmed", capabilities.RestaurantReserve, "confirmed", false, true},
+		{"requested, not taken", capabilities.RestaurantReserve, "requested", false, false},
+		{"requested", capabilities.RestaurantReserve, "requested", true, true},
+		{"declined is no booking", capabilities.RestaurantReserve, "declined", true, false},
+		{"read requested", capabilities.RestaurantStatus, "requested", false, true},
+		{"read confirmed", capabilities.RestaurantStatus, "confirmed", false, true},
+		{"read declined", capabilities.RestaurantStatus, "declined", false, true},
+		{"read cancelled", capabilities.RestaurantStatus, "cancelled", false, true},
+		{"read nonsense", capabilities.RestaurantStatus, "maybe", false, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.NewEncoder(w).Encode(receipt{
+				Capability: c.capability, IdempotencyKey: r.Header.Get("Idempotency-Key"), InputDigest: inputDigest(body),
+				Result: json.RawMessage(`{"status":"` + c.status + `","reservation_id":"R-1"}`),
+			})
+		}))
+		provider, err := NewFor(c.capability, server.URL, server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.later {
+			provider = provider.TakingRequests()
+		}
+		call := reservationCall()
+		call.Capability = c.capability
+		got, err := provider.InvokeOutcome(context.Background(), call)
+		if applied := err == nil && got.Status == engine.OutcomeApplied; applied != c.applied {
+			t.Errorf("%s: %+v, %v", c.name, got, err)
+		}
+		server.Close()
 	}
 }

@@ -177,8 +177,8 @@ func TestTH2_AResultThatComesTwiceIsOneThing(t *testing.T) {
 	})
 }
 
-// The first goal books the table and does not end well, so it keeps no effect. The effect of the second one still leads to the thing that
-// the first one recorded.
+// The first goal books the table and does not end well. The table exists all the same, so its effect is kept (robotelos/robotelos#1006). The
+// effect of the second one still leads to the thing that the first one recorded.
 func TestTH6_AnEffectFindsItsThingWhenAnotherGoalRecordedItFirst(t *testing.T) {
 	w := newWorld(t, tableThenTaxi, ReserveAnswer)
 	const both = "Book a table for two at 19:00 and a taxi for 18:00"
@@ -194,8 +194,8 @@ func TestTH6_AnEffectFindsItsThingWhenAnotherGoalRecordedItFirst(t *testing.T) {
 	w.eventually("the first run to stop", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == 1
 	})
-	if things, effects := w.keptThings(), w.count(`SELECT count(*) FROM robotelos_goal_effects`); things != 1 || effects != 0 {
-		t.Fatalf("%d things and %d effects of the goal that was not achieved, want the table and none", things, effects)
+	if things, effects := w.keptThings(), w.count(`SELECT count(*) FROM robotelos_goal_effects`); things != 1 || effects != 1 {
+		t.Fatalf("%d things and %d effects of the goal that was not achieved, want the table and its effect", things, effects)
 	}
 	w.ask(askTableAt, "Done:")
 	w.eventually("the effect of the second goal to name the thing of the first", func() bool {

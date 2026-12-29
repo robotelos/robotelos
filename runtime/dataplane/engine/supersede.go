@@ -144,15 +144,39 @@ type endingStep struct {
 	state       steps.OpState
 	attempt     int
 	created     time.Time
+	done        bool // it succeeded and did what it promises
+	early       bool // it was refused because the booking was not processed yet, which is read as confirmed since
 }
 
 // endingSteps are the steps of the account that end one of the things of the type and the source, whichever conversation they are of.
 func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, source string, ids []string) ([]endingStep, error) {
 	field := e.enders(thing, source)
+	enders := slices.Sorted(maps.Keys(field))
+	promised, values := make([]string, len(enders)), make([]string, len(enders))
+	// booked and confirmed are how a reading says that the booking is confirmed, for a type whose maker may answer later.
+	booked, confirmed := make([]string, len(enders)), make([]string, len(enders))
+	var madeField, madeValue string
+	if makers := e.makers(thing); len(makers) > 0 {
+		def, _ := e.cfg.Catalog.Lookup(makers[0])
+		madeField, madeValue = promiseArgs(def)
+	} else {
+		madeField, madeValue = "", "null"
+	}
+	for i, id := range enders {
+		def, _ := e.known().Lookup(id)
+		promised[i], values[i] = promiseArgs(def)
+		booked[i], confirmed[i] = madeField, madeValue
+	}
 	rows, err := q.QueryContext(ctx, `
-		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, '')
+		SELECT o.created_at, o.capability, o.state, o.attempt, o.input::text, COALESCE(o.outcome_code, ''),
+		       COALESCE(o.state = 'SUCCEEDED' AND `+showsPromise+`, false),
+		       EXISTS (SELECT 1 FROM robotelos_engine_operations rd
+		                WHERE rd.run_id = o.run_id AND rd.account_id = o.account_id AND rd.state = 'SUCCEEDED'
+		                  AND starts_with(rd.op_key, o.op_key || '~early') AND rd.result::jsonb -> d.booked = d.confirmed::jsonb)
 		FROM robotelos_engine_operations o
-		WHERE o.account_id = $1 AND o.kind = 'capability' AND o.capability = ANY($2)`, account, slices.Sorted(maps.Keys(field)))
+		  JOIN unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS d (capability, field, value, booked, confirmed)
+		       ON d.capability = o.capability
+		WHERE o.account_id = $1 AND o.kind = 'capability'`, account, enders, promised, values, booked, confirmed)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
 	}
@@ -161,7 +185,7 @@ func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, sou
 	for rows.Next() {
 		var s endingStep
 		var capability, state, input string
-		if err := rows.Scan(&s.created, &capability, &state, &s.attempt, &input, &s.code); err != nil {
+		if err := rows.Scan(&s.created, &capability, &state, &s.attempt, &input, &s.code, &s.done, &s.early); err != nil {
 			return nil, fmt.Errorf("engine: read the steps that end things: %w", err)
 		}
 		s.thing, s.state = stringField(json.RawMessage(input), field[capability]), steps.OpState(state)
@@ -179,9 +203,13 @@ func (e *Engine) endingSteps(ctx context.Context, q querier, account, thing, sou
 // evidence (outcome_code NOT_APPLIED) or a plain failure (owner decision, design-cancel-with-approval.md, 3.8): nothing is released by itself.
 // A step cancelled before it was ever sent (attempt 0) did nothing; sent, it may have taken effect.
 func (s endingStep) effect() (done, holding bool, err error) {
+	if s.early && !s.done {
+		return false, false, nil // the refusal was about the time it was asked, not about the booking (ADR 0061 decision 3)
+	}
 	switch s.state {
 	case steps.StateSucceeded:
-		return true, false, nil
+		// One that was only taken, and not accepted yet or refused later, holds like one whose outcome is not known.
+		return s.done, !s.done, nil
 	case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown, steps.StateFailed:
 		return false, true, nil
 	case steps.StateCancelled:

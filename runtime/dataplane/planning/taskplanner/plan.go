@@ -79,6 +79,8 @@ type CapabilityDef struct {
 	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
 	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
 	Ends *Ending `json:"ends,omitempty"`
+	// AnsweredLater says that the provider may take a request and answer it later (later.go).
+	AnsweredLater *AnsweredLater `json:"answeredLater,omitempty"`
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
@@ -209,7 +211,7 @@ type PortType struct {
 // without its key and fact name (the planner derives those).
 type Outcome struct {
 	Field string          `json:"field"` // one of the capability's Outputs
-	Op    string          `json:"op"`    // goals.OpEquals or goals.OpExists
+	Op    string          `json:"op"`    // goals.OpEquals, goals.OpExists or goals.OpAtLeast
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
@@ -300,6 +302,10 @@ type Step struct {
 	// Instead says that the step makes a thing of a type that the plan also ends (WithEndings): only the person's own yes lets it go, none
 	// given in advance, and what it makes is not what the plan ends.
 	Instead bool `json:"instead,omitempty"`
+	// Beside are the keys of the steps that took effect before the person changed the plan and made a thing of the type that this step
+	// makes (WithBeside, robotelos/robotelos#1010). Nothing in the plan ends those things, so the step would leave the person with two:
+	// only their own yes lets it go, none given in advance, and the question says what stays.
+	Beside []string `json:"beside,omitempty"`
 	// Handoff is set from the capability when the plan is admitted: while the step has open values, the steps before it run, and the
 	// person is asked when it is reached (handoff.go).
 	Handoff *Handoff `json:"handoff,omitempty"`

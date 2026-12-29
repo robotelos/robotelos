@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "repository": "robotelos/robotelos",
+  "retrievedAt": "2026-12-19T13:00:00Z",
+  "query": "fixture=reviewed-mapping;state=synthetic",
+  "sourceRevision": "63b34bf8211e409fffd394c6d08df6047ce64d0cf2b8dbf8d823513ecbd33232",
+  "completeness": {
+    "complete": true,
+    "pageCount": 1,
+    "issueCount": 3,
+    "errors": []
+  },
+  "issues": [
+    {
+      "number": 592,
+      "title": "Continuous personal assistant epic",
+      "bodyDigest": "f21f2b4d726f19743a974e7cf78e0202c0575e4979a8cecb7e727c3cc6949b39",
+      "state": "open",
+      "stateSource": "synthetic_fixture",
+      "updatedAt": "2026-12-19T12:00:00Z",
+      "url": "https://github.com/robotelos/robotelos/issues/592",
+      "type": "epic",
+      "labels": [
+        "fixture:synthetic-state"
+      ],
+      "parentRelation": "none",
+      "trace": {
+        "schemaVersion": 1,
+        "kind": "epic",
+        "trace": {
+          "goals": [
+            "GOAL-021",
+            "GOAL-025"
+          ],
+          "functionalRequirements": [
+            "FR-148",
+            "FR-149"
+          ],
+          "qualityRequirements": [
+            "QR-053"
+          ],
+          "strategies": [
+            "SOL-016"
+          ]
+        }
+      },
+      "traceSource": "reviewed_mapping"
+    },
+    {
+      "number": 779,
+      "title": "Shared web research and offer discovery capability",
+      "bodyDigest": "3a1d6f9a63447084e9ddc2eee9e696faae98be54c05d03267d839a7d0bebd857",
+      "state": "closed",
+      "stateSource": "synthetic_fixture",
+      "updatedAt": "2026-12-19T12:10:00Z",
+      "url": "https://github.com/robotelos/robotelos/issues/779",
+      "type": "task",
+      "labels": [
+        "fixture:synthetic-state"
+      ],
+      "parentIssue": 592,
+      "parentRelation": "synthetic_fixture",
+      "trace": {
+        "schemaVersion": 1,
+        "kind": "task",
+        "trace": {
+          "parentIssue": 592
+        }
+      },
+      "traceSource": "reviewed_mapping"
+    },
+    {
+      "number": 791,
+      "title": "PA-J12: Find the best electricity tariff for my household",
+      "bodyDigest": "53c544f160fecb24fe92595cf66dd248dbef1331f634e04ab09f8ae9f6d069b1",
+      "state": "open",
+      "stateSource": "synthetic_fixture",
+      "updatedAt": "2026-12-19T12:20:00Z",
+      "url": "https://github.com/robotelos/robotelos/issues/791",
+      "type": "story",
+      "labels": [
+        "fixture:synthetic-state"
+      ],
+      "parentIssue": 592,
+      "parentRelation": "synthetic_fixture",
+      "trace": {
+        "schemaVersion": 1,
+        "kind": "story",
+        "trace": {
+          "functionalRequirements": [
+            "FR-148",
+            "FR-149"
+          ],
+          "qualityRequirements": [
+            "QR-053"
+          ],
+          "strategies": [
+            "SOL-016"
+          ],
+          "acceptanceScenarios": [
+            "PA-J12"
+          ],
+          "parentIssue": 592
+        }
+      },
+      "traceSource": "reviewed_mapping"
+    }
+  ]
+}

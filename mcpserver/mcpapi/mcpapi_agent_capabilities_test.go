@@ -14,11 +14,11 @@ import (
 func TestAgentToolsCarryTheCapabilities(t *testing.T) {
 	want := &controlplanev1.AgentCapability{
 		Capability: "calendar.busy", ServerId: "srv1", Tool: "freebusy", Access: "read",
-		Input: map[string]string{"on": "date"}, Output: map[string]string{"busy": "events"},
+		Input: map[string]string{"from": "start", "to": "end"}, Output: map[string]string{"busy": "events"},
 	}
 	given := map[string]any{
 		"capability": "calendar.busy", "server_id": "srv1", "tool": "freebusy", "access": "read",
-		"input": map[string]any{"on": "date"}, "output": map[string]any{"busy": "events"},
+		"input": map[string]any{"from": "start", "to": "end"}, "output": map[string]any{"busy": "events"},
 	}
 	h := newHarness(t)
 	callAgentTool(t, h, "CreateAgent", map[string]any{"account_id": "a1", "name": "support", "model_version_id": "mv1", "capabilities": []any{given}})

@@ -16,17 +16,20 @@
   "success_criteria": [
     {
       "kind": "agent_said",
-      "value": "On it"
+      "value": "On it",
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "Done:",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_after_ms",
       "value": "Done:",
-      "n": 1500
+      "n": 1500,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",
@@ -51,7 +54,8 @@
     {
       "kind": "state_equals",
       "key": "model_calls",
-      "value": "1"
+      "value": "1",
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

@@ -128,6 +128,7 @@ type audioAnswer struct {
 	rtcp   netip.AddrPort // where it wants RTCP; invalid when there is no port for it
 	events int            // the payload type that the answer gives telephone-event (RFC 4733); -1: none
 	codec  codec          // PCMU or PCMA: the first of these in the format list of the answer, which is the order of its preference
+	mux    bool           // the audio section carries a=rtcp-mux (RFC 5761)
 }
 
 // sdpPeer reads the audio section of the answer.
@@ -178,7 +179,7 @@ func sdpPeer(sdp string) (answer audioAnswer, err error) {
 		return audioAnswer{events: -1}, errors.New("softphone: the SIP answer has no audio address")
 	}
 	peer := netip.AddrPortFrom(ip, uint16(port))
-	return audioAnswer{peer: peer, rtcp: rtcpAddress(peer, mux, control), events: events, codec: chosen}, nil
+	return audioAnswer{peer: peer, rtcp: rtcpAddress(peer, mux, control), events: events, codec: chosen, mux: mux}, nil
 }
 
 // rtcpAttribute reads an a=rtcp line (RFC 3605), given as its fields: the port, and the address when the line has one. It returns the

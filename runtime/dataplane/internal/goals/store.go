@@ -38,9 +38,9 @@ func Save(ctx context.Context, tx *sql.Tx, g Goal, fromRevision int64, events []
 		return fmt.Errorf("goals: encode the criteria of %s: %w", g.ID, err)
 	}
 	res, err := tx.ExecContext(ctx, `
-		UPDATE robotelos_goals SET status = $3, revision = $4, definition_revision = $5, updated_at = $6, criteria = $7
+		UPDATE robotelos_goals SET status = $3, revision = $4, definition_revision = $5, updated_at = $6, criteria = $7, objective = $8
 		WHERE goal_id = $1 AND revision = $2`,
-		g.ID, fromRevision, string(g.Status), g.Revision, g.DefinitionRevision, g.UpdatedAt, string(criteria))
+		g.ID, fromRevision, string(g.Status), g.Revision, g.DefinitionRevision, g.UpdatedAt, string(criteria), g.Objective)
 	if err != nil {
 		return fmt.Errorf("goals: save %s: %w", g.ID, err)
 	}

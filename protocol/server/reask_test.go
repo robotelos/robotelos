@@ -786,6 +786,7 @@ func TestAReaskInTheThirdCallFailsTheTurn(t *testing.T) {
 func TestUnheardChoicesAreListedInTheOrderOfTheirIDs(t *testing.T) {
 	r := newReaskRig(t)
 	first := r.obl
+	time.Sleep(2 * time.Millisecond) // ids of the same millisecond have no order
 	r.say(r.voice, "pick")
 	var second string
 	r.waitFor(func(rd store.Reader) bool {

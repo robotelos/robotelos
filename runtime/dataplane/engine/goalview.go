@@ -191,13 +191,13 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH n AS (
-			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at,
+			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at, `+leftBehind("r")+` AS left_behind,
 			       row_number() OVER (ORDER BY created_at, run_id) AS rank
-			  FROM robotelos_engine_runs WHERE conversation_id = $1
+			  FROM robotelos_engine_runs r WHERE conversation_id = $1
 		), known AS (
 			SELECT n.*, coalesce(g.objective, '') AS objective, coalesce(g.status, '') AS goal,
 			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question,
-			       n.status IN ('RUNNING', 'PAUSED') AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
+			       n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
 			  FROM n
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 			  LEFT JOIN robotelos_engine_waits w ON w.run_id = n.run_id AND w.kind = 'INPUT' AND w.task_key = '' AND w.status = 'OPEN' AND w.expires_at > now()
@@ -214,7 +214,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 		       coalesce(r.question::text, ''),
 		       (r.status = 'RUNNING' OR r.revisable) AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                 WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND (r.goal <> 'SUSPENDED' OR c.kind = 'RESUME')),
-		       EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON'),
+		       EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.payload::jsonb ->> 'undone' IS NULL),
 		       coalesce((SELECT jsonb_object_agg(t.wait_id, to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
@@ -355,7 +355,11 @@ func (r *goalRun) steps(v *GoalView) {
 			_, begun := state(later)
 			return begun && slices.Contains(later.DependsOn, s.Key)
 		}))
+		// A request that waits for its answer has a timer and is not done (later.go).
+		waiting := s.Watch == nil && r.timed(s.Key)
 		switch {
+		case waiting:
+			v.Left = append(v.Left, s.Key)
 		case o == steps.StateSucceeded, passed:
 			v.Done = append(v.Done, s.Key)
 		case o == steps.StateUnknown:
@@ -365,6 +369,16 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Left = append(v.Left, s.Key)
 		}
 	}
+}
+
+// timed says whether the step has an open timer.
+func (r *goalRun) timed(step string) bool {
+	for id := range r.timers {
+		if baseKey(id) == r.id+"/timer/cap:"+step {
+			return true
+		}
+	}
+	return false
 }
 
 // waits says whether the goal waits for a time or watches a source now: its timer is open. The first such step of the plan speaks for

@@ -17,14 +17,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
-// DefaultApprovalTTL is how long an approval waits for the person's answer before it lapses.
+// DefaultApprovalTTL is how long an approval waits for the person's answer before it lapses, where nothing says how long the answer is of
+// use (questionLife).
 const DefaultApprovalTTL = 30 * time.Minute
 
 // ErrNothingToApprove is returned when the conversation has no approval that is open and has
@@ -494,10 +494,6 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	if step == nil {
 		return e.pause(ctx, st, "plan_unreadable", "the plan has no step for "+aw.NodeKey)
 	}
-	ttl := e.cfg.ApprovalTTL
-	if ttl <= 0 {
-		ttl = DefaultApprovalTTL
-	}
 	what := step.Capability
 	if def, ok := e.capDef(step.Capability); ok && def.Description != "" {
 		what = def.Description
@@ -512,6 +508,10 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			return e.pause(ctx, st, "binding_unresolved", err.Error())
 		}
 		input = bound
+	}
+	ttl, err := e.questionLife(ctx, st, *step, input, e.cfg.ApprovalTTL, DefaultApprovalTTL)
+	if err != nil {
+		return err
 	}
 	var details any = map[string]any{}
 	_ = json.Unmarshal(e.shownInput(step.Capability, input), &details)
@@ -540,7 +540,17 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	key := approvalReportKey(step.Key, n)
 	id := approvalWaitID(st.ID, aw.NodeKey, n)
 	endDef, ending := e.ends(step.Capability)
-	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+	concerns := st.Affected
+	if ending && (concerns == nil || len(concerns.things)+concerns.private == 0) {
+		// The person hears what was made for the thing before they give it up. The question itself names the thing.
+		a, err := e.affectedBy(ctx, e.cfg.DB, st, thing)
+		if err != nil {
+			return err
+		}
+		a.thing, concerns = nil, &a
+		st.Affected = nil // the question names one set of things
+	}
+	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
 		if len(found.list) > 0 {
 			data["overlaps"] = found.list
@@ -553,6 +563,11 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			// person who decides is told where the question comes from.
 			data["reported_undone"] = true
 		}
+		if stays := e.staysBeside(st, *step); len(stays) > 0 {
+			// The step would make a second thing beside one that took effect and that nothing ends: the person is told what stays.
+			data["stays"] = stays
+		}
+		data = concerns.addTo(data)
 		stored := map[string]any{}
 		if ending {
 			// The person is shown what they would lose and never its identifier, which is pinned in the wait, where only the bind after
@@ -569,11 +584,14 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			// The details are those of an item that a source listed, of a booking as it was kept, or values earlier steps made, and not
 			// the person's words.
 			told = maps.Clone(data)
-			told[foreign.ForeignWords] = []string{"details"}
+			markForeign(told, "details")
 		}
 		in, err := e.reportInput(st, key, st.Request.Text, "approval.requested", told)
 		if err != nil {
 			return err
+		}
+		if concerns != nil && concerns.alone {
+			stored[DataMadeForAlone] = true
 		}
 		maps.Copy(stored, told) // with its mark: the question is told from here when it is asked again (goalagent.askAgain)
 		payload, err := json.Marshal(stored)
@@ -696,4 +714,24 @@ func (q Questions) Closed(ctx context.Context, account, conversation, eventID st
 		}
 	}
 	return false, rows.Err()
+}
+
+// staysBeside lists what stays when the step is carried out: the steps that took effect before the person changed the plan and made a thing
+// of the type that the step makes (taskplanner.Step.Beside), in the words of their capabilities and with the values the person may see.
+func (e *Engine) staysBeside(st *runState, step taskplanner.Step) []map[string]any {
+	var out []map[string]any
+	for _, key := range step.Beside {
+		kept, ok := planStep(st.Plan, key)
+		if !ok {
+			continue
+		}
+		what := kept.Capability
+		if def, known := e.capDef(kept.Capability); known && def.Description != "" {
+			what = def.Description
+		}
+		var details any = map[string]any{}
+		_ = json.Unmarshal(e.shownInput(kept.Capability, kept.Input), &details)
+		out = append(out, map[string]any{"what": what, "details": details})
+	}
+	return out
 }

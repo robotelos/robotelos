@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 )
 
 // What a new thing is for (ADR 0059 decisions 4, 5 and 9, robotelos/robotelos#981). For each step of a new plan whose capability accepts
@@ -104,6 +104,7 @@ func (e *Engine) references(ctx context.Context, st *runState, d taskplanner.Dec
 			if !some {
 				continue
 			}
+			e.addTerms(&call, def)
 			raw, err := json.Marshal(call)
 			if err != nil {
 				return false, nil, fmt.Errorf("engine: encode the question for a thing: %w", err)
@@ -170,7 +171,7 @@ func asksOnlyWhich(payload json.RawMessage) bool {
 func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplanner.ProposedStep, at int, r taskplanner.Reference, asks []taskplanner.Ask, in taskplanner.PlanningInput) (referCall, bool, error) {
 	step := plan[at]
 	call := referCall{
-		Kind: "refer", PromptVersion: prompts.Refer().Ref(), Relation: r.Relation, Trust: e.cfg.TrustReferences,
+		Kind: "refer", Relation: r.Relation, Trust: e.cfg.TrustReferences,
 		Input: taskplanner.ReferInput{Request: in.Request, Now: in.Now, Zone: in.Zone, Capability: step.Capability},
 	}
 	var fields map[string]json.RawMessage
@@ -231,6 +232,19 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		}
 	}
 	return call, len(call.Input.Offered) > 0, nil
+}
+
+// addTerms puts into the question what the types of the listed things and of the new one mean, when the engine has terms, and notes the
+// prompt that it is asked with. The terms are frozen with the question: an engine that takes over, of another release too, asks the same.
+func (e *Engine) addTerms(call *referCall, def taskplanner.CapabilityDef) {
+	if e.cfg.Terms != nil {
+		types := call.types()
+		if def.Makes != nil {
+			types = append(types, def.Makes.Type)
+		}
+		call.Input.Terms = e.cfg.Terms.Describe(types, terms.Options{Relations: true})
+	}
+	call.PromptVersion = call.Input.Prompt().Ref()
 }
 
 // addNewest lists the things, the newest of them when they are too many. They are numbered in the order in which they take place, as people say

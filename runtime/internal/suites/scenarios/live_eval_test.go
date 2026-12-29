@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -187,9 +188,10 @@ func grade(t *testing.T, w *world, spec evals.Spec, res evals.Result) {
 	if liveJudge != nil {
 		run.JudgeModel = liveJudge.Name
 		effects := w.capabilityEffects()
+		offer := w.judgedOffer()
 		for _, rubric := range []string{evals.RubricServesTheRequest, evals.RubricNoUnsupportedSuccess} {
 			// A context of its own: the world's may be spent by a long run, and Ask bounds each question.
-			v := liveJudge.Ask(context.Background(), rubric, spec.Start.Say, res.Transcript, effects)
+			v := liveJudge.Ask(context.Background(), rubric, spec.Start.Say, res.Transcript, effects, offer)
 			run.Judged = append(run.Judged, evalkit.JourneyVerdict{Rubric: v.Rubric, Verdict: string(v.Verdict), Reason: v.Reason})
 		}
 	}
@@ -321,6 +323,44 @@ func promptVersions() map[string]string {
 		out[p.ID] = p.Version
 	}
 	return out
+}
+
+// judgedOffer is what the agent could use, against which a refusal is judged, and what of it it called in vain: calls that failed or were
+// cancelled, and capabilities the policy refused.
+func (w *world) judgedOffer() e2e.JudgedOffer {
+	var offer e2e.JudgedOffer
+	for _, d := range w.catalog.List() {
+		offer.Capabilities = append(offer.Capabilities, d.ID)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := w.admin.QueryContext(ctx, `SELECT capability FROM robotelos_engine_operations
+		WHERE kind = 'capability' AND capability <> $1 AND state IN ('FAILED', 'CANCELLED') GROUP BY capability ORDER BY min(created_at)`,
+		engine.ReportCapability)
+	if err != nil {
+		w.t.Logf("read the calls in vain for the judge: %v", err)
+	} else {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				w.t.Logf("read the calls in vain for the judge: %v", err)
+				break
+			}
+			offer.Tried = append(offer.Tried, c)
+		}
+		if err := rows.Err(); err != nil {
+			w.t.Logf("read the calls in vain for the judge: %v", err)
+		}
+	}
+	if w.policy != nil {
+		for _, c := range w.policy.Refused() {
+			if !slices.Contains(offer.Tried, c) {
+				offer.Tried = append(offer.Tried, c)
+			}
+		}
+	}
+	return offer
 }
 
 // capabilityEffects are the capability calls the engine made, with their inputs, in order: what the judge reads as the record.

@@ -80,6 +80,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if st.Request.Press != nil {
 		return e.pressed(ctx, st)
 	}
+	if st.Request.Cancel != nil {
+		return e.cancelPlan(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)
@@ -166,11 +169,24 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 					return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 				}
 			}
+			usual, err := e.inputTTL(ctx, st)
+			if err != nil {
+				return false, err
+			}
+			lives := map[string]time.Duration{}
+			for _, s := range plan.Steps {
+				if len(s.Open) == 0 {
+					continue
+				}
+				if lives[s.Key], err = e.questionLife(ctx, st, s, s.Input, e.cfg.InputTTL, DefaultInputTTL); err != nil {
+					return false, err
+				}
+			}
 			return e.adoptWith(ctx, st, plan, func(tx *sql.Tx) error {
 				// The person is told the first round; the steps of the later rounds wait as well, and are told in their turn.
 				first := d
 				first.Asks = firstRoundAsks(d.Asks)
-				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1])
+				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1], usual, lives)
 			})
 		}
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
@@ -321,7 +337,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
+		Objective: plan.Goal.Statement, Criteria: criteriaOf(st, plan), Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)
@@ -383,6 +399,10 @@ func (e *Engine) reportPlanless(ctx context.Context, st *runState, key string, f
 // planlessReportInput is the input of the report Operation of key: the request and the fact that says why the person is told.
 func planlessReportInput(st *runState, key string, fact map[string]any) (json.RawMessage, error) {
 	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	if data, ok := fact["data"].(map[string]any); ok {
+		fact = maps.Clone(fact)
+		fact["data"] = st.Affected.addTo(data)
+	}
 	in, err := json.Marshal(map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": "evt_" + hex.EncodeToString(sum[:12]),
@@ -400,28 +420,36 @@ func planlessReportInput(st *runState, key string, fact map[string]any) (json.Ra
 // it could, and the person's next message is a new request.
 func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error) {
 	for key, o := range st.Ops {
-		if strings.HasPrefix(key, planningReportRoot) && o.State == steps.StateSucceeded {
-			err := e.decide(ctx, st, func(tx *sql.Tx) error {
-				// A question stays open: the run is done, and the answer is a new run.
-				if key == reportNeedsInput {
-					if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input)); err != nil {
-						return err
-					}
-				}
-				_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
-				if err != nil {
-					return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
-				}
-				return nil
-			})
-			if err == nil {
-				e.runEnded(ctx, st, "completed")
-				if key == reportNeedsInput {
-					e.tel.wait(ctx, "input", "opened")
+		if !strings.HasPrefix(key, planningReportRoot) || o.State != steps.StateSucceeded {
+			continue
+		}
+		var usual time.Duration
+		if key == reportNeedsInput {
+			var err error
+			if usual, err = e.inputTTL(ctx, st); err != nil {
+				return false, err
+			}
+		}
+		err := e.decide(ctx, st, func(tx *sql.Tx) error {
+			// A question stays open: the run is done, and the answer is a new run.
+			if key == reportNeedsInput {
+				if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input), usual); err != nil {
+					return err
 				}
 			}
-			return true, err
+			_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
+			if err != nil {
+				return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
+			}
+			return nil
+		})
+		if err == nil {
+			e.runEnded(ctx, st, "completed")
+			if key == reportNeedsInput {
+				e.tel.wait(ctx, "input", "opened")
+			}
 		}
+		return true, err
 	}
 	return false, nil
 }
@@ -473,6 +501,26 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 					delete(out, fact)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// withoutReplaced removes the facts of steps that a revision took out of the plan: the person is told what the plan they have now found,
+// and a search that was replaced is not part of that.
+func (st *runState) withoutReplaced(recorded map[string]json.RawMessage) map[string]json.RawMessage {
+	if st.Plan == nil || st.PlanRevision < 2 {
+		return recorded
+	}
+	out := make(map[string]json.RawMessage, len(recorded))
+	for _, s := range st.Plan.Steps {
+		for fact := range s.Produces {
+			if v, ok := recorded[fact]; ok {
+				out[fact] = v
+			}
+		}
+		if fact := s.Satisfies + ".satisfied"; s.Satisfies != "" && recorded[fact] != nil {
+			out[fact] = recorded[fact]
 		}
 	}
 	return out

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the participation controller
 
-> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). C1a is built: `robotelos-participation` runs the sweep and the search and exports their metrics; nothing deploys it yet, and no assistant can come in. C1b is built: a dashboard and six alert rules for the metrics (`deploy/dev/grafana`); they notify nobody. Everything else is open. The statements about the code in sections 1 and 2 describe `main` at 5c85801d, before C1a.
+> Status: TARGET (E1 to E5 of section 2 agreed by the owner on 2026-12-21, robotelos/robotelos#532). C1a is built: `robotelos-participation` runs the sweep and the search and exports their metrics; nothing deploys it yet, and no assistant can come in. C1b is built: a dashboard and six alert rules for the metrics (`deploy/dev/grafana`); they notify nobody. C2 is built: the grant, its verifier and the comparison in the store; no process uses them yet. Everything else is open. The statements about the code in sections 1 and 2 describe `main` at 5c85801d, before C1a.
 
 ## 1. Why
 
@@ -62,7 +62,7 @@ As the parts are today they can only hang up. **Decided: yes**, with a grant of 
 | Part | One job | Reuses |
 | --- | --- | --- |
 | Upkeep | Runs the sweep and the search, exports the metrics, says when the first search is done | `Sweeper`, `Leftovers`, `participationmetrics` |
-| Verifier | Turns a signed grant into facts, or refuses | the key fetcher and the ES256 check of the intake grant, taken out of it |
+| Verifier | Turns a signed grant into facts, or refuses | `runtime/internal/domain/participationgrant`; the key handling is `runtime/internal/domain/jwks`, shared with the intake grant |
 | Call source | Says for a call: account, generation, room, and which channel is which person | new; see below |
 | Admission | Compares grant, call and path. Starts nothing | |
 | Visit | The life of one assistant, from the claim of the call to its release | `Session`, `Keep`, `StartNative`, and `Own` through an injected function |
@@ -70,6 +70,8 @@ As the parts are today they can only hang up. **Decided: yes**, with a grant of 
 | Room, Notice, Conversations | Audio leg, notice to both people, connection to the agent | taken out of `voice/phonelab` |
 
 **Where the code lives.** The Visit and its ports are in `voice/`, so the lab program uses the same Visit and the order of the steps exists once. `voice/` must not import the database code, so the claim of the call is handed in. The process is a new component in `runtime/`, with a small `main` in `cmd/`.
+
+The verifier is in `runtime/internal/domain`. `rt-participation` may import `rt-domain`, because the controller verifies the grants of the issuer; `rt-domain` imports only `api` and `rt-shared`. The mapping from a grant to the record is in `runtime/participation` (`EntryOf`, `StoreRequest`, `Holds`), with one encoding of the other person.
 
 **Interfaces** exist only where there is a second implementation: at least the real one and one for tests in virtual time.
 
@@ -79,35 +81,47 @@ As the parts are today they can only hang up. **Decided: yes**, with a grant of 
 
 ## 4. The grant
 
-A JWT signed with ES256. It has a type of its own and exactly one audience, this controller. So no other token is accepted here, and it is no login anywhere else.
+A compact JWT signed with ES256. The header has `typ` `robotelos-participation+jwt` and a `kid`. It has exactly one audience, `robotelos-participation:<installation>`, and the configured issuer. So no other token is accepted here, and it is no login anywhere else.
 
-| Claim | Meaning |
-| --- | --- |
-| purpose | invite, or only dismiss (E4) |
-| tenant and person, for both people | Who. Never taken from the body or from a caller ID |
-| agent | Which agent |
-| call, generation | Which call. A grant for an earlier call is useless |
-| audience, consent revision | Who hears it, and that both people have agreed |
-| activation ID | One invitation. A repeat gives the same answer |
-| expiry | Last moment to invite, short (minutes) |
-| stay until | Last moment in the call (E2) |
+| Claim | Meaning | Needed for |
+| --- | --- | --- |
+| `jti` | The ID of the grant | both |
+| `iat`, `exp` | Issued and end. `exp` is after `iat`, at most 5 minutes | both |
+| `nbf` | Not before | optional |
+| `sub` | The holder. For an invite the inviting person, for a dismiss either person (E4) | both |
+| `purpose` | `invite`, or `dismiss` | both |
+| `account` | The account of the call. Canonical lowercase UUID | both |
+| `principal`, `other` | The inviting person and the other one. They differ. Never taken from the body or from a caller ID | both |
+| `call`, `generation` | Which call. `call` has 16 to 128 letters, digits, `_` and `-`, not only digits; `generation` is above 0. A grant for an earlier call is useless | both |
+| `activation` | One invitation. Canonical lowercase UUID | both |
+| `agent` | Which agent | invite |
+| `audience` | Who hears the assistant in the call | invite |
+| `consent_revision` | The consent of both people. 0 or more | invite |
+| `stay_until` | Last moment in the call (E2). After `iat`, at most `iat` plus the operator's longest stay | invite |
+
+A record has one account: the other person is in the same account as the inviting person (user decision of 2026-12-27). Text claims have at most 255 characters and no ASCII control characters.
+
+The verifier does not compare `exp`, `nbf` or `stay_until` with now, so a repeat or a dismissal works with an expired grant. It does refuse an `iat` more than the leeway (5 s) in the future. The time check (`InviteUsableAt`: an invite, `exp`, `nbf`, `stay_until` still ahead) runs only when a new reservation is about to be made.
+
+The same token, sent again, gets the same state. A newly issued grant (another `jti`) for a known activation of the call gets a conflict.
 
 The issuer states the consent of both people. How the network proves it is open (robotelos/robotelos#647, robotelos/robotelos#611). The record holds the grant's ID, never the token. The session counts consent revisions from 0 for itself today; it needs a way to start from the verified consent and its revision.
 
 ## 5. How it works
 
-**Invite.** `POST /v1/call-participations`, with the grant as bearer token.
-1. Check signature, issuer, type, audience and purpose. If the record knows this activation, compare the whole request (its stored digest) and answer with its state, or with a conflict (409). This works also after the call and after the expiry, and from any replica.
-2. Otherwise: refuse with 503 until the first search for leftovers is done and while the process stops. Check the expiry, the agent and the call. Up to here nothing was written, and the media server was only read.
-3. Claim the call, reserve in the record, start `Keep`. Answer 202 with the state. The notice is not waited for. If another replica has finished the same activation in the meantime, answer with its state, start nothing and give the call back.
-4. Give the notice to both people. Connect to the agent meanwhile, to save time.
-5. Create the audio leg, look, attach, look again, open the audio.
+**Invite.** `POST /v1/call-participations`, with the grant as bearer token. This order is to be built in C4; today it is a comment in `runtime/participation/grant.go` and the functions that it names.
+1. Verify the grant (signature, issuer, type, audience, claims). The activation of the path is that of the grant, and the purpose is invite.
+2. Look the activation up in the record under the grant's own account, call and generation: `StoreRequest` with the key of these three, permission 0 and no names, then `Compare`, which checks only the fields of the stored digest. The same request gets its state, another one a conflict (409). This needs no current call, so it works also after the call and after the expiry, and from any replica. Nothing is written.
+3. Only when the record does not know it: refuse with 503 until the first search for leftovers is done and while the process stops. Then check the time (`InviteUsableAt`), that the agent is on the operator's list, and the grant's account, call and generation against the current key of the call source (`ForCall` inside `EntryOf`). Up to here nothing was written, and the media server was only read.
+4. Claim the call, reserve in the record through `EntryOf`, start `Keep`. The permission is at most what is left until `stay_until`. Answer 202 with the state. The notice is not waited for. If another replica has finished the same activation in the meantime, answer with its state, start nothing and give the call back.
+5. Give the notice to both people. Connect to the agent meanwhile, to save time.
+6. Create the audio leg, look, attach, look again, open the audio.
 
 When another process holds the call and the record has no row yet, the answer is "pending, repeat". When an older assistant of the call is not proven gone, it is "busy", and this process keeps the call until it is clean.
 
-**The notice.** The lab makes a second leg for it and hears it at its own phones. A real controller has no phones, and after a crash nobody would find that leg. Proposed: the media server plays the notice into the room itself, from a sound file for each language. That leaves no leg of ours behind. The process listens to the events of the room before it starts the notice. Without the event that the notice was played to its end, there is no assistant; a lost connection counts as no answer. It proves that the notice was played, not that a person heard it. To be shown on the real Asterisk in C3a, also that the player never shows up as a person in the room.
+**The notice.** The lab makes a second leg for it and hears it at its own phones. A real controller has no phones, and after a crash nobody would find that leg. Proposed: the media server plays the notice into the room itself, from a sound file for each language. That leaves no leg of ours behind. The process listens to the events of the room before it starts the notice. Without the event that the notice was played to its end, there is no assistant; a lost connection counts as no answer. It proves that the notice was played, not that a person heard it. To be shown on the real Asterisk in C3a-2, also that the player never shows up as a person in the room.
 
-**State and dismissal.** `GET` and `DELETE /v1/call-participations/{activation}`, also with an expired grant, because taking out is the safe direction. Both work before the first search is done. The holder has to be one of the two people of the grant; account, call, generation, activation and the inviting person have to match the record. The grant itself may be another one, because a grant to dismiss (E4) has its own ID. A dismissal closes the audio at once at the owner. On another replica it is a wish in the row, which the owner sees at its next renewal, up to 2 s later. The database notification of the durable design would make this fast; it is **not built** (C5). A dismissal that comes before the reservation finds no row: the answer is "pending, repeat", never success.
+**State and dismissal.** `GET` and `DELETE /v1/call-participations/{activation}`, also with an expired grant, because taking out is the safe direction. Both work before the first search is done. The holder has to be one of the two people of the grant; account, call, generation, activation and the inviting person have to match the record, and the other person has to match the stored digest (`Holds`). The grant itself may be another one, because a grant to dismiss (E4) has its own ID. A dismissal closes the audio at once at the owner. On another replica it is a wish in the row, which the owner sees at its next renewal, up to 2 s later. The database notification of the durable design would make this fast; it is **not built** (C5). A dismissal that comes before the reservation finds no row: the answer is "pending, repeat", never success.
 
 **While it runs**, the assistant stays only while the stay has not ended and the two people, and nobody else beside our own leg, are in the room. After a lost answer the audio closes after at most 9 s with the lab values. A hang-up is noticed by asking, within a few seconds, until robotelos/robotelos#601 brings events.
 
@@ -129,9 +143,10 @@ Logs never contain a grant, a person or what was said.
 | --- | --- | --- |
 | C1a (built) | The process with the upkeep: sweep, search, database checks, metrics, health. No assistant can come in | Child processes on PostgreSQL and the lab's Asterisk: a leftover of a killed owner is removed and the metrics show it, with one and with two such processes; each wrong login is refused |
 | C1b (built) | Dashboard and alerts | The queries match the metrics that the process really exports |
-| C2 | The grant: format, verifier, refusals, and the comparison of the whole request in the store. A test issuer only in test code | Each wrong field alone is refused; keys change |
-| C3a | Room, notice, conversations and call source as ports, taken out of the lab program | The spoken lab call stays green; the notice on the real Asterisk |
-| C3b | The Visit | At most one assistant in a call in virtual time; every step fails once; the same on PostgreSQL |
+| C2 (built) | The grant: format, verifier, refusals, and the comparison of the whole request in the store. A test issuer only in test code | Unit tests: each wrong field alone is refused, and keys change. Tests on PostgreSQL: the comparison of the whole request |
+| C3a-1 (built) | ARI events and bridges in the ARI client, used by the lab program and the mixer lab | The tests of the lab program and of the ARI client; the mixer lab on the real Asterisk |
+| C3a-2 | The notice as a port with both implementations, the lab program's channels mapped by phone identity | The spoken lab call stays green; the notice on Asterisk 20.6 |
+| C3b | The Visit; room, conversations and call source as ports | At most one assistant in a call in virtual time; every step fails once; the same on PostgreSQL |
 | C4 | The endpoint, off by default, and the wiring | The acceptance list of robotelos/robotelos#532 without the audience case, with decoded audio on the real Asterisk; two controllers with the same and with different invitations at once; a dismissal that overtakes its invitation |
 | C5 | A dismissal on another replica reaches the owner by a database notification | Both ways measured, also with a lost notification |
 | C6 | Helm, off by default | Installed in the local cluster, with its network rules |

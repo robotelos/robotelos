@@ -26,7 +26,8 @@
     },
     {
       "kind": "agent_said_times",
-      "value": "Done:"
+      "value": "Done:",
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

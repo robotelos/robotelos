@@ -87,8 +87,14 @@ func (r Reporter) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, e
 	var confirm []string
 	if err != nil {
 		// A run that stopped by itself, and a question for approval, are told even if no model can write them: the person is not
-		// to wait for nothing. Every other report waits for a model and is made again.
+		// to wait for nothing. Every other report waits for a model and is made again; on its last try, a goal that was reached is told
+		// in fixed words too (robotelos/robotelos#1050).
 		text, ok := fixedSentence(in.Facts)
+		if !ok && c.Attempt >= engine.MaxReportAttempts {
+			if text, ok = reachedSentence(in.Facts); ok {
+				done = json.RawMessage(`{"event_id":"` + in.EventID + `","` + engine.ReportFixed + `":true}`)
+			}
+		}
 		if !ok {
 			return nil, fmt.Errorf("goalagent: write the message for %s: %w", in.ConversationID, err)
 		}
@@ -204,6 +210,16 @@ func (r Reporter) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, b
 func fixedSentence(facts []narrator.Fact) (string, bool) {
 	for _, f := range facts {
 		if text, ok := narrator.Fallback(f); ok {
+			return text, true
+		}
+	}
+	return "", false
+}
+
+// reachedSentence is the fixed sentence for a goal that was reached, if the facts hold one. It leaves out what was found.
+func reachedSentence(facts []narrator.Fact) (string, bool) {
+	for _, f := range facts {
+		if text, ok := narrator.ReachedFallback(f); ok {
 			return text, true
 		}
 	}

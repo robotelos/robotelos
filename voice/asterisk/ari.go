@@ -179,6 +179,30 @@ func (c *Client) Attach(ctx context.Context, bridge, id string) error {
 	}
 }
 
+// CreateBridge makes a mixing bridge under an ID that the caller chooses.
+func (c *Client) CreateBridge(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return errors.New("asterisk: invalid bridge ID")
+	}
+	query := url.Values{"bridgeId": {id}, "type": {"mixing,proxy_media"}}
+	if _, err := c.call(ctx, http.MethodPost, []string{"bridges"}, query, nil); err != nil {
+		return fmt.Errorf("asterisk: create bridge: %w", err)
+	}
+	return nil
+}
+
+// DestroyBridge removes the bridge. An already absent bridge is success.
+func (c *Client) DestroyBridge(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return errors.New("asterisk: invalid bridge ID")
+	}
+	code, err := c.call(ctx, http.MethodDelete, []string{"bridges", id}, nil, nil)
+	if code != http.StatusNotFound && err != nil {
+		return fmt.Errorf("asterisk: destroy bridge: %w", err)
+	}
+	return nil
+}
+
 // Members returns the channels of everybody in the bridge. The list is complete, or there is an error.
 func (c *Client) Members(ctx context.Context, bridge string) ([]string, error) {
 	if !validID.MatchString(bridge) {

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -132,6 +133,8 @@ type abandonCmd struct {
 	// WasPaused says that the run was PAUSED when the engine applied the command: a person had
 	// already been told that it stopped, and an effect whose outcome is not known stays UNKNOWN.
 	WasPaused bool
+	// Undone is the key of the effect that the other side undid, when that is why the run is stopped and nobody asked (effects.go).
+	Undone string
 }
 
 // abandoning carries out a command to stop the run. It comes before everything else a run does:
@@ -243,6 +246,9 @@ func (e *Engine) applyAbandon(ctx context.Context, st *runState) error {
 // UNKNOWN if nothing is found (ADR 0002, decision 7); the report says it may have happened.
 func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error) {
 	reportKey := "r/abandon/" + st.Abandon.ID
+	if st.Abandon.Undone != "" {
+		reportKey = stopReportKey(st, stopUndoneWork) // the report of a stop, which the status of the goal reads (goalview.go)
+	}
 	_, reported := st.Ops[reportKey]
 	var unknown []op
 	for _, o := range orderedOps(st) {
@@ -287,7 +293,7 @@ func (e *Engine) settleAbandoned(ctx context.Context, st *runState) (bool, error
 			if err != nil {
 				return fmt.Errorf("engine: end run %s as cancelled: %w", st.ID, err)
 			}
-			return nil
+			return e.offerToCancel(ctx, tx, st)
 		})
 		if err == nil {
 			e.runEnded(ctx, st, "cancelled")
@@ -309,7 +315,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	attempt := max(o.Attempt, 1)
 	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
 	if err != nil {
-		return fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		return e.lookupFailed(ctx, st, o, err)
 	}
 	if !found {
 		return e.pause(ctx, st, "unknown_outcome", fmt.Sprintf("the run was abandoned while the outcome of %s is unknown: a person has to decide", o.Key))
@@ -319,7 +325,8 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 
 // lookUpEffect asks the provider once whether an Operation that may have taken effect did, for a
 // run that was paused when it was stopped. Evidence is recorded as a late result without facts;
-// without evidence the Operation stays UNKNOWN and found is false.
+// without evidence the Operation stays UNKNOWN and found is false, also when the provider could not be asked and the outcome has been
+// unknown for longer than unclearAfter.
 func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, error) {
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
@@ -328,7 +335,10 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 	attempt := max(o.Attempt, 1)
 	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
 	if err != nil {
-		return false, fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		if o.Age >= unclearAfter {
+			return false, nil // the person who stopped it is not kept waiting for a provider that is away: the report says it may have happened
+		}
+		return false, lookLater(o, err)
 	}
 	if !found {
 		return false, nil
@@ -339,9 +349,14 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 // reportAbandoned tells the person what was stopped, what was done anyway, and what may have been
 // done (an effect whose outcome is not known).
 func (e *Engine) reportAbandoned(ctx context.Context, st *runState, key string) (bool, error) {
-	in, err := e.reportInput(st, key, st.Abandon.Reason, "work.cancelled", map[string]any{
-		"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st), "uncertain": e.uncertainOf(st),
-	})
+	kind, said := "work.cancelled", st.Abandon.Reason
+	data := map[string]any{"objective": e.objectiveOf(ctx, st), "effects": e.effectsOf(st), "uncertain": e.uncertainOf(st)}
+	if gone := st.Abandon.Undone; gone != "" {
+		// Nobody said anything: the person is answered in the words of their request, and what is gone is not listed as done.
+		kind, said = "work.stopped", st.Request.Text
+		data["reason"], data["code"], data["effects"] = stopUndoneWork, stopUndoneWork, e.effectsWithout(st, gone)
+	}
+	in, err := e.reportInput(st, key, said, kind, data)
 	if err != nil {
 		return false, err
 	}
@@ -360,6 +375,20 @@ func (e *Engine) objectiveOf(ctx context.Context, st *runState) string {
 	return objective
 }
 
+// effectsWithout is effectsOf without the Operation whose effect has the key.
+func (e *Engine) effectsWithout(st *runState, key string) []map[string]any {
+	left := *st
+	left.Ops = maps.Clone(st.Ops)
+	for k, o := range st.Ops {
+		if def, ok := e.capDef(o.Capability); ok && def.Lasting != nil && o.State == steps.StateSucceeded {
+			if got, ok := def.Lasting.EffectKey(o.Result); ok && got == key {
+				delete(left.Ops, k)
+			}
+		}
+	}
+	return e.effectsOf(&left)
+}
+
 // effectsOf lists what the run has done so far, in the words of the capabilities: the Operations
 // that succeeded, apart from the system's own messages. A report says so when it says anything
 // else, because the person must not be told that nothing happened when something did.
@@ -367,16 +396,21 @@ func (e *Engine) effectsOf(st *runState) []map[string]any {
 	effects := []map[string]any{}
 	for _, o := range orderedOps(st) {
 		if o.Kind != "capability" || o.State != steps.StateSucceeded || o.Capability == ReportCapability || o.Capability == ProgressCapability ||
-			o.Capability == steps.CapSay {
+			o.Capability == steps.CapSay || st.notDone(o) {
 			continue
 		}
-		what := o.Capability
-		if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
-			what = def.Description
-		}
-		effects = append(effects, map[string]any{"what": what})
+		effects = append(effects, e.whatOf(o))
 	}
 	return effects
+}
+
+// whatOf names an Operation in the words of its capability.
+func (e *Engine) whatOf(o op) map[string]any {
+	what := o.Capability
+	if def, ok := e.capDef(o.Capability); ok && def.Description != "" {
+		what = def.Description
+	}
+	return map[string]any{"what": what}
 }
 
 // uncertainOf lists, in the words of the capabilities, the effects whose outcome is not known: the
@@ -394,7 +428,7 @@ func (e *Engine) uncertainOf(st *runState) []map[string]any {
 		}
 		uncertain = append(uncertain, map[string]any{"what": what})
 	}
-	return uncertain
+	return append(uncertain, e.openRequests(st)...)
 }
 
 // unreadableOf lists the effects that may have been done and cannot be known (issue #46): the
@@ -418,14 +452,23 @@ func (e *Engine) unreadableOf(st *runState) []map[string]any {
 // reportInput builds the input of a conversation.post Operation from the person's words and one
 // fact. The event id comes from the key, so posting twice appends one message.
 func (e *Engine) reportInput(st *runState, key, said, kind string, data map[string]any) (json.RawMessage, error) {
-	in, err := json.Marshal(map[string]any{
+	return e.reportWith(st, key, said, kind, data, nil)
+}
+
+// reportWith is reportInput with the widgets that are shown beside the words.
+func (e *Engine) reportWith(st *runState, key, said, kind string, data map[string]any, surfaces []map[string]any) (json.RawMessage, error) {
+	post := map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": reportEventID(st.ID, key),
 		"facts": []map[string]any{
 			{"id": "f1", "kind": "user.message", "data": map[string]any{"text": said}},
-			{"id": "f2", "kind": kind, "data": data},
+			{"id": "f2", "kind": kind, "data": st.Affected.addTo(data)},
 		},
-	})
+	}
+	if len(surfaces) > 0 {
+		post["surfaces"] = surfaces
+	}
+	in, err := json.Marshal(post)
 	if err != nil {
 		return nil, fmt.Errorf("engine: encode the report: %w", err)
 	}
@@ -447,9 +490,10 @@ func mustJSON(v any) []byte {
 func (e *Engine) loadAbandon(ctx context.Context, runID string) (*abandonCmd, error) {
 	var c abandonCmd
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT command_id, reason, status, coalesce((payload::jsonb ->> 'was_paused')::boolean, false) FROM robotelos_engine_commands
+		SELECT command_id, reason, status, coalesce((payload::jsonb ->> 'was_paused')::boolean, false), coalesce(payload::jsonb ->> 'undone', '')
+		  FROM robotelos_engine_commands
 		 WHERE run_id = $1 AND kind = 'ABANDON' AND status IN ('PENDING', 'APPLIED')
-		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status, &c.WasPaused)
+		 ORDER BY created_at LIMIT 1`, runID).Scan(&c.ID, &c.Reason, &c.Status, &c.WasPaused, &c.Undone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

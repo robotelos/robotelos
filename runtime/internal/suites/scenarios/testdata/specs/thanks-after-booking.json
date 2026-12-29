@@ -9,7 +9,7 @@
     {"id": "thanks", "when": {"agent_said_contains": "Done:"}, "then": {"say": "Thank you very much!", "intent": "chat"}}
   ],
   "success_criteria": [
-    {"kind": "agent_said", "value": "Done:"},
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
     {"kind": "agent_messages_at_least", "n": 3},
     {"kind": "state_equals", "key": "runs", "value": "1"},
     {"kind": "state_equals", "key": "reservations", "value": "1"}

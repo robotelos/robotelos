@@ -71,10 +71,10 @@ func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string
 func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]WorkItem, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT n.run_id, n.rank, n.status, n.request, coalesce(g.objective, ''), coalesce(g.status, ''), n.planned, n.revisable
-		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, revisable, row_number() OVER (ORDER BY created_at, run_id) AS rank
-		          FROM robotelos_engine_runs WHERE conversation_id = $1) n
+		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, revisable, `+leftBehind("r")+` AS left_behind, row_number() OVER (ORDER BY created_at, run_id) AS rank
+		          FROM robotelos_engine_runs r WHERE conversation_id = $1) n
 		  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
-		 WHERE n.status IN ('RUNNING', 'PAUSED')
+		 WHERE n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind
 		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED', 'ACHIEVED'))
 		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = n.run_id AND c.kind = 'ABANDON')
 		 ORDER BY n.rank`, conversation)

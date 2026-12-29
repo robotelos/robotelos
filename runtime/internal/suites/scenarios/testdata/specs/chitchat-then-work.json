@@ -9,7 +9,7 @@
     {"id": "ask", "when": {"after_agent_message": 1}, "then": {"say": "Book a table for two at 19:00", "intent": "work"}}
   ],
   "success_criteria": [
-    {"kind": "agent_said", "value": "Done:"},
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
     {"kind": "agent_messages_at_least", "n": 3},
     {"kind": "state_equals", "key": "runs", "value": "1"},
     {"kind": "state_equals", "key": "reservations", "value": "1"}

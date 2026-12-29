@@ -182,7 +182,7 @@ func TestARoomWhoseEventsEndedAdmitsNobody(t *testing.T) {
 	if _, err := room.Open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := room.(*ariRoom).events.CloseNow(); err != nil {
+	if err := room.(*ariRoom).events.Close(); err != nil {
 		t.Fatal(err)
 	}
 	waiting, cancel := context.WithTimeout(t.Context(), 5*time.Second)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/releasestore"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // ErrUnsupportedSchema means the release was compiled in a format this runtime does not know.
@@ -41,6 +42,8 @@ type Config struct {
 	// ToolCallTimeout is the release's deadline for one tool call, 60 s when it names none. The platform's cap is
 	// not applied here.
 	ToolCallTimeout time.Duration
+	// QuestionLimit is how long a question to the person stays open at most; zero when the release names none.
+	QuestionLimit time.Duration
 	// Unreadable lists the fields the release holds in a form this runtime does not read, as paths such as
 	// "tools[0].server.forwardUserToken". Such a field has its default or zero value here, which can permit more
 	// than the release meant, so a caller that acts on tools, skills or limits must refuse a non-empty list.
@@ -143,6 +146,7 @@ func Parse(r releasestore.Release) (Config, error) {
 	cfg.Skills = read.skills(a.Skills)
 	cfg.MaxSteps = read.maxSteps(a.Settings)
 	cfg.ToolCallTimeout = read.toolCallTimeout(a.Settings)
+	cfg.QuestionLimit = read.questionLimit(a.Settings)
 	cfg.Unreadable = read.unreadable
 	if a.Instructions.Prompt != nil {
 		cfg.Instructions = a.Instructions.Prompt.Content
@@ -303,6 +307,17 @@ func (r *reader) toolCallTimeout(settings map[string]any) time.Duration {
 		return defaultToolCallTimeout
 	}
 	return time.Duration(ms) * time.Millisecond
+}
+
+// questionLimit reads runtimeBehavior.questions.maxOpenSeconds by the rule the control plane refused other values by. A runtime behavior
+// that is no object is noted by toolCallTimeout already.
+func (r *reader) questionLimit(settings map[string]any) time.Duration {
+	behavior, _ := settings["runtimeBehavior"].(map[string]any)
+	limit, err := releaseadmit.QuestionLimit(behavior)
+	if err != nil {
+		r.note(releaseadmit.QuestionLimitPath)
+	}
+	return limit
 }
 
 func validateRelease(r releasestore.Release) (string, error) {

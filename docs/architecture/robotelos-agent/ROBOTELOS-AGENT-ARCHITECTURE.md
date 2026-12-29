@@ -427,7 +427,7 @@ Decided in that ADR: an agent version pins capability version ids in step two, a
 
 ### 8.5 Target: the thing graph
 
-TARGET, slice 1 and the first part of slice 2 built ([ADR 0059][adr59], accepted 2026-12-25): things and their identity (`engine/things.go`) and the relation `for` to an earlier thing (`engine/refer.go`), off by default. What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
+TARGET, slices 1 to 3 built ([ADR 0059][adr59], accepted 2026-12-25): things and their identity (`engine/things.go`) the relation `for` to an earlier thing (`engine/refer.go`), what can be done with a thing by its type (`engine/resolve.go`) and what a change concerns (`engine/affected.go`), off by default. What a capability returns is kept as a thing with an identity, so that a later goal can refer to it and a change to it reaches what rests on it. It exists for `goal_task` only.
 
 | | Capability graph | Thing graph |
 |---|---|---|

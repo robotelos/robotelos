@@ -19,7 +19,7 @@ func capabilitySource() releases.Source {
 	src.Spec.Strategy = "goal_task"
 	src.Capabilities = []releases.CapabilityRef{{
 		Capability: "calendar.busy", ContractVersion: "1", ServerID: "s1", Tool: "a", ToolVersionID: "tv-1", Access: "read",
-		ReadOnlyHint: true, Input: map[string]string{"on": "date"}, Output: map[string]string{"busy": "events"},
+		ReadOnlyHint: true, Input: map[string]string{"from": "start", "to": "end"}, Output: map[string]string{"busy": "events"},
 	}}
 	return src
 }
@@ -39,7 +39,7 @@ func TestAReleaseWithCapabilitiesIsSchema5AndFreezesThem(t *testing.T) {
 	}
 	want := map[string]any{
 		"capability": "calendar.busy", "contractVersion": "1", "server": "s1", "tool": "a", "toolVersionId": "tv-1", "access": "read",
-		"readOnlyHint": true, "input": map[string]any{"on": "date"}, "output": map[string]any{"busy": "events"},
+		"readOnlyHint": true, "input": map[string]any{"from": "start", "to": "end"}, "output": map[string]any{"busy": "events"},
 	}
 	if len(doc.Capabilities) != 1 || !reflect.DeepEqual(doc.Capabilities[0], want) {
 		t.Fatalf("capabilities = %v, want %v", doc.Capabilities, want)
