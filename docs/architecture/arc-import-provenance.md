@@ -23,7 +23,9 @@ cover 724 entries. In ISS-003 the import corrects a `category` and a `raised-by`
 value that the metamodel does not allow. The public inventory below is older.
 [`legacy-public-additions.tsv`](../../architecture/legacy-public-additions.tsv)
 adds the nine pages that the former site published since then, with the
-deployment that published them. Reviewed follow-up
+deployment that published them. A last comparison
+on 2026-12-29 found no commit on the source `main` after that revision, so this
+tree is complete and changes are made here. Reviewed follow-up
 adaptations are recorded in the manifest. The AGENTS.md adaptation corrects a
 stale example link to the current FR-001 filename. Three frontmatter fixes
 restore the missing `sources` key in GOAL-012, GOAL-013 and CTX-001 so their
