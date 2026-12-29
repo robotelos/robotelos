@@ -9,7 +9,7 @@
   - [ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) (no stored capability graph);
   - [ADR 0027](0027-typed-ports-derivation-and-progressive-disclosure.md) (typed ports);
   - [ADR 0059](0059-a-graph-of-the-things-capabilities-return.md) (types of things and their relations).
-- **Evidence:** the code on `main` at e16f410, and the pages linked under "Evidence limits". The scenarios TB1 to TB7 run with a scripted model. Nothing of this was measured with a model.
+- **Evidence:** the code on `main` at e16f410, and the pages linked under "Evidence limits". The scenarios TB1 to TB7 run with a scripted model. What was measured with a model is under "Measurements".
 
 ## Context
 
@@ -41,6 +41,27 @@ The sentence is in two prompts, it is read when no reservation is involved, and 
 - A new type of thing needs a term and a concept, or the test of the catalog fails.
 - A change of a term is a change of what a model reads. It needs a review by a person, and an evaluation once a prompt uses it.
 - The names of the terms are the stored types of ADR 0059, so a term is never renamed.
+
+## Measurements
+
+2026-12-29, `qwen3:8b` with a context of 16384 tokens, held-out cases, k=3, no failed call.
+
+**Do terms help to understand?** `robotelos-eval terms`, prompt `terms-eval@1`, 45 questions:
+
+| The question carries | Right, of 135 | Right with two relations, of 72 | Input tokens, median |
+| --- | --- | --- | --- |
+| `names` | 49 | 23 | 524 |
+| `excerpt` (meanings) | 76 | 21 | 726 |
+| `related` (meanings and relations) | 125 | 62 | 797 |
+| `all` (every term) | 124 | 61 | 1511 |
+
+Both bars are met: the meanings bring 20.0 points, and the relations 56.9 points on the questions that need two of them. The gain is largest for words with a meaning of the house (14, 27 and 45 right of 45), smallest for words that the model knows (29, 30 and 35 of 45).
+
+**Do they help the question for an earlier thing?** `robotelos-eval refer`, 40 requests: no. Without terms 108 of 120 answers are right, with them 93 (`names`), 98 (`excerpt`), 96 (`related`) and 96 (`all`). The model says more often that nothing is meant. Six changes of the prompt and of the place of the terms were tried on the 34 dev requests: none had more of them right every time than the unchanged prompt with terms (32, against 33 without terms), so none was run on the held-out ones.
+
+What follows: the package stays, and `ROBOTELOS_ENGINE_TERMS` stays off, because the question for an earlier thing got worse (decision 7). Terms are worth their tokens where a word means something that the model cannot know. A first use for that is not decided.
+
+Limits: one author wrote the terms and the questions. The relations reach the model as sentences, so the numbers show that the knowledge helps, and not that a graph is better than a well-chosen text.
 
 ## Evidence limits
 

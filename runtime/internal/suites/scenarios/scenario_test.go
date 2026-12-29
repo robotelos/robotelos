@@ -58,6 +58,8 @@ type world struct {
 	approvalTTL time.Duration
 	// inputTTL is how long a question waits for its answer; zero leaves the default.
 	inputTTL time.Duration
+	// workers is how many runs an engine works on side by side (engine.Config.Workers); zero is one.
+	workers int
 	// now and zone are the planning clock and time zone of the engine; zero leaves the defaults.
 	now  func() time.Time
 	zone string
@@ -178,7 +180,7 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		Catalog: w.catalog, Policy: w.policy, Hooks: hooks, Agents: w.agents,
 		Providers: providers,
 		Presence:  w.engPres, Bus: w.engBus, Origin: "engine", ProgressTimeout: 10 * time.Second, Telemetry: w.telemetry, ApprovalTTL: w.approvalTTL, InputTTL: w.inputTTL,
-		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings, TrustReferences: w.trustReferences, Terms: w.terms,
+		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, Workers: w.workers, KeepThings: !w.noThings, TrustReferences: w.trustReferences, Terms: w.terms,
 	})
 	if err != nil {
 		w.t.Fatal(err)

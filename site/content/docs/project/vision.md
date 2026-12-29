@@ -30,7 +30,7 @@ Native multimodal interaction connects text, real-time voice, files and artifact
 
 ## Objectives and evidence
 
-The [requirements wiki](https://arc.robotelos.dev/goals/) records measurable objectives, their beneficiaries, baselines and horizons. In addition to existing durability, synchronization, tenant isolation, voice and self-hosting objectives, the direction includes outcome achievement, proactive concerns, lifecycle productivity, cost-efficient scale, extensibility and continuous evaluation. Numerical targets are agreed after baselines and release priorities are established.
+The [requirements specification](/goals/) records measurable objectives, their beneficiaries, baselines and horizons. In addition to existing durability, synchronization, tenant isolation, voice and self-hosting objectives, the direction includes outcome achievement, proactive concerns, lifecycle productivity, cost-efficient scale, extensibility and continuous evaluation. Numerical targets are agreed after baselines and release priorities are established.
 
 ## What Robotelos should guarantee
 
@@ -43,7 +43,7 @@ The [requirements wiki](https://arc.robotelos.dev/goals/) records measurable obj
 
 ## Delivery direction
 
-Build on the current durable conversational foundation, then extend goal supervision and authorized proactive activation, multimodal interaction, evaluation and portable deployment incrementally. Existing ADRs and release quality gates remain authoritative; these strategic goals are not a release schedule. See [current status](/docs/overview/status/) and the [architecture wiki](https://arc.robotelos.dev/).
+Build on the current durable conversational foundation, then extend goal supervision and authorized proactive activation, multimodal interaction, evaluation and portable deployment incrementally. Existing ADRs and release quality gates remain authoritative; these strategic goals are not a release schedule. See [current status](/docs/overview/status/) and the [architecture and requirements](/architecture/).
 
 ## What we are not promising
 

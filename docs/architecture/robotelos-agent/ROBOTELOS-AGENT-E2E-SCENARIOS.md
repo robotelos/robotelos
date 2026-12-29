@@ -1745,9 +1745,9 @@ only where the terms come in. The switch is off, and nothing changes for the per
 - **At the start** the engine compares the terms with its catalog (`capabilities.CheckTerms`) and does not start when a type has none.
 - **What to cancel** (section 3.60) is asked without terms until they have shown their worth here.
 
-**Measured** will be `robotelos-eval refer --terms off|names|all|excerpt|related` on the 74 requests of section 3.59. A run is worse than the one
+**Measured** is `robotelos-eval refer --terms off|names|all|excerpt|related` on the 74 requests of section 3.59. A run is worse than the one
 without terms when more than one case fewer is right every time, or when it names more wrong things (`evalkit/refer_terms.go`, set before the
-first run). No model was measured yet.
+first run). On 2026-12-29 every variant was worse with `qwen3:8b`, so the switch stays off; the numbers are in ADR 0062.
 
 **Whether a model understands more with the terms** is a question of its own, which these 74 requests hardly ask. `robotelos-eval terms` asks 90
 questions in German, English and French about three small worlds (`evalkit/testdata/terms`): invented words, words of this platform with their
@@ -1756,6 +1756,7 @@ example who has to agree before an A customer gets what they are entitled to; si
 same prompt and about the same terms, so only what is said about them differs. Two bars were set before the first run, for the held half with
 k=3: the meanings help when `excerpt` is at least 10 points better than `names`, and the relations help when `related` is at least 10 points
 better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
+`qwen3:8b` met both on 2026-12-29 (20.0 and 56.9 points).
 
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with

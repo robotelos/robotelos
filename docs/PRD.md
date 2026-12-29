@@ -46,7 +46,7 @@ Integrate existing IMS/SBC, MRF/conference, WebRTC/media and external CCaaS serv
 - Organizations retain provider and infrastructure choice, including self-hosted non-Kubernetes deployments.
 - Operators can scale shared trusted runtimes economically, require stronger workload isolation when needed, and audit and control autonomous actions.
 
-Measures, baselines and release horizons are maintained in the [architecture and requirements wiki](https://arc.robotelos.dev/goals/). Existing product invariants remain authoritative.
+Measures, baselines and release horizons are maintained in the [architecture and requirements specification](https://robotelos.dev/goals/). Existing product invariants remain authoritative.
 
 ## 3. Product principles and invariants
 
