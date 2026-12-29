@@ -10,7 +10,7 @@
 #              https://github.com/robotelos/robotelos/releases/latest. A redirect to anything that is not exactly
 #              vX.Y.Z (for example a -rc tag) is refused.
 #   --dir      the target directory (default $HOME/.local/bin). It is created when missing.
-#   --tools    also install robotelos-chat and robotelos-mcpmock from robotelos-tools_<version>_<os>_<arch>.tar.gz.
+#   --tools    also install robotelos-arc, robotelos-chat and robotelos-mcpmock from robotelos-tools_<version>_<os>_<arch>.tar.gz.
 #              With it cosign is REQUIRED: without cosign on PATH (as an absolute path) nothing is downloaded or written.
 #
 # What it does: downloads robotelos_<version>_<os>_<arch>.tar.gz (with --tools also the tools archive), checksums.txt
@@ -21,8 +21,8 @@
 # validates every entry of every archive (an absolute path, a `.` or `..` component, a link entry or an entry other
 # than the expected binaries, LICENSE and third-party/** is refused) before anything touches <dir>; extracts only the
 # binaries; stages them in <dir>, copies existing ones to backups and renames the new ones over them (a target is never
-# missing), rolling back all of them on any failure or interrupt; runs `robotelos version` (and with --tools `robotelos-chat --version` and
-# `robotelos-mcpmock --version`; a failing check of a tool rolls all three back to the previous files).
+# missing), rolling back all of them on any failure or interrupt; runs `robotelos version` (and with --tools `--version` of
+# robotelos-arc, robotelos-chat and robotelos-mcpmock; a failing check of a tool rolls all four back to the previous files).
 #
 # TEST-ONLY OVERRIDE: when ROBOTELOS_INSTALL_BASE_URL is set it must be a file:// URL. It replaces the base
 # https://github.com/robotelos/robotelos/releases: the files come from <base>/download/v<version>/ and the "latest"
@@ -383,14 +383,14 @@ main() {
   fi
 
   check_listing "$TMP_ROOT/$name" robotelos
-  [ "$tools" -eq 0 ] || check_listing "$TMP_ROOT/$tname" robotelos-chat robotelos-mcpmock
+  [ "$tools" -eq 0 ] || check_listing "$TMP_ROOT/$tname" robotelos-arc robotelos-chat robotelos-mcpmock
   mkdir "$TMP_ROOT/x" || fail "cannot create $TMP_ROOT/x"
   tar -xzf "$TMP_ROOT/$name" -C "$TMP_ROOT/x" robotelos || fail "cannot extract robotelos from $name"
   bins="robotelos"
   if [ "$tools" -eq 1 ]; then
     mkdir "$TMP_ROOT/t" || fail "cannot create $TMP_ROOT/t"
-    tar -xzf "$TMP_ROOT/$tname" -C "$TMP_ROOT/t" robotelos-chat robotelos-mcpmock || fail "cannot extract the tools from $tname"
-    bins="robotelos robotelos-chat robotelos-mcpmock"
+    tar -xzf "$TMP_ROOT/$tname" -C "$TMP_ROOT/t" robotelos-arc robotelos-chat robotelos-mcpmock || fail "cannot extract the tools from $tname"
+    bins="robotelos robotelos-arc robotelos-chat robotelos-mcpmock"
   fi
   for b in $bins; do
     src="$TMP_ROOT/t/$b"
@@ -402,12 +402,13 @@ main() {
   dir="$(cd "$dir" && pwd)" || fail "cannot enter $dir"
   tx_add robotelos "$TMP_ROOT/x/robotelos"
   if [ "$tools" -eq 1 ]; then
+    tx_add robotelos-arc "$TMP_ROOT/t/robotelos-arc"
     tx_add robotelos-chat "$TMP_ROOT/t/robotelos-chat"
     tx_add robotelos-mcpmock "$TMP_ROOT/t/robotelos-mcpmock"
   fi
   tx_install
-  # Without --tools a failing `robotelos version` keeps the new file, as before. With --tools the three checks run
-  # inside the transaction: any failure rolls all three back to the previous files.
+  # Without --tools a failing `robotelos version` keeps the new file, as before. With --tools the four checks run
+  # inside the transaction: any failure rolls all four back to the previous files.
   [ "$tools" -eq 1 ] || tx_commit
 
   case ":${PATH:-}:" in
@@ -416,10 +417,11 @@ main() {
   esac
   "$dir/robotelos" version || fail "'$dir/robotelos version' failed"
   if [ "$tools" -eq 1 ]; then
+    "$dir/robotelos-arc" --version || fail "'$dir/robotelos-arc --version' failed"
     "$dir/robotelos-chat" --version || fail "'$dir/robotelos-chat --version' failed"
     "$dir/robotelos-mcpmock" --version || fail "'$dir/robotelos-mcpmock --version' failed"
     tx_commit
-    echo "install: installed robotelos, robotelos-chat and robotelos-mcpmock in $dir"
+    echo "install: installed robotelos, robotelos-arc, robotelos-chat and robotelos-mcpmock in $dir"
   fi
 }
 
