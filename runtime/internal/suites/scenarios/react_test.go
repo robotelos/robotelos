@@ -327,7 +327,8 @@ func TestAReactRunWithAnUnreadableModelStepSendsNothing(t *testing.T) {
 
 func TestARunWithoutStrategyIsUnchanged(t *testing.T) {
 	w := newWorld(t, ReserveProposal)
-	w.agents = &fakeAgents{agent: reactAgent()}
+	// The goal path refuses an agent whose release is react (ADR 0020), so this run is admitted with one that is not.
+	w.agents = &fakeAgents{agent: engine.Agent{Digest: "sha256:rel"}}
 	sm := answering(capitalAnswer)
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm))
 
