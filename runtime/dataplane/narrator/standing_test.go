@@ -4,6 +4,7 @@
 package narrator
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,16 @@ func TestAThingThatIsDueIsToldFromItsValues(t *testing.T) {
 	}
 	if _, ok := Fallback(Fact{Kind: KindThingDue, Data: map[string]any{"at": "2027-03-01 09:00"}}); ok {
 		t.Error("a fact without values has a message")
+	}
+	// Values are told in the order of their names, also when they arrive as stored JSON; one that is no text is left out.
+	stored := Fact{Kind: KindThingDue, Data: map[string]any{"at": "2027-03-01 09:00", "values": map[string]any{
+		"b": json.RawMessage(`"the blue parcel"`), "a": "Station", "c": json.RawMessage(`7`), "d": 3,
+	}}}
+	if text, ok := Fallback(stored); !ok || text != "2027-03-01 09:00: Station; the blue parcel" {
+		t.Errorf("fallback %q %v, want the values in the order of their names", text, ok)
+	}
+	if text, ok := Fallback(Fact{Kind: KindThingDue, Data: map[string]any{"values": map[string]any{"text": "Call Anna"}}}); !ok || text != "Call Anna" {
+		t.Errorf("fallback %q %v without a time, want the text alone", text, ok)
 	}
 	// A message that only replies does not tell it: the assertion is required, whatever else the facts allow.
 	said := Fact{ID: "f1", Kind: KindUserMessage, Data: map[string]any{"text": "Remind me"}}
