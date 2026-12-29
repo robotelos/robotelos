@@ -81,6 +81,11 @@ There is no command to steer a goal (owner's choice, which replaces the first dr
 watch", "go on with it" or "stop the dinner" are said or written in the conversation, on any channel. The assistant finds the goal from
 what was said, the conversation's history and the engine's view of the open goals, as it does today.
 
+- **Widgets.** A widget of ADR 0054 may offer the same as a button, for example "pause this schedule". A press does exactly what the
+  spoken words do and goes through the same path and the same questions; nothing can be done only by a press.
+- **In front of others.** In a call or a group, a question back names only goals that were started in that conversation; the names of
+  the owner's other goals are never read out there. Otherwise the assistant asks the owner in their own conversation.
+
 - **One candidate** is taken. **Several**: the assistant asks which, as a choice of the existing protocol (`ChoiceRequest`): its options
   are the names of the candidates. When two names are the same, an option adds what tells them apart (when it started, what it waits
   for), as codes the client renders. With more than eight candidates the assistant first asks in words to narrow them. A screen shows

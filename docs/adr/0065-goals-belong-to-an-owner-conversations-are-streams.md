@@ -25,6 +25,11 @@
   - DR-003 / SOL-008 (proposed): goal data is colocated by owner, the conversation journal by conversation (decision 8);
   - `ROBOTELOS-AGENT-ARCHITECTURE.md` sections 3.2 ("one to one with a run, at most five"), 3.4 (the conversation's pin), 4.3, 5.2
     and 5.3 (release per conversation), for goal runs;
+  - ADR 0024 (waiting runs count toward the limit of five), ADR 0044 (Proposed; the task id given outside is the goal id: it becomes a
+    handle), ADR 0050 (members of a team conversation see the work; see the open questions);
+  - `protocol-v1-proposal.md` (every participant sees every event; an execution id in events; a `request_cancellation` command),
+    `conversation-model.md` ("cancel everything" also cancels bookings without asking), `design-cancel-with-approval.md` (several
+    matching bookings are refused instead of asked);
   - requirements FR-036 (a repeated request is found per owner across channels), FR-100 (no lock after five stops), FR-127 and FR-128
     (goals with a handle, not "activities"), and SOL-016 (the open question on the cap is closed).
 - **Evidence:** the code on `main` at cc753e3a, read on 2026-12-29, not run: `db/migrations/20261113130000_goals_and_engine.sql` and
@@ -197,5 +202,10 @@ ends one.
   staging would see production. Rejected; ADR 0063 already made the instance the identity.
 
 ## Open questions
+
+- Who sees the goals of a team agent (ADR 0050 lets team members in the conversation see the work) until group principals exist
+  (robotelos/robotelos#1076): owner's choice pending, 2026-12-29.
+- Whether the goals of ordinary agents also move to a new release at safe points (ADR 0063 decided it for personal agents only):
+  owner's choice pending, 2026-12-29.
 
 - Who may steer a goal of a group principal, and how roles are recorded: the group principal issue.
