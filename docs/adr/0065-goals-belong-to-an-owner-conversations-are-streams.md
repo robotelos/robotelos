@@ -40,6 +40,19 @@
   `Origin.Subject` may steer a run), `engine/goalview.go` (`Others`: goals of other principals in the same conversation),
   `db/migrations/20270117100000_assistant_instances.sql` (instance key account, environment, agent, principal).
 
+## In short
+
+**Problem.** A goal was found only through the conversation it started in. A goal set by phone was not found from the app, and work that nobody talked about had no place to report to.
+
+**Options.**
+
+- Keep the conversation as the key and add the owner as a filter
+- Give only personal agents an owner
+- Make the person alone the owner, without agent and environment
+- Make the assistant of one person the owner: account, environment, agent and verified person (chosen)
+
+**Decision.** The owner of a goal is one person's assistant: account, environment, agent and verified person. Only the owner steers and sees the goal, and it is found from every conversation of the owner. Reports go to the conversation where the owner is alone. The number of open goals has no limit; how fast new ones start has one.
+
 ## Context
 
 Today a goal is found through the conversation it started in. The engine counts, lists and resolves work by `conversation_id` (or the

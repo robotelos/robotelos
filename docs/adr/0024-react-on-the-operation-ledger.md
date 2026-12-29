@@ -9,6 +9,18 @@
 - **Supersedes:** the paragraph "Storage (decision of 2026-11-22)" of ADR-MA-005. See "What changed".
 - **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261113130000_goals_and_engine.sql`, `20261118120000_engine_waits.sql`, `20261118130000_engine_commands.sql`, `20261125100000_waits_per_run.sql`, `20261113120000_durable_dispatch.sql`; `db/data/migrations/` (seven files); `runtime/dataplane/engine/engine.go` (lease, `maxModelAttempts`, `insertOp`), `approvals.go` (`DefaultApprovalTTL`), `types.go` (`ErrRefused`); `fleet/types.go` (`Connection`, `Item.Connections`); `releasestore/releasestore.go`; `runtime/controlplane/internal/mcpservers/spec.go` (`authHeaders`); `protocol/server/approvals.go`. Facts cited as "plan fact n" were read by the planner of `REACT-STRATEGY-PLAN.md` section 2 and not re-read here. The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** An earlier decision put ReAct on legacy scaffold tables, which have no fenced decisions and are marked not to be extended.
+
+**Options.**
+
+- The legacy tables
+- New ReAct tables
+- The engine's own tables
+
+**Decision.** A `react` run is an ordinary engine run on the engine's tables; no table is added. Each harness message maps to an Operation in the ledger, which also covers serving connections, resolving secrets and lease handling.
+
 ## Context
 
 ADR-MA-005 decided on 2026-11-22 that the ReAct runtime "uses the data-plane tables that are already deployed (`robotelos_executions`, `robotelos_dispatch_outbox`, `robotelos_engine_operations`, `robotelos_pending_approvals`, `robotelos_agent_turns`, `robotelos_conversation_events`) and adds no ReAct-specific table", and left open "which of them carries which step". Two of those tables, `robotelos_executions` and `robotelos_dispatch_outbox`, belong to the earlier execution scaffold (`20261113120000_durable_dispatch.sql`), which `docs/README.md` lists as legacy that must not be extended. The owner's answers of 2026-11-25 are the missing design, and they name different tables.

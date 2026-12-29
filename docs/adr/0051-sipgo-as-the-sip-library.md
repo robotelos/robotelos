@@ -8,6 +8,17 @@
 - **Drivers:** robotelos/robotelos#531, [Epic #449](https://github.com/robotelos/robotelos/issues/449).
 - **Evidence:** the [signaling study](../architecture/ims-signaling-reuse-study.md), the [signaling spike run 49565686265](https://github.com/robotelos/robotelos/actions/runs/49565686265), and a dependency check in a throwaway checkout on 2026-12-15 (see "Evidence").
 
+## In short
+
+**Problem.** To take part in calls on an operator's phone network, Robotelos has to speak SIP, which has many rules for timers and repeated messages. A library should own those rules, and Robotelos the call identity and the permissions.
+
+**Options.**
+
+- sipgo (chosen)
+- Sippy Go B2BUA
+
+**Decision.** Robotelos uses sipgo in a pinned version, and only one package imports it. The ids and types of SIP do not leave that package.
+
 ## Context
 
 Robotelos needs to speak SIP to take part in calls on an operator's IMS network (the phone core of a mobile or fixed operator). SIP has many rules for repeated messages, timers and messages that cross on the way. A library should own these rules. Robotelos should own the call identity, the permissions and the assistant's participation.

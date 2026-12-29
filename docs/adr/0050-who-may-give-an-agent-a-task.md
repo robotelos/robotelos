@@ -8,6 +8,12 @@
 - **Depends on:** [ADR 0023](0023-agent-visibility-addressing-and-tenant-isolation.md), [ADR 0029](0029-delegated-identity-for-engine-calls-to-the-control-api.md).
 - **Evidence:** the code on `main` at b1468afc, read on 2026-12-15, nothing run. Every code claim below is "read, not run".
 
+## In short
+
+**Problem.** It was open who may give an agent a task, who may approve or stop its work, and who may see how it goes. The parts of the data plane that start work checked this differently.
+
+**Decision.** A personal agent takes tasks only from its owner, a team agent only from the members of its account. Talking is not tasking: others may talk to an agent, but their words never start or widen a task. Work without a known starter cannot be approved, changed or stopped by anyone.
+
 ## Terminology
 
 The word "owner" means four different things today. This ADR uses the qualified names.

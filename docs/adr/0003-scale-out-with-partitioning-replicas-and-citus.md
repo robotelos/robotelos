@@ -7,6 +7,19 @@
 - **Scope:** Data layout and access rules for the conversation journal, the turn queue and the engine (ADR 0002). Not the engine's logic.
 - **Evidence:** `db/migrations/*` as of 2026-11-13, `runtime/dataplane/conversations/postgres/store.go`, `docs/architecture/rls-multitenancy.md`, `queues-and-schedulers.md`, `learnings-restate-temporal.md`. Citus behaviour below is from general knowledge and is **not verified against a running Citus cluster**; items marked *verify* are spike questions.
 
+## In short
+
+**Problem.** Robotelos is meant to carry the telephony core of a very large telecom customer and other high-volume channels. The largest tenant is the hot one, so the scaling strategy cannot rely on spreading load by account.
+
+**Options.**
+
+- Shard by account
+- A different engine or log (Temporal, Restate, Kafka, distributed SQL)
+- Application-level sharding of plain PostgreSQL
+- Partitioning, read replicas and Citus, distributed by conversation
+
+**Decision.** Scale out in stages: table partitioning and read replicas first, then Citus. The distribution key is not the account: the conversation journal is spread by conversation, and goals with their runs and ledger are spread by their owner (changed on 2026-12-29). What must commit together sits on the same shard.
+
 ## Context
 
 Robotelos is to serve the telephony core of Deutsche Telekom and every other customer channel (web, app, WhatsApp, Apple Business Chat). The PRD names no numbers. "Thousands of users" as concurrent users fits a single well-tuned PostgreSQL primary; the real driver is a customer base in the millions, bursty channel traffic, retention duties and the requirement that one very large tenant must not bound the system. The strategy must therefore not depend on `account_id` spreading load, because the largest tenant is the hot one.

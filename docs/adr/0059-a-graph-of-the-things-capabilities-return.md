@@ -14,6 +14,19 @@
   - ADR 0058 ([pull request 968](https://github.com/robotelos/robotelos/pull/968), Accepted), whose provider-neutral types this ADR reuses.
 - **Evidence:** the code on `main` at 9b1b238, read on 2026-12-25, not run. Published results are from the pages linked under "Evidence limits".
 
+## In short
+
+**Problem.** A table booked on Monday, a taxi to it on Tuesday and a reminder on Wednesday are three goals; when the restaurant cancels, nothing linked them, because facts belonged to one goal.
+
+**Options.**
+
+- Facts stay per goal
+- Things with identity that capabilities declare they make, linked across goals (chosen)
+
+**Decision.** A capability declares the thing it makes (`Makes`); the engine keeps it with its identity and time, so later goals can refer to it and a cancellation can reach every goal that depends on it. Slice 1 keeps one thing per result and is off by default.
+
+An amendment of 2026-12-29 (Proposed, decisions 14 to 17) adds: things of one request are related too; to undo something is a new goal with a yes of its own; a thing from a document is kept only for a reason and as a reference; a graph database needs a measured reason.
+
 ## Context
 
 A person books a table on Monday. On Tuesday they ask for a taxi to it, and on Wednesday for a reminder. These are three goals. On Friday the restaurant cancels.

@@ -8,6 +8,19 @@
 - **Supersedes:** ADR-MA-003 (carried, with the refusal rule reworded). In `REACT-STRATEGY-PLAN.md`: decision S-b ("keyed by its binding type, shared with the goal path"), the last sentence of section 3.10 ("one check for the binding type, shared with the goal path later") and the seam of track T2 for ReAct. In `EXECUTION-INFRASTRUCTURE-STUDY.md`: the last paragraph of section 10 ("share one provider and one policy check") and the part of ADR-X2 that keys one provider by binding type for both paths. In report D section 4: item 1 ("both meet at one policy check").
 - **Evidence:** read on 2026-11-25, nothing executed: `api/proto/robotelos/controlplane/v1/platform.proto` (`AgentStrategy`, `strategy`, `max_steps`, `execution_type`), `db/control/migrations/20261121123000_agent_execution_strategy.sql`, `runtime/controlplane/agents/agents.go` (strategy validation and default), `runtime/controlplane/releases/compile.go` (`SchemaVersion = 4`, strategy in `settings`), `fleet/types.go` (`ReleaseStrategy`), `fleet/agent.go`, `runtime/dataplane/internal/split/router.go`, `runtime/dataplane/internal/configprovider/provider.go`. The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** Robotelos had one execution path (goal, plan, behavior tree over capabilities). The owner wanted a second one that developers already know, a model loop with tools. Sharing machinery between the two would have made them impossible to compare.
+
+**Options.**
+
+- One universal loop
+- Strategy inferred from name or prompt
+- One shared provider and policy per binding type
+- Two separate strategies chosen by one field
+
+**Decision.** Agents choose `goal_task` or `react` with one field, and the immutable release pins it. The two strategies share the engine and ledger but no strategy-specific machinery, so they can be compared on the same tasks.
+
 ## Context
 
 Robotelos has one built execution path: a Goal Manager, a Task Planner and a Behavior Tree over semantic capabilities (`goal_task`). The owner wants a second one that most developers already know: a model loop with Skills and MCP tools (`react`), ported from the TypeScript runtime of the earlier version.

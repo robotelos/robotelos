@@ -246,6 +246,42 @@ func TestSpecDraftCommandPreviewsThenWritesExplicitly(t *testing.T) {
 	}
 }
 
+func TestLintNamesTheCommandThatCreatesAMissingDecisionEntry(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	useShippedMetamodel(t, root)
+	const adr = "docs/adr/0001-tokens-end.md"
+	writeCommandFixture(t, root, adr, []byte("# ADR 0001: Tokens end\n\n- **Status:** Accepted\n- **Date:** 2026-12-01\n\n## In short\n\n**Problem.** They never ended.\n"))
+	run := func(args ...string) (string, error) {
+		cmd := newRootCommand()
+		var output bytes.Buffer
+		cmd.SetOut(&output)
+		cmd.SetArgs(append([]string{"--root", root}, args...))
+		err := cmd.Execute()
+		return output.String(), err
+	}
+	output, err := run("lint")
+	if err == nil || !strings.Contains(output, "run: go run ./cmd/robotelos-arc spec decision "+adr+" --write") {
+		t.Fatalf("lint without an entry: %v: %s", err, output)
+	}
+	if output, err = run("spec", "decision", adr); err != nil || !strings.HasPrefix(output, "preview ") {
+		t.Fatalf("preview: %v: %s", err, output)
+	}
+	if _, err = run("lint"); err == nil {
+		t.Fatal("the preview wrote the entry")
+	}
+	if output, err = run("spec", "decision", adr, "--write"); err != nil || !strings.HasPrefix(output, "wrote ") {
+		t.Fatalf("write: %v: %s", err, output)
+	}
+	for _, check := range []string{"lint", "verify-history"} {
+		if output, err = run(check); err != nil {
+			t.Fatalf("%s after the entry was written: %v: %s", check, err, output)
+		}
+	}
+	if _, err = run("spec", "decision", adr, "--link", "drivers"); err == nil {
+		t.Fatal("a link without a target was accepted")
+	}
+}
+
 func TestSpecDraftCommandRejectsUnresolvedLinkWithoutWriting(t *testing.T) {
 	root := writeSpecCommandFixture(t)
 	useShippedMetamodel(t, root)

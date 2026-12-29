@@ -8,6 +8,18 @@
 - **Changes:** the statement that the built-in assistant follows the Goal Manager, Task Planner and Behavior Tree, in two places: [ROBOTELOS-AGENT-ADRS.md](../architecture/robotelos-agent/ROBOTELOS-AGENT-ADRS.md), the table of owner decisions of 2026-11-22 (section 3, the last row), and [ROBOTELOS-AGENT-PRD.md](../architecture/robotelos-agent/ROBOTELOS-AGENT-PRD.md), section 1 ("The built-in assistant uses it" under `goal_task`). For the first version of the assistant neither holds.
 - **Evidence:** a survey of the earlier version repository and of this repository, done before this record; its facts are copied here and were not checked again for this record.
 
+## In short
+
+**Problem.** The earlier product had a data-defined assistant (a prompt, skills and platform tools) and a hand-coded agent service. Robotelos needed a first version of its assistant.
+
+**Options.**
+
+- Port the hand-coded service
+- Start with `goal_task`
+- Port the data-defined assistant as a `react` agent
+
+**Decision.** The assistant starts as a `react` agent with its prompt, five skills and the platform MCP tools. A `goal_task` version follows later, and the two are compared.
+
 ## Context
 
 The earlier version offers every workspace a data-defined assistant, "Robotelos Assistant". It is rows in `apps/web/supabase/seed.sql` of that repository: one system prompt (about 1.4 KB), skills and platform MCP tools. It uses Azure GPT-4, at most 30 steps, temperature 0.2. Read tools run freely; write tools need approval. It forwards the user's token to the MCP server. The repository also holds a hand-coded service under `apps/`, which is legacy.

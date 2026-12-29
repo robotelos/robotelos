@@ -35,6 +35,17 @@
   - `protocol/server/segments.go` (a successor segment gets the conversation event and the members only); `goalagent/progress.go`
     (progress is an ephemeral frame).
 
+## In short
+
+**Problem.** A person can run many goals at once, but an app or a phone could not show them after a reconnect. Whatever a person can do with a goal must also work in words.
+
+**Options.**
+
+- Commands and buttons that steer a goal
+- An event for showing goals, and words to steer them (chosen)
+
+**Decision.** Every goal reaches the owner's own conversation as a state event, on every device. The event is only for showing, and it names the goal by a random handle that grants nothing. Goals are steered in words: the assistant finds the goal that is meant, or asks. A button is only another way to say the same.
+
 ## Context
 
 A person can run several goals at once, with no limit on their number (ADR 0065), plus standing goals. The engine knows exactly how each

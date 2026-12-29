@@ -5,6 +5,19 @@
 - **Date:** 2026-11-14
 - **Scope:** How Robotelos calls language models and how agent steps use tools, MCP servers and skills. It does not change ADR 0002.
 
+## In short
+
+**Problem.** Robotelos calls models for interpretation, planning and agent steps, and does not want to write provider clients or a tool-calling loop. A framework that owns the agent loop or its own durable sessions would compete with the engine.
+
+**Options.**
+
+- Write own provider clients
+- Google ADK
+- Other agent frameworks
+- Genkit Go, used for one model step at a time
+
+**Decision.** Genkit Go provides model access, tool calling, MCP and skills. It is used only for one model step at a time; its flows, agents and sessions are not used. The engine keeps progression, authorization, approvals and the Operation ledger, and tool calls run as engine Operations.
+
 ## Context
 
 Robotelos calls models in several places: the interaction interpreter, the task planner, and agent steps that may use tools and skills. The project does not want to write provider clients, a multi-provider abstraction, a tool-calling loop or skill loading.

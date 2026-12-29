@@ -6,6 +6,19 @@
 - **Scope:** How stored data is deleted automatically, the unit of deletion, how a data subject's data is erased or exported, and what the storage design must provide so that this is possible.
 - **Evidence:** `db/migrations/*` (2026-11-13), ADR 0002 (chain digests, append-only ledger), ADR 0003 (partitioning, replicas), `queues-and-schedulers.md` (retention sweeps). Statements about GDPR articles are from general knowledge.
 
+## In short
+
+**Problem.** The conversation journal is append-only for integrity and replay, while GDPR requires storage limitation and erasure. Conversations hold personal data, and the engine adds copies in transcripts, ledger rows, object storage, replicas and backups.
+
+**Options.**
+
+- A time-to-live per event
+- Plain row deletion without encryption
+- One encryption key per data subject
+- Retention per conversation, with a key per conversation that can be destroyed
+
+**Decision.** The unit of retention is the conversation, never the single event. Goals and their runs are kept and erased per owner instead (changed on 2026-12-29). A conversation moves from active to closed to expired to purged. Erasure destroys the conversation's key (crypto-shredding), so copies in backups and replicas become unreadable without breaking replay.
+
 ## Context
 
 The journal is append-only with contiguous `seq`, and the application role can insert and read events but never update or delete them. That is right for integrity and replay, and it is the opposite of what storage limitation (Art. 5(1)(e)) and erasure (Art. 17) need. Conversations carry free text, names, phone numbers and attachments. The engine adds more copies: transcripts, Operation ledger rows, model requests, payloads in object storage, replicas, backups, and hints on a bus.

@@ -76,7 +76,7 @@ var viewSections = [...]viewSection{
 	{file: "stakeholders/_index.md", route: "/stakeholders/", area: "commons", code: "C4", title: "Stakeholders", entityType: "stakeholder", lead: "The people and roles with a stake in Robotelos.", parent: "/commons/"},
 	{file: "domain-terms/_index.md", route: "/domain-terms/", area: "commons", code: "C5", title: "Domain Terms", entityType: "domain-term", lead: "The language of Robotelos, with one meaning for each term.", parent: "/commons/"},
 	{file: "graph/domain-terms/_index.md", route: "/graph/domain-terms/", area: "commons", title: "Term network", lead: "How the domain terms relate to each other.", parent: "/domain-terms/"},
-	{file: "decisions/_index.md", route: "/decisions/", area: "commons", code: "C6", title: "Decisions", entityType: "decision-record", lead: "Decision records and the state of the ADRs that they mirror.", parent: "/commons/"},
+	{file: "decisions/_index.md", route: "/decisions/", area: "commons", code: "C6", title: "Decisions", entityType: "decision-record", lead: "Which decisions were taken, and why.", parent: "/commons/"},
 	{file: "issues/_index.md", route: "/issues/", area: "commons", code: "C7", title: "Risks & Assumptions", entityType: "issue", lead: "Open questions, contradictions and gaps in the specification.", parent: "/commons/"},
 	{file: "metamodel/_index.md", route: "/metamodel/", title: "Metamodel"},
 	{file: "product/backlog.md", route: backlogRoute, area: "backlog", title: "Product backlog", lead: "The GitHub issues of Robotelos, and the goals and requirements that they name."},

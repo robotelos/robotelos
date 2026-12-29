@@ -6,6 +6,18 @@
 - **Scope:** Old versions of authored resources in the control database. Not engine tables, conversations or their retention (ADR 0004 is Proposed; task T1 of ADR 0026 stays "not now").
 - **Depends on:** ADR 0013, ADR 0018; `db/AGENTS.md` (the no-delete rule and its exception).
 
+## In short
+
+**Problem.** Every versioned resource kept all its versions forever, and declarative files make the number of versions grow with normal use.
+
+**Options.**
+
+- Keep every version forever
+- Delete by age alone
+- Purge only unused, old versions
+
+**Decision.** A housekeeping job purges a version only if it is unused and its last use is older than a configurable interval. The current version and the two before it are always kept.
+
 ## Context
 
 Every authored resource that is versioned keeps all its versions: a version is created when content changes and is never removed on its own. With declarative files and references that follow the newest version (the authoring contract, section 5.5) the number of versions grows with normal use.

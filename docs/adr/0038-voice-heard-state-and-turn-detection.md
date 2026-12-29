@@ -8,6 +8,17 @@
 - **Closes:** the marker part of open question 7 of [conversation-model.md](../architecture/conversation-model.md) ("Protocol: shape of the interrupted-message marker"), which asks for an ADR or a slice in [protocol-slices.md](../architecture/protocol-slices.md) (slice 12 there). The shape of agent messages outside a turn stays open.
 - **Evidence:** the code paths below were read in the worktree on 2026-12-06 and not run. A source design (a plan written against an older checkout) was re-checked line by line; what could not be re-checked is marked "not verified".
 
+## In short
+
+**Problem.** When a person interrupts the agent on a voice call, the server doesn't know what was heard, so the model still assumes the whole message was said. Turn detection was also open.
+
+**Options.**
+
+- Shorten the committed message
+- A separate event that marks what was heard
+
+**Decision.** The agent message stays unchanged, and a separate `robotelos.heard` event records what the person actually heard. The model's next turn uses that event. Turn detection has a proposal in the same record.
+
 ## Context
 
 V3a lets the person interrupt the agent on the voice channel. It deliberately leaves two gaps (see sections 3.5, 3.6 and 7 of the design):
