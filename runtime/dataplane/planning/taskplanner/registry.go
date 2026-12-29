@@ -43,6 +43,7 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	}
 	r := &Registry{byID: make(map[string]CapabilityDef, len(defs))}
 	for _, d := range defs {
+		d = withMade(d)
 		if err := checkDef(d); err != nil {
 			return nil, fmt.Errorf("taskplanner: capability %q: %w", d.ID, err)
 		}
