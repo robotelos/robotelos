@@ -633,7 +633,7 @@ func TestDecisionViewsKeepHistoricalRoutesAndCanonicalADRIdentity(t *testing.T) 
 		page := string(files["page/decisions/"+name+".md"])
 		if !strings.Contains(index, "[ADR 0033]("+canonicalADRURL+adr+")") ||
 			!strings.Contains(page, "[ADR 0033]("+canonicalADRURL+adr+")") || !strings.Contains(page, "**Canonical ADR status:**") ||
-			!strings.Contains(page, "## Context and Problem Statement") {
+			!strings.Contains(page, "## In short") {
 			t.Errorf("page for %s did not resolve to its authoritative ADR: %s", name, page)
 		}
 	}

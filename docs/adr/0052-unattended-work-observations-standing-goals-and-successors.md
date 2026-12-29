@@ -9,6 +9,19 @@
 - **Depends on:** [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md) (with its compaction amendment), [ADR 0029](0029-delegated-identity-for-engine-calls-to-the-control-api.md), [ADR 0050](0050-who-may-give-an-agent-a-task.md) (Proposed).
 - **Evidence:** the code on `main` at the merge of PR #816, read on 2026-12-21. The plan and its review notes are in `docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md`, part 3.
 
+## In short
+
+**Problem.** The assistant should keep working while the person is away: watch a price, repeat a briefing, react when something changes. Issue #294 proposed one shape for this; most of the engine side was built for epic #592, partly differently. The open question was what unattended work may do and how events reach it.
+
+**Options.**
+
+- A separate goal manager service with its own priorities
+- An event decides a watch from its own value
+- An event only wakes a run, and an authorised reading decides (chosen)
+- A continuous model loop or a judge model for completion
+
+**Decision.** The engine stays the only authority of progression. An observation arrives signed per source and account, and only wakes runs; the next authorised reading decides. Repeated work is a standing goal (a period or observation keys), each slot is decided once, with a firing limit (default 4 per day). An achieved goal whose effect is undone gets a successor that asks the person and does only what was undone again, taken by code from the stored plan; it is never reopened. Unattended work is read-only unless the person gave an allowance in advance.
+
 ## Context
 
 Issue #294 proposed one shape for unattended work: no model loop that watches, observations as authenticated events, deterministic matching, and a model only when a goal is planned or revised. Most of the engine side of that shape was built for epic #592, and some of it deviates from the proposal. This ADR records what exists, and asks the owner to decide what is still open.

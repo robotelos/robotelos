@@ -7,6 +7,19 @@
 - **Depends on:** ADR 0004 (retention), 0013 (two databases), 0036 (party access to agents; its parties are the customers of the tenant here).
 - **Detail:** [architecture/tenant-usage-and-billing.md](../architecture/tenant-usage-and-billing.md) (PLAN: slices, tasks, tests).
 
+## In short
+
+**Problem.** Robotelos had no usage, allowance, plan, subscription or invoice, and the owner does not want to build metering, rating and invoicing inside Robotelos.
+
+**Options.**
+
+- Build metering and billing in Robotelos
+- Let the data plane write to OpenMeter directly
+- Use OpenMeter for billing only
+- Use OpenMeter's data model, with OpenMeter beside the control plane (chosen)
+
+**Decision.** Robotelos uses the names and entities of OpenMeter. The data plane writes one durable usage row for each model call and never talks to OpenMeter; only the control plane does, and it checks the caller's account on every read. Robotelos keeps what OpenMeter does not offer, such as the check before use and the credit multipliers.
+
 ## Terminology
 
 This ADR uses OpenMeter's words. A **customer** is an OpenMeter Customer: who is billed. The platform's customer is the **account** (level 1, key `acct:<id>`); the tenant's own customers are **customers of the tenant** (level 2, key `customer:<account>:<id>`), which the prototype and the first drafts of ADR 0036 called "parties". A **subject** is the identity a usage event is attributed to. The kinds of workspace are **members** (B2B) and **customers** (B2B2C). Both business models stay supported; only the names change. ADR 0035, ADR 0036 and the authorization documents use the same words (owner decision 2026-12-05).

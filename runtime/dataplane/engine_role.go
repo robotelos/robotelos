@@ -33,6 +33,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/platform"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/research"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/reservation"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilityrules"
 	"github.com/robotelos/robotelos/runtime/dataplane/compose"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -571,16 +572,6 @@ func usageStep(stopGate func(), pool *pgxpool.Pool) shutdown.Step {
 	}}
 }
 
-// allowAll is the policy until accounts have entitlements: every account may use every
-// capability of the catalog. It is a decision recorded here, not an accident; consent, budgets
-// and approvals arrive with the slices that need them (docs/architecture/goal-planner-behavior-plan.md).
-type allowAll struct{}
-
-// Authorize implements taskplanner.Policy.
-func (allowAll) Authorize(context.Context, string, string) error { return nil }
-
-var _ taskplanner.Policy = allowAll{}
-
 // checkSchema refuses to run on a database that is older than the code needs.
 func checkSchema(ctx context.Context, db *sql.DB) error {
 	var recorded bool
@@ -673,7 +664,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
 		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
-		Catalog: catalog, Known: knownCapabilities(cfg), Policy: allowAll{},
+		Catalog: catalog, Known: knownCapabilities(cfg), Policy: capabilityrules.New(engineDB),
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls, Workers: cfg.Workers,

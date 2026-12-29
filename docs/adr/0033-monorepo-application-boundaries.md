@@ -3,6 +3,17 @@
 - **Status:** Accepted
 - **Implemented:** See [the migration plan](../architecture/monorepo-migration.md).
 
+## In short
+
+**Problem.** Entry points were spread across folders, and the internal package boundary didn't separate servers from clients, so applications could import each other.
+
+**Options.**
+
+- Several Go modules
+- One module with entry points under `cmd/` and checked boundaries
+
+**Decision.** One Go module, with every product binary under `cmd/`. Control plane, data plane, fleet agent, operator, MCP server and CLI stay independently buildable, and the web UI and site keep their own builds.
+
 ## Context
 
 The application entry points are spread across `runtime/cmd` and `operator/cmd`.

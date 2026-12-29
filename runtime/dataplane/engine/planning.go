@@ -174,6 +174,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
 			plan, err := e.admit(ctx, st, d.Proposal)
+			if errors.Is(err, errNoRuling) {
+				return false, err
+			}
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
@@ -271,15 +274,8 @@ func (e *Engine) planningCall(ctx context.Context, st *runState) (planCall, erro
 func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
 	var allowed []taskplanner.CapabilityDef
 	for _, d := range e.cfg.Catalog.List() {
-		if e.toolCarried(d.ID) {
-			// Offered only if the release of the run pins it (ADR 0058 decision 1).
-			if _, cerr := e.carriedFor(ctx, st, d.ID); errors.Is(cerr, errNotPinned) {
-				continue
-			} else if cerr != nil {
-				return nil, fmt.Errorf("engine: read the pin of %s: %w", d.ID, cerr)
-			}
-		}
-		err := e.cfg.Policy.Authorize(ctx, st.Account, d.ID)
+		// A tool-carried capability is offered only if the release of the run pins it (ADR 0058 decision 1): runPolicy refuses it otherwise.
+		_, err := runPolicy{e: e, st: st}.Authorize(ctx, taskplanner.Question{Account: st.Account, Capability: d.ID, Class: d.Kind})
 		switch {
 		case err == nil:
 			allowed = append(allowed, d)
@@ -295,7 +291,7 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 // In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
 // it in advance (coverByAllowance).
 func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
-	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, runPolicy{e: e, st: st})
 	if err != nil {
 		return plan, err
 	}

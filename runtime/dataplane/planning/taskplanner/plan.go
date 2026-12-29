@@ -228,15 +228,33 @@ type Catalog interface {
 	List() []CapabilityDef
 }
 
-// Policy decides whether an account may use a capability. The first scenario uses
-// an allow-all implementation that records what it was asked; consent, budget and
-// approval rules arrive with the scenarios that need them.
+// Question is what a Policy is asked before a capability is offered, planned or sent (ADR 0035 decision 10). None of it comes from a model.
+type Question struct {
+	Account string
+	// Person is the principal the run acts for, empty when nobody started it.
+	Person     string
+	Capability string
+	// Class is KindQuery or KindAction; empty for the key of the ReAct strategy, which names no single capability.
+	Class string
+	// Server and Tool are the tool that the release pins to carry the capability out (ADR 0058); empty for compiled-in code.
+	Server, Tool string
+}
+
+// Ruling names the rule that answered, for an admission as for a refusal.
+type Ruling struct {
+	Rule string
+	// Version is the version of the account's rules, 0 when it has none.
+	Version int64
+}
+
+// Policy decides whether a person of an account may use a capability. ErrNotAuthorized is a refusal; any other error means that there is
+// no answer, which is no permission.
 type Policy interface {
-	Authorize(ctx context.Context, accountID, capability string) error
+	Authorize(ctx context.Context, q Question) (Ruling, error)
 }
 
 // ErrNotAuthorized is returned by a Policy that refuses.
-var ErrNotAuthorized = errors.New("taskplanner: the account may not use this capability")
+var ErrNotAuthorized = errors.New("taskplanner: the person may not use this capability")
 
 // Plan is the admitted, compiled result: the PlanRevision. It is stored with the
 // run and never changes; a new plan is a new revision.
@@ -336,10 +354,10 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		if _, done := pins[s.Capability]; done {
 			continue
 		}
-		if err := pol.Authorize(ctx, accountID, s.Capability); err != nil {
+		def, _ := cat.Lookup(s.Capability) // Validate found it
+		if _, err := pol.Authorize(ctx, Question{Account: accountID, Capability: s.Capability, Class: def.Kind}); err != nil {
 			return Plan{}, fmt.Errorf("admit %s: %w", s.Capability, err)
 		}
-		def, _ := cat.Lookup(s.Capability) // Validate found it
 		pins[s.Capability] = def.Version
 		defs[s.Capability] = def
 	}

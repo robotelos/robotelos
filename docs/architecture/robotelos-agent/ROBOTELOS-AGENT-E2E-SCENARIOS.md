@@ -538,7 +538,7 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Why.** A booking was confirmed and the goal `ACHIEVED`. When the restaurant cancelled it later, nothing in the platform noticed (S34).
 
-**Design.** The owner of a capability declares a lasting effect (`taskplanner.Lasting`, never shown to the model): the observation key under which its provider reports a change (a template over result fields, `booking/{reservation_id}`), the typed inputs that give the time it matters until (one `local-date-time`, or a `date` and a `local-time`), and the condition on an observed value that says it was undone. `restaurant.reserve` and `taxi.book` declare one. When a goal is achieved, the engine keeps each lasting effect of its run in `robotelos_goal_effects`, in the same transaction: the key, `valid_until` derived by code in the account's zone, and the undone condition. A step without a time or a key has no horizon and is not kept. An observation of the key (decision 3's ingress or a watch) is kept while such an effect lives. Before `valid_until`, a value that meets the condition marks the effect undone, appends `goal.undone` to the goal, which stays `ACHIEVED`, and starts one background run that does the undone part again with `follows` = the old goal (decision 4). Its goal records `follows_goal_id`, and its `goal.achieved` fact carries `again`, so the person is told once that it was undone and done again (narrator prompt 31, rule 27). Nobody started that run, so its booking waits for the person's yes (robotelos/robotelos#878), which no allowance replaces. The report itself is not checked, because no capability reads one booking: the question tells the person that it was reported and not checked (`reported_undone`, narrator prompt 39), and a no books nothing (robotelos/robotelos#880). The successor's step gets `/undone-n` on its idempotency key, the counterpart of the supersede release, so the provider sees a new booking and not the cancelled one. After `valid_until`, for a duplicate or an older version, for another account, or for a value that does not meet the condition, nothing starts and no model is called. The observation decides no effect (decision 2): it wakes a watch, whose reading decides, or it starts a run that asks. A successor does only what was undone again (section 3.71). Migration `20261230100000_goal_effects.sql`.
+**Design.** The owner of a capability declares a lasting effect (`taskplanner.Lasting`, never shown to the model): the observation key under which its provider reports a change (a template over result fields, `booking/{reservation_id}`), the typed inputs that give the time it matters until (one `local-date-time`, or a `date` and a `local-time`), and the condition on an observed value that says it was undone. `restaurant.reserve` and `taxi.book` declare one. When a goal is achieved, the engine keeps each lasting effect of its run in `robotelos_goal_effects`, in the same transaction: the key, `valid_until` derived by code in the account's zone, and the undone condition. A step without a time or a key has no horizon and is not kept. An observation of the key (decision 3's ingress or a watch) is kept while such an effect lives. Before `valid_until`, a value that meets the condition marks the effect undone, appends `goal.undone` to the goal, which stays `ACHIEVED`, and starts one background run that does the undone part again with `follows` = the old goal (decision 4). Its goal records `follows_goal_id`, and its `goal.achieved` fact carries `again`, so the person is told once that it was undone and done again (narrator prompt 31, rule 27). Nobody started that run, so its booking waits for the person's yes (robotelos/robotelos#878), which no allowance replaces. The report itself is not checked, because no capability reads one booking: the question tells the person that it was reported and not checked (`reported_undone`, narrator prompt 39), and a no books nothing (robotelos/robotelos#880). The successor's step gets `/undone-n` on its idempotency key, the counterpart of the supersede release, so the provider sees a new booking and not the cancelled one. After `valid_until`, for a duplicate or an older version, for another account, or for a value that does not meet the condition, nothing starts and no model is called. The observation decides no effect (decision 2): it wakes a watch, whose reading decides, or it starts a run that asks. A successor does only what was undone again (section 3.72). Migration `20261230100000_goal_effects.sql`.
 
 **Tests.** Integration `TestS34a` (a cancel before the time: one successor, one new booking kept as an effect of its own, the old goal still achieved with one undo event, told once), `TestS34b` (after the time nothing starts and no model is called; with a second effect of the key still in time, only that one is followed), `TestS34c` (a report that it holds, a foreign cancel, the cancel again, an older and a newer one: one successor; a newer cancel never follows a goal twice), `TestS34d` (a report of a source that may not speak about bookings reaches nobody; a report that is wrong books nothing after a no, also when an allowance covers the booking). Each runs with a restaurant and a taxi company. Unit `lasting_test.go` (declaration, key, time in the zone, condition) and `undo_test.go`. pgTAP `goal-effects.test.sql`. Mutations killed (10 of 11): no horizon check in either of its two places, condition ignored, no new key for the successor, effects not kept, the undo changes the status, `again` not set, observations of effects not kept, an undone effect followed again, `follows` not stored. One survives by design: dropping the account from the query of effects, because an observation of another account is not kept and never reaches it.
 
@@ -1440,7 +1440,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
 | Hiding private members lives in one provider | robotelos/robotelos#993 |
-| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
@@ -2055,7 +2055,58 @@ The release side: `capabilities_test.go` of `configprovider` reads a release the
 every environment but `dev`; the integration test `TestTheEngineIsHandedTheCapabilityPinsOfTheReleaseInDevelopmentOnly` activates
 that release in a data database and admits a run to it; the fleet and router tests serve it in `dev` and refuse it elsewhere.
 
-### 3.71 Only what was undone is done again (robotelos/robotelos#961, ADR 0052 decision 4, ADR 0059 decision 14)
+### 3.71 Which person may use which capability (robotelos/robotelos#945, #411, ADR 0035)
+
+> Book a table for two at 19:00.
+
+Before this change the engine asked a policy that said yes to everything. Now it asks the rules of the account, before it offers a
+capability to the planner, when it admits the plan, and once more before every send. The question names the account, the person the run
+acts for, the capability, whether it reads or writes, and the tool of a server when one carries it out. None of it comes from a model.
+
+- **The rules are in the data database.** The engine reads them there with its own role, which can only read. It asks no other service,
+  so an outage of the control plane changes nothing here (ADR 0035 decision 6).
+  This is the `goal_task` path; `react` is under the limits.
+- **How a rule is chosen** (decision 11). A rule that refuses wins over every rule that admits. When an account has rules and none
+  speaks about the question, the answer is no. A tool of a server is admitted only by a rule that names the server and the tool.
+- **An account without rules** may use every compiled-in capability and no tool of a server. Both answers have a name
+  (`default:compiled-in`, `default:tool`), so that they can be found.
+- **The Operation keeps the rule** that admitted or refused its last send, with the version of the rules (`policy_rule`,
+  `policy_version`).
+- **Refused is told.** The step is `FAILED` with `NOT_ALLOWED`, nothing is sent, and the person hears that they may not.
+- **Rules that cannot be read are no permission.** The step waits up to one minute and is then refused with `POLICY_UNREADABLE`.
+- **A write that was sent and never answered** is not sent again when the right was taken away meanwhile. The run stops as uncertain,
+  because nobody knows whether it was done.
+
+**Limits.**
+
+- Nothing writes the rules yet. They arrive with the pull of the fleet agent, in a slice of its own; until then every account is judged
+  by the default. An update cannot take the version of the rules back; that a writer
+  neither deletes a policy nor adds to a version that holds, and the digest of the rules (decision 11), belong to that slice.
+- The right of the person is the rule about them. The signed right that a run carries and renews (ADR 0035 decision 6), and with it the
+  refusal of a run without a person, is not built. A run without a person is judged by the rules that name nobody.
+- A rule speaks about the capability and not about its input, so "up to 50 euros" cannot be said.
+- The `react` path asks once, with the key `mcp` and without class or tool, when the call is made and not again when it is sent after a
+  restart. So a rule that refuses writes or one tool **does not reach** a `react` agent: only a rule that names `mcp` admits it, and it
+  admits all its tools. Its Operations do not name the rule, and while the rules cannot be read the call waits without an end.
+- Rules that change between the check and the send, some milliseconds, are seen at the next send.
+- The minute is counted from the last change of the Operation. A write that waited longer for its next try ends as uncertain at the
+  first question that is not answered.
+- While the rules cannot be read, planning waits and tries again; it sends nothing to a provider.
+
+| ID | Scenario | Test |
+|---|---|---|
+| CR1 | A write the person may not do is neither offered nor planned | `TestCR1_AWriteThePersonMayNotDoIsNeitherOfferedNorPlanned` |
+| CR2 | The right is taken away after the plan: refused, told, zero calls | `TestCR2_AWriteRefusedAfterThePlanIsNotSentAndTold` |
+| CR3 | With the right the step runs and the Operation names the rule | `TestCR3_AWriteThatIsAllowedRecordsItsRule` |
+| CR4 | Two people of one account get their own answer | `TestCR4_TwoPeopleOfOneAccountGetTheirOwnAnswer` |
+| CR5 | Unreadable rules: the step waits, runs when they are back, or is refused | `TestCR5_RulesThatCannotBeReadAreNoPermission` |
+| CR6 | A write with an open outcome is not sent again without the right | `TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight`, `TestCR6_AResendRefusedAtTheLastMomentStaysOpen` |
+| CR7 | A tool of a server needs a rule that names it, over two unrelated servers | `TestCR7_AToolOfAServerNeedsARuleThatNamesIt` |
+| CR8 | One unanswered question refuses nothing: a first plan and a changed plan go on | `TestCR8_OneUnansweredQuestionRefusesNothing` |
+| CR9 | A reading of a request that is refused is told as not allowed, with the request as open | `TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider` |
+| CR10 | A policy without a rule admits nothing | `TestCR10_APolicyWithoutARuleAdmitsNothing` |
+
+### 3.72 Only what was undone is done again (robotelos/robotelos#961, ADR 0052 decision 4, ADR 0059 decision 14)
 
 **Why.** A person asks for a table and a taxi in one request, and the restaurant cancels the table. The run that follows (section 3.26) used to plan
 the whole first request again. So the person was asked to book the taxi again as well, as if it had been cancelled, and no message said that it still

@@ -7,6 +7,17 @@
 - **Evidence:** `AGENTS.md` (the Broker holds effect credentials; never commit credentials); `docs/architecture/deployment-units.md` (the `engine` unit holds the Broker's credentials, the `gateway` never does); `docs/adr/0004-retention-erasure-and-gdpr.md` (decision 4, KMS envelope encryption per account and per conversation); an earlier architecture review (not published), section 9 (secrets stay out of actors); `runtime/internal/platform/config/config.go` and `runtime/dataplane/internal/execution/hosts/substrate/dial.go` (file-based Substrate credentials, re-read per call); `deploy/gateway/README.md` (static token file, for development and small installations). Precedent in the earlier version repository (not a binding decision): `.supabase-stack/supabase/schemas/26-z-credential-secrets.sql` (why credentials left the database), `packages/infrastructure/crypto/src/kms-data-key-provider.ts`, `sst.config.ts` (Secrets Manager and KMS grants), `tooling/secrets/pull-env.mjs`, `infra/identity/README.md`.
 - **Limits of this draft:** AWS behaviour below is from general knowledge and is **not verified in a running account**. Items marked *verify* are spike questions.
 
+## In short
+
+**Problem.** Robotelos stores tenant credentials (keys and tokens that let an agent act for a customer) and platform secrets (database URLs, provider keys). Whoever can decrypt a tenant credential can act as the customer.
+
+**Options.**
+
+- One secret store for everything
+- Three classes of secret in three stores, with the key authority in AWS KMS
+
+**Decision.** Tenant credentials are stored in PostgreSQL as ciphertext with envelope encryption, keyed by AWS KMS, and only the engine's broker sees the plaintext, for one call. Platform secrets live in AWS Secrets Manager and reach pods through the External Secrets Operator.
+
 ## Context
 
 Robotelos stores and uses credentials of two kinds. **Tenant credentials** (an API key or OAuth token a customer gives us so an agent can act for them) are the most sensitive data the platform holds: whoever can decrypt them can act as the customer. **Platform secrets** are the database URLs, the Substrate token and client certificate, provider keys and the ingress client credentials.

@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-// Only what was undone is done again (ADR 0052 decision 4, ADR 0059 decision 14, plan 3.71). A table and something else are asked for in one
+// Only what was undone is done again (ADR 0052 decision 4, ADR 0059 decision 14, plan 3.72). A table and something else are asked for in one
 // request, and the restaurant cancels the table. The person is asked about the table alone, no model plans it, and what else was done stays
 // as it is and is said to stand, with things kept or not.
 

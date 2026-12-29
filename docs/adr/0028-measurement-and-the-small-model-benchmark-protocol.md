@@ -7,6 +7,18 @@
 - **Depends on:** ADR 0006 (OpenTelemetry API in core packages), ADR 0020 (two comparable strategies), ADR 0027 (claims that need measuring).
 - **Evidence:** read on 2026-11-25, nothing executed: `runtime/internal/models/models.go` and `telemetry.go` (two instruments, calls and duration; no token count), `runtime/internal/obs/obs.go` (`Allowed`), `runtime/internal/evalkit`, `runtime/internal/evals`, `docs/architecture/measurement-design.md`, `docs/architecture/observability.md`; the measurement review of the consolidation. The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The product's key claims (small models do reliable work with `goal_task`; how it compares with `react`) had no agreed way to be tested, and three documents described measurement differently.
+
+**Options.**
+
+- A new measurement document beside the others
+- A custom token counter
+- One measurement design as the single authority
+
+**Decision.** `docs/architecture/measurement-design.md` is the single authority for metrics, the benchmark protocol, statistics, gates and results. Benchmarks run on the owner's development machine against the reference model `qwen3:8b`, with five runs per case for a gate.
+
 ## Context
 
 Three documents described measurement and testing with overlapping vocabularies, and the claims that matter most for the product had no agreed way to be tested: that the `goal_task` strategy lets small models do reliable work (ADR 0027), and how it compares with `react` on the same tasks (ADR 0020). The review found, among others: no token count anywhere; no seed is sent; no measurement of run-to-run noise at one commit; "failed checks" is a sum over graders with no clean denominator; the plan digest contains model-written prose, so it cannot tell whether two runs planned the same structure.

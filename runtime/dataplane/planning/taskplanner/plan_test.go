@@ -137,12 +137,12 @@ type recordingPolicy struct {
 	deny  string
 }
 
-func (p *recordingPolicy) Authorize(_ context.Context, account, capability string) error {
-	p.asked = append(p.asked, account+":"+capability)
-	if capability == p.deny {
-		return ErrNotAuthorized
+func (p *recordingPolicy) Authorize(_ context.Context, q Question) (Ruling, error) {
+	p.asked = append(p.asked, q.Account+":"+q.Capability)
+	if q.Capability == p.deny {
+		return Ruling{}, ErrNotAuthorized
 	}
-	return nil
+	return Ruling{}, nil
 }
 
 func TestAdmitAsksThePolicyOncePerCapabilityAndPinsVersions(t *testing.T) {

@@ -43,7 +43,7 @@ As a [[STK-002-customer-or-represented-party]] I want **to be told what else han
 ## Realization and evidence
 
 - **Decisions:** [[DR-051-a-graph-of-the-things-that-capabilities-return]]; decisions 7, 14 and 15 of [ADR 0059](https://github.com/robotelos/robotelos/blob/main/docs/adr/0059-a-graph-of-the-things-capabilities-return.md).
-- **Built:** the first criterion, in `local` and `dev` only (scenarios TC1 to TC10), and the second one everywhere (scenarios RD1 to RD9; sections 3.61 and 3.71 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](https://github.com/robotelos/robotelos/blob/main/docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md)).
+- **Built:** the first criterion, in `local` and `dev` only (scenarios TC1 to TC10), and the second one everywhere (scenarios RD1 to RD9; sections 3.61 and 3.72 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](https://github.com/robotelos/robotelos/blob/main/docs/architecture/robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md)).
 - **Not built:** relations within one request, so the message does not know that the taxi was for the table, and a capability that cancels a ride.
 
 > [!note] Taking back earlier steps while a plan still runs is not covered; it is not designed.

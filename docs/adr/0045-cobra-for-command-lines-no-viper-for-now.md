@@ -7,6 +7,18 @@
 - **Depends on:** [ADR 0037](0037-release-versioning-and-publishing.md) (version output through `internal/version`).
 - **Evidence:** `go.mod` (Cobra v1.10.2 and pflag are present; Viper is not; `koanf` appears only as an indirect dependency); a read-only survey on 2026-12-10 of where each executable takes its configuration (flags, environment, files), including `internal/serviceconfig`, `runtime/internal/cliconfig`, `runtime/internal/evalkit/e2ecli/runconfig.go` and `protocol/app/loadcmd/connection.go`. Not read in detail: `harness/cmd/harness`, `voice/cmd/*`, `runtime/cmd/{retention,mcpmock}`.
 
+## In short
+
+**Problem.** Eleven programs parsed their flags with the standard library, each with its own help text, error style and exit codes. It was also open whether to add Viper, which merges flags, environment and files.
+
+**Options.**
+
+- Keep the standard `flag` package
+- Cobra for every program, without Viper (chosen)
+- Cobra with Viper
+
+**Decision.** Every program that takes flags uses Cobra through the package `internal/clikit`, with two-dash flags and one rule for exit codes: 0 for success, 1 for a failure during the work, 2 when the work never started. Configuration is still read explicitly and checked at start. Viper is looked at again when a program really needs it.
+
 ## Context
 
 Eleven programs parsed flags with the standard `flag` package, each with its own help text, error style and exit codes. The `robotelos` CLI already used Cobra. The question was whether to move the rest to Cobra, and whether to add Viper, a library that merges flags, environment variables and config files with its own precedence.

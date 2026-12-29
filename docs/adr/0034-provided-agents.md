@@ -6,6 +6,17 @@
 - **Scope:** How an agent that one account owns can be used by every account. The first case is the Robotelos Assistant ([ADR 0033](0033-robotelos-assistant-starts-as-a-react-agent.md)).
 - **Depends on:** ADR 0023, 0030, 0033.
 
+## In short
+
+**Problem.** The earlier product offered its assistant to every workspace through a publisher account. In Robotelos an agent belongs to one account.
+
+**Options.**
+
+- Build provided agents now
+- Accept the direction and defer it
+
+**Decision.** Robotelos will be able to offer one account's agent to every account, but it is deferred. Until then the assistant lives in one account.
+
 ## Context
 
 The earlier version offers its assistant to every workspace through a publisher account and a mark on the agent that only a super admin can set (`apps/web/supabase/schemas/29-y-provided-agents.sql` of that repository; from a survey, not checked again for this record). This repository has no such mechanism: an agent belongs to one account, and the data plane admits it only for that account ([ADR 0023](0023-agent-visibility-addressing-and-tenant-isolation.md)).
