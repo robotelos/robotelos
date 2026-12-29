@@ -1758,6 +1758,14 @@ k=3: the meanings help when `excerpt` is at least 10 points better than `names`,
 better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
 `qwen3:8b` met both on 2026-12-29 (20.0 and 56.9 points).
 
+**Whether an agent answers better when it knows the words of its company** ("A customer", "quiet day") is measured with `robotelos-eval
+glossary`. The agent gets the prompt of a ReAct step and answers 72 questions of the employees of two invented companies freely; a second
+call says which of four options the answer states, without seeing the glossary or the right option. The agent learns the nine terms of its
+company in no way, as text in its instructions, or in a `<terms>` block of the prompt with a rule of its own, in English and once in German.
+The block exists only in the measurement. The bars were set before the first run, for the held half with k=3: a glossary helps when at least 10
+points more of the answers about the company are right than without one; a block is better when it is at least 10 points above the text, which
+an operator can write today; and of the twelve questions that need no glossary, at most one of the held half may be lost (`evalkit/glossary.go`).
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a

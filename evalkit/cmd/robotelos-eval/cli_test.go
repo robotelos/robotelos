@@ -57,8 +57,9 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 			"data": "evalkit/testdata/selector.json", "catalog": "evalkit/testdata/selector-catalog.json",
 			"sizes": "[0,100,200]", "approaches": "[index,contracts]", "baseline": "", "tol-incomplete": "0",
 		},
-		"refer": {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
-		"terms": {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
+		"refer":    {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
+		"terms":    {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
+		"glossary": {"data": "evalkit/testdata/glossary.json", "glossaries": "evalkit/testdata/glossaries", "arms": "[none,text,block,block-german]"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -73,6 +74,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["selector"], common, pace)
 	merge(want["refer"], common)
 	merge(want["terms"], common)
+	merge(want["glossary"], common)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -368,5 +370,34 @@ func TestTheTermsTargetComparesTheVariants(t *testing.T) {
 	}
 	if code, _, stderr := execEnv(t, nil, append(args, "--terms", t.TempDir())...); code != 2 || !strings.Contains(stderr, "read the terms") {
 		t.Errorf("a directory without terms: exit %d, %s", code, stderr)
+	}
+}
+
+// The glossary target lets the agent answer freely and a judge read the answer.
+func TestTheGlossaryTargetComparesTheArms(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"option":"1"}}`) // the agent says it and the judge too, in every arm
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "glossary.json")
+	args := []string{"glossary", "--url", url, "--model", "fake", "--data", dataset(t, "glossary.json"), "--glossaries", dataset(t, "glossaries"), "--set", "held", "--k", "3", "--out", out}
+	code, stdout, stderr := execEnv(t, nil, args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"glossary, model fake, prompt react@", "judge glossary-judge@1#", "none         company", "failed 0", "a glossary in a block helps: no (+0.0 points)", "plain questions stay right with the arm block: yes", "differs: block-german"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"answer"`) {
+		t.Errorf("the report holds no answers: %v %s", err, b)
+	}
+	for arms, want := range map[string]string{"graph": `"graph"`, "none,none": "there twice", "": "none of"} {
+		if code, _, stderr := execEnv(t, nil, append(args, "--arms", arms)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("--arms %q: exit %d, %s", arms, code, stderr)
+		}
+	}
+	if code, _, stderr := execEnv(t, nil, append(args, "--glossaries", t.TempDir())...); code != 2 || !strings.Contains(stderr, "the glossary") {
+		t.Errorf("a directory without glossaries: exit %d, %s", code, stderr)
 	}
 }
