@@ -968,8 +968,7 @@ func truncate(s string, limit int) string {
 // names. A fact without values has none, for a bare time tells nobody anything.
 func dueWords(f Fact) (string, bool) {
 	var parts []string
-	switch values := f.Data["values"].(type) {
-	case map[string]any:
+	if values, ok := f.Data["values"].(map[string]any); ok {
 		for _, k := range slices.Sorted(maps.Keys(values)) {
 			switch v := values[k].(type) {
 			case string:
