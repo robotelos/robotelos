@@ -98,7 +98,7 @@ func TestAPinThatCannotBeUsedFailsTheRelease(t *testing.T) {
 			artifact := strings.Replace(good.Artifact, change[0], change[1], 1)
 			r := releasestore.Release{ReleaseID: "r1", Digest: fleet.ReleaseDigest([]byte(artifact)), SchemaVersion: good.SchemaVersion, Artifact: artifact}
 			_, err := configprovider.ParseIn(fleet.CapabilityEnvironment, r)
-			if !errors.Is(err, configprovider.ErrCapabilityPin) && !(name == "react" && err != nil) {
+			if !errors.Is(err, configprovider.ErrCapabilityPin) {
 				t.Errorf("err = %v, want ErrCapabilityPin", err)
 			}
 			if err != nil && (strings.Contains(err.Error(), "agenda") || strings.Contains(err.Error(), "calendar.sing")) {
