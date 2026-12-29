@@ -27,12 +27,30 @@ var ErrUnsupportedStrategy = errors.New("unsupported agent strategy")
 // ran as the Goal strategy, the only one there was; it keeps running as that and is never rewritten.
 const StrategySchemaVersion = 4
 
-// ReleaseStrategy returns the strategy a release runs. A release of the current schema must agree with its artifact and
-// pin a known strategy; a release of an earlier schema is read as it always was and runs as goal_task. A schema this
-// fleet does not know is refused, never guessed at.
+// CapabilitySchemaVersion is the release schema that carries capabilities which tools of the release carry out (ADR 0058).
+// The compiler writes it only for such a release.
+const CapabilitySchemaVersion = 5
+
+// CapabilityEnvironment is the only environment in which a release of CapabilitySchemaVersion is served: nothing outside
+// development executes its capabilities yet, and a release that names one is refused there, never run without it.
+const CapabilityEnvironment = "dev"
+
+// ReleaseStrategy is ReleaseStrategyIn for a caller that serves no environment: a release that carries capabilities is refused.
 func ReleaseStrategy(schemaVersion int, artifact []byte) (string, error) {
-	if schemaVersion < 1 || schemaVersion > SupportedSchemaVersion {
-		return "", fmt.Errorf("%w: release metadata says %d, runtime supports 1 to %d", ErrUnsupportedSchema, schemaVersion, SupportedSchemaVersion)
+	return ReleaseStrategyIn("", schemaVersion, artifact)
+}
+
+// ReleaseStrategyIn returns the strategy a release runs in an environment. A release of the current schema must agree with
+// its artifact and pin a known strategy; a release of an earlier schema is read as it always was and runs as goal_task. A
+// release that carries capabilities is served in CapabilityEnvironment only. A schema this fleet does not know is refused,
+// never guessed at.
+func ReleaseStrategyIn(environment string, schemaVersion int, artifact []byte) (string, error) {
+	supported := SupportedSchemaVersion
+	if environment == CapabilityEnvironment {
+		supported = CapabilitySchemaVersion
+	}
+	if schemaVersion < 1 || schemaVersion > supported {
+		return "", fmt.Errorf("%w: release metadata says %d, runtime supports 1 to %d", ErrUnsupportedSchema, schemaVersion, supported)
 	}
 	var doc struct {
 		SchemaVersion int `json:"schemaVersion"`
