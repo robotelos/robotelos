@@ -83,7 +83,9 @@ without an owner, as it refuses one without an account. Anonymous chat that only
 Only the owner's words steer the owner's goals: start, change, pause, resume, stop, and every yes. In a call or a group conversation,
 what other participants say is information the agent may use (a friend says "seven is fine"), never an instruction or an approval for
 the owner's goals. The existing starter rule (`requireStarter`) becomes an owner rule: the speaker's verified principal must be the
-goal's owner. A spoken yes is bound to the owner only.
+goal's owner. A spoken yes is bound to the owner only. Each utterance is attributed to a participant by the server, from that
+participant's own line or sign-in, never by the model; an utterance that cannot be attributed with certainty (several people at one
+loudspeaker) is no instruction, and the agent asks for an important yes in the owner's own app.
 
 The agent may answer in a call or a group, and the others hear the answer. That is the owner's choice when they bring the agent in.
 
@@ -102,10 +104,10 @@ channel of that owner. A request that repeats one of the owner's open goals is t
 ### 5. Reports go to where the owner is
 
 A report, a question or a result goes to the owner's stream (decision 1), the conversation where only the owner is. There is one
-exception: a goal the owner started in a conversation with others (a call with a friend, a group) answers there while it is the same
-turn, or the owner still takes part and the goal was started there, and only with what the owner asked for ("the table for two at
-seven is booked"). Everything else, including every later report the agent makes on its own, goes to the owner's stream only, so
-"your appointment is confirmed" never appears in a group.
+exception, for a goal the owner started in a conversation with others: in a call, its questions and its result go into the call while
+the call lasts and the owner is in it ("the table for two at seven is booked"); in a group chat, which never ends, only the answer to
+the owner's own message goes there. Everything else (a result after the call, a later report, any goal started elsewhere) goes to the
+owner's stream only, so "your appointment is confirmed" never appears in a group.
 
 The target conversation is decided once, when the report's Operation is authorized, and stored in its input; a retry posts to the same
 conversation, and the head segment is found by following its successors. A membership change after that point never makes a second
