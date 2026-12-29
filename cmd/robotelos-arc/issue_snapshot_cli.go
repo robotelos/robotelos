@@ -159,8 +159,10 @@ func (store ghBacklogIssueStore) IssuePage(ctx context.Context, repository, curs
 	page := issueSnapshotPage{TotalCount: connection.TotalCount, HasNextPage: connection.PageInfo.HasNextPage, EndCursor: connection.PageInfo.EndCursor, LabelsComplete: true, Issues: make([]arcspec.RemoteIssue, 0, len(connection.Nodes))}
 	for _, node := range connection.Nodes {
 		// The page is part of the product site, so it takes no text from outside the project.
+		// The token of a workflow sees a member with a private membership only as a
+		// contributor, which is someone with a merged commit.
 		switch node.AuthorAssociation {
-		case "OWNER", "MEMBER", "COLLABORATOR":
+		case "OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR":
 		default:
 			page.Outside++
 			continue
