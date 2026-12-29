@@ -240,6 +240,9 @@ func Validate(payload Payload) error {
 		if strings.TrimSpace(task.Title) == "" {
 			return fmt.Errorf("task %s has no title", task.ID)
 		}
+		if err := validateDescription(task.Description); err != nil {
+			return fmt.Errorf("task %s: %w", task.ID, err)
+		}
 		if !validTaskState(task.State) {
 			return fmt.Errorf("task %s has invalid state %q", task.ID, task.State)
 		}
@@ -643,9 +646,7 @@ func renderProjection(payload Payload) string {
 			fmt.Fprintf(&out, "; AC: %s", strings.Join(task.AcceptanceIDs, ", "))
 		}
 		out.WriteByte('\n')
-		if task.Description != "" {
-			fmt.Fprintf(&out, "  %s\n", markdownText(task.Description))
-		}
+		writeDescription(&out, task.Description)
 		for _, blocker := range task.Blockers {
 			fmt.Fprintf(&out, "  - Blocked: %s\n", markdownText(blocker))
 		}

@@ -277,6 +277,8 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			return nil
 		}
 		return fmt.Errorf("unknown task %q", mutation.TargetID)
+	case "task.describe":
+		return describeTask(payload, mutation.TargetID, mutation.Value)
 	case "task.add":
 		return addTask(payload, mutation.Task)
 	case "evidence.add":
@@ -443,6 +445,27 @@ func addTask(payload *Payload, task *Task) error {
 		}
 	}
 	return Validate(*payload)
+}
+
+// describeTask replaces the implementation detail of a task that is still open. The scope stays,
+// so passed criteria stay passed.
+func describeTask(payload *Payload, id, value string) error {
+	description := NormalizeDescription(value)
+	if description == "" {
+		return errors.New("task.describe requires a description")
+	}
+	for i := range payload.Tasks {
+		task := &payload.Tasks[i]
+		if task.ID != id {
+			continue
+		}
+		if task.State == TaskDone || task.State == TaskCancelled {
+			return fmt.Errorf("task %s is %s: its description records what was planned", id, task.State)
+		}
+		task.Description = description
+		return Validate(*payload)
+	}
+	return fmt.Errorf("unknown task %q", id)
 }
 
 // pruneRemoteAccessEvidence drops the records that an earlier checkpoint commit

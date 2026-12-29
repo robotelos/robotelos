@@ -248,3 +248,21 @@ func TestSecondAgentResumesDoneBlockedAndRemainingWork(t *testing.T) {
 		t.Errorf("%d comments were created", store.createCount)
 	}
 }
+
+func TestPlanTaskDescribeStoresTheImplementationDetail(t *testing.T) {
+	store := newPlanIssueStore(t)
+	command := newPlanTaskCommand(func() planStores { return planStores{plan: store, body: store} }, time.Now)
+	command.SetArgs([]string{"describe", "--repo", "acme/repo", "--issue", "7", "--task", "T-001", "--file", "-"})
+	command.SetIn(strings.NewReader("Approach: one column.\r\nTests: pgTAP.\r\n"))
+	command.SetOut(&bytes.Buffer{})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := plan.ParseComment(store.comment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := payload.Tasks[0].Description, "Approach: one column.\nTests: pgTAP."; got != want {
+		t.Fatalf("description = %q, want %q", got, want)
+	}
+}

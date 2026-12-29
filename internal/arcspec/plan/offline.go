@@ -532,6 +532,13 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 			}{task.State, task.Blockers, task.CompletionProof, task.EvidenceIDs, task.DependsOn, dependencies}
 			break
 		}
+	case "task.describe":
+		for _, task := range payload.Tasks {
+			if task.ID == mutation.TargetID {
+				target = struct{ State, Description string }{task.State, task.Description}
+				break
+			}
+		}
 	case "acceptance.state":
 		for _, criterion := range payload.Acceptance {
 			if criterion.ID == mutation.TargetID {
