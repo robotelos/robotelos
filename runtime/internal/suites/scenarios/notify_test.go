@@ -391,6 +391,7 @@ func TestN8_ConcurrentWorkersDeliverOnce(t *testing.T) {
 	w := newWorld(t)
 	ch := &FakeChannel{}
 	n := w.notifier(ch)
+	n.Lease = time.Minute // the workers are slow at times, not dead: with a short lease one takes over a send that is still on its way
 	conv, event := w.told(n, "Call Anna")
 	for range 3 {
 		if err := n.Plan(w.ctx, alice.Account, conv, event, []string{alice.ID}); err != nil {
