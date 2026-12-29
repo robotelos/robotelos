@@ -241,10 +241,12 @@ var ErrNotAuthorized = errors.New("taskplanner: the account may not use this cap
 // Plan is the admitted, compiled result: the PlanRevision. It is stored with the
 // run and never changes; a new plan is a new revision.
 type Plan struct {
-	Format string   `json:"format"`
-	Digest string   `json:"digest"`
-	Goal   PlanGoal `json:"goal"`
-	Steps  []Step   `json:"steps"` // in an order that respects the dependencies
+	Format string `json:"format"`
+	Digest string `json:"digest"`
+	// Needs is the lowest PlanFormat an engine must know to run the plan (planformat.go); 0, which is not written, stands for 1.
+	Needs int      `json:"needs,omitempty"`
+	Goal  PlanGoal `json:"goal"`
+	Steps []Step   `json:"steps"` // in an order that respects the dependencies
 	// Alternatives are the sets of steps that stand for each other. The branches of a set are
 	// together in Steps, in the order they are tried.
 	Alternatives []Alternative   `json:"alternatives,omitempty"`
@@ -381,8 +383,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		plan.Pins = append(plan.Pins, CapabilityPin{Capability: c, Version: v})
 	}
 	sort.Slice(plan.Pins, func(i, j int) bool { return plan.Pins[i].Capability < plan.Pins[j].Capability })
-	plan.Digest, err = digest(plan)
-	return plan, err
+	return sealed(plan)
 }
 
 // order sorts steps topologically; among the ready ones, the one written first in the proposal comes
@@ -495,7 +496,7 @@ func (p Plan) Verify() error {
 		return err
 	}
 	if want != p.Digest {
-		return fmt.Errorf("taskplanner: plan digest mismatch: stored %s, computed %s", p.Digest, want)
+		return fmt.Errorf("%w: stored %s, computed %s", ErrPlanDigest, p.Digest, want)
 	}
 	return nil
 }

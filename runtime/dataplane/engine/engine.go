@@ -149,6 +149,8 @@ func (e *Engine) claim(ctx context.Context) (*claimed, error) {
 			  -- A plan with a step this engine does not implement is left to an engine that does: an engine that ignored the step would
 			  -- do the rest of the plan and could achieve a goal, which is final, without what the step waits for.
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
+			  -- So is a plan of a format that this engine does not know (planformat.go).
+			  AND (r.plan IS NULL OR COALESCE((r.plan->>'needs')::int, 1) <= $7)
 			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
 			  AND r.crash_streak < $4
 			  -- A run that a worker of this engine is on is not taken by another one, also when its pass outlived the lease (workers.go).
@@ -164,7 +166,7 @@ func (e *Engine) claim(ctx context.Context) (*claimed, error) {
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
-		e.cfg.BackgroundWait.Seconds(), e.held.list()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
+		e.cfg.BackgroundWait.Seconds(), e.held.list(), e.planFormat()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -299,10 +301,13 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	if len(plan) > 0 {
 		var p taskplanner.Plan
 		if err := json.Unmarshal(plan, &p); err != nil {
-			return st, fmt.Errorf("engine: decode plan of %s: %w", runID, err)
+			return st, fmt.Errorf("%w of %s: %w", errPlanUnreadable, runID, err)
+		}
+		if p.Needs > e.planFormat() {
+			return st, fmt.Errorf("%w of %s: format %d", errPlanFormat, runID, p.Needs)
 		}
 		if err := p.Verify(); err != nil {
-			return st, err
+			return st, fmt.Errorf("%w of %s: %w", errPlanUnreadable, runID, err)
 		}
 		st.Plan = &p
 	}
@@ -383,6 +388,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 	originSet := false
 	for range 256 {
 		st, err := e.load(ctx, runID)
+		if errors.Is(err, errPlanUnreadable) && st.Epoch == epoch {
+			return e.parkUnreadable(ctx, &st, err)
+		}
 		if err != nil {
 			e.release(ctx, runID, epoch, seen, true, 0)
 			return err

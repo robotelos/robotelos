@@ -1758,6 +1758,28 @@ k=3: the meanings help when `excerpt` is at least 10 points better than `names`,
 better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
 `qwen3:8b` met both on 2026-12-29 (20.0 and 56.9 points).
 
+**Whether an agent answers better when it knows the words of its company** ("A customer", "quiet day") is measured with `robotelos-eval
+glossary`. The agent gets the prompt of a ReAct step and answers 72 questions of the employees of two invented companies freely; a second
+call says which of four options the answer states, without seeing the glossary or the right option. The agent learns the nine terms of its
+company in no way, as text in its instructions, or in a `<terms>` block of the prompt with a rule of its own, in English and once in German.
+The block exists only in the measurement. The bars were set before the first run, for the held half with k=3: a glossary helps when at least 10
+points more of the answers about the company are right than without one; a block is better when it is at least 10 points above the text, which
+an operator can write today; and of the twelve questions that need no glossary, at most one of the held half may be lost (`evalkit/glossary.go`).
+
+Measured on 2026-12-29 with `qwen3:8b`, held, k=3; `qwen3.8:27b` read the answers (`--judge-model`), because `qwen3:8b` misread 8 of 144 on the
+dev half:
+
+| Arm | company, right | of them with two relations | control questions, right | input tokens p50 |
+|---|---|---|---|---|
+| `none` | 18/90 | 0/48 | 12/18 | 568 |
+| `text` | 66/90 | 27/48 | 15/18 | 877 |
+| `block` | 69/90 | 30/48 | 18/18 | 1056 |
+| `block-german` | 72/90 | 30/48 | 15/18, 3 calls failed | 1146 |
+
+A glossary helps (53.3 and 56.7 points). The block is not better than the text: 3.3 points are one question, so it is not built. The three runs of
+a case never differed in whether they were right, so the 90 runs are 30 independent questions. All answers were read again by hand: the judge
+misread three cases (9 of 432 runs), and no verdict changes with them. What a glossary leaves open are the questions with two relations.
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
@@ -1898,7 +1920,14 @@ the planner leaves the day out; **TK2**, while the pick is not trusted, the thin
 taken when the words mean none, or from a table of another person or agent; **TK4**, what the person said is not replaced. Unit tests:
 `take_test.go` in `taskplanner`; `capabilities/terms_test.go` checks that each value taken is one that the thing keeps.
 
-### 3.68 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
+### 3.68 Plans that an engine cannot run (robotelos/robotelos#1056)
+
+A stored plan names the lowest format that an engine must know (`Plan.Needs`; none means the first). Scenarios (`planformat_test.go`): **PF1**, after a
+rollback the older engine does not take a run whose plan has a later format, also not when the person says yes to it, and an engine that
+knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
+tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
+
+### 3.69 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
 
 > (on the phone) Book a table for Friday. … (in the app, later) How is the table going?
 

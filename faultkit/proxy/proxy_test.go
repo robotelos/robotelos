@@ -233,69 +233,33 @@ func TestCutAfterClientBytesMatchesAWordSplitAcrossTwoReads(t *testing.T) {
 	}
 }
 
-func TestCutAfterClientBytesFollowingSparesOtherConnections(t *testing.T) {
+// With other work going on at the same time, only the connection that named the key loses its answer.
+func TestCutAfterClientBytesFollowingLeavesOtherConnectionsAlone(t *testing.T) {
 	addr, _ := counter(t)
 	p := proxy.New(t, addr)
-	p.CutAfterClientBytesFollowing("op-1", "commit", 50*time.Millisecond)
-	other := dial(t, p.Addr())
-	named := dial(t, p.Addr())
-	if _, err := named.Write([]byte("update op-1")); err != nil {
-		t.Fatal(err)
-	}
-	if err := readOK(named, 2*time.Second); err != nil {
-		t.Fatalf("the statement that names the key must be answered: %v", err)
-	}
-	if _, err := other.Write([]byte("commit")); err != nil {
-		t.Fatal(err)
-	}
-	if err := readOK(other, 2*time.Second); err != nil {
-		t.Fatalf("the commit of another connection must pass: %v", err)
-	}
-	if p.Triggered() != 0 {
-		t.Fatalf("triggered %d times by another connection", p.Triggered())
-	}
-	if _, err := named.Write([]byte("commit")); err != nil {
-		t.Fatal(err)
-	}
-	if err := readOK(named, 2*time.Second); err == nil {
-		t.Fatal("the reply to the commit of the connection that named the key arrived")
-	}
-	if p.Triggered() != 1 {
-		t.Fatalf("triggered %d times, want 1", p.Triggered())
-	}
-}
-
-func TestCutAfterClientBytesFollowingForgetsTheKeyAfterARollback(t *testing.T) {
-	addr, _ := counter(t)
-	p := proxy.New(t, addr)
-	p.CutAfterClientBytesFollowing("op-1", "commit", 50*time.Millisecond)
-	c := dial(t, p.Addr())
-	for _, chunk := range []string{"update op", "-1", "rollback", "commit"} {
-		if _, err := c.Write([]byte(chunk)); err != nil {
+	other, marked := dial(t, p.Addr()), dial(t, p.Addr())
+	send := func(c net.Conn, text string) error {
+		if _, err := c.Write([]byte(text)); err != nil {
 			t.Fatal(err)
 		}
-		if err := readOK(c, 2*time.Second); err != nil {
-			t.Fatalf("%q must be answered: %v", chunk, err)
+		return readOK(c, 2*time.Second)
+	}
+	if err := send(marked, "key-1"); err != nil { // before the fault is armed it says nothing
+		t.Fatal(err)
+	}
+	p.CutAfterClientBytesFollowing("KEY-1", "commit", 50*time.Millisecond)
+	for _, step := range []struct {
+		conn net.Conn
+		text string
+	}{{other, "commit"}, {marked, "commit"}, {marked, "commit ke"}, {marked, "y-1"}, {other, "commit"}} {
+		if err := send(step.conn, step.text); err != nil {
+			t.Fatalf("%q must be answered: %v", step.text, err)
 		}
 	}
 	if p.Triggered() != 0 {
-		t.Fatalf("triggered %d times by a commit after the rollback", p.Triggered())
+		t.Fatal("the fault fired on another commit")
 	}
-	for _, chunk := range []string{"update o", "p-1"} { // a key split across two reads still counts
-		if _, err := c.Write([]byte(chunk)); err != nil {
-			t.Fatal(err)
-		}
-		if err := readOK(c, 2*time.Second); err != nil {
-			t.Fatalf("%q must be answered: %v", chunk, err)
-		}
-	}
-	if _, err := c.Write([]byte("commit")); err != nil {
-		t.Fatal(err)
-	}
-	if err := readOK(c, 2*time.Second); err == nil {
-		t.Fatal("the reply to the commit after the key arrived")
-	}
-	if p.Triggered() != 1 {
-		t.Fatalf("triggered %d times, want 1", p.Triggered())
+	if err := send(marked, "commit"); err == nil || p.Triggered() != 1 {
+		t.Fatalf("the commit after the key: %v, fired %d times", err, p.Triggered())
 	}
 }

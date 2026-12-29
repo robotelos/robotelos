@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,5 +168,83 @@ func TestPlanPublishRefusesThePlanOfAnotherUser(t *testing.T) {
 	store.author = "mallory"
 	if output, err := runPlanStoreCommand(store, newPlanPublishCommand); err == nil || store.patches != 0 || !strings.Contains(err.Error(), "mallory") {
 		t.Fatalf("published a foreign plan: %s, %v, patches %d", output, err, store.patches)
+	}
+}
+
+// Two coding agents hand over through the issue alone: the second one starts without a chat history or a local plan,
+// sees what is done, blocked and left with the branch to continue on, and is not offered what the first one finished.
+func TestSecondAgentResumesDoneBlockedAndRemainingWork(t *testing.T) {
+	store := &commandPlanStore{issue: plan.GitHubIssue{Repository: "acme/repo", Number: 7, Body: "It works."}}
+	newStore := func() plan.Store { return store }
+	clock := func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) }
+	scope := []string{"--repo", "acme/repo", "--issue", "7"}
+	run := func(command *cobra.Command, input any, args ...string) (string, error) {
+		t.Helper()
+		data, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		command.SetIn(bytes.NewReader(data))
+		command.SetOut(&output)
+		command.SetErr(&output)
+		command.SetArgs(append(args, scope...))
+		err = command.Execute()
+		return output.String(), err
+	}
+	must := func(output string, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return output
+	}
+	stores := func() planStores { return planStores{plan: store, body: &planIssueStore{body: store.issue.Body}} }
+
+	firstCheckout := t.TempDir()
+	draft := plan.Draft{
+		Objective:  "Build it",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "It works", IssueText: "It works.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-001", "T-002", "T-003"}}},
+	}
+	for i, title := range []string{"Build", "Deploy", "Document"} {
+		draft.Tasks = append(draft.Tasks, plan.Task{ID: "T-00" + strconv.Itoa(i+1), Title: title, State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}})
+	}
+	must(run(newPlanInitCommandWithStore(&firstCheckout, newStore, clock), draft))
+	must(run(planTaskCommand(stores), nil, "start", "--task", "T-001"))
+	must(run(planTaskCommand(stores), nil, "done", "--task", "T-001", "--proof", "go test ./... passed"))
+	must(run(planTaskCommand(stores), nil, "block", "--task", "T-002", "--reason", "waits for the cluster"))
+	payload, err := plan.ParseComment(store.comments[0].Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := plan.PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.Repeat("a", 40)
+	must(run(newPlanApplyCommandWithStore(newStore, clock), plan.Mutation{
+		OperationID: "checkpoint", Kind: "checkpoint.set", Checkpoint: &plan.Checkpoint{Branch: "feat/7-build", Commit: commit, ObservedAt: clock().Format(time.RFC3339)},
+	}, "--expect-revision", strconv.Itoa(payload.Revision), "--expect-digest", digest))
+
+	view := must(run(newPlanNextCommandWithStore(newStore), nil, "--json"))
+	for _, want := range []string{"T-002", "waits for the cluster", "T-003", "feat/7-build", commit} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the second agent does not see %q in %s", want, view)
+		}
+	}
+	shown := must(run(newPlanShowCommandWithStore(false, newStore), nil))
+	if !strings.Contains(shown, "- [x] **T-001**") && !strings.Contains(shown, `"state": "done"`) {
+		t.Errorf("the finished task is not shown: %s", shown)
+	}
+	var next plan.NextView
+	if err := json.Unmarshal([]byte(view), &next); err != nil {
+		t.Fatal(err)
+	}
+	if len(next.ReadyTasks) != 1 || next.ReadyTasks[0].ID != "T-003" {
+		t.Errorf("only the untouched task may be offered as ready, got %+v", next.ReadyTasks)
+	}
+	must(run(planTaskCommand(stores), nil, "start", "--task", "T-003"))
+	if store.createCount != 1 || len(store.comments) != 1 {
+		t.Errorf("%d comments were created", store.createCount)
 	}
 }
