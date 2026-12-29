@@ -2025,6 +2025,6 @@ acts for, the capability, whether it reads or writes, and the tool of a server w
 | CR5 | Unreadable rules: the step waits, runs when they are back, or is refused | `TestCR5_RulesThatCannotBeReadAreNoPermission` |
 | CR6 | A write with an open outcome is not sent again without the right | `TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight`, `TestCR6_AResendRefusedAtTheLastMomentStaysOpen` |
 | CR7 | A tool of a server needs a rule that names it, over two unrelated servers | `TestCR7_AToolOfAServerNeedsARuleThatNamesIt` |
-| CR8 | One unanswered question refuses nothing: a first plan, a changed plan and a cancel go on | `TestCR8_OneUnansweredQuestionRefusesNothing` |
+| CR8 | One unanswered question refuses nothing: a first plan and a changed plan go on | `TestCR8_OneUnansweredQuestionRefusesNothing` |
 | CR9 | A reading of a request that is refused is told as not allowed, with the request as open | `TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider` |
 | CR10 | A policy without a rule admits nothing | `TestCR10_APolicyWithoutARuleAdmitsNothing` |
