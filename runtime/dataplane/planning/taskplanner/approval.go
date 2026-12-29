@@ -146,8 +146,8 @@ func (p Plan) Unattended(cat Catalog) (Plan, error) {
 			out.Steps[i].Approval = true
 		}
 	}
-	var err error
-	if out.Digest, err = digest(out); err != nil {
+	out, err := sealed(out)
+	if err != nil {
 		return Plan{}, fmt.Errorf("taskplanner: digest of the unattended plan: %w", err)
 	}
 	return out, nil

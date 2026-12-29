@@ -1,0 +1,54 @@
+# Relations of a glossary that `robotelos-eval glossary` measures with, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). They belong to the dataset glossary.json and not to the product.
+version: 0.3.0.dev0
+name: robotelos_eval_shop_de
+concepts:
+  - name: a_kunde
+    type: EntityType
+    relationships:
+      - name: bekommt
+        roles: [{ concept: hauskredit }]
+        verbalizes: ["{a_kunde} bekommt {hauskredit}"]
+  - name: pate
+    type: EntityType
+    relationships:
+      - name: betreut
+        roles: [{ concept: a_kunde }]
+        verbalizes: ["{pate} betreut {a_kunde}"]
+  - name: hauskredit
+    type: EntityType
+    relationships:
+      - name: genehmigt_von
+        roles: [{ concept: partner }]
+        verbalizes: ["{hauskredit} muss genehmigt werden von {partner}"]
+  - name: partner
+    type: EntityType
+  - name: eilauftrag
+    type: EntityType
+    relationships:
+      - name: aufgegeben_von
+        roles: [{ concept: a_kunde }]
+        verbalizes: ["{eilauftrag} kann nur aufgegeben werden von {a_kunde}"]
+      - name: bekommt
+        roles: [{ concept: gruener_schein }]
+        verbalizes: ["{eilauftrag} bekommt {gruener_schein}"]
+  - name: gruener_schein
+    type: EntityType
+  - name: depot
+    type: EntityType
+    relationships:
+      - name: geleitet_von
+        roles: [{ concept: pate }]
+        verbalizes: ["{depot} wird geleitet von {pate}"]
+  - name: blaue_liste
+    type: EntityType
+    relationships:
+      - name: gefuehrt_von
+        roles: [{ concept: partner }]
+        verbalizes: ["{blaue_liste} wird geführt von {partner}"]
+  - name: ruhetag
+    type: EntityType
+    relationships:
+      - name: festgelegt_von
+        roles: [{ concept: partner }]
+        verbalizes: ["{ruhetag} wird festgelegt von {partner}"]

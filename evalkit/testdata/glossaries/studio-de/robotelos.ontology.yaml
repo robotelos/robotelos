@@ -1,0 +1,58 @@
+# Relations of a glossary that `robotelos-eval glossary` measures with, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). They belong to the dataset glossary.json and not to the product.
+version: 0.3.0.dev0
+name: robotelos_eval_studio_de
+concepts:
+  - name: goldticket
+    type: EntityType
+    relationships:
+      - name: geht_an
+        roles: [{ concept: leuchtturm }]
+        verbalizes: ["{goldticket} geht an {leuchtturm}"]
+  - name: leuchtturm
+    type: EntityType
+  - name: gewaechshaus
+    type: EntityType
+    relationships:
+      - name: startet
+        roles: [{ concept: nachtschicht }]
+        verbalizes: ["{gewaechshaus} startet {nachtschicht}"]
+      - name: gezeigt
+        roles: [{ concept: anker }]
+        verbalizes: ["{gewaechshaus} darf nur gesehen werden von {anker}"]
+  - name: ernte
+    type: EntityType
+    relationships:
+      - name: geleitet_von
+        roles: [{ concept: leuchtturm }]
+        verbalizes: ["{ernte} wird geleitet von {leuchtturm}"]
+  - name: anker
+    type: EntityType
+    relationships:
+      - name: bekommt
+        roles: [{ concept: ampel }]
+        verbalizes: ["{anker} bekommt {ampel}"]
+  - name: nachtschicht
+    type: EntityType
+    relationships:
+      - name: gemeldet_an
+        roles: [{ concept: kapitaen }]
+        verbalizes: ["{nachtschicht} wird gemeldet an {kapitaen}"]
+  - name: pass
+    type: EntityType
+    relationships:
+      - name: vorgelesen_in
+        roles: [{ concept: ernte }]
+        verbalizes: ["{pass} wird vorgelesen in {ernte}"]
+  - name: kapitaen
+    type: EntityType
+    relationships:
+      - name: fuehrt
+        roles: [{ concept: pass }]
+        verbalizes: ["{kapitaen} führt {pass}"]
+  - name: ampel
+    type: EntityType
+    relationships:
+      - name: geschrieben_von
+        roles: [{ concept: kapitaen }]
+        verbalizes: ["{ampel} wird geschrieben von {kapitaen}"]
