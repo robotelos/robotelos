@@ -61,6 +61,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		"refer":    {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
 		"terms":    {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
 		"glossary": {"data": "evalkit/testdata/glossary.json", "glossaries": "evalkit/testdata/glossaries", "arms": "[none,text,block,block-german]", "judge-model": ""},
+		"telling":  {"data": "evalkit/testdata/telling.json", "known": "evalkit/testdata/narrator-proactive.json", "arms": "[today,own,roles]"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -76,6 +77,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["refer"], common)
 	merge(want["terms"], common)
 	merge(want["glossary"], common)
+	merge(want["telling"], common, pace)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
