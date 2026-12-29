@@ -13,7 +13,8 @@
   [ADR 0052](0052-unattended-work-observations-standing-goals-and-successors.md) (standing goals),
   [ADR 0004](0004-retention-erasure-and-gdpr.md) (segments, retention, erasure).
 - **Amends:**
-  - ADR 0063: instances exist for every agent, not only personal ones (decision 1), and the cleanup that removes an instance when its
+  - ADR 0063: instances exist for every agent, not only personal ones (decision 1), the goals of every agent move to the eligible
+    release at safe points (decision 8), and the cleanup that removes an instance when its
     primary conversation expires without a successor keeps it while the owner has open goals (decision 9);
   - the owner decision D2 of 2026-11-25 (`REACT-STRATEGY-PLAN.md`): waiting runs counted toward a limit of five open runs; there is no
     such limit any more (decision 6);
@@ -82,10 +83,9 @@ The principal of an owner is a verified person today. A group principal, such as
 exists, the owner of a goal started in a group conversation is the person who asked. When group principals exist, an agent shared with
 a group may own goals as that group, and the group's roles say who may steer them.
 
-A turn with no verified principal (an anonymous caller of a company's agent, such as a reservation line) gets a pseudonymous principal
-that the server makes for that one conversation. Its goals belong to that principal, so the owner rule holds, and they can be found
-and reported only in that conversation, because nobody else can prove to be that principal. (Owner's choice pending, 2026-12-29;
-the alternative is that such callers start no lasting work.)
+A turn with no verified principal (an anonymous caller, such as a reservation line without sign-in) starts no goal (owner's choice,
+2026-12-29): the engine refuses to admit work without an owner, as it refuses work without an account, and the agent says so in words.
+Answering questions is unchanged.
 
 ### 3. Only the owner instructs
 
@@ -131,10 +131,10 @@ message. A person can have as much open work as their budget allows.
 
 - The budget today is per run (a bound on model calls), not per owner, so one message could start hundreds of goals. Admission is
   therefore limited by rate, not by count: how many goals one turn may start, and how many one owner may start in a short window, as
-  settings of the agent release. A refused admission is told in words.
+  settings of the agent release. A refused admission is told in words (owner's choice, 2026-12-29).
 - The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`, the slot decision `SKIPPED_FULL` / `STANDING_FULL`) stays
   until a budget per owner exists (robotelos/robotelos#771), then goes.
-- Fairness between interactive and background work is robotelos/robotelos#772. (Owner's choice pending, 2026-12-29.)
+- Fairness between interactive and background work is robotelos/robotelos#772.
 
 ### 7. Only the owner sees the goals
 
@@ -142,17 +142,22 @@ A goal, its state and its history are visible to its owner only. An operator of 
 through audited tools. Another participant of the same conversation sees nothing of it: no state event, no list, no "someone else's
 work" line (`Others`). In a conversation with more than the owner, the agent speaks about a goal only in answer to the owner.
 
+One exception until group principals exist (robotelos/robotelos#1076): for an agent shared by a team, the members of the team
+conversation see the work in that conversation as ADR 0050 decided (owner's choice, 2026-12-29). Steering stays with the owner. A
+personal assistant has no such exception.
+
 ### 8. Placement and rollout follow the owner
 
 - **Placement.** Goals, goal events, runs, Operations, standing goals and their slots are colocated by account and owner. The
   conversation journal stays colocated by conversation. A step that reads both reads the owner's shard and appends to the conversation.
   This amends DR-003 / SOL-008 (proposed) for goal data.
 - **Rollout.** A goal run's release split is stable per owner (the instance cohort of ADR 0063), so all goals of one owner run on the
-  same release. The admitter takes the owner instead of the conversation. A run records its release when it is admitted and its
-  answer and revision runs carry it on, so one request is never read under one release and planned under another. A personal agent's
-  runs then move at safe points (ADR 0063 decision 1); an ordinary agent's runs keep the recorded release to their end. A
-  conversation with exactly one principal uses the owner's cohort for its chat; a conversation with several keeps today's
-  per-conversation split for its chat.
+  same release. The admitter takes the owner instead of the conversation. A run records its release when it is admitted and its answer
+  and revision runs carry it on, so one request is never read under one release and planned under another. Goals and standing goals of
+  every agent then move to the eligible release at safe points, as ADR 0063 decision 1 says for personal agents (owner's choice,
+  2026-12-29: the reasons, bug and security fixes, hold for every agent whose work runs long); a short conversation of an ordinary agent
+  may finish on its release. A conversation with exactly one principal uses the owner's cohort for its chat; a conversation with several
+  keeps today's per-conversation split for its chat.
 
 ### 9. Retention and erasure are per owner
 
@@ -202,10 +207,5 @@ ends one.
   staging would see production. Rejected; ADR 0063 already made the instance the identity.
 
 ## Open questions
-
-- Who sees the goals of a team agent (ADR 0050 lets team members in the conversation see the work) until group principals exist
-  (robotelos/robotelos#1076): owner's choice pending, 2026-12-29.
-- Whether the goals of ordinary agents also move to a new release at safe points (ADR 0063 decided it for personal agents only):
-  owner's choice pending, 2026-12-29.
 
 - Who may steer a goal of a group principal, and how roles are recorded: the group principal issue.
