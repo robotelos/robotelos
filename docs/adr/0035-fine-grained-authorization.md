@@ -5,7 +5,7 @@
 - **Date:** 2026-11-30
 - **Scope:** How Robotelos decides what a person, an agent and an execution may do; delegation and task-scoped rights; whether an authorization engine is added. Not authentication, not tenant isolation in storage (ADR 0013, 0023), not user credentials for third-party servers (ADR 0025).
 - **Depends on:** ADR 0002, 0013, 0018 (decision 18), 0019, 0020 (decision 10), 0029.
-- **Evidence:** for the revision of 2026-12-29: read on that day, nothing executed: `runtime/dataplane/engine/planning.go` (`allowedCatalog`), `fire.go` (`fireGate`), `runtime/dataplane/engine_role.go` (`allowAll`), `runtime/controlplane/internal/conversationaccess/issuer.go`, and the sources under "Practice elsewhere". For the rest: the analysis, model, threat model, plan and test scenarios in [architecture/authorization/README.md](../architecture/authorization/README.md); the relationship model in [architecture/authorization/MODEL.md](../architecture/authorization/MODEL.md). Code was read, not run. External facts are from a research pass of 2026-11-30.
+- **Evidence:** for the revision of 2026-12-29: read on that day, nothing executed: `runtime/dataplane/engine/planning.go` (`allowedCatalog`), `fire.go` (`fireGate`), `runtime/dataplane/engine_role.go` (`allowAll`), `runtime/controlplane/internal/conversationaccess/issuer.go`, `protocol/server/auth/jwt.go`, `fleet/agent.go`, and the sources under "Practice elsewhere". For the rest: the analysis, model, threat model, plan and test scenarios in [architecture/authorization/README.md](../architecture/authorization/README.md); the relationship model in [architecture/authorization/MODEL.md](../architecture/authorization/MODEL.md). Code was read, not run. External facts are from a research pass of 2026-11-30.
 
 ## Agreed so far (2026-11-30)
 
@@ -58,6 +58,18 @@ ADR 0007 (Proposed) and ADR 0018 decision 18 (Accepted) both say: a role table i
 
 10. **What every check sees and leaves behind.** The check runs in the engine, outside the model, before every send; the model's text is never an input to it. The question names the account, the person the run acts for, the capability and its class (read or write). Predicates may read the arguments that are about to be sent (decision 3), so a rule can bound an amount or a recipient. A capability whose release pins an MCP tool (ADR 0058) is refused unless a rule allows it; a capability carried out by compiled-in code stays allowed until an account has rules, so nothing that works today stops. This decision is for `goal_task`; `react` keeps its one key `mcp` (decision 7), where class and arguments have no meaning. The Operation records the rule that admitted it.
 
+11. **Rules from the security review of 2026-12-29 (proposed; none is agreed).** An independent review read this design as an attacker would. Its findings become these rules:
+    1. *A revocation is a row with a key and a list of causes.* The control plane writes one when a member is removed, a role changes, the invoke right is withdrawn, an account is suspended, an agent's owner changes or a party's audience changes. Its key is account, person and a time: every grant of that person made before that time is dead. The set only grows; a row expires with the longest grant life.
+    2. *Delivered data never goes back.* Account policy has a version per account that the engine stores and never accepts below, also across control epochs. The Operation records rule id, policy version and digest and the grant id, for a refusal as for an admission, and the writer role may not change or delete an older version.
+    3. *Rule precedence.* A deny wins over an allow, the more specific rule over the general one, and no match is a refusal once an account has any rule. Before that the account has a visible default rule set, not an absence of rules. A compiled-in write is never without its approval rule ([#874](https://github.com/robotelos/robotelos/issues/874)).
+    4. *A rule for a tool names the pin.* A rule that admits a capability whose release pins an MCP tool names the server and the tool. A predicate is judged on the canonical input that is hashed into the Operation; the mapping to the tool's arguments is a pure function frozen with the pin. An approval is bound to the digest of those arguments.
+    5. *A grant is narrow and proves where it came from.* The conversation token gets an id (`jti`); the grant stores it with the token's signature, so a gateway cannot invent a right it never received and an audit can prove each grant against the published keys. Renewal extends a grant of the same person and never widens it. A grant for an unattended goal is made only with the person's yes to that goal. A principal authenticated by a shared secret or a token file gets no user right, in every environment that holds real accounts. Grants are inserted by a database role of their own, not by the application role, under row level security.
+    6. *A run acts for a person or not at all.* A run started by a schedule acts for the person who set the goal up. A run with no person has an empty user right and every send is refused, until a service principal with a stored right of its own exists. A party's token (ADR 0036) carries no member right; until its audience is designed a party is refused.
+    7. *Another person's words are data.* In a shared conversation a message of another participant never changes the plan of a run without its starter's yes.
+    8. *Time is the database's.* Expiry of a grant and the age of a revocation are judged with the time of the dispatch transaction, and grant and revocation rows are read with a lock in that transaction.
+
+    Two findings need the owner and are not written as rules: what the engine does when delivery stops (below, "Open"), and ADR 0060 decision 8.
+
 ## Conflicts with accepted decisions
 
 These need an amendment before the slice that depends on them; this ADR does not make them.
@@ -66,6 +78,7 @@ These need an amendment before the slice that depends on them; this ADR does not
 - **ADR 0020 decision 10** says no second field is added to the engine's policy and provider seams. Its words are "No second field is added for the executor", and it names the interface `Authorize(account, key)`, which carries no person and no class. Decision 10 here widens the question of the one interface; it adds no second interface or field and keeps the disjoint keys of the two strategies. The amendment is needed before the first slice.
 - **The conversation token** carries the account and the member's role today (`role` claim); the gateway does not use the role and does not hand it to the engine. Carrying the invoke right, and passing role and right on to the engine, changes what the gateway hands to the data plane (ADR 0029 open point 3 names scopes on conversation tokens as open). It is a bearer token of five minutes without an id; development still allows a shared secret, with which a gateway could forge a right, so the carried right counts only with the asymmetric key.
 - **ADR 0036 and ADR 0050 depend on this ADR.** ADR 0050 open questions 1 and 10 ("live check or snapshot with a bound") are answered by decision 6; only the bound is open. ADR 0036 confirmed default 7 checks a party's audience again at dispatch, so the audience must be delivered or carried too. ADR 0036 decision 9 lets a broker in the control plane open a party's connection at call time; whether that falls under the owner's rule or is exempt like a platform effect is not decided.
+- **ADR 0060 (Proposed, in review) decision 8** asks the Control API about membership "at every dispatch and at every release of an access token", with no cache, and fails closed. That is the question at run time which agreed item 3 rules out. One of the two has to give way: the broker's check is a named exception, or the broker uses the local grant and the revocation rows with a short limit on their age. Not decided.
 - **ADR 0029 decision 8** gives stopping to the run owner only. An account-level stop or revocation would widen it.
 
 ## Alternatives considered
@@ -88,6 +101,9 @@ These need an amendment before the slice that depends on them; this ADR does not
 - Moving to a relationship store later means projecting facts that stay owned by Postgres. The shared conformance cases keep the two comparable, not identical: consistency, list completeness, latency and failure modes differ.
 - Users see new things (execution policy, grants, decisions), each on CLI, MCP and web.
 
+- `react` asks with the one key `mcp`: an account that allows it allows every tool of the release for every member. Class, arguments and tool rules do not reach it.
+- A model that was talked into something by text it read can still use an allowed capability with arguments of its choosing, inside the person's right. Approval covers writes; a read that sends a query to an outside server is bounded only by the rule for that tool.
+
 ## Practice elsewhere (read 2026-12-29)
 
 The revision follows what the current sources agree on. None of them is a standard yet; the IETF texts are drafts.
@@ -98,6 +114,8 @@ The revision follows what the current sources agree on. None of them is a standa
 - A consequential step needs the person's confirmation over a channel the agent cannot forge (draft-klrc-aiagent-auth-03). Robotelos has this as the approval rule of every capability ([#874](https://github.com/robotelos/robotelos/issues/874)).
 
 ## Open
+
+**When delivery stops (security review, finding 1).** "A revocation arrives within 5 minutes" is a target for delivery, not something the engine enforces. If the fleet agent cannot pull, a removed member's unattended goal keeps its right until its allowance ends. The remedy is a mark "policy and revocations confirmed as of T" written on every pull, and an engine that refuses to send when the mark is older than a limit. That limit is how long the data plane may act without the control plane, so it narrows ADR 0013 decision 6 on purpose. Whether there is such a limit, and how long it is, is the owner's choice.
 
 The questions of [section 12 of the analysis](../architecture/authorization/README.md#12-open-questions-for-the-owner); several customer questions are answered by [ADR 0036](0036-party-access-to-agents.md). The effective right of decision 5 is written for members; how it reads for a customer is open. A customer gets a conversation token by exchange (ADR 0036), so "carried" applies, with an audience in place of a role.
 
