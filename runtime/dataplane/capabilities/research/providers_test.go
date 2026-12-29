@@ -114,6 +114,17 @@ func TestASearchAnswersPagesWithTheirSourceAndSaysWhatItLeftOut(t *testing.T) {
 	}
 }
 
+// told is the result as the engine keeps it for a reader: what the provider marked as private is taken out unless the person reads alone.
+func told(t *testing.T, capability string, raw json.RawMessage, alone bool) json.RawMessage {
+	t.Helper()
+	def, _ := capabilities.Registry().Lookup(capability)
+	out, err := def.Private.Told(raw, alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func declared(t *testing.T, capability string, raw json.RawMessage) {
 	t.Helper()
 	def, _ := capabilities.Registry().Lookup(capability)

@@ -111,6 +111,9 @@ type CapabilityDef struct {
 	// already told, with the same values of Key, is left out of what the person is told, and one whose values changed is told again. The
 	// engine keeps what each standing goal told (news.go in package engine); the model does not decide it. Outside a round it does nothing.
 	News *News `json:"news,omitempty"`
+	// Private says which entries of the result are told only to the person themselves (private.go). The engine takes them out of the result
+	// where others read along; the provider only marks them.
+	Private *Private `json:"private,omitempty"`
 	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
 	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
 	Presents *Presentation `json:"presents,omitempty"`

@@ -43,6 +43,12 @@ func scheduleList() taskplanner.CapabilityDef {
 		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"}, OwnWords: []string{"schedules"},
 		RetrySafe: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		// The answer is said where the person asked. What they set up in their other conversations is theirs: where others read along, or in a
+		// round that runs unattended, it is counted, not told (robotelos/robotelos#597).
+		Private: &taskplanner.Private{
+			Member: "elsewhere", Hidden: "elsewhere_count",
+			Lists: []taskplanner.PrivateList{{Output: "schedules", Refs: "refs", Count: "count"}},
+		},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
 		// resume or end that schedule and no other: the task is what the person is told, the identifier is what is changed (ADR 0054).
 		Presents: &taskplanner.Presentation{
@@ -102,19 +108,17 @@ func scheduleEnd() taskplanner.CapabilityDef {
 // and those that the person the run acts for set up in any other conversation (robotelos/robotelos#597).
 type Schedules struct {
 	db *sql.DB // the engine's database role
-	// people are the people who have joined a conversation; nil keeps what was set up elsewhere to a count.
+	// people are the people who have joined a conversation; without them nobody can tell whether a person has left one.
 	people People
 }
 
-// WithPeople lets the provider ask who has joined a conversation, so that a person alone in it hears what they set up elsewhere.
+// People reads the people who have joined a conversation.
+type People func(ctx context.Context, account, conversation string) ([]string, error)
+
+// WithPeople lets the provider ask who has joined a conversation, so that nothing is resumed in one that the person has left.
 func (s *Schedules) WithPeople(people People) *Schedules {
 	s.people = people
 	return s
-}
-
-// private says that what the call answers is read by the person it acts for alone (AloneWith).
-func (s *Schedules) private(ctx context.Context, c engine.Call) (bool, error) {
-	return AloneWith(s.db, s.people)(ctx, c)
 }
 
 // ConversationPeople reads the people who have joined a conversation from its store.
@@ -159,29 +163,11 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		if err != nil {
 			return nil, err
 		}
-		result := map[string]any{}
-		if private, err := s.private(ctx, c); err != nil {
-			return nil, err
-		} else if !private {
-			// The answer is said where the person asked. What they set up in their other conversations is theirs: where others read
-			// along, or in a round that runs unattended, it is counted, not told.
-			here := list[:0:0]
-			for _, v := range list {
-				if !v.Elsewhere {
-					here = append(here, v)
-				}
-			}
-			if n := len(list) - len(here); n > 0 {
-				result["elsewhere_count"] = n
-			}
-			list = here
-		}
 		refs := make([]string, len(list))
 		for i, v := range list {
 			refs[i] = v.Ref()
 		}
-		result["schedules"], result["count"], result["refs"] = list, len(list), refs
-		out, err := json.Marshal(result)
+		out, err := json.Marshal(map[string]any{"schedules": list, "refs": refs}) // the engine counts what is told (taskplanner.Private)
 		if err != nil {
 			return nil, fmt.Errorf("capabilities: write the list of schedules: %w", err)
 		}

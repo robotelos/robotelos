@@ -1071,7 +1071,7 @@ the Sunday round; an event of the shared folder's key makes a round at once, key
 Planner prompt 16 writes the time and `"on"` together when the person asks for both.
 
 **Private items where others read along.** `documents.dates` tells the owner's private items only where the owner reads alone and the run
-is not a round, the rule of 3.33 applied to each item (`capabilities.AloneWith`, which `schedule.list` now uses too). Elsewhere it answers
+is not a round, the rule of 3.33 applied to each item (since robotelos/robotelos#993 both this and `schedule.list` declare `taskplanner.Private`, and the engine applies it before it keeps the result). Elsewhere it answers
 `private_count`, and narrator prompt 43 says only that there are that many private items.
 
 Fit check (3.14): (a) news, the calendar with events and the audience know no documents; any list capability can declare news. (b) A
@@ -1439,7 +1439,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | The narrator has one rule per capability output shape (rules 29, 30, 33, 34, 35, 38) | robotelos/robotelos#990 |
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
-| Hiding private members lives in one provider | robotelos/robotelos#993 |
+| Hiding private members lives in one provider (done: `CapabilityDef.Private`, applied by the engine) | robotelos/robotelos#993 |
 | One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
