@@ -38,7 +38,7 @@ func (w *world) gateway() *server.Server {
 func (w *world) gatewayWith(change func(*server.Config)) *server.Server {
 	w.t.Helper()
 	agent, _, err := compose.Agent(compose.AgentConfig{
-		Conversations: w.conv, DB: pgtest.OpenDB(w.t, w.sch.App, 4), AgentID: "concierge", Models: w.modelSet(),
+		Conversations: w.conv, DB: pgtest.OpenDB(w.t, w.sch.App, 4), AgentID: "concierge", Environment: "test", Models: w.modelSet(),
 		Capabilities: []string{"restaurant.reserve"},
 	})
 	if err != nil {

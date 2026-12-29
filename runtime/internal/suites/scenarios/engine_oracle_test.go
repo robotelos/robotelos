@@ -45,6 +45,11 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			WHERE (COALESCE(request->'origin'->>'Subject', '') <> '' AND COALESCE(request->>'agent_id', '') <> '') IS DISTINCT FROM (owner_principal IS NOT NULL)
 			   OR (owner_principal IS NOT NULL AND (owner_principal <> request->'origin'->>'Subject' OR owner_agent <> request->>'agent_id'
 			       OR owner_environment IS DISTINCT FROM COALESCE(request->>'environment', '')))`},
+		// One installation serves one environment: work the engine makes from a person's work (an offer to cancel, a follow-up, a round)
+		// carries the environment of the run it comes from, or the person would not find it.
+		{"one owner's runs name more than one environment", `
+			SELECT account_id || '/' || owner_agent || '/' || owner_principal FROM robotelos_engine_runs WHERE owner_principal IS NOT NULL
+			GROUP BY account_id, owner_agent, owner_principal HAVING count(DISTINCT COALESCE(owner_environment, '')) > 1`},
 		{"a goal's owner is not the owner of the run that made it", `
 			SELECT g.goal_id FROM robotelos_goals g JOIN robotelos_engine_runs r ON r.goal_id = g.goal_id AND r.run_id = 'run_' || substr(g.goal_id, 6)
 			WHERE (g.owner_environment, g.owner_agent, g.owner_principal) IS DISTINCT FROM (r.owner_environment, r.owner_agent, r.owner_principal)`},
