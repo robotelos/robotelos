@@ -27,8 +27,8 @@ import (
 const SchemaVersion = 4
 
 // CapabilitySchemaVersion is the format of a release that carries capabilities (ADR 0058). Only such a release has it, so
-// that every other release keeps its bytes. No runtime reads it yet (fleet.SupportedSchemaVersion): nothing executes a
-// capability, and a release that names one must be refused and not run without it.
+// that every other release keeps its bytes. The runtime reads it in development only (fleet.ReleaseStrategyIn): everywhere
+// else nothing executes a capability, and a release that names one must be refused and not run without it.
 const CapabilitySchemaVersion = 5
 
 var (

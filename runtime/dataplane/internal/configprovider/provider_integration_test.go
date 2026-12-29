@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -404,5 +405,57 @@ func TestAPersonalReleaseRunsForItsOwnerThroughTheEngineAndForNoOneElse(t *testi
 		if _, err := admitter.Admit(ctx, r.acct, r.agent, "conv-new-"+subject, engine.Origin{Subject: subject}); !errors.Is(err, configprovider.ErrSubjectNotAllowed) {
 			t.Fatalf("subject %q in a new conversation: err = %v, want ErrSubjectNotAllowed", subject, err)
 		}
+	}
+}
+
+// pinned compiles a real release of the agent that has calendar.busy carried out by a tool of the release (ADR 0058).
+func (r rig) pinned(t *testing.T) releases.Artifact {
+	t.Helper()
+	a, err := releases.Compile(releases.Source{
+		Agent: releases.AgentInfo{ID: r.agent, Name: "support"}, Version: 1,
+		Spec:  releases.Spec{Strategy: "goal_task"},
+		Model: releases.ModelRef{VersionID: uuid.NewString(), Provider: "openai", Model: "gpt-test"},
+		Tools: []releases.ToolRef{{
+			VersionID: "t1", Definition: map[string]any{"name": "agenda_occupied", "inputSchema": map[string]any{"type": "object"}},
+			Server: &releases.ServerRef{ID: "s1", VersionID: "sv1", Name: "agenda", Transport: "streamable_http", AuthType: "none"},
+		}},
+		Capabilities: []releases.CapabilityRef{{
+			Capability: "calendar.busy", ContractVersion: "1", ServerID: "s1", Tool: "agenda_occupied", ToolVersionID: "t1", Access: "read", ReadOnlyHint: true,
+			Input:  map[string]string{"from": "start", "to": "end"},
+			Output: map[string]string{"busy": "slots", "busy.start": "slots.begins", "busy.end": "slots.ends"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// The engine is handed the pins the compiler froze in the release its conversation is admitted to, in development. In any other
+// environment the same release admits no run: nothing there executes its capabilities.
+func TestTheEngineIsHandedTheCapabilityPinsOfTheReleaseInDevelopmentOnly(t *testing.T) {
+	r := newRig(t)
+	a := r.pinned(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, a), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.writer.Activate(ctx, r.item("prod", 1, a), nil); err != nil {
+		t.Fatal(err)
+	}
+	p := r.provider(t, r.reader)
+	got, err := p.ForEngine("dev").Admit(ctx, r.acct, r.agent, "conv-1", engine.Origin{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := engine.Pin{
+		Capability: "calendar.busy", ContractVersion: "1", ServerID: "s1", Tool: "agenda_occupied", Access: "read", ReadOnlyHint: true,
+		Input:  map[string]string{"from": "start", "to": "end"},
+		Output: map[string]string{"busy": "slots", "busy.start": "slots.begins", "busy.end": "slots.ends"},
+	}
+	if got.Digest != a.Digest || len(got.Capabilities) != 1 || !reflect.DeepEqual(got.Capabilities[0], want) {
+		t.Fatalf("admitted %+v, want the release with its pin %+v", got, want)
+	}
+	if _, err := p.ForEngine("prod").Admit(ctx, r.acct, r.agent, "conv-2", engine.Origin{}); !errors.Is(err, configprovider.ErrUnsupportedSchema) {
+		t.Fatalf("in production: err = %v, want ErrUnsupportedSchema", err)
 	}
 }
