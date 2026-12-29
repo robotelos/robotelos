@@ -1,6 +1,6 @@
 # ADR 0059: A graph of the things that capabilities return
 
-- **Status:** Accepted, 2026-12-25. The owner took every recommendation of decisions 1 to 13 and answered the four open questions (see "The owner's answers").
+- **Status:** Accepted, 2026-12-25. The owner took every recommendation of decisions 1 to 13 and answered the four open questions (see "The owner's answers"). Decisions 14 to 17 are an amendment of 2026-12-29, Proposed.
 - **Implemented:** slice 1 (robotelos/robotelos#980), for one thing for each result, with a time from its inputs; off by default, `local` and `dev` only (decision 11). Of slice 2 (robotelos/robotelos#981) the reference to an earlier thing and its dataset are built; `qwen3:8b` missed the bar of the dataset on 2026-12-26 (3 of 120 held-out runs named a wrong thing, 1 allowed), so the person confirms each reference. The action that follows from the type (decision 12) is built as well: a capability declares the type it ends (`CapabilityDef.Ends`), `Supersedes` with its `Reference` is gone, and a cancellation always waits for a yes. `qwen3:8b` missed the bar of its dataset too (12 of 120 held-out runs named a wrong thing, 2 allowed), so it is offered to tests only. Slice 3 (robotelos/robotelos#982) is built for an effect that a provider reports as undone and for a thing that the person ends themselves; a new reading of a thing that differs is part of slice 4. Slice 4 is not built.
 - **Date:** 2026-12-25
 - **Scope:** How the `goal_task` strategy keeps what capabilities return as things with an identity, how those things relate, and how a change to one is traced to the others, across goals.
@@ -116,6 +116,32 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
     - A thing that the source reports as gone is ended, not deleted.
     - *Alternative:* copy everything, so that answers are fast and work offline. Rejected: it goes stale, and it multiplies the personal data that decision 11 has to erase.
     - *Alternative:* copy nothing but the identifier. Rejected: "the dinner on Friday" could be found only by asking every source.
+
+## Amendment of 2026-12-29 (Proposed)
+
+The four decisions come from a review of the design with the owner. None of them is built.
+
+14. **Things of one request are related as well.** "A table and a taxi" in one request is the most common case, and today no relation is stored for it: the engine looks for *earlier* things only.
+    - The relation `for` is stored with the basis `declared` when both hold: the step depends on the other step in the plan, and its capability declares that what it makes can be for a thing of that type (`CapabilityDef.Refers`).
+    - Neither is enough alone. Decision 5 stands: an order has no meaning, and a taxi *can* be for a table without being for this one. When a step depends on several things that fit, no relation is guessed.
+    - When a provider undoes one thing, the run that follows does only that thing again. Code takes the step, or its whole set of alternatives, from the stored plan, and no model plans it. When code cannot rebuild it, the person is told and nothing is booked. This does not need the relation, nor that things are kept: the message names what else of the same goal still stands from the ledger. It changes what decision 4 of ADR 0052 says about the plan of a successor. Today the run asks the whole first request again. A scenario with PostgreSQL and a scripted model showed on 2026-12-29 that the person is asked to book the taxi a second time, as if it had been reported as cancelled, and that the message does not say that the first taxi still stands. After a yes, a plan that names the step as before gets the first booking back (the idempotency key is the same), and a plan that names the step differently books a second taxi.
+    - *Alternative:* the model says which steps belong together. Rejected for now: `qwen3:8b` missed the bar for such picks (decision 5), and here the plan can hold the answer.
+    - *Limit:* the relation is stored only when the model writes the dependency. `qwen3:8b` wrote it in 0 of 16 runs of the cases that want it (`evalkit/testdata/baselines/planner-qwen3-8b.json`, planner prompt 21). So the relation comes second, after the rule above, and it helps only once a model writes the dependency.
+
+15. **To undo is new work, with a plan of its own.** The relations say what a change concerns. When the person wants something cancelled, that is a new goal, planned and carried out by the behavior tree as any other, with a yes for each cancellation.
+    - The plan of an achieved goal is not opened again. It does not know what was ordered later or in another conversation, and it holds an order and no reasons.
+    - *Alternative:* each plan carries the steps that would undo it. Rejected for achieved goals, for these reasons and because the person may want to keep the taxi (decision 7).
+    - Taking back earlier steps while a plan still runs, because a later one failed, is another question. The behavior tree is the place for it. It is not designed (docs/PRD.md: compensation is not built).
+
+16. **A thing that is read from a source is kept only for a reason.** Examples are a device, a contract and the invoice for it.
+    - A reason is that the person asks for it to be remembered, or that a task has just found it. Nothing is collected in advance: no reading of all invoices, no inventory of a household.
+    - Kept are what it is called, the dates that matter, the name of the other party, and a reference to the document: its source and its identifier there. Not kept are the content, prices and contact details (decision 13).
+    - The graph answers "which document?", and a capability answers "what does it say?". The capability loads the document each time and checks that the person may see it. A relation gives no right.
+    - A document is foreign text. An address or a number in it is used only after the person confirmed it.
+    - The person can see, correct and delete what is kept. Two things come first: the origin of facts (decision 10), and retention and erasure as [ADR 0066](0066-retention-and-erasure-of-things.md) decides them. Until both are built, this runs on simulated data only. ADR 0066 counts the period of a thing without a time from the day it was kept. For a device or a contract that is too early, so this has to be settled when the first such thing is built.
+    - Open: `for`, `part_of` and `read_from` do not say that a device was bought with an invoice. The first case that needs it decides whether a relation is added (decision 4).
+
+17. **A graph database needs a measured reason.** Decision 6 stays. It is looked at again when a query over the relations, with its indexes, misses the time that a person can wait for, or when questions need paths whose length is not known beforehand. The number of things alone is no reason.
 
 ## Slices, in order
 

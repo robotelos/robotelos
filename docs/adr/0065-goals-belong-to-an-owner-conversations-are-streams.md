@@ -4,7 +4,7 @@
   pending" are updated when answered. The owner set the principle on 2026-12-29: goals belong to an owner for every agent, never to a
   conversation; a conversation is only an input and output stream, or the agent cannot work on its goals when nobody is talking.
 - **Implemented:** in part. Runs, goals and standing goals record their owner (robotelos/robotelos#594 slice 0a, plan section
-  3.69); nothing finds or steers work by it yet.
+  3.71); nothing finds or steers work by it yet.
 - **Date:** 2026-12-29
 - **Scope:** Who a goal, a run, a standing goal and an Operation belong to, who may steer them, where their reports go, who sees them,
   and what follows for limits, placement, rollout and retention. For every agent, personal or not.

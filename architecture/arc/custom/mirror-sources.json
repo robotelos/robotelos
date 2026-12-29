@@ -416,6 +416,14 @@
       "commit_date": "2026-12-26T13:40:43+00:00",
       "verified": true,
       "verification": "byte-identical to its `<!-- file: -->` segment of raw/ingested/robotelos-personal-assistant-adrs-and-scenario-plan-2026-12-26.md"
+    },
+    {
+      "page": "wiki/decisions/DR-052-what-the-types-of-things-mean-is-kept-in-reviewed-term-files.md",
+      "file": "docs/adr/0062-terms-in-okf-and-apache-ossie-files.md",
+      "commit": "b20b6bc003dc618a4e59ce4fd8cbf000e9a6147a",
+      "commit_date": "2026-12-29T12:05:25+00:00",
+      "verified": false,
+      "verification": "written together with the change of the ADR that adds decision 8; the commit is the last one on main before that change"
     }
   ],
   "sources": [
@@ -941,6 +949,10 @@
     {
       "source": "raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys.md",
       "reason": "Owner direction and GitHub product epic/acceptance issues, not a copied repository file."
+    },
+    {
+      "source": "raw/sources/SRC-019-terms-things-and-their-relations-design-review-2026-12-29.md",
+      "reason": "a design review with the owner on 2026-12-29; no file was captured"
     }
   ],
   "known_gaps": [

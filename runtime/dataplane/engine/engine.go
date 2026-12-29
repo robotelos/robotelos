@@ -1567,7 +1567,13 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
 			return err
 		}
+		if err := e.keepTelling(ctx, tx, st, o, result); err != nil {
+			return err
+		}
 		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+		if err := e.endTelling(ctx, tx, st, o, result); err != nil {
 			return err
 		}
 		if o.Kind == "capability" && st.GoalID != "" {

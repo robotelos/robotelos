@@ -187,6 +187,8 @@ type Hooks struct {
 	// that returns ErrCrash makes the engine die there, so that a test can show that nothing of the decision is kept and that the
 	// next engine makes each slot exactly once.
 	BeforeStandingCommit func(standing string) error
+	// BeforeTellingCommit is the same seam for the decision about a telling (tellings.go).
+	BeforeTellingCommit func(telling string) error
 }
 
 // ErrCrash is returned by a hook to simulate the process dying.
@@ -278,6 +280,8 @@ type Config struct {
 	Now    func() time.Time
 	Zone   string
 	Logger *slog.Logger
+	// TellingWindow is how late a telling may be found and still be told as in time (tellings.go); zero selects DefaultTellingWindow.
+	TellingWindow time.Duration
 	// KeepThings keeps what a capability made as a thing with an identity (things.go, ADR 0059). It is off by default: how long a thing is
 	// kept and how it is erased is not decided, so only an engine that works on simulated data may set it (decision 11).
 	KeepThings bool

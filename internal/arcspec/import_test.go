@@ -216,6 +216,43 @@ func TestVerifyImportReportsChangedMissingAndUnlistedFiles(t *testing.T) {
 	}
 }
 
+func TestVerifyImportAcceptsOnlyPagesAuthoredHereOutsideTheManifest(t *testing.T) {
+	marked := "---\nid: FR-900\ntype: functional-requirement\ntitle: Local\nstatus: draft\nlocal-authoring: true\n---\n"
+	for _, tc := range []struct {
+		name, path, content string
+		accepted            bool
+	}{
+		{name: "wiki page", path: "wiki/functional-requirements/FR-900-local.md", content: marked, accepted: true},
+		{name: "source record", path: "raw/sources/SRC-900-local.md", content: marked, accepted: true},
+		{name: "no mark", path: "wiki/functional-requirements/FR-900-local.md", content: strings.Replace(marked, "local-authoring: true\n", "", 1)},
+		{name: "mark is false", path: "wiki/functional-requirements/FR-900-local.md", content: strings.Replace(marked, "local-authoring: true", "local-authoring: false", 1)},
+		{name: "no frontmatter", path: "wiki/functional-requirements/FR-900-local.md", content: "text"},
+		{name: "outside the pages", path: "_system/local.md", content: marked},
+		{name: "not a page", path: "wiki/functional-requirements/local.txt", content: marked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			arc := filepath.Join(root, "architecture", "arc")
+			local := filepath.Join(arc, filepath.FromSlash(tc.path))
+			if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for file, content := range map[string]string{filepath.Join(arc, "page.md"): "expected", local: tc.content} {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := VerifyImport(root, []Entry{entryFor("page.md", "100644", []byte("expected"))})
+			if tc.accepted && err != nil {
+				t.Fatalf("VerifyImport() error = %v, want none", err)
+			}
+			if !tc.accepted && (err == nil || !strings.Contains(err.Error(), "unlisted")) {
+				t.Fatalf("VerifyImport() error = %v, want unlisted file", err)
+			}
+		})
+	}
+}
+
 func TestVerifyImportRejectsSymlinkedParentDirectory(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

@@ -62,10 +62,7 @@ func appointmentRecord() taskplanner.CapabilityDef {
 		Kind: taskplanner.KindAction, RetrySafe: true, Approval: taskplanner.AskAlways,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
 		// The person or the calendar can remove it until it takes place, and the calendar reports that under its key.
-		Lasting: &taskplanner.Lasting{
-			Key: "appointment/{appointment_id}", Until: []string{"at"},
-			Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
-		},
-		Makes: &taskplanner.Thing{Type: ThingAppointment, ID: "appointment_id", Starts: []string{"at"}, Keeps: []string{"with"}},
+		Lasting: cancellable(""),
+		Makes:   &taskplanner.Thing{Type: ThingAppointment, ID: "appointment_id", Starts: []string{"at"}, Keeps: []string{"with"}},
 	}
 }

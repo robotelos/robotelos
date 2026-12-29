@@ -4,8 +4,8 @@ type: decision-record
 title: A graph of the things that capabilities return
 status: draft
 created: 2026-12-27
-updated: 2026-12-27
-sources: ["[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
+updated: 2026-12-29
+sources: ["[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]","[[raw/sources/SRC-019-terms-things-and-their-relations-design-review-2026-12-29]]"]
 related: []
 tags: [decision-record, adr-0059]
 aliases: ["ADR 0059"]
@@ -39,6 +39,8 @@ The reasons for and against each are in [ADR 0059](https://github.com/robotelos/
 ## Decision Outcome
 
 A capability declares the thing it makes (`Makes`); the engine keeps it with its identity and time, so later goals can refer to it and a cancellation can reach every goal that depends on it. Slice 1 keeps one thing per result and is off by default.
+
+An amendment of 2026-12-29 (Proposed, decisions 14 to 17) adds: things of one request are related too; to undo something is a new goal with a yes of its own; a thing from a document is kept only for a reason and as a reference; a graph database needs a measured reason.
 
 - **robotelos status:** Accepted
 - **Implemented:** in part (slice 1; off by default, local and dev only)
