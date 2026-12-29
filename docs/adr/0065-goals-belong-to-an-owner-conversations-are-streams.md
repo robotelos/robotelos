@@ -1,8 +1,8 @@
 # ADR 0065: Goals belong to an owner; conversations are streams
 
-- **Status:** Proposed, 2026-12-29 (robotelos/robotelos#594). The owner set the principle on 2026-12-29: goals belong to an owner for
-  every agent, never to a conversation; a conversation is only an input and output stream, or the agent cannot work on its goals when
-  nobody is talking.
+- **Status:** Accepted, 2026-12-29 (robotelos/robotelos#594). The owner accepted it on 2026-12-29; points marked "owner's choice
+  pending" are updated when answered. The owner set the principle on 2026-12-29: goals belong to an owner for every agent, never to a
+  conversation; a conversation is only an input and output stream, or the agent cannot work on its goals when nobody is talking.
 - **Date:** 2026-12-29
 - **Scope:** Who a goal, a run, a standing goal and an Operation belong to, who may steer them, where their reports go, who sees them,
   and what follows for limits, placement, rollout and retention. For every agent, personal or not.

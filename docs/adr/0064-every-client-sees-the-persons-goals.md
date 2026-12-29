@@ -1,12 +1,13 @@
 # ADR 0064: Every client sees the person's goals; words steer them
 
-- **Status:** Proposed, 2026-12-29 (robotelos/robotelos#594). The owner decided on 2026-12-29, in this order: goals reach clients as
-  state events in the conversation (decision 1); no new term and no new identifier, a goal stays a goal; the timeline is codes the
-  client renders (decision 4); stopping keeps what was booked (decision 3); then, after a first draft with a steering command, that
-  voice comes first, that no separate command may drive the protocol and that the assistant finds the goal from what was said or asks
-  (decision 2); that internal identifiers do not reach clients and that a goal keeps one handle on every channel of the person (decision
-  1); that only the owner sees their goals, in no group; and that goals belong to an owner, not a conversation (ADR 0065). Two
-  independent reviews (2026-12-29) set the keys, the publication and the status rules.
+- **Status:** Accepted, 2026-12-29 (robotelos/robotelos#594). The owner accepted it on 2026-12-29; points marked "owner's choice
+  pending" are updated when answered. The owner decided on 2026-12-29, in this order: goals reach clients as state events in the
+  conversation (decision 1); no new term and no new identifier, a goal stays a goal; the timeline is codes the client renders (decision
+  4); stopping keeps what was booked (decision 3); then, after a first draft with a steering command, that voice comes first, that no
+  separate command may drive the protocol and that the assistant finds the goal from what was said or asks (decision 2); that internal
+  identifiers do not reach clients and that a goal keeps one handle on every channel of the person (decision 1); that only the owner
+  sees their goals, in no group; and that goals belong to an owner, not a conversation (ADR 0065). Two independent reviews (2026-12-29)
+  set the keys, the publication and the status rules.
 - **Date:** 2026-12-29
 - **Scope:** How every client of the owner of goals, on every channel (phone, app chat, app voice, browser), sees the work their
   assistant does for them, goals and standing goals, with their state, what they ask, their results and a timeline; and how the person
