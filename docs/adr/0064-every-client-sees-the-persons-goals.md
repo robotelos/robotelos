@@ -89,8 +89,7 @@ what was said, the conversation's history and the engine's view of the open goal
   so a restart or another channel answers the same question. The small model question that narrows the candidates first stays.
 - **Pausing and going on** are applied once the goal is known; both can be undone by saying the other.
 - **Stopping** is applied only after the person said yes to stopping that goal, by name: a choice of two options, or a yes in words.
-  Until the owner narrows it, every stop asks; whether only a stop of a goal that already booked or sent something should ask is the
-  owner's choice on robotelos/robotelos#594 (open on 2026-12-29). No build keeps today's stop without a question. A yes binds only to
+  Every stop asks (owner's choice of 2026-12-29: ask before anything is ended or cancelled). A yes binds only to
   the owner's latest open stop question, while it is open, and only when the owner says it. The server sets the goal's owner as the only
   responder of the choice (a responder field on `ChoiceRequest`; today the responder is the agent participant's owner); a yes from
   anyone else in a call or group is not a yes (ADR 0065).
