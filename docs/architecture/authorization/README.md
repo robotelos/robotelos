@@ -477,8 +477,9 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 2. **Decided 2026-12-29:** no live user check. The data plane does not ask the control plane at run time; rights are
    delivered or carried and checked locally (ADR 0035 decision 6 as revised). What sections 6.2, 6.3 and 6.6, section 8 (T6, T12),
    section 10 (slice 4) and section 11 (AZ06, AZ12) say about a live check for data-plane effects is superseded by it and
-   is rewritten with the first slice. **Decided 2026-12-29:** a revocation arrives within 5 minutes; the right of
-   an ordinary goal lives 24 hours without its person; an unattended goal keeps its right as long as its allowance; reads are
+   is rewritten with the first slice. **Decided 2026-12-29:** the user's right is a signed token of
+   1 hour that the data plane validates; a goal that outlives it is renewed in the background, an unattended goal as long as
+   its allowance, an ordinary goal for 24 hours after its person's last word; a refused renewal is the revocation; reads are
    not exempt (this answers question 4 for the data plane and the lifetime part of question 9).
 3. May the policy question gain the person and the class (ADR 0020 decision 10; ADR 0035 decision 10)?
 4. Which effects count as consequential: `ACTION` and not-read-only only?
