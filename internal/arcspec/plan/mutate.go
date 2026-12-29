@@ -251,8 +251,8 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 			if mutation.State == TaskInProgress {
 				for _, dependencyID := range task.DependsOn {
 					for _, dependency := range payload.Tasks {
-						if dependency.ID == dependencyID && dependency.State != TaskDone {
-							return fmt.Errorf("task %s cannot start before dependency %s is done", task.ID, dependencyID)
+						if dependency.ID == dependencyID && dependency.State != TaskInProgress && dependency.State != TaskDone {
+							return fmt.Errorf("task %s cannot start before dependency %s is in progress or done", task.ID, dependencyID)
 						}
 					}
 				}

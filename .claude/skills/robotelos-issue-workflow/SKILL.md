@@ -32,7 +32,7 @@ Start a plan for an issue that has none with `robotelos-arc plan init --repo <ow
 }
 ```
 
-`taskIds` and `acceptanceIds` must agree in both directions. A task can name earlier tasks in `dependsOn`. Finish the issue text first: a later change of its scope makes the plan stale. Several criteria may map to the same sentence. Name the `checks` in the draft; for a criterion without checks, add them later with `plan apply` and `{"operationId":"checks-ac-001","kind":"acceptance.checks","targetId":"AC-001","checks":["name-of-check"]}`.
+`taskIds` and `acceptanceIds` must agree in both directions. A task can name earlier tasks in `dependsOn`; it can start once they are in progress and be done once they are done. Finish the issue text first: a later change of its scope makes the plan stale. Several criteria may map to the same sentence. Name the `checks` in the draft; for a criterion without checks, add them later with `plan apply` and `{"operationId":"checks-ac-001","kind":"acceptance.checks","targetId":"AC-001","checks":["name-of-check"]}`.
 
 Report progress with `robotelos-arc plan task start|done|block|add --repo <owner/name> --issue <number>`. It reads the current plan and writes one checked change. It works the same for a sub-issue with its own plan. Run `robotelos-arc plan publish` once to show the plan with check marks at the top of the issue; later `plan task` changes refresh it. After other plan changes, run `plan publish` again. Never tick a box or edit the status block by hand. Make an existing issue a sub-issue with `robotelos-arc issue link`.
 

@@ -329,8 +329,13 @@ func Validate(payload Payload) error {
 			if !exists {
 				return fmt.Errorf("task %s depends on unknown task %s", task.ID, dependency)
 			}
-			if (task.State == TaskInProgress || task.State == TaskDone) && dependencyTask.State != TaskDone {
-				return fmt.Errorf("task %s cannot be active before dependency %s is done", task.ID, dependency)
+			// Work may build on a task that is still under way, for example on a pull request that waits
+			// for its merge. That task may get blocked afterwards, so blocked counts as started here.
+			if task.State == TaskInProgress && (dependencyTask.State == TaskPending || dependencyTask.State == TaskCancelled) {
+				return fmt.Errorf("task %s cannot be active before dependency %s is started", task.ID, dependency)
+			}
+			if task.State == TaskDone && dependencyTask.State != TaskDone {
+				return fmt.Errorf("task %s cannot be done before dependency %s is done", task.ID, dependency)
 			}
 		}
 		for _, acceptanceID := range task.AcceptanceIDs {
