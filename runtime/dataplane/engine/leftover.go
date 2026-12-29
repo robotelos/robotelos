@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -96,6 +97,9 @@ func (e *Engine) cancelPlan(ctx context.Context, st *runState) (bool, error) {
 		return e.stop(ctx, st, "plan_refused", "the plan of the cancel was not taken: "+d.Reason, stopInternal)
 	}
 	plan, err := e.admit(ctx, st, d.Proposal)
+	if errors.Is(err, errNoRuling) {
+		return false, err
+	}
 	if err != nil {
 		return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopNotAllowed)
 	}

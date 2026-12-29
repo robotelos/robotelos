@@ -157,7 +157,9 @@ func TestAWidgetKeepsWhatItsButtonsDo(t *testing.T) {
 
 type allowAll struct{}
 
-func (allowAll) Authorize(context.Context, string, string) error { return nil }
+func (allowAll) Authorize(context.Context, taskplanner.Question) (taskplanner.Ruling, error) {
+	return taskplanner.Ruling{}, nil
+}
 
 func posted(id, source string, bound map[string]string) postedSurface {
 	s := postedSurface{ID: id}
@@ -216,11 +218,11 @@ func TestAWidgetIsReadAgainOnlyForItsReader(t *testing.T) {
 // refuseOne lets the account use every capability but one.
 type refuseOne string
 
-func (r refuseOne) Authorize(_ context.Context, _, capability string) error {
-	if capability == string(r) {
-		return taskplanner.ErrNotAuthorized
+func (r refuseOne) Authorize(_ context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
+	if q.Capability == string(r) {
+		return taskplanner.Ruling{}, taskplanner.ErrNotAuthorized
 	}
-	return nil
+	return taskplanner.Ruling{}, nil
 }
 
 // A plan is admitted without the step that reads a widget again when that step is refused: the person did not ask for it. A plan
