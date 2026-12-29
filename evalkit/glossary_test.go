@@ -123,7 +123,7 @@ func TestTheArmsDifferOnlyInTheGlossary(t *testing.T) {
 	d := glossaryData(t)
 	d.Cases = d.Cases[:1]
 	m := fixed("I do not know & <b>.", "unclear")
-	r, err := evalkit.RunGlossary(t.Context(), m, d, evalkit.GlossaryArms(), evalkit.Options{})
+	r, err := evalkit.RunGlossary(t.Context(), m, "", d, evalkit.GlossaryArms(), evalkit.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestTheJudgeDecidesHowAnAnswerCounts(t *testing.T) {
 	d.Cases[0].Want = "1"
 	count := func(m *agent) evalkit.GlossaryMetrics {
 		t.Helper()
-		r, err := evalkit.RunGlossary(t.Context(), m, d, []evalkit.GlossaryArm{evalkit.GlossaryNone}, evalkit.Options{K: 2})
+		r, err := evalkit.RunGlossary(t.Context(), m, "", d, []evalkit.GlossaryArm{evalkit.GlossaryNone}, evalkit.Options{K: 2})
 		if err != nil {
 			t.Fatal(err)
 		}

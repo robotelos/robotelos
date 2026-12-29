@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		},
 		"refer":    {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
 		"terms":    {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
-		"glossary": {"data": "evalkit/testdata/glossary.json", "glossaries": "evalkit/testdata/glossaries", "arms": "[none,text,block,block-german]"},
+		"glossary": {"data": "evalkit/testdata/glossary.json", "glossaries": "evalkit/testdata/glossaries", "arms": "[none,text,block,block-german]", "judge-model": ""},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -379,12 +380,12 @@ func TestTheGlossaryTargetComparesTheArms(t *testing.T) {
 	ans.Store(`{"answer":{"because":"","option":"1"}}`) // the agent says it and the judge too, in every arm
 	url := server(t, &ans)
 	out := filepath.Join(t.TempDir(), "glossary.json")
-	args := []string{"glossary", "--url", url, "--model", "fake", "--data", dataset(t, "glossary.json"), "--glossaries", dataset(t, "glossaries"), "--set", "held", "--k", "3", "--out", out}
+	args := []string{"glossary", "--url", url, "--model", "fake", "--data", dataset(t, "glossary.json"), "--glossaries", dataset(t, "glossaries"), "--judge-model", "reader", "--set", "held", "--k", "3", "--out", out}
 	code, stdout, stderr := execEnv(t, nil, args...)
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
 	}
-	for _, want := range []string{"glossary, model fake, prompt react@", "judge glossary-judge@2#", "none         company", "failed 0", "a glossary in a block helps: no (+0.0 points)", "plain questions stay right with the arm block: yes", "differs: block-german"} {
+	for _, want := range []string{"by reader", "glossary, model fake, prompt react@", "judge glossary-judge@2#", "none         company", "failed 0", "a glossary in a block helps: no (+0.0 points)", "plain questions stay right with the arm block: yes", "differs: block-german"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("the output misses %q:\n%s", want, stdout)
 		}
@@ -399,5 +400,31 @@ func TestTheGlossaryTargetComparesTheArms(t *testing.T) {
 	}
 	if code, _, stderr := execEnv(t, nil, append(args, "--glossaries", t.TempDir())...); code != 2 || !strings.Contains(stderr, "the glossary") {
 		t.Errorf("a directory without glossaries: exit %d, %s", code, stderr)
+	}
+}
+
+// The answers come from the measured model and are read by the other one, which is asked only after all of them.
+func TestTheGlossaryTargetReadsTheAnswersWithTheOtherModel(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		asked = append(asked, body.Model)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": `{"answer":{"because":"","option":"1"}}`}})
+	}))
+	defer s.Close()
+	code, stdout, stderr := execEnv(t, nil, "glossary", "--url", s.URL, "--model", "agent", "--judge-model", "reader", "--arms", "none,text", "--set", "dev",
+		"--data", dataset(t, "glossary.json"), "--glossaries", dataset(t, "glossaries"))
+	if code != 0 {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	want := slices.Concat(slices.Repeat([]string{"agent"}, 72), slices.Repeat([]string{"reader"}, 72))
+	if !slices.Equal(asked, want) {
+		t.Errorf("the models were asked in the order %v", asked)
 	}
 }

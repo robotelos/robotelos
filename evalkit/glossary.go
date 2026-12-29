@@ -285,6 +285,7 @@ type GlossaryReport struct {
 	Model  string              `json:"model,omitempty"`
 	Prompt string              `json:"prompt"` // the one of the product, which the arms change
 	Reader string              `json:"judge"`  // the prompt that reads the answers
+	ReadBy string              `json:"judge_model,omitempty"`
 	Set    string              `json:"set,omitempty"`
 	K      int                 `json:"k"`
 	Arms   []GlossaryArmResult `json:"arms"`
@@ -308,12 +309,13 @@ func glossarySchema() (json.RawMessage, error) {
 	return raw, nil
 }
 
-// RunGlossary asks the agent every case K times in each of the arms.
-func RunGlossary(ctx context.Context, model AgentModel, d GlossaryData, arms []GlossaryArm, o Options) (GlossaryReport, error) {
+// RunGlossary asks the agent every case K times in each of the arms. The judge reads the answers of all arms afterwards, so that a server
+// that holds one model at a time loads each of the two once. judgeModel is the name of the judge's model for the report.
+func RunGlossary(ctx context.Context, model AgentModel, judgeModel string, d GlossaryData, arms []GlossaryArm, o Options) (GlossaryReport, error) {
 	sum := sha256.Sum256([]byte(glossaryJudge))
 	r := GlossaryReport{
 		Format: ReportFormat, Target: "glossary", Model: o.Model, Prompt: prompts.React().Ref(),
-		Reader: "glossary-judge@2#" + hex.EncodeToString(sum[:])[:12], Set: o.Set, K: max(o.K, 1),
+		Reader: "glossary-judge@2#" + hex.EncodeToString(sum[:])[:12], ReadBy: judgeModel, Set: o.Set, K: max(o.K, 1),
 	}
 	schema, err := glossarySchema()
 	if err != nil {
@@ -332,20 +334,33 @@ func RunGlossary(ctx context.Context, model AgentModel, d GlossaryData, arms []G
 				if ctx.Err() != nil {
 					return r, fmt.Errorf("evalkit: the run was stopped: %w", ctx.Err())
 				}
-				one.Runs = append(one.Runs, askAgent(ctx, model, system, c, schema))
+				one.Runs = append(one.Runs, askAgent(ctx, model, system, c))
 			}
 			res.Cases = append(res.Cases, one)
+		}
+		r.Arms = append(r.Arms, res)
+	}
+	for i := range r.Arms {
+		res := &r.Arms[i]
+		for _, one := range res.Cases {
+			for j := range one.Runs {
+				if ctx.Err() != nil {
+					return r, fmt.Errorf("evalkit: the run was stopped: %w", ctx.Err())
+				}
+				if one.Runs[j].Error == "" {
+					readAnswer(ctx, model, one.Case, &one.Runs[j], schema)
+				}
+			}
 		}
 		res.Company = measureGlossary(res.Cases, func(c GlossaryCase) bool { return c.Kind == KindCompany })
 		res.TwoRelations = measureGlossary(res.Cases, func(c GlossaryCase) bool { return len(c.Path) == 2 })
 		res.Plain = measureGlossary(res.Cases, func(c GlossaryCase) bool { return c.Kind == KindPlain })
-		r.Arms = append(r.Arms, res)
 	}
 	return r, nil
 }
 
-// askAgent lets the agent answer and the judge read the answer.
-func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCase, schema json.RawMessage) GlossaryRun {
+// askAgent lets the agent answer. Until the judge has read the answer, the run counts as failed.
+func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCase) GlossaryRun {
 	run := GlossaryRun{Got: Unusable, Outcome: evals.VerdictTechnicalError}
 	start := time.Now()
 	answer, err := model.Answer(ctx, system, narrator.Escape(c.Say))
@@ -358,6 +373,11 @@ func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCa
 		return run
 	}
 	run.Answer = answer
+	return run
+}
+
+// readAnswer lets the judge say which option the answer of a run states.
+func readAnswer(ctx context.Context, model PlannerModel, c GlossaryCase, run *GlossaryRun, schema json.RawMessage) {
 	options := map[string]string{}
 	for i, o := range c.Options {
 		options[strconv.Itoa(i+1)] = o
@@ -365,13 +385,13 @@ func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCa
 	list, err := json.Marshal(options)
 	if err != nil {
 		run.Error = err.Error()
-		return run
+		return
 	}
 	raw, err := model.Generate(ctx, glossaryJudge, fmt.Sprintf("<question>%s</question>\n<answer>%s</answer>\n<options>%s</options>\n",
-		narrator.Escape(c.Say), narrator.Escape(answer), narrator.Escape(string(list))), schema)
+		narrator.Escape(c.Say), narrator.Escape(run.Answer), narrator.Escape(string(list))), schema)
 	if err != nil {
 		run.Error = "the judge: " + err.Error()
-		return run
+		return
 	}
 	var verdict struct {
 		Because string `json:"because"`
@@ -379,13 +399,12 @@ func askAgent(ctx context.Context, model AgentModel, system string, c GlossaryCa
 	}
 	if err := json.Unmarshal(raw, &verdict); err != nil || !slices.Contains(append(termsAnswers(), GlossaryOther), verdict.Option) {
 		run.Error = fmt.Sprintf("the judge says %q", raw)
-		return run
+		return
 	}
 	run.Because, run.Got, run.Outcome = verdict.Because, verdict.Option, evals.VerdictFail
 	if run.Got == c.Want {
 		run.Outcome = evals.VerdictPass
 	}
-	return run
 }
 
 func measureGlossary(cases []GlossaryResult, counts func(GlossaryCase) bool) GlossaryMetrics {

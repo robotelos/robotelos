@@ -49,6 +49,7 @@ func newGlossaryCommand(getenv func(string) string) *cobra.Command {
 	var (
 		url   = fs.String("url", "", "address of the Ollama server")
 		model = fs.String("model", "", "model name")
+		judge = fs.String("judge-model", "", "model that reads the answers; empty: the measured one")
 		file  = fs.String("data", "evalkit/testdata/glossary.json", "dataset")
 		dir   = fs.String("glossaries", "evalkit/testdata/glossaries", "directory with the glossaries of the dataset")
 		arms  = fs.StringSlice("arms", every, "how the agent learns the words, one run for each")
@@ -85,13 +86,17 @@ func newGlossaryCommand(getenv func(string) string) *cobra.Command {
 			return fail("the set %q has no cases", *set)
 		}
 		cfg.ReAct.Name = *model
+		if *judge == "" {
+			*judge = *model
+		}
+		cfg.Planner.Name = *judge // Generate asks the planner's model
 		meter := &tokenMeter{}
 		cfg.Usage = meter
 		mm, err := models.Open(ctx, cfg)
 		if err != nil {
 			return fail("%w", err)
 		}
-		report, err := evalkit.RunGlossary(ctx, agentModel{meteredProposer{proposer{mm}, meter}}, data, chosen, evalkit.Options{K: *k, Model: *model, Set: *set})
+		report, err := evalkit.RunGlossary(ctx, agentModel{meteredProposer{proposer{mm}, meter}}, *judge, data, chosen, evalkit.Options{K: *k, Model: *model, Set: *set})
 		if err != nil {
 			return fail("%w", err)
 		}
@@ -111,7 +116,7 @@ func newGlossaryCommand(getenv func(string) string) *cobra.Command {
 }
 
 func printGlossary(w io.Writer, r evalkit.GlossaryReport) {
-	_, _ = fmt.Fprintf(w, "glossary, model %s, prompt %s, judge %s, set %q, k=%d\n", r.Model, r.Prompt, r.Reader, r.Set, r.K)
+	_, _ = fmt.Fprintf(w, "glossary, model %s, prompt %s, judge %s by %s, set %q, k=%d\n", r.Model, r.Prompt, r.Reader, r.ReadBy, r.Set, r.K)
 	for _, a := range r.Arms {
 		x := a.Company
 		_, _ = fmt.Fprintf(w, "%-12s company %d/%d, pass^k %d/%d cases; wrong %d, asked %d, failed %d; two relations %d/%d; plain %d/%d, pass^k %d/%d cases",
