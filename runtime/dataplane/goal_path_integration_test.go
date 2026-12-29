@@ -8,6 +8,7 @@ package dataplane
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http/httptest"
@@ -159,7 +160,7 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
 
 	tokens := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokens, fmt.Appendf(nil, `{"tokens":{%q:{"id":"par_dp","account":"acct_dp","display":"DP"}}}`, token), 0o600); err != nil {
+	if err := os.WriteFile(tokens, tokensFile(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	addr := freeAddr(t)
@@ -330,4 +331,27 @@ func TestTheInterpreterIsToldWhatTheEngineOffers(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the interpreter was not asked")
 	}
+}
+
+// people are the tokens of further persons of the test account: the end-to-end runs speak one each (e2e.Target.People), because work
+// belongs to the person who asked for it in all of their conversations, and every spec starts as a person with nothing open.
+var people = func() []string {
+	p := make([]string, 64)
+	for i := range p {
+		p[i] = fmt.Sprintf("%s-person-%02d", token, i+1)
+	}
+	return p
+}()
+
+// tokensFile is the gateway's token file: the test token and the people.
+func tokensFile() []byte {
+	m := map[string]any{token: map[string]string{"id": "par_dp", "account": "acct_dp", "display": "DP"}}
+	for i, p := range people {
+		m[p] = map[string]string{"id": fmt.Sprintf("par_dp_%02d", i+1), "account": "acct_dp", "display": fmt.Sprintf("DP %02d", i+1)}
+	}
+	b, err := json.Marshal(map[string]any{"tokens": m})
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
