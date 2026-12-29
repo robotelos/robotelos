@@ -97,7 +97,7 @@ These need an amendment of the accepted ADR when this ADR is accepted; this Prop
 - Every backend mapping in decision 1. Substrate's sandbox classes, their isolation and its idle release (suspend and resume, worker release of an idle actor) are an **unverified assumption** until issue [#413](https://github.com/robotelos/robotelos/issues/413) measures them (ADR 0022 open point 4, `0022:70`; `0022:53`; the #408 inventory `:18`).
 - Whether a browser runs under gVisor in a Substrate actor with acceptable behaviour.
 - The wasm worker role, the on-demand sandbox for non-`agent.run` work and admission by level do not exist.
-- Authorization of what placed code may do rests on ADR 0035 (Proposed) and ADR 0036 (Accepted as direction); neither is built, and the engine's capability policy allows everything today (#408 inventory `:27`).
+- Authorization of what placed code may do rests on ADR 0035 (Accepted) and ADR 0036 (Accepted as direction); neither is built, and the engine's capability policy allows everything today (#408 inventory `:27`).
 
 ## Open points
 

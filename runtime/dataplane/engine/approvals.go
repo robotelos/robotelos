@@ -46,6 +46,14 @@ type Approval struct {
 	QuestionEventID string
 }
 
+// EndsSomething says whether the yes would end a thing the person has, such as cancel a booking: the question then carries its facts.
+func (a Approval) EndsSomething() bool {
+	var data struct {
+		Booking bool `json:"booking"`
+	}
+	return json.Unmarshal(a.Payload, &data) == nil && data.Booking
+}
+
 // Descriptions says what the person is asked to say yes or no to, for the interpreter: what would be
 // done, in the words of the capability's description, and with which values.
 func (a Approval) Descriptions() []string {

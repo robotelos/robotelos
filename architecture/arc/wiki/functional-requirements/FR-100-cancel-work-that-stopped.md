@@ -4,7 +4,7 @@ type: functional-requirement
 title: Cancel work that stopped
 status: draft
 created: 2026-12-09
-updated: 2026-12-15
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]]"]
 related: []
 tags: [functional-requirement, issue-291]
@@ -24,15 +24,15 @@ delivery-checked:
 
 ## Story
 
-As a [[STK-002-customer-or-represented-party|customer]] I want **to cancel work that stopped and waits for someone to look at it**, so that **I can always end what I started, and stopped work does not block new requests in my conversation**.
+As a [[STK-002-customer-or-represented-party|customer]] I want **to cancel work that stopped and waits for someone to look at it**, so that **I can always end what I started, and stopped work does not block new requests**.
 
-Issue: [robotelos#291](https://github.com/robotelos/robotelos/issues/291). Today "cancel the dinner" finds nothing to cancel once the work has stopped ([[DT-031-stopped-work]]). The goal stays active, and five such stops lock the conversation.
+Issue: [robotelos#291](https://github.com/robotelos/robotelos/issues/291). Today the person who started stopped work ([[DT-031-stopped-work]]) can cancel it. Stopped work still counts toward the limit of five open goals, except a search that found nothing and did nothing else. Five such stops refuse a new request until one is cancelled. The limit goes ([ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6, not built yet).
 
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
-- **Given** a dinner request whose reservation was refused with evidence that nothing was booked, with no other choice left and the work stopped, **when** the person says to cancel it, **then** the goal is abandoned, the run ends as cancelled and the person is told once.
+- **Given** a dinner request whose reservation was refused with evidence that nothing was booked, with no other choice left and the work stopped, **when** the person says to cancel it, **then** the assistant asks first. After the person's yes the goal is abandoned once, the run ends as cancelled and the person is told once. Stopping keeps what was booked ([ADR 0064](https://github.com/robotelos/robotelos/blob/main/docs/adr/0064-every-client-sees-the-persons-goals.md) decisions 2 and 3).
 - **Given** work that stopped because nobody can tell whether the table was booked ([[DT-030-unknown-outcome]]), **when** the person cancels, **then** the outcome stays unknown, nothing is sent again, and the report says the table may have been booked.
-- **Given** five pieces of stopped work in one conversation, **when** one is cancelled, **then** a new request in the conversation is accepted.
+- **Given** any number of pieces of stopped work, **when** the person makes a new request, **then** it is accepted. Stopped work does not block it.
 - **Given** a process crash after the cancellation is recorded and before the person is told, **when** the engine restarts, **then** the report is posted once.
 - *(negative)* **Given** stopped work, **when** the person asks for a change ("try 20:00") or a fact changes, **then** nothing is recorded for the stopped work. [[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]] changes this case.
 - *(negative)* **Given** stopped work of another person in a shared conversation, **when** someone else asks to cancel it, **then** the request is refused, as for running work.

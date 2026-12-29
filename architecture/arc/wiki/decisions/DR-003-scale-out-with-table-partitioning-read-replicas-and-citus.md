@@ -4,7 +4,7 @@ type: decision-record
 title: "Scale out with table partitioning, read replicas and Citus"
 status: draft
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-002-robotelos-adrs-and-adr-index-2026-12-08]]"]
 related: []
 tags: [decision-record, adr-0003]
@@ -46,5 +46,7 @@ Scale out in stages: table partitioning and read replicas first, then Citus. The
 - **Implemented:** partly
 
 ## More Information
+
+Amended by [ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): goal data (goals, goal events, runs, Operations, standing goals and their slots) is colocated by account and owner. The conversation journal stays colocated by conversation. The decision above is unchanged.
 
 Status line of the ADR: Proposed. The strategy (partitioning, read replicas, Citus) was set by the project owner on 2026-11-13; the details below are to be validated by the spikes at the end before this is accepted.
