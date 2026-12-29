@@ -81,6 +81,14 @@ func TestAPinThatCannotBeUsedFailsTheRelease(t *testing.T) {
 		"no server":                   {`"server":"s1","tool"`, `"server":"","tool"`},
 		"an unknown access":           {`"access":"read"`, `"access":"admin"`},
 		"a required input unmapped":   {`"input":{"from":"start","to":"end"}`, `"input":{"from":"start"}`},
+		"a write on a read contract":  {`"access":"read"`, `"access":"write"`},
+		"no hint that it only reads":  {`"readOnlyHint":true`, `"readOnlyHint":false`},
+		"no tool version":             {`"toolVersionId":"t1"`, `"toolVersionId":""`},
+		"a tool version not held":     {`"toolVersionId":"t1"`, `"toolVersionId":"t9"`},
+		"a tool of another name":      {`"tool":"agenda_occupied"`, `"tool":"agenda_other"`},
+		"another server":              {`"server":"s1","tool"`, `"server":"s2","tool"`},
+		"react":                       {`"strategy":"goal_task"`, `"strategy":"react"`},
+		"null":                        {`"capabilities":[`, `"capabilities":null,"was":[`},
 		"no pin at all":               {`"capabilities":[`, `"capabilities":[],"was":[`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,7 +98,7 @@ func TestAPinThatCannotBeUsedFailsTheRelease(t *testing.T) {
 			artifact := strings.Replace(good.Artifact, change[0], change[1], 1)
 			r := releasestore.Release{ReleaseID: "r1", Digest: fleet.ReleaseDigest([]byte(artifact)), SchemaVersion: good.SchemaVersion, Artifact: artifact}
 			_, err := configprovider.ParseIn(fleet.CapabilityEnvironment, r)
-			if !errors.Is(err, configprovider.ErrCapabilityPin) {
+			if !errors.Is(err, configprovider.ErrCapabilityPin) && !(name == "react" && err != nil) {
 				t.Errorf("err = %v, want ErrCapabilityPin", err)
 			}
 			if err != nil && (strings.Contains(err.Error(), "agenda") || strings.Contains(err.Error(), "calendar.sing")) {

@@ -1901,11 +1901,15 @@ development. The engine role does not wire it yet.
   router and the reader of the data plane take such a release only in the environment `dev` (`fleet.ReleaseStrategyIn`); every
   other environment refuses it as before, as the stable release and as a candidate. The reader is strict: an unknown field, a
   capability without a contract of this runtime, another contract version, a missing server, tool or tool version, an unknown
-  access or a mapping the contract refuses fails the whole release (`configprovider.ErrCapabilityPin`), and the error names the
-  position and never a value. The engine's admitter hands the pins on as `engine.Agent.Capabilities`.
+  access than the contract's, a read without the server's read-only hint, a tool version the release does not hold on the
+  named server, or a mapping the contract refuses fails the whole release (`configprovider.ErrCapabilityPin`), and the error
+  names the position and never a value. The chat path answers such a release as one that cannot run.
+- The fleet and the router check the schema and the strategy only; the pins are read at admission. So a release whose pins
+  cannot be used is reported Ready and a conversation is pinned to it before every admission to it fails. The compiler writes
+  no such release. The engine's admitter hands the pins on as `engine.Agent.Capabilities`.
 - In development a release with capabilities is therefore served although the engine role does not carry them out yet: its
   goals run without the capability being offered, or with a compiled-in provider if the operator wired one for the same
-  capability. That gap closes with the wiring of #1071 and is why no other environment takes such a release.
+  capability. That gap closes with the wiring of robotelos/robotelos#1071 and is why no other environment takes such a release.
 - The mock's PostgreSQL fixtures cannot answer with structured content; the scenarios use its in-memory fixtures.
 - The pin is read when the step is sent, from the release the conversation is admitted to, and not stored with the plan. For a
   conversation that keeps its first release that is the same pin; for one that follows the eligible release (3.65) it can be another
@@ -1932,6 +1936,6 @@ answers that do not fit end the step as unreadable after one call, and nobody is
 with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
 answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
 made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.
-The release side: `capabilities_test.go` of `configprovider` reads a release the compiler wrote and refuses eight broken pins and
+The release side: `capabilities_test.go` of `configprovider` reads a release the compiler wrote and refuses each kind of broken pin and
 every environment but `dev`; the integration test `TestTheEngineIsHandedTheCapabilityPinsOfTheReleaseInDevelopmentOnly` activates
 that release in a data database and admits a run to it; the fleet and router tests serve it in `dev` and refuse it elsewhere.

@@ -23,7 +23,7 @@ func TestTheFleetRefusesAReleaseWithCapabilitiesOutsideDevelopment(t *testing.T)
 	stable.SchemaVersion = 5
 	candidate := withCandidate(release(2, `{"v":1}`), capabilityRelease, 20)
 	candidate.Candidate.SchemaVersion = 5
-	for _, environment := range []string{"stg", "prod"} {
+	for _, environment := range []string{"", "local", "stg", "prod"} {
 		for name, tc := range map[string]struct {
 			item  fleet.Item
 			phase string

@@ -12,9 +12,10 @@ import (
 	"regexp"
 )
 
-// SupportedSchemaVersion is the newest release schema this agent can activate. A release with a
-// newer schema is reported Blocked, never guessed at. A test in the control plane keeps this
-// equal to the version its compiler writes.
+// SupportedSchemaVersion is the newest release schema this agent can activate in every environment. A release with a
+// newer schema is reported Blocked, never guessed at; the one exception is CapabilitySchemaVersion in
+// CapabilityEnvironment. A test in the control plane keeps this equal to the version its compiler writes for a release
+// without capabilities.
 const SupportedSchemaVersion = 4
 
 // ErrUnsupportedSchema means a release does not use the current artifact format.

@@ -157,7 +157,7 @@ func ParseIn(environment string, r releasestore.Release) (Config, error) {
 	cfg.ToolCallTimeout = read.toolCallTimeout(a.Settings)
 	cfg.QuestionLimit = read.questionLimit(a.Settings)
 	cfg.Unreadable = read.unreadable
-	if cfg.Capabilities, err = capabilitiesOf(a.SchemaVersion, strategy, a.Capabilities); err != nil {
+	if cfg.Capabilities, err = capabilitiesOf(a.SchemaVersion, strategy, a.Capabilities, cfg.Tools); err != nil {
 		return Config{}, fmt.Errorf("read release %s: %w", r.ReleaseID, err)
 	}
 	if a.Instructions.Prompt != nil {
