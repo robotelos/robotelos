@@ -58,7 +58,7 @@ func RenderBacklogView(model *Model, snapshot IssueSnapshot, stale bool) []byte 
 	fmt.Fprintf(&body, "%s in this issue snapshot: it holds no test results.\n\n", verificationNotKnown)
 	if len(snapshot.Issues) == 0 {
 		body.WriteString("No issues were available in this snapshot.\n")
-		return frontmatter(map[string]any{"title": "Product backlog", "url": backlogRoute}, body.String())
+		return frameView("product/backlog.md", frontmatter(map[string]any{"title": "Product backlog", "url": backlogRoute}, body.String()), model)
 	}
 	tree := newBacklogTree(model, snapshot)
 	var epics, open, closed []SnapshotIssue
@@ -90,7 +90,7 @@ func RenderBacklogView(model *Model, snapshot IssueSnapshot, stale bool) []byte 
 		body.WriteByte('\n')
 	}
 	tree.writeTraceability(&body, snapshot)
-	return frontmatter(map[string]any{"title": "Product backlog", "url": backlogRoute}, body.String())
+	return frameView("product/backlog.md", frontmatter(map[string]any{"title": "Product backlog", "url": backlogRoute}, body.String()), model)
 }
 
 // writeSnapshotWarnings keeps two gaps apart: issues that could not be read,

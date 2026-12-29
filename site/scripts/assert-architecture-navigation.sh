@@ -11,7 +11,7 @@ fi
 
 output=${2:-public}
 page="$output/docs/index.html"
-for route in goals/ req42/functional-requirements/ arc42/; do
+for route in architecture/ req42/functional-requirements/ arc42/; do
   expected="href=${base_path}${route}"
   if ! grep -Fq -- "$expected" "$page"; then
     printf 'navigation link %s is missing from %s\n' "$expected" "$page" >&2
@@ -27,7 +27,7 @@ done
 # The architecture pages exist in English only, and each translated menu says so.
 for language in 'de:(Englisch)' 'ja:（英語）' 'zh:（英文）'; do
   page="$output/${language%%:*}/index.html"
-  for route in goals/ req42/functional-requirements/ arc42/; do
+  for route in architecture/ req42/functional-requirements/ arc42/; do
     if ! grep -Eo "href=${base_path}${route}><span[^>]*>[^<]*</span><span[^>]*>[^<]*</span>" "$page" | grep -Fq -- "${language#*:}"; then
       printf 'menu link %s in %s does not name its language\n' "$route" "$page" >&2
       exit 1

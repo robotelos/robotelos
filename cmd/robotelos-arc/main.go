@@ -145,10 +145,12 @@ func newGenerateCommand(rootDir *string) *cobra.Command {
 					return err
 				}
 			}
+			count := len(views)
+			arcspec.HideFolders(views)
 			if err := arcspec.WriteViews(outputDir, views); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "generated %d Hugo architecture views\n", len(views))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "generated %d Hugo architecture views\n", count)
 			return err
 		},
 	}

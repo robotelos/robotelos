@@ -173,6 +173,11 @@ jobs:
         grep -Fq 'Epics with their features and stories' public/product/backlog/index.html
         # No page may name the temporary content directory of build.sh.
         if grep -rlF '.hugo-content.' public; then exit 1; fi
+    - name: Open every architecture page in a browser
+      working-directory: site
+      env:
+        CHROMIUM_PATH: /usr/bin/google-chrome
+      run: node scripts/architecture-browser-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

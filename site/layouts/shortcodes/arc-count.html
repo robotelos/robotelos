@@ -1,0 +1,7 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* Usage: {{< arc-count 25 "goals" "25 draft" >}} */ -}}
+<span class="arc-count"><strong>{{ .Get 0 }}</strong> {{ .Get 1 }}{{ with .Get 2 }}<small>{{ . }}</small>{{ end }}</span>
+{{- /**/ -}}

@@ -154,14 +154,13 @@ func renderBacklogRanking(entries []*Entity, model *Model) []byte {
 	if len(unplanned) > 0 {
 		output.WriteString("## Unplanned\n\n")
 		slices.SortStableFunc(unplanned, compareRequirementPlanning)
+		rows := make([][]string, 0, len(unplanned))
 		for _, entity := range unplanned {
-			fmt.Fprintf(&output, "- [%s](%s) — %s. Specification status: %s.",
-				entity.ID, entityURL(entity), backlogText(entity.Title), specificationStatus(entity))
-			writeRequirementPriority(&output, entity)
-			output.WriteByte('\n')
+			rows = append(rows, []string{idLink(entity), backlogText(entity.Title), chip(entity.PlanningPriority), chip(entity.PlanningLane), statusChip(entity)})
 		}
+		writeTable(&output, []string{"ID", "Title", "Priority", "Lane", "Status"}, rows)
 	}
-	return frontmatter(map[string]any{"title": "Requirement backlog ranking"}, output.String())
+	return frontmatter(map[string]any{"title": "Backlog Ranking"}, output.String())
 }
 
 func compareRequirementPlanning(a, b *Entity) int {
