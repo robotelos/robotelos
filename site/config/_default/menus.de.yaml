@@ -88,13 +88,18 @@ main:
   - name: "Architektur und Anforderungen"
     parent: developers
     url: "/goals/"
-    pre: "Ziele und Anforderungen mit direkter Rückverfolgbarkeit"
+    pre: "Ziele und Anforderungen mit direkter Rückverfolgbarkeit (Englisch)"
     weight: 6
   - name: "Funktionale Anforderungen"
     parent: developers
     url: "/req42/functional-requirements/"
-    pre: "Zielabdeckung, Hierarchie und Anforderungsdetails"
+    pre: "Zielabdeckung, Hierarchie und Anforderungsdetails (Englisch)"
     weight: 7
+  - name: "Architektursichten"
+    parent: developers
+    url: "/arc42/"
+    pre: "Bausteine, Verteilung, Laufzeit und Querschnittskonzepte (Englisch)"
+    weight: 8
   - name: "API- und Protokollreferenz"
     parent: developers
     url: "/docs/specification/"

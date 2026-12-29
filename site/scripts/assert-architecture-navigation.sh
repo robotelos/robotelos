@@ -24,6 +24,17 @@ for route in goals/ req42/functional-requirements/ arc42/; do
   fi
 done
 
+# The architecture pages exist in English only, and each translated menu says so.
+for language in 'de:(Englisch)' 'ja:（英語）' 'zh:（英文）'; do
+  page="$output/${language%%:*}/index.html"
+  for route in goals/ req42/functional-requirements/ arc42/; do
+    if ! grep -Eo "href=${base_path}${route}><span[^>]*>[^<]*</span><span[^>]*>[^<]*</span>" "$page" | grep -Fq -- "${language#*:}"; then
+      printf 'menu link %s in %s does not name its language\n' "$route" "$page" >&2
+      exit 1
+    fi
+  done
+done
+
 page="$output/commons/index.html"
 for anchor in tile-c1 tile-c2 tile-c3 tile-c4 tile-c5 tile-c6 tile-c7; do
   if ! grep -Eq -- "id=\"?$anchor(\"|[[:space:]]|>)" "$page"; then
