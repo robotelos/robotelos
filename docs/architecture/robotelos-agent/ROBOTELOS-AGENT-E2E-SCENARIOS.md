@@ -1897,3 +1897,10 @@ Scenarios (`taken_test.go`): **TK1**, only the time is asked, with 19:00 on offe
 the planner leaves the day out; **TK2**, while the pick is not trusted, the thing and the time are asked, not the day; **TK3**, nothing is
 taken when the words mean none, or from a table of another person or agent; **TK4**, what the person said is not replaced. Unit tests:
 `take_test.go` in `taskplanner`; `capabilities/terms_test.go` checks that each value taken is one that the thing keeps.
+
+### 3.68 Plans that an engine cannot run (robotelos/robotelos#1056)
+
+A stored plan names the lowest format that an engine must know (`Plan.Needs`; none means the first). Scenarios (`planformat_test.go`): **PF1**, after a
+rollback the older engine does not take a run whose plan has a later format, also not when the person says yes to it, and an engine that
+knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
+tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
