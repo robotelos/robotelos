@@ -25,7 +25,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 |---|---|---|---|
 | `robotelos.connections.active` | UpDownCounter `{connection}` | `transport` (ws, grpc, sse) | How many clients are connected, per transport? |
 | `robotelos.connections` | Counter `{connection}` | `transport`, `result` (accepted, unauthenticated, draining) | Are clients being refused, and why? |
-| `robotelos.auth.requests` | Counter `{request}` | `transport`, `provider` (static, jwt), `result` (ok, denied, error) | Is the identity provider down (`error`) or are tokens bad (`denied`)? |
+| `robotelos.auth.requests` | Counter `{request}` | `transport`, `provider` (static, jwt, end_user, admission), `result` (ok, denied, error) | Is the identity provider down (`error`) or are tokens bad (`denied`)? `admission` is the decision about the whole request: `denied` there while `static` or `jwt` says `ok` means a gateway without its end user, or an identity token beside a credential that nobody marked. |
 | `robotelos.subscriptions.active` | UpDownCounter `{subscription}` | none | How many live conversation streams are open? |
 | `robotelos.transport.bytes` | Counter `By` | `transport`, `direction` (in, out) | Traffic volume and cost. |
 

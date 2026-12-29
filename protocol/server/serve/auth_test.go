@@ -97,48 +97,65 @@ func TestOneAuthenticatorGuardsEveryTransport(t *testing.T) {
 	}
 }
 
-// The end user's token in X-Auth-Identity is honoured on the HTTP routes only when an Identity
-// authenticator is configured, and a token that does not verify refuses the request.
-func TestTheIdentityHeaderIsHonouredOnlyWhenConfigured(t *testing.T) {
+// endUsers verifies the identity tokens of a test: a token is a key of the map.
+type endUsers map[string]auth.EndUser
+
+func (e endUsers) VerifyEndUser(_ context.Context, token string) (auth.EndUser, error) {
+	if u, ok := e[token]; ok {
+		return u, nil
+	}
+	return auth.EndUser{}, auth.ErrUnauthenticated
+}
+
+// With an Admission, every HTTP route of the protocol refuses a gateway without a verified identity token, and an
+// identity token beside any other credential.
+func TestEveryRouteAppliesTheAdmission(t *testing.T) {
 	srv, err := server.New(server.Config{Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: mockagent.Agent{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	gateway := auth.Static(map[string]server.Principal{"gw-token": {ID: "par_gw", Account: "acct_1"}})
-	jwt, err := auth.JWT(auth.JWTConfig{Secret: jwtSecret, Issuer: "https://idp", Audience: "robotelos", LabelClaims: []string{"tier"}})
+	admission, err := auth.NewAdmission(auth.AdmissionConfig{
+		Credentials: auth.Static(map[string]server.Principal{"gw-token": {ID: "par_gw", Account: "acct_1"}, "direct-token": {ID: "par_una", Account: "acct_1"}}),
+		Gateways:    []auth.CredentialID{{Account: "acct_1", ID: "par_gw"}},
+		EndUsers: endUsers{
+			"una":     {Principal: server.Principal{ID: "par_xuna", Account: "acct_1"}, Gateway: "par_gw"},
+			"foreign": {Principal: server.Principal{ID: "par_xuna", Account: "acct_2"}, Gateway: "par_gw"},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := func(account string) string {
-		return token(t, map[string]any{
-			"sub": "una", "account": account, "iss": "https://idp", "aud": "robotelos", "tier": "beta",
-			"exp": float64(time.Now().Add(time.Hour).Unix()),
-		})
-	}
-	status := func(cfg serve.Config, identity string) int {
+	h := serve.Handler(srv, serve.Config{Admission: admission})
+	refused := func(method, path, credential, identity string) bool {
 		t.Helper()
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/ws", http.NoBody)
-		r.Header.Set("Authorization", "Bearer gw-token")
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond) // an accepted stream stays open
+		defer cancel()
+		r := httptest.NewRequestWithContext(ctx, method, path, http.NoBody)
+		r.Header.Set("Authorization", "Bearer "+credential)
 		if identity != "" {
 			r.Header.Set(auth.IdentityHeader, "Bearer "+identity)
 		}
 		w := httptest.NewRecorder()
-		serve.Handler(srv, cfg).ServeHTTP(w, r)
-		return w.Code
+		h.ServeHTTP(w, r)
+		return w.Code == http.StatusUnauthorized
 	}
-	with := serve.Config{Auth: gateway, Identity: jwt}
-	without := serve.Config{Auth: gateway}
-	if got := status(with, user("acct_1")); got == http.StatusUnauthorized {
-		t.Errorf("a verified identity of the same account was refused (%d)", got)
-	}
-	for name, id := range map[string]string{"garbage": "garbage", "another account": user("acct_2")} {
-		if got := status(with, id); got != http.StatusUnauthorized {
-			t.Errorf("%s: status %d, want 401", name, got)
+	for path, method := range map[string]string{"/v1/ws": http.MethodGet, "/v1/stream": http.MethodGet, "/v1/rpc": http.MethodPost} {
+		for _, c := range []struct {
+			credential, identity string
+			refused              bool
+		}{
+			{"gw-token", "una", false},
+			{"direct-token", "", false},
+			{"gw-token", "", true},
+			{"gw-token", "garbage", true},
+			{"gw-token", "foreign", true},
+			{"direct-token", "una", true},
+			{"una", "", true},
+		} {
+			if got := refused(method, path, c.credential, c.identity); got != c.refused {
+				t.Errorf("%s with credential %q and identity %q: refused = %v, want %v", path, c.credential, c.identity, got, c.refused)
+			}
 		}
-	}
-	// Not configured: the header is not read, so even garbage in it changes nothing.
-	if got := status(without, "garbage"); got == http.StatusUnauthorized {
-		t.Errorf("an unconfigured server refused the request over a header it ignores (%d)", got)
 	}
 }

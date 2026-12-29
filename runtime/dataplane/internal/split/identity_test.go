@@ -37,8 +37,8 @@ func userClaims(extra map[string]any) map[string]any {
 	return c
 }
 
-// route is the request path in miniature: the end user's token arrives in X-Auth-Identity, is
-// verified, and the claims it carries become the labels the candidate's match is evaluated over.
+// route is the path of the claims in miniature: a token arrives, is verified (who may send it is the business of
+// auth.Admission), and the claims it carries become the labels the candidate's match is evaluated over.
 func route(t *testing.T, header string, percent int, conversationID string) split.Variant {
 	t.Helper()
 	authn, err := auth.JWT(auth.JWTConfig{Secret: identityKey, Issuer: "https://idp", Audience: "robotelos", LabelClaims: []string{"tier"}})
