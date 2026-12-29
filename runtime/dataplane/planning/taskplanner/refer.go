@@ -33,6 +33,8 @@ type Reference struct {
 	Relation string `json:"relation"`
 	// Types are the types of the things it can be about (Thing.Type).
 	Types []string `json:"types"`
+	// Takes are the inputs that nobody has to give when the earlier thing has their value (take.go).
+	Takes []Take `json:"takes,omitempty"`
 }
 
 func checkRefers(d CapabilityDef) error {
@@ -50,7 +52,7 @@ func checkRefers(d CapabilityDef) error {
 			return fmt.Errorf("the type %q of a reference must be a lowercase word, named once", t)
 		}
 	}
-	return nil
+	return checkTakes(d)
 }
 
 // MaxListedThings bounds the list that the model and the person choose from.
