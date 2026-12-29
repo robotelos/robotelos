@@ -75,7 +75,7 @@ An amend is a cancel of the not-yet-dispatched steps plus a replan from the amen
 | 4 s | Engine event: table found. Narrator: found a table at 19:00, booking it. |
 | 6 s | User: "Make it three people." Classified as amend of run 7. The booking step is not dispatched yet: the plan changes. |
 | 9 s | Narrator: the table is now for three. |
-| 12 s | User: "Cancel everything." Cancel command stored; the engine stops new steps. The taxi was never booked; the table is cancelled at the provider. *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md)): decided, not built yet: the assistant asks before stopping, and a stop keeps what was booked; cancelling the table is its own work with its own yes.* |
+| 12 s | User: "Cancel everything." Cancel command stored; the engine stops new steps. The taxi was never booked; the table is cancelled at the provider. *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md)): a stop keeps what was booked; cancelling the table is its own work with its own yes. Built for a booking that was being sent when the stop came (robotelos/robotelos#1007; only the test catalog can cancel, robotelos/robotelos#300). Decided, not built yet: the assistant asks before stopping.* |
 | 14 s | Narrator, from facts: the taxi was never booked; the restaurant is cancelling, to be confirmed. |
 | 20 s | Engine event: provider confirmed. Narrator: the restaurant confirmed the cancellation. |
 

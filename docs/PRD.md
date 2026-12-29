@@ -102,9 +102,16 @@ Measures, baselines and release horizons are maintained in the [architecture and
 12. **Goals belong to an owner, conversations are streams** (owner, 2026-12-29,
     [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
     Every goal belongs to the instance of the person (later a group) the agent
-    works for, never to a conversation. Only the owner instructs and sees it, on
-    every channel, also when the agent is in a call or a group. There is no
-    limit on the number of open goals; budgets bound cost.
+    works for, never to a conversation. Only the owner instructs it, on every
+    channel, also when the agent is in a call or a group. Only the owner sees
+    it, with two exceptions: until group principals exist, account members who
+    joined a team agent's conversation see the work in that conversation
+    ([ADR 0050](adr/0050-who-may-give-an-agent-a-task.md) decision 6), but no
+    goal events; and an operator of the account sees it only with the owner's
+    consent, through audited tools. There is no limit on the number of open
+    goals; admission limits how many goals one message may start and how many
+    one owner may start in a short time, and budgets bound cost. The limit on
+    standing goals per owner stays until a budget per owner exists.
 13. **No internal identifiers on clients** (owner, 2026-12-29). Run, goal,
     Operation, account and step ids stay on the server. Clients get opaque
     handles, one per goal for all channels of its owner; a handle grants
