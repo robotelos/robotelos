@@ -4,7 +4,7 @@ type: solution-strategy
 title: "Principal-aware agent instance resolution"
 status: draft
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-015-principal-aware-shared-agent-definitions]]"]
 related: ["[[SOL-006-defense-in-depth-for-tenants-identity-and-credentials]]","[[SOL-014-standards-based-ims-assistant-with-external-media]]","[[SOL-015-dependency-aware-agent-progressive-delivery]]","[[SOL-016-persistent-agent-centric-interaction-and-proactive-communication]]"]
 tags: [solution-strategy]
@@ -36,4 +36,4 @@ One shared Agent Definition and immutable effective revision describe the concie
 
 [#642](https://github.com/robotelos/robotelos/issues/642) aligns ADRs 0018, 0023, 0025, 0029, 0049 with [#450](https://github.com/robotelos/robotelos/issues/450) before incompatible changes. [#521](https://github.com/robotelos/robotelos/issues/521) and [#410](https://github.com/robotelos/robotelos/issues/410) are prerequisites, not duplicate implementations. [#643](https://github.com/robotelos/robotelos/issues/643)–[#648](https://github.com/robotelos/robotelos/issues/648) deliver and verify the capabilities.
 
-Exact instance key/environment migration, snapshot boundaries, credential broker and capability-rule schema remain review decisions.
+The instance key, the environment and the opt-in migration are decided in [ADR 0063](https://github.com/robotelos/robotelos/blob/main/docs/adr/0063-one-assistant-address-and-the-release-it-follows.md). Snapshot boundaries, credential broker and capability-rule schema remain review decisions.

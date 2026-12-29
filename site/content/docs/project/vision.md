@@ -38,7 +38,7 @@ The [requirements specification](/goals/) records measurable objectives, their b
 2. **An approval covers exactly what was shown.** If the details change, the old approval no longer applies.
 3. **Work survives interruptions.** A crash, a restart or a closed app does not cancel a booking that is already in progress. It resumes, and it never repeats an external action without checking first.
 4. **Uncertainty is visible.** If the outcome of an action is unknown, the person sees "uncertain, checking" with the next step. It is never hidden in a log.
-5. **Cancelling means a defined scope.** "Cancel everything for this evening" stops what has not started, checks what is in progress, and reverses what can be reversed, in the right order. The person sees what was cancelled, what is still active, and what carries a fee.
+5. **Cancelling means a defined scope.** "Cancel everything for this evening" first leads to a question: what should stop, and which bookings should be cancelled, at what cost. Cancelling a booking needs its own yes. The assistant then stops the work the person ended, checks what is in progress, and cancels the bookings the person chose, where the provider allows it, in the right order. The person sees what was cancelled, what is still active, and what carries a fee.
 6. **Authority is explicit.** An assistant that recommends a restaurant does not get permission to spend the person's money. Who may act, and for whom, is always recorded.
 
 ## Delivery direction

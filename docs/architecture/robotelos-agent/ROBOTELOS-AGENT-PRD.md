@@ -57,7 +57,7 @@ The two are separate and are developed side by side so that they can be compared
 |---|---|
 | Text and voice sessions share one conversation identity and one durable history. | Not re-verified ([`voice-livekit-integration.md`](../voice-livekit-integration.md)). |
 | Distinguish information, a request for clarification, an answer to an open question, an approval and proposed durable work. | Implemented (`runtime/dataplane/interaction`). |
-| Associate a follow-up with an existing Goal when the evidence supports it; otherwise ask or start separate work. Several goals may be open in one conversation. | Implemented, up to five open ([DESIGN-MULTI-GOAL.md](DESIGN-MULTI-GOAL.md) layer 1). |
+| Associate a follow-up with an existing Goal when the evidence supports it; otherwise ask or start separate work. Several goals may be open in one conversation. | Implemented, up to five open ([DESIGN-MULTI-GOAL.md](DESIGN-MULTI-GOAL.md) layer 1). *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decisions 1 and 6): goals belong to an owner, and the limit of five goes. Until built, the code has the limit.* |
 | Report progress and render interactive surfaces through the protocol and its A2UI projection. | Partly: the ephemeral kind `progress` is built; other surfaces not re-verified. |
 | Reconnect and resume without replaying the last message as a new command. | Not re-verified ([`protocol-slices.md`](../protocol-slices.md)). |
 | Capture a preference or a concern as durable context. | Target (rule 3). |
@@ -107,7 +107,7 @@ All of FR-5 is Target ([ADR 0023][adr23]) unless stated.
 - An agent is `public` (reachable by clients) or `internal` (usable only as a sub-agent). New agents are `internal`. When the field reaches the data plane, every existing agent with an active rollout becomes `public`, team agents and personal agents alike, so that no deployed agent becomes unreachable; a personal agent keeps its owner rule. The field is explicit in the Control API and in the manifest.
 - A personal agent is reachable only by its owner. Implemented up to the release store (`AllowedSubject`).
 - Agents of both strategies are served from the deployed releases. Serving `goal_task` releases this way is required, not optional (rule 11).
-- A conversation is pinned to one release at its first admission and keeps it however the rollout moves. Implemented as code and tests (`runtime/dataplane/internal/split`); not wired into the gateway or engine role.
+- A conversation is pinned to one release at its first admission and keeps it however the rollout moves. Implemented as code and tests (`runtime/dataplane/internal/split`); wired into the gateway for released agents; not into the engine role. *Note (2026-12-29, [ADR 0063](../../adr/0063-one-assistant-address-and-the-release-it-follows.md), [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 8): for goals and standing goals the first pin is the record of the start; their work moves to the eligible release at the next safe point. Not built yet for goals. Today only the chat of a personal assistant's direct conversation moves, at the next turn.*
 
 ### FR-6 Credentials and delegated authority
 
