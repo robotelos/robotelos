@@ -4,7 +4,7 @@ type: functional-requirement
 title: Revise stopped work instead of starting a second goal
 status: draft
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]]"]
 related: []
 tags: [functional-requirement, issue-293]
@@ -26,13 +26,13 @@ delivery-checked:
 
 As a [[STK-002-customer-or-represented-party|customer]] I want **my answer to a refusal ("then try 20:00") to change the work that stopped**, so that **one dinner stays one goal, and the planner knows what was already refused**.
 
-Issue: [robotelos#293](https://github.com/robotelos/robotelos/issues/293). Today the answer starts a second, unrelated goal. The first goal stays active with its [[DT-031-stopped-work]]. The flow is [[RS-006-revise-the-same-goal-after-a-refusal]].
+Issue: [robotelos#293](https://github.com/robotelos/robotelos/issues/293). Before robotelos#293 the answer started a second, unrelated goal, and the first stayed active with its [[DT-031-stopped-work]]. Today the starter's answer changes the stopped goal if the work is revisable (see below). The flow is [[RS-006-revise-the-same-goal-after-a-refusal]].
 
 Work is revisable when it stopped because a step was refused with evidence that nothing was done, or because the plan finished without meeting the goal's criteria. Work that stopped for an [[DT-030-unknown-outcome]] or an internal fault is not revisable. It still needs a person to look at it.
 
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
-- **Given** a dinner request where the restaurant refuses 19:00 with evidence and the work stopped as revisable, **when** the person says "then try 20:00", **then** the plan of the same goal is revised once, 20:00 is booked once, the goal is achieved and the conversation holds one goal.
+- **Given** a dinner request where the restaurant refuses 19:00 with evidence and the work stopped as revisable, **when** the person says "then try 20:00", **then** the plan of the same goal is revised once, 20:00 is booked once, the goal is achieved and the owner holds one goal for this dinner.
 - **Given** the same refusal, **when** the planner's revision proposes 19:00 again, **then** the planner is asked again and told that it repeats a refused step. **When** it still repeats it, **then** the person is told that the change could not be planned, and nothing is sent.
 - **Given** a plan that finished without meeting the goal's criteria, **then** the stop report gives the business reason, not an internal error, and the work is revisable.
 - **Given** a process crash after the stopped work is resumed and before the planner is called, **when** the engine restarts, **then** the planner is called once and one table is booked.
@@ -46,7 +46,7 @@ Work is revisable when it stopped because a step was refused with evidence that 
 - **Children:** none.
 
 > [!note] Open points
-> Blocked by an owner decision: may the person resume a run that stopped after a refusal with evidence (closing round Q1 of [[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]])? Needs [[FR-100-cancel-work-that-stopped]] and [[FR-030-the-next-fallback-choice-runs-only-after-a-refusal-with-evid]] first ([[RDM-004-revision-of-stopped-work-with-the-no-progress-check]]). Quality bar: [[QR-022-no-progress-detection-for-plan-revisions]]. A refusal never starts a revision by itself: the planner may not invent 20:00.
+> Built today for the person who started the work (robotelos#293). Earlier question: may the person resume a run that stopped after a refusal with evidence (closing round Q1 of [[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]])? Needs [[FR-100-cancel-work-that-stopped]] and [[FR-030-the-next-fallback-choice-runs-only-after-a-refusal-with-evid]] first ([[RDM-004-revision-of-stopped-work-with-the-no-progress-check]]). Quality bar: [[QR-022-no-progress-detection-for-plan-revisions]]. A refusal never starts a revision by itself: the planner may not invent 20:00.
 
 ## Implementation plan
 

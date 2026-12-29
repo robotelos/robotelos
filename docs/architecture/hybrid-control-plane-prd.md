@@ -311,7 +311,7 @@ Promotion changes the **target environment's desired release reference** after v
 - Apply promotion transaction: update deployment reference/generation + write audit/promotion status/outbox atomically.
 - A promotion only becomes *Succeeded* when configured rollout/health criteria are met, not when database transaction commits. For a progressive strategy that means the rollout reached `complete` and that generation is `Ready` on every serving fleet. A canary step advances only when its pause has elapsed **and** every serving fleet reports the current generation `Ready` at the desired split; `Degraded` pauses the rollout. A revision fails on a `Degraded` report only after the environment's progress deadline (five minutes to begin with).
 - Rollback is a new assignment to a previous immutable release.
-- Canary/blue-green (P2) uses multiple release references with controlled weights, metrics and session-level stickiness. Existing executions retain their pinned release unless explicitly migrated.
+- Canary/blue-green (P2) uses multiple release references with controlled weights, metrics and session-level stickiness. Existing executions retain their pinned release unless explicitly migrated. *Note (2026-12-29, [ADR 0063](../adr/0063-one-assistant-address-and-the-release-it-follows.md) decision 1, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 8): not for goals and standing goals. They move to the eligible release at the start of a step; one step never mixes two releases, and a revoke wins. Not built yet for goals. Today only the chat of a personal assistant's direct conversation moves, at the next turn.*
 
 ## 15. Security and governance
 
@@ -334,7 +334,7 @@ Promotion changes the **target environment's desired release reference** after v
 7. Promotions reuse the exact digest, never overwrite environment secrets, and record approval evidence.
 8. A failed rollout does not silently claim success; rollback produces new desired generation and eventually restores stable routing.
 9. Two agents owned by different accounts run concurrently with no leakage; two principals of one account are covered by a separate authorization test.
-10. An active execution remains pinned to its original release while a deployment changes.
+10. An active execution remains pinned to its original release while a deployment changes. *Note (2026-12-29, [ADR 0063](../adr/0063-one-assistant-address-and-the-release-it-follows.md) decision 1, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 8): not for goals and standing goals. They move to the eligible release at the start of a step; one step never mixes two releases, and a revoke wins. Not built yet for goals. Today only the chat of a personal assistant's direct conversation moves, at the next turn.*
 11. All critical spec/status/outbox writes have transactional and failure-injection tests.
 12. All APIs/protocols have versioned schema, structured errors and traceable status.
 13. A runtime-pool change in Postgres creates/updates the expected Kubernetes CRD projection, and the operator reconciles native workload resources. Manual CRD spec drift is detected/reverted; Kubernetes status cannot modify Postgres desired state.

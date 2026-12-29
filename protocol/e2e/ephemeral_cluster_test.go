@@ -39,7 +39,9 @@ func newCluster(t *testing.T, lease time.Duration) *cluster {
 		t.Cleanup(s.Close)
 		return s
 	}
-	return &cluster{a: mk(), b: mk(), presence: presence, bus: bus}
+	cl := &cluster{a: mk(), b: mk(), presence: presence, bus: bus}
+	eventually(t, "both servers to subscribe to the bus", func() bool { return bus.Subscribers() == 2 })
+	return cl
 }
 
 func connectTo(t *testing.T, srv *server.Server, p server.Principal) *client.Client {

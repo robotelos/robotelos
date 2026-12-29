@@ -66,12 +66,15 @@ Measures, baselines and release horizons are maintained in the [architecture and
 3. Accepted work is independent of any browser, mobile app, voice connection,
    worker process, or protocol session. Losing a client connection does not
    restart or cancel work.
-4. Agent definitions and releases are immutable; executions pin their
-   definition, policy, environment, model/capability bindings, and engine
-   compatibility revision.
-   For a personal assistant, running work moves to the eligible release at the
-   next safe point, and a yes is asked again when what it covers changed
-   ([ADR 0063](adr/0063-one-assistant-address-and-the-release-it-follows.md)).
+4. Agent definitions and releases are immutable; each step of an execution
+   runs on one pinned definition, policy, environment, set of model/capability
+   bindings, and engine compatibility revision.
+   Goals of every agent, and a personal assistant's own conversation, move to
+   the eligible release of the same environment at the next safe point, the
+   start of a step; a yes is asked again when what it covers changed. A short
+   conversation of an ordinary agent may finish on its release
+   ([ADR 0063](adr/0063-one-assistant-address-and-the-release-it-follows.md),
+   [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
 5. The model proposes semantic work; trusted deterministic code validates,
    admits, compiles, authorizes, and executes it. The model cannot grant
    capabilities or provide trusted executable Behavior Tree topology.
@@ -99,9 +102,16 @@ Measures, baselines and release horizons are maintained in the [architecture and
 12. **Goals belong to an owner, conversations are streams** (owner, 2026-12-29,
     [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
     Every goal belongs to the instance of the person (later a group) the agent
-    works for, never to a conversation. Only the owner instructs and sees it, on
-    every channel, also when the agent is in a call or a group. There is no
-    limit on the number of open goals; budgets bound cost.
+    works for, never to a conversation. Only the owner instructs it, on every
+    channel, also when the agent is in a call or a group. Only the owner sees
+    it, with two exceptions: until group principals exist, account members who
+    joined a team agent's conversation see the work in that conversation
+    ([ADR 0050](adr/0050-who-may-give-an-agent-a-task.md) decision 6), but no
+    goal events; and an operator of the account sees it only with the owner's
+    consent, through audited tools. There is no limit on the number of open
+    goals; admission limits how many goals one message may start and how many
+    one owner may start in a short time, and budgets bound cost. The limit on
+    standing goals per owner stays until a budget per owner exists.
 13. **No internal identifiers on clients** (owner, 2026-12-29). Run, goal,
     Operation, account and step ids stay on the server. Clients get opaque
     handles, one per goal for all channels of its owner; a handle grants
@@ -168,7 +178,8 @@ It owns or coordinates:
   `Deployment`, `ChannelRouting`, model configuration, capability bindings,
   and rollout policy.
 - Admission policy, resource validation, version publication, routing and
-  execution assignment; new work is pinned once admitted.
+  execution assignment; new work records its release when it is admitted
+  (invariant 4 says when it moves).
 - Reconciliation of desired deployment state and observed worker/provider
   state. Kubernetes may be an execution backend and API inspiration, not a
   mandatory domain store for every customer object.
@@ -176,7 +187,9 @@ It owns or coordinates:
 
 Updates create a new agent version. Promotion selects an immutable version
 through a deployment and stable cohort rules. Rollback changes future
-admission; it does not mutate already pinned executions. Drain and compatibility
+admission; running goals and a personal assistant's conversation follow at
+their next safe point (invariant 4), and a started step finishes on its
+release. Drain and compatibility
 rules govern old in-flight work.
 
 > Note (2026-11-26): some names above are the wording of the first week. In force:
@@ -219,7 +232,7 @@ may commit. Channels attach to durable work without owning its lifecycle.
   existing Goal does not automatically create duplicate work.
 - Every autonomous AgentRelease configures TaskPlanner behavior; deterministic
   strategies may handle simple work without an LLM.
-- A Concierge Goal Manager coordinates account-scoped customer Goals, while
+- A Concierge Goal Manager coordinates the Goals of each owner (invariant 12), while
   each AgentExecution plans within its own bounded responsibility. Sub-agents
   own delegated subplans with explicit caller, objective, output contract,
   authority, budget, version, and deadline.
@@ -443,8 +456,9 @@ The platform meets this PRD when it can demonstrate, with evidence:
    runtime.
 2. Two tenants cannot read, mutate, replay, link, or subscribe to each other's
    rows/events, including after pooled-connection reuse and in background jobs.
-3. An immutable agent version is published and pinned to an execution; promotion
-   and rollback for new work do not alter accepted runs.
+3. An immutable agent version is published and recorded for each step of an
+   execution; promotion and rollback never change a started step, and running
+   goals follow at their next safe point (invariant 4).
 4. One customer Goal produces hierarchical Tasks; a Task delegates to a pinned
    child AgentExecution with attenuated capability and budget.
 5. A client disconnects, another attaches, and both observe the same committed
