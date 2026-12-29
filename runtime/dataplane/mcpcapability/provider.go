@@ -185,9 +185,6 @@ func (p *Provider) readBusy(result mcpclient.CallResult) ([]capabilities.BusySpa
 	return spans, nil
 }
 
-// CarriedByTool implements engine.ToolCarried.
-func (p *Provider) CarriedByTool() {}
-
 // Lookup implements engine.Provider: a read has no effect and no evidence to give.
 func (p *Provider) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error) {
 	return nil, false, nil

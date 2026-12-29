@@ -1369,6 +1369,14 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	call := callFor(st, o, attempt)
 	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+		if e.toolCarried(o.Capability) {
+			carried, cerr := e.carriedFor(callCtx, st, o.Capability)
+			if cerr != nil {
+				// Nothing was sent: the release of the run no longer pins the capability, or the agent is not available.
+				return nil, false, &notSent{err: cerr}
+			}
+			call.Carried = carried
+		}
 		if share {
 			// One reading of a source per window serves every watch of the same input (share.go).
 			if result, ok, err := e.sharedReading(callCtx, st, o, attempt, every); err != nil || ok {

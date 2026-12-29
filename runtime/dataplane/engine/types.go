@@ -65,6 +65,9 @@ type Agent struct {
 	EffectiveRevision string
 	// QuestionLimit is how long a question of this agent to the person stays open at most; zero selects MaxQuestionLife.
 	QuestionLimit time.Duration
+	// Capabilities are the capabilities of the product catalog that tools of this release carry out (ADR 0058); a goal run is
+	// offered a tool-carried capability only if its release pins it here.
+	Capabilities []Pin
 }
 
 // Origin is what the server knows about how a conversation started, as the conversation recorded it. None of it comes
@@ -110,6 +113,8 @@ type Call struct {
 	// Subject is the principal the run acts for: the sender of the message that started it (Origin.Subject). A
 	// provider that must act for that person at another service reads it here; it is empty when no principal sent it.
 	Subject string
+	// Carried is set for a capability that a pinned tool carries out (ToolCarried): the release of the run and its pin.
+	Carried *Carried
 }
 
 // Provider runs capabilities. Lookup is the evidence used to resolve an UNKNOWN
