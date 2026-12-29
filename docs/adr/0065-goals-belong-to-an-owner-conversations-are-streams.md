@@ -137,8 +137,9 @@ message. A person can have as much open work as their budget allows.
 - The budget today is per run (a bound on model calls), not per owner, so one message could start hundreds of goals. Admission is
   therefore limited by rate, not by count: how many goals one turn may start, and how many one owner may start in a short window, as
   settings of the agent release. A refused admission is told in words (owner's choice, 2026-12-29).
-- The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`, the slot decision `SKIPPED_FULL` / `STANDING_FULL`) stays
-  until a budget per owner exists (robotelos/robotelos#771), then goes.
+- The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`) stays until a budget per owner exists
+  (robotelos/robotelos#771), then goes. The slot decision `SKIPPED_FULL` / `STANDING_FULL` belonged to the limit of open work per
+  conversation and is no longer made.
 - Fairness between interactive and background work is robotelos/robotelos#772.
 
 ### 7. Only the owner sees the goals

@@ -1973,7 +1973,8 @@ than a person asks for it.
   and an agent its own in its definition (`runtimeBehavior.goals.admissionsPerMinute`, 1 to 120), which the control plane checks and
   the data plane reads from the release; it takes effect when the goal agent reads releases (robotelos/robotelos#1071).
 - **Above the rate** nothing starts, and the person is told in words to ask again in a moment (`work.limit` with reason `RATE`,
-  narrator prompt 63). Work asked without a person is not counted (refused in the next PR), and neither is a repeated delivery.
+  narrator prompt 63). A press counts as the words it stands for. A repeated delivery is not counted; work asked without a person is
+  not counted either, and is refused altogether by the next PR of this slice, so nothing stays unbounded.
 - **Not in this slice**: the limit of standing goals per person (`MaxStandings`) stays until a budget per owner exists (#771).
 
 **Evals.** No new spec: a rate within a minute needs a clock the spec format does not move; the spec of 3.68 and the portfolio of
@@ -1981,7 +1982,7 @@ parallel goals run under it.
 
 Tests: integration `TestRA1` (six goals in two conversations within a minute at a rate of five: the sixth is refused and starts no run;
 a repeated delivery is neither refused nor made twice; another person and work without a person are not counted; once the first goal is
-older than the window the sixth is admitted with five open), `TestRA2` (the person is told), `TestGS5` (seven goals open, all told),
+older than the window the sixth is admitted with five open; a run whose environment is not filled yet counts for its owner), `TestRA2` (the person is told), `TestGS5` (seven goals open, all told),
 `TestManyPiecesOfPausedWorkAreToldAndOneIsCancelled` (six paused pieces of work), `TestManyReactRunsAreAdmittedAndComplete`; unit tests
 of the agent's setting, of the installation's setting, of the control plane refusing a value out of bounds and of the data plane
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that

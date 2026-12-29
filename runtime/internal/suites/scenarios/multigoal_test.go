@@ -197,6 +197,12 @@ func TestRA1_APersonsNewGoalsAreAdmittedAtARate(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != rate {
 		t.Errorf("%d runs, want %d", n, rate)
 	}
+	// A run whose environment the engine has not filled yet still counts for its owner.
+	w.exec(`UPDATE robotelos_engine_runs SET owner_environment = NULL WHERE run_id = $1`, runs[1])
+	if _, _, err := submit("conv_app", "evt_sixth", alice.ID); !errors.Is(err, engine.ErrAdmissionRate) {
+		t.Errorf("with a run whose environment is not filled yet: %v", err)
+	}
+	w.exec(`UPDATE robotelos_engine_runs SET owner_environment = 'test' WHERE run_id = $1`, runs[1]) // as the engine fills it
 	// A request that was made already is not made twice, and is not refused: the delivery of a message can be repeated.
 	if run, created, err := submit("conv_phone", "evt_a", alice.ID); err != nil || created || run != runs[0] {
 		t.Errorf("a repeated delivery: %s %v %v", run, created, err)

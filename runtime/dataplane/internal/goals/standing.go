@@ -53,7 +53,7 @@ const (
 	SlotSpawned        SlotDecision = "SPAWNED"
 	SlotSkippedCatchUp SlotDecision = "SKIPPED_CATCHUP" // a later slot is made instead
 	SlotSkippedOverlap SlotDecision = "SKIPPED_OVERLAP" // the round before still works
-	SlotSkippedFull    SlotDecision = "SKIPPED_FULL"    // no longer decided (ADR 0065 decision 6): kept for the slots that were
+	SlotSkippedFull    SlotDecision = "SKIPPED_FULL"    // no longer decided (ADR 0065 decision 6): kept so that slots recorded with it still read
 	SlotSkippedBudget  SlotDecision = "SKIPPED_BUDGET"  // all rounds are made: the goal pauses
 	SlotSkippedLate    SlotDecision = "SKIPPED_LATE"    // found later than the catch-up window after its due time
 	SlotSkippedFailed  SlotDecision = "SKIPPED_FAILED"  // the round before it failed: the goal pauses instead

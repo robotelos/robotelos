@@ -97,8 +97,8 @@ func admitAtRate(ctx context.Context, tx *sql.Tx, account string, o Owner, perMi
 		SELECT count(*) FROM robotelos_engine_runs r
 		 WHERE r.account_id = $1 AND r.owner_principal = $2 AND r.owner_agent = $3 AND COALESCE(r.owner_environment, $4) = $4
 		   AND r.created_at > now() - make_interval(secs => $5)
-		   AND r.request::jsonb->>'wait_id' IS NULL AND r.request::jsonb->'slot' IS NULL AND r.request::jsonb->'notice' IS NULL
-		   AND r.request::jsonb->>'follows' IS NULL`, account, o.Principal, o.Agent, o.Environment, admissionWindow.Seconds()).Scan(&recent); err != nil {
+		   AND r.request->>'wait_id' IS NULL AND r.request->'slot' IS NULL AND r.request->'notice' IS NULL
+		   AND r.request->>'follows' IS NULL`, account, o.Principal, o.Agent, o.Environment, admissionWindow.Seconds()).Scan(&recent); err != nil {
 		return fmt.Errorf("engine: count the goals the owner started: %w", err)
 	}
 	if recent >= perMinute {

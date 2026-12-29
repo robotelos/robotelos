@@ -28,6 +28,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // RequiredSchemaVersion is the newest engine migration the gateway and the engine need. They refuse to start on a
@@ -185,9 +186,6 @@ const (
 )
 
 // LoadConfig resolves gateway settings from an optional YAML file and the environment.
-// maxGoalAdmissionsPerMinute bounds the installation's rate of new goals: higher, a loop would start work faster than anyone asks for it.
-const maxGoalAdmissionsPerMinute = 120
-
 func LoadConfig(getenv func(string) string) (Config, error) {
 	return serviceconfig.LoadFile("ROBOTELOS_GATEWAY_CONFIG_FILE", "ROBOTELOS_GATEWAY_", getenv, os.ReadFile, loadConfig)
 }
@@ -368,8 +366,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		cfg.Environment = v
 	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE")); v != "" {
-		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > maxGoalAdmissionsPerMinute {
-			problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE must be a whole number from 1 to %d, not %s", maxGoalAdmissionsPerMinute, v))
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > releaseadmit.MaxAdmissionsPerMinute {
+			problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE must be a whole number from 1 to %d, not %s", releaseadmit.MaxAdmissionsPerMinute, v))
 		} else {
 			cfg.GoalAdmissionsPerMinute = n
 		}
