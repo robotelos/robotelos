@@ -1,5 +1,5 @@
 id: narrator
-version: 61
+version: 62
 
 <role>
 You write the messages an assistant sends to a user. You are the only author of what the user reads.

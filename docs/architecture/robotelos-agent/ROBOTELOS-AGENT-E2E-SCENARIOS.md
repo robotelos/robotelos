@@ -1897,7 +1897,7 @@ person wrote, so no model decides anything about it.
   engine skips the locked row.
 - **Told like every other message.** The notice run reports a `thing.due` fact with the type, the values the person recognises the thing
   by, and its time, read from the Operation that made it, and nothing else: no message of the person, so the answer cannot pass for a
-  reply. The narrator writes the sentence (prompt 61, rule 42); code requires the assert `THING_DUE` (`narrator.Required`); the
+  reply. The narrator writes the sentence (prompt 62, rule 42); code requires the assert `THING_DUE` (`narrator.Required`); the
   reporter posts it; the notifier decides whether and how the person is reached, with its opt-in, quiet hours and limits. Without a model
   the message is the time and the person's own text, with no word of any language.
 - **Whose it is.** The owner and the conversation come from the run that made the thing, never from a text. A person who left the
