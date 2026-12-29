@@ -61,3 +61,24 @@ func TestACurrentReleasePinsItsStrategy(t *testing.T) {
 		}
 	}
 }
+
+// A release that carries capabilities is served where something executes them, which is development only (ADR 0058): every
+// other environment refuses it, and so does a caller that names none.
+func TestAReleaseWithCapabilitiesIsServedInDevelopmentOnly(t *testing.T) {
+	artifact := []byte(`{"schemaVersion":5,"settings":{"strategy":"goal_task"},"capabilities":[{"capability":"calendar.busy"}]}`)
+	if got, err := fleet.ReleaseStrategyIn(fleet.CapabilityEnvironment, fleet.CapabilitySchemaVersion, artifact); err != nil || got != "goal_task" {
+		t.Fatalf("in development: %q, %v; want goal_task", got, err)
+	}
+	for _, environment := range []string{"", "local", "stg", "prod", "DEV", "development"} {
+		if _, err := fleet.ReleaseStrategyIn(environment, fleet.CapabilitySchemaVersion, artifact); !errors.Is(err, fleet.ErrUnsupportedSchema) {
+			t.Errorf("in %q: err = %v, want ErrUnsupportedSchema", environment, err)
+		}
+	}
+	if _, err := fleet.ReleaseStrategy(fleet.CapabilitySchemaVersion, artifact); !errors.Is(err, fleet.ErrUnsupportedSchema) {
+		t.Errorf("without an environment: err = %v, want ErrUnsupportedSchema", err)
+	}
+	// Development knows no schema after this one either.
+	if _, err := fleet.ReleaseStrategyIn(fleet.CapabilityEnvironment, fleet.CapabilitySchemaVersion+1, []byte(`{"schemaVersion":6,"settings":{"strategy":"goal_task"}}`)); !errors.Is(err, fleet.ErrUnsupportedSchema) {
+		t.Errorf("a newer schema in development: err = %v, want ErrUnsupportedSchema", err)
+	}
+}
