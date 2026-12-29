@@ -412,7 +412,7 @@ const (
 	TermsHelp      = "yes"
 	TermsNoHelp    = "no"
 	TermsTooNear   = "too near to its bar, more questions are needed"
-	TermsNotJudged = "not judged, that takes the held set, k=3, both variants and no failed call"
+	TermsNotJudged = "not judged, that takes the held set, k=3, both sides of the comparison and no failed call"
 )
 
 // Judge compares the variants with the bars.
