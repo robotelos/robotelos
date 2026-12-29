@@ -115,6 +115,7 @@ func (p *Proxy) Active() bool {
 func (p *Proxy) SetLatency(d time.Duration) { p.latency.Store(int64(d)) }
 
 type trigger struct {
+	after []byte // lower case; nil when any connection may fire
 	match []byte // lower case
 	delay time.Duration
 }
@@ -131,7 +132,16 @@ func (p *Proxy) CutAfterClientBytes(match string, delay time.Duration) {
 	p.mu.Unlock()
 }
 
-// Triggered is how many times CutAfterClientBytes has fired.
+// CutAfterClientBytesFollowing is CutAfterClientBytes for one connection of many: only a connection that sent after, once the fault was
+// armed, can fire it with match. Use it when the client does other work at the same time, for example to lose the commit of the
+// transaction that names a certain key, and not whichever commit comes next.
+func (p *Proxy) CutAfterClientBytesFollowing(after, match string, delay time.Duration) {
+	p.mu.Lock()
+	p.trigger = &trigger{after: bytes.ToLower([]byte(after)), match: bytes.ToLower([]byte(match)), delay: delay}
+	p.mu.Unlock()
+}
+
+// Triggered is how many times CutAfterClientBytes or CutAfterClientBytesFollowing has fired.
 func (p *Proxy) Triggered() int { return int(p.triggered.Load()) }
 
 // Heal stops dropping replies and ends a cut at once.
@@ -142,19 +152,36 @@ func (p *Proxy) Heal() {
 	p.mu.Unlock()
 }
 
-// fire checks a client chunk (with the end of the one before it) for the armed trigger and returns the bytes to keep for the next check.
-func (p *Proxy) fire(chunk []byte) []byte {
+// watched is what the proxy remembers of the client side of one connection.
+type watched struct {
+	tail []byte   // the end of the previous chunk, so that a word split across two reads still matches
+	seen *trigger // the armed trigger whose after this connection has sent
+}
+
+// fire checks a client chunk, with the end of the one before it, for the armed trigger.
+func (p *Proxy) fire(w *watched, chunk []byte) {
 	p.mu.Lock()
 	tr := p.trigger
 	if tr == nil {
 		p.mu.Unlock()
-		return nil
+		w.tail = nil
+		return
 	}
-	if !bytes.Contains(bytes.ToLower(chunk), tr.match) {
+	text := bytes.ToLower(append(w.tail, chunk...))
+	next := tr.match
+	if len(tr.after) > 0 && w.seen != tr {
+		next = tr.after
+		if i := bytes.Index(text, tr.after); i >= 0 {
+			w.seen, next, text = tr, tr.match, text[i+len(tr.after):]
+		}
+	}
+	if (len(tr.after) > 0 && w.seen != tr) || !bytes.Contains(text, tr.match) {
 		p.mu.Unlock()
-		keep := min(len(tr.match)-1, len(chunk))
-		return append([]byte(nil), chunk[len(chunk)-keep:]...)
+		keep := min(len(next)-1, len(text))
+		w.tail = append([]byte(nil), text[len(text)-keep:]...)
+		return
 	}
+	w.tail = nil
 	p.trigger = nil
 	p.mu.Unlock()
 	p.triggered.Add(1)
@@ -163,7 +190,6 @@ func (p *Proxy) fire(chunk []byte) []byte {
 		p.Cut(0) // closes every connection
 		p.dropReplies.Store(false)
 	})
-	return nil
 }
 
 func (p *Proxy) accept() {
@@ -199,7 +225,7 @@ func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
 	defer p.wg.Done()
 	defer func() { _ = dst.Close(); _ = src.Close() }()
 	buf := make([]byte, 32*1024)
-	var tail []byte // the end of the previous client chunk, so a trigger split across two reads still matches
+	var client watched
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
@@ -209,7 +235,7 @@ func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
 			if !fromServer {
 				// Arm the fault before the bytes go on: once the server has them its reply can come back at any moment,
 				// and it must already be dropped by then.
-				tail = p.fire(append(tail, buf[:n]...))
+				p.fire(&client, buf[:n])
 			}
 			if !fromServer || !p.dropReplies.Load() {
 				if _, werr := dst.Write(buf[:n]); werr != nil {
