@@ -95,8 +95,16 @@ type madeThing struct {
 // started, for a result that does not show what the capability promises, or for one without a usable identifier. It reads nothing else, so
 // every Operation that got the same thing gives the same id.
 func (e *Engine) thingOf(st *runState, o op, result json.RawMessage) (madeThing, bool) {
+	if !e.cfg.KeepThings {
+		return madeThing{}, false
+	}
+	return e.madeBy(st, o, result)
+}
+
+// madeBy is thingOf whether or not things are kept: the identity of what the Operation made.
+func (e *Engine) madeBy(st *runState, o op, result json.RawMessage) (madeThing, bool) {
 	owner := st.Request.Origin.Subject
-	if !e.cfg.KeepThings || st.Plan == nil || o.Kind != "capability" || owner == "" {
+	if st.Plan == nil || o.Kind != "capability" || owner == "" {
 		return madeThing{}, false
 	}
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)
