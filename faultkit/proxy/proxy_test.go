@@ -232,3 +232,34 @@ func TestCutAfterClientBytesMatchesAWordSplitAcrossTwoReads(t *testing.T) {
 		t.Fatalf("triggered %d times, server received %d bytes", p.Triggered(), received.Load())
 	}
 }
+
+// With other work going on at the same time, only the connection that named the key loses its answer.
+func TestCutAfterClientBytesFollowingLeavesOtherConnectionsAlone(t *testing.T) {
+	addr, _ := counter(t)
+	p := proxy.New(t, addr)
+	other, marked := dial(t, p.Addr()), dial(t, p.Addr())
+	send := func(c net.Conn, text string) error {
+		if _, err := c.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+		return readOK(c, 2*time.Second)
+	}
+	if err := send(marked, "key-1"); err != nil { // before the fault is armed it says nothing
+		t.Fatal(err)
+	}
+	p.CutAfterClientBytesFollowing("KEY-1", "commit", 50*time.Millisecond)
+	for _, step := range []struct {
+		conn net.Conn
+		text string
+	}{{other, "commit"}, {marked, "commit"}, {marked, "commit ke"}, {marked, "y-1"}, {other, "commit"}} {
+		if err := send(step.conn, step.text); err != nil {
+			t.Fatalf("%q must be answered: %v", step.text, err)
+		}
+	}
+	if p.Triggered() != 0 {
+		t.Fatal("the fault fired on another commit")
+	}
+	if err := send(marked, "commit"); err == nil || p.Triggered() != 1 {
+		t.Fatalf("the commit after the key: %v, fired %d times", err, p.Triggered())
+	}
+}

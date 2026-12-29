@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,6 +123,25 @@ func waitStack(t *testing.T, record string) (dataPlane, controlPlane int) {
 	controlPlane = waitForLine(t, record, controlPlaneBinary)
 	killStrays(t, dataPlane, controlPlane)
 	return dataPlane, controlPlane
+}
+
+// waitPidFile waits until the pid file names the processes. A process runs, and may have written its line, before dev up names it there.
+func waitPidFile(t *testing.T, o Options, pids ...int) {
+	t.Helper()
+	var last []childPid
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		st, ok, err := readPidFile(o.pidFile())
+		if err != nil || !ok {
+			continue
+		}
+		last = st.Children
+		if !slices.ContainsFunc(pids, func(pid int) bool {
+			return !slices.ContainsFunc(last, func(c childPid) bool { return c.PID == pid })
+		}) {
+			return
+		}
+	}
+	t.Fatalf("the pid file names %+v, not all of %v", last, pids)
 }
 
 func (r *upRun) wait(t *testing.T) error {
