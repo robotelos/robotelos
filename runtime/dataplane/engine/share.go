@@ -43,7 +43,8 @@ const sharePoll = 50 * time.Millisecond
 
 // shareable says whether the Operation is a reading of a watch whose capability has a shared answer, and the period of the watch.
 func (e *Engine) shareable(st *runState, o op) (time.Duration, bool) {
-	if st.Plan == nil || !isWatchCycle(o) {
+	if st.Plan == nil || !isWatchCycle(o) || e.toolCarried(o.Capability) {
+		// A capability a tool carries out never uses a shared answer: one account's reading must not serve another (ADR 0058 decision 7).
 		return 0, false
 	}
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)

@@ -1356,6 +1356,18 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	call := callFor(st, o, attempt)
 	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+		if e.toolCarried(o.Capability) {
+			carried, cerr := e.carriedFor(callCtx, st, o.Capability)
+			if errors.Is(cerr, errNotPinned) {
+				// Nothing was sent: the release of the run does not pin the capability, or the agent is not available.
+				return nil, false, &notSent{err: cerr}
+			}
+			if cerr != nil {
+				// The release could not be read. Nothing was sent, and that is no answer: the Operation is asked again like a lost answer.
+				return nil, false, cerr
+			}
+			call.Carried = carried
+		}
 		if share {
 			// One reading of a source per window serves every watch of the same input (share.go).
 			if result, ok, err := e.sharedReading(callCtx, st, o, attempt, every); err != nil || ok {
@@ -1398,6 +1410,10 @@ func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt 
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
 		state, errText = steps.StateUnknown, callErr.Error()
+		if errors.Is(callErr, ErrUnreadable) {
+			// The provider read the answer and it does not fit: the same end as a result the engine cannot read.
+			code = codeResultUnreadable
+		}
 	}
 	var facts map[string]json.RawMessage
 	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
@@ -1678,7 +1694,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
-	if known && def.RetrySafe && isWatchCycle(o) && o.Attempt >= maxReadAttempts {
+	if known && def.RetrySafe && (isWatchCycle(o) || (e.toolCarried(o.Capability) && def.Kind == taskplanner.KindQuery)) && o.Attempt >= maxReadAttempts {
 		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
 		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
