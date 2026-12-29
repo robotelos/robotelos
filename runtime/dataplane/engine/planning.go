@@ -80,6 +80,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if st.Request.Press != nil {
 		return e.pressed(ctx, st)
 	}
+	if st.Request.Cancel != nil {
+		return e.cancelPlan(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)
