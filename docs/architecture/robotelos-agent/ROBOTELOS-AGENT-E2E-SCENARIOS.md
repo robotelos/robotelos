@@ -1440,7 +1440,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
 | Hiding private members lives in one provider | robotelos/robotelos#993 |
-| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language

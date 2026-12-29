@@ -67,18 +67,17 @@ func restaurantReserve() taskplanner.CapabilityDef {
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
 		Approval: taskplanner.AskAlways, // a booking commits the person
 		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-		// The restaurant can cancel the table until the time of the booking, and reports it under the booking's key.
-		Lasting: cancelledBefore("booking/{reservation_id}"),
+		// The restaurant can cancel the table until the time of the booking, and reports it under the name "booking".
+		Lasting: cancellable("booking/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
 	}
 }
 
-// cancelledBefore is the lasting effect of a booking at a day and a time that its provider can cancel before then, reporting
-// {"status":"cancelled"} under the key (ADR 0052 decisions 4 and 5).
-func cancelledBefore(key string) *taskplanner.Lasting {
+// cancellable is the lasting effect of a thing that its provider can cancel until the thing takes place, reporting {"status":"cancelled"}
+// under the key (ADR 0052 decisions 4 and 5). An empty key is the type and the identifier of the thing.
+func cancellable(key string) *taskplanner.Lasting {
 	return &taskplanner.Lasting{
-		Key: key, Until: []string{"date", "time"},
-		Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		Key: key, Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
 	}
 }
 
@@ -110,8 +109,8 @@ func taxiBook() taskplanner.CapabilityDef {
 		Approval: taskplanner.AskAlways, // a booking commits the person
 		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		Serves:   []string{"transport"},
-		// The taxi company can drop the ride until its time, and reports it under the ride's key.
-		Lasting: cancelledBefore("taxi/{reservation_id}"),
+		// The taxi company can drop the ride until its time, and reports it under the name "taxi".
+		Lasting: cancellable("taxi/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
 		// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
 		// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
