@@ -7,12 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 {{ define "main" -}}
 {{- $arc := .Params.arc -}}
 <div class="arc arc--{{ $arc.area | default "overview" }} arc--{{ $arc.page }}{{ with $arc.code }} arc--{{ lower . }}{{ end }}">
-  {{ partial "architecture/nav.html" . }}
   <div class="arc__inner">
     {{- with $arc.crumbs }}
-    <nav class="arc-crumbs" aria-label="Breadcrumb">
-      {{- range . }}<a href="{{ partial "lang-url.html" .url }}">{{ .name }}</a><span aria-hidden="true">›</span>{{ end -}}
-      <span aria-current="page">{{ if eq $arc.page "entity" }}{{ $.Params.id }}{{ else }}{{ $.Title }}{{ end }}</span>
+    <nav aria-label="breadcrumb" class="td-breadcrumbs">
+      <ol class="breadcrumb">
+        {{- range . }}
+        <li class="breadcrumb-item"><a href="{{ partial "lang-url.html" .url }}">{{ .name }}</a></li>
+        {{- end }}
+        <li class="breadcrumb-item active" aria-current="page">{{ if eq $arc.page "entity" }}{{ $.Params.id }}{{ else }}{{ $.Title }}{{ end }}</li>
+      </ol>
     </nav>
     {{- end }}
     {{- if not (index $arc "own-title") }}

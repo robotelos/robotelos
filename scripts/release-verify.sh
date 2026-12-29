@@ -132,7 +132,7 @@ else
 	tar -xzf "$tools_archive" -C "$work/tools"
 fi
 [ -f "$work/tools/LICENSE" ] || fail "$tools_archive lacks LICENSE"
-for tool in robotelos-chat robotelos-mcpmock; do
+for tool in robotelos-arc robotelos-chat robotelos-mcpmock; do
 	[ -d "$work/tools/third-party/$tool" ] || fail "$tools_archive lacks third-party/$tool"
 	bin="$work/tools/${exe/robotelos/$tool}"
 	[ -f "$bin" ] || fail "$tools_archive holds no $tool"

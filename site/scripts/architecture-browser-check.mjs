@@ -44,9 +44,9 @@ function inspect() {
   const content = document.querySelector(".arc-content");
   const title = document.querySelector(".arc h1");
   if (!title?.textContent.trim() || title.getBoundingClientRect().height === 0) problems.push("no title");
-  if (document.querySelectorAll(".arc-nav a").length < 5) problems.push("no navigation");
+  if (document.querySelectorAll("#td-section-nav a").length < 20) problems.push("no navigation");
   if (!content?.textContent.trim()) problems.push("no content");
-  if (getComputedStyle(document.querySelector(".arc-nav__inner")).display !== "flex") problems.push("no styles");
+  if (!getComputedStyle(document.querySelector(".arc")).getPropertyValue("--arc-card")) problems.push("no styles");
   const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
   if (wide > 1) problems.push(`scrolls sideways by ${wide} px`);
   for (const diagram of document.querySelectorAll("pre.mermaid")) {
