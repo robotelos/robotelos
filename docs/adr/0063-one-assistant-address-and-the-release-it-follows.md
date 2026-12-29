@@ -2,7 +2,10 @@
 
 - **Status:** Accepted, 2026-12-28 (robotelos/robotelos#774). The owner chose decisions 1 to 4 one by one and accepted the ADR with
   decision 5 and the rules added after review.
-- **Implemented:** no. The resolver and the primary conversation are robotelos/robotelos#593; the personalization of an instance is
+- **Implemented:** in part. The instance and its primary conversation are in (robotelos/robotelos#593, plan section 3.64): every direct
+  conversation a principal starts with a personal agent is the primary conversation, with no new kind of conversation (the owner's
+  choice of 2026-12-28; other conversations of an instance can come later). Release selection, the canary per instance, the release on
+  the Operation row and revocation are later slices of robotelos/robotelos#593; the personalization of an instance is
   robotelos/robotelos#642.
 - **Date:** 2026-12-28
 - **Scope:** What one personal assistant is, how every client of the same person finds the same one and its primary conversation, and

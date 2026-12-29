@@ -178,6 +178,8 @@ const releaseAgentCacheSize = 256
 type releaseAgents struct {
 	build func(agentID string) (server.Agent, error)
 	max   int
+	// personal reports whether an agent is personal (ADR 0063); nil: none is.
+	personal func(agentID string) bool
 
 	mu    sync.Mutex
 	order *list.List // front is the most recently used; elements hold *releaseEntry
@@ -215,7 +217,7 @@ func (r *releaseAgents) resolve(id string) (server.AgentSpec, bool) {
 	if err != nil {
 		return server.AgentSpec{}, false
 	}
-	spec := server.AgentSpec{ID: id, Version: "1", Display: "Released agent", Agent: agent}
+	spec := server.AgentSpec{ID: id, Version: "1", Display: "Released agent", Agent: agent, Personal: r.personal != nil && r.personal(id)}
 	r.byID[id] = r.order.PushFront(&releaseEntry{id: id, spec: spec})
 	for r.order.Len() > r.max {
 		last := r.order.Back()
@@ -261,7 +263,9 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	if _, err := build(uuid.NewString()); err != nil {
 		return nil, err
 	}
-	return newReleaseAgents(releaseAgentCacheSize, build).resolve, nil
+	r := newReleaseAgents(releaseAgentCacheSize, build)
+	r.personal = cfg.personal
+	return r.resolve, nil
 }
 
 // dataVersionQuery asks whether the ledger recorded RequiredDataSchemaVersion. The version is a constant, not input.

@@ -34,7 +34,7 @@ import (
 // database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
 // db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
 // least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
-const RequiredSchemaVersion = "20270116100000"
+const RequiredSchemaVersion = "20270117100000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
@@ -141,6 +141,11 @@ type Config struct {
 	// database, so it needs DataDatabaseURL, PublicURL (cards carry the address) and a released Environment.
 	// Off unless the operator asks for it.
 	A2A bool
+	// PersonalAgents are the ids of the agents that are personal (ADR 0063): each person has one conversation with
+	// such an agent in this Environment, and every direct conversation they start with it, from any device, is that
+	// one. It needs Environment, so that staging and production assistants stay apart. Empty: none; conversations
+	// that exist when an agent is added stay ordinary conversations.
+	PersonalAgents []string
 	// ObservationKeysFile switches on POST /v1/observations/{source}/{account}: the signed door through which a source tells
 	// Robotelos that something changed (ADR 0052 decision 3). The file holds the secret of each source per account
 	// (observeingress.FileKeys) and is read again when it changes. Empty switches the door off.
@@ -353,6 +358,18 @@ func loadConfig(getenv func(string) string) (Config, error) {
 			problems = append(problems, "ROBOTELOS_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
 		}
 		cfg.Environment = v
+	}
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PERSONAL_AGENTS")); v != "" {
+		for id := range strings.SplitSeq(v, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				problems = append(problems, "ROBOTELOS_GATEWAY_PERSONAL_AGENTS: an agent id is empty")
+				break
+			}
+			cfg.PersonalAgents = append(cfg.PersonalAgents, id)
+		}
+		if cfg.Environment == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_PERSONAL_AGENTS needs ROBOTELOS_GATEWAY_ENVIRONMENT: an assistant is one per environment")
+		}
 	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_EFFECTS")); v != "" {
 		if !protocol.ValidEffectsMode(v) {

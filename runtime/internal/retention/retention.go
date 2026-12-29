@@ -252,6 +252,15 @@ func (p *Purger) purgeOne(ctx context.Context, id string) (bool, error) {
 		sql  string
 		args []any
 	}{
+		// An assistant whose primary conversation this segment is (ADR 0063) moves on to the segment that follows it, read
+		// before the journal goes; a segment without a successor takes the assistant with it, and the next start creates one.
+		{"assistant", `UPDATE robotelos_assistant_instances SET conversation_id = s.successor
+		              FROM (SELECT e.event->'content'->>'successor' AS successor FROM robotelos_conversation_events e
+		                    WHERE e.conversation_id = $1 AND e.retention_class = $2 AND e.partition_month = $3::date
+		                      AND e.event_type = 'robotelos.conversation' AND e.state_key = ''
+		                    ORDER BY e.seq DESC LIMIT 1) s
+		              WHERE robotelos_assistant_instances.conversation_id = $1 AND COALESCE(s.successor, '') <> ''`, []any{id, class, month}},
+		{"assistant without a successor", `DELETE FROM robotelos_assistant_instances WHERE conversation_id = $1`, []any{id}},
 		{"events", `DELETE FROM robotelos_conversation_events WHERE conversation_id = $1 AND retention_class = $2 AND partition_month = $3::date`, []any{id, class, month}},
 		{"members", `DELETE FROM robotelos_conversation_members WHERE conversation_id = $1`, []any{id}},
 		{"pending approvals", `DELETE FROM robotelos_pending_approvals WHERE conversation_id = $1`, []any{id}},

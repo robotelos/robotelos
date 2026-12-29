@@ -46,6 +46,9 @@ type AgentSpec struct {
 	// TurnTimeout limits each call into the agent during a turn. Zero selects the
 	// server's Config.TurnTimeout; a negative value sets no limit.
 	TurnTimeout time.Duration
+	// Personal says that each verified principal has one assistant of this agent with one conversation (ADR 0063): every direct
+	// conversation a principal starts with it is that one.
+	Personal bool
 }
 
 // Principal is the authenticated identity of a connection. ID becomes the
@@ -82,9 +85,11 @@ type Config struct {
 	// account, because two of those places run inside a store transaction and the caller's
 	// account must never decide which agent an id names. Nil means only Agents exist.
 	Resolve func(agentID string) (AgentSpec, bool)
-	Limits  protocol.Limits // zero value selects protocol.DefaultLimits
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// Environment is the environment this server serves; it is part of an assistant's identity (ADR 0063 decision 2).
+	Environment string
+	Limits      protocol.Limits // zero value selects protocol.DefaultLimits
+	Now         func() time.Time
+	Logger      *slog.Logger
 	// StrictCapabilities follows the proposal to the letter (section 9.2, rule 1): what a client
 	// does not report it cannot do, so a client that says nothing about widgets is sent the plain
 	// text only. The default is the older behaviour: such a client is sent everything.
@@ -192,6 +197,8 @@ type Server struct {
 	log     *slog.Logger
 	ttl     time.Duration
 	store   store.Store
+	// environment is Config.Environment.
+	environment string
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
@@ -247,7 +254,8 @@ func New(cfg Config) (*Server, error) {
 		ttl:     cfg.ObligationTTL,
 		store:   cfg.Store,
 
-		strictCaps: cfg.StrictCapabilities,
+		environment: cfg.Environment,
+		strictCaps:  cfg.StrictCapabilities,
 	}
 	if s.store == nil {
 		s.store = memstore.New()

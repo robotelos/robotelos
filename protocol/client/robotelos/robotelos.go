@@ -33,7 +33,8 @@ import (
 	"github.com/robotelos/robotelos/protocol/client"
 )
 
-// Start creates a conversation with an agent and returns it loaded.
+// Start creates a conversation with an agent and returns it loaded. With a personal agent it returns the person's one conversation
+// with it, the same on every device (ADR 0063), and title is used only when that conversation is created.
 func (c *Client) Start(ctx context.Context, agent, title string) (*Conversation, error) {
 	var rcp protocol.Receipt
 	id := protocol.NewID("cmd")
