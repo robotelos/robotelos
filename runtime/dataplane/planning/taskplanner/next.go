@@ -49,6 +49,9 @@ type Decision struct {
 	// written later, in the person's language.
 	Asks      []Ask
 	FromSlots bool
+	// Undated is set beside a question for days that the model left out of an otherwise good plan (take.go): the same plan with a
+	// placeholder for each of them, and all that it asks for.
+	Undated *Decision
 	// Dropped lists, for NextFactRevision, every DROPPED_OUTCOME issue that one of the answers so far raised, whatever the decision is:
 	// a revision that ends without a plan after an outcome was left out stops the run (the engine), it does not leave it going.
 	Dropped []Issue
@@ -300,7 +303,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 			}
 			if errors.As(check, &ve) && retried && onlyMissingDays(ve.Issues, *a.Plan, cat) {
 				if asks := missingDayAsks(*a.Plan, cat); len(asks) > 0 {
-					return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true}, nil
+					return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true, Undated: undated(*a.Plan, asks, cat, w)}, nil
 				}
 			}
 		} else {

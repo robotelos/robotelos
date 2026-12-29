@@ -1502,6 +1502,13 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 	}
 	if abandoned {
 		facts = nil
+		// What a result that became known only now made stands against the person's word (leftover.go).
+		if state == steps.StateSucceeded && o.Kind == "capability" {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE robotelos_engine_operations SET error = $3 WHERE run_id = $1 AND op_key = $2`, st.ID, o.Key, foundAfterStop); err != nil {
+				return fmt.Errorf("engine: mark %s as found after the stop: %w", o.Key, err)
+			}
+		}
 		// A run that paused for lack of evidence about this effect can now be finished: the
 		// person is told what stayed, and the run ends.
 		if _, err := tx.ExecContext(ctx,

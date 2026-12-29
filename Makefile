@@ -8,7 +8,7 @@ GOLANGCI_LINT ?= golangci-lint
 GO_TEST_COVERAGE ?= go run github.com/vladopajic/go-test-coverage/v2@v2.23.0
 GAPS ?= 30
 .DEFAULT_GOAL := test
-APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock robotelos-participation robotelos-ims-as
+APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-arc robotelos-chat robotelos-mcpmock robotelos-participation robotelos-ims-as
 # robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6). robotelos-participation has
 # none either: nothing deploys it yet (robotelos/robotelos#532).
 IMAGE_BINARIES := $(filter-out robotelos-participation robotelos-ims-as,$(APP_BINARIES))
