@@ -3,6 +3,7 @@
 - **Status:** Proposed. The strategy (partitioning, read replicas, Citus) was set by the project owner on 2026-11-13; the details below are to be validated by the spikes at the end before this is accepted.
 - **Implemented:** partly (2026-11-25). Built: the journal is partitioned (migration `20261113120700_retention_classes_and_event_partitions.sql`). Not built: read replicas and Citus; the spikes were not run.
 - **Date:** 2026-11-13
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): goal data is colocated by account and owner, the conversation journal by conversation (decision 8; DR-003 and SOL-008).
 - **Scope:** Data layout and access rules for the conversation journal, the turn queue and the engine (ADR 0002). Not the engine's logic.
 - **Evidence:** `db/migrations/*` as of 2026-11-13, `runtime/dataplane/conversations/postgres/store.go`, `docs/architecture/rls-multitenancy.md`, `queues-and-schedulers.md`, `learnings-restate-temporal.md`. Citus behaviour below is from general knowledge and is **not verified against a running Citus cluster**; items marked *verify* are spike questions.
 

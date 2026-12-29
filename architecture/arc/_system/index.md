@@ -133,7 +133,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-033-a-refused-step-stops-only-the-steps-that-depend-on-it]] A refused step stops only the steps that depend on it
 - [[FR-034-next-improvements-task-list]] Next improvements (task list)
 - [[FR-035-coverage-and-security-scores-show-on-the-readme-and-in-secur]] Coverage and security scores show on the README and in Security
-- [[FR-036-a-repeated-request-in-one-conversation-does-not-create-a-sec]] A repeated request in one conversation does not create a second booking
+- [[FR-036-a-repeated-request-in-one-conversation-does-not-create-a-sec]] A repeated request does not create a second booking
 - [[FR-037-a-revoked-rollout-can-be-deleted-with-its-history-so-the-age]] A revoked rollout can be deleted with its history, so the agent can be deleted
 - [[FR-038-the-install-test-removes-the-agent-prompt-and-model-it-creat]] The install test removes the agent, prompt and model it creates
 - [[FR-039-codecov-ignores-generated-protobuf-code-so-its-figure-matche]] Codecov ignores generated protobuf code, so its figure matches the gate
@@ -225,7 +225,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-125-inspect-and-control-dependency-updates]] Understand dependency updates and control how they are released
 - [[FR-126-provide-a-persistent-personal-assistant-interaction-profile]] Provide a persistent personal assistant interaction profile
 - [[FR-127-discover-and-resume-the-primary-assistant-conversation]] Discover the same assistant and resume its primary conversation
-- [[FR-128-manage-independent-activities-while-conversing]] Manage independent activities while continuing the conversation
+- [[FR-128-manage-independent-activities-while-conversing]] Manage independent goals while continuing the conversation
 - [[FR-129-receive-durable-agent-initiated-messages]] Receive durable agent-initiated messages
 - [[FR-130-receive-and-manage-authorized-offline-notifications]] Receive and manage authorized offline notifications
 - [[FR-131-manage-ongoing-responsibilities-and-scheduled-work]] Manage ongoing responsibilities and scheduled work
@@ -292,7 +292,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[QR-039-scalable-dependency-updates]] Scalable dependency updates
 - [[QR-040-confidential-deployment-metadata]] Confidential deployment metadata
 - [[QR-041-responsive-conversations-during-background-work]] Responsive conversations during concurrent background work
-- [[QR-042-reliable-offline-updates-and-activity-attribution]] Reliable offline updates and correct activity attribution
+- [[QR-042-reliable-offline-updates-and-activity-attribution]] Reliable offline updates and correct goal attribution
 - [[QR-043-long-lived-assistants-remain-efficient-and-portable]] Long-lived assistants remain efficient and portable
 - [[QR-044-personal-context-and-notifications-respect-user-control]] Personal context and notifications respect user control
 - [[QR-045-assistant-upgrades-preserve-accepted-work]] Assistant upgrades preserve accepted work
@@ -342,7 +342,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[SOL-005-trusted-code-decides-the-model-only-proposes]] Trusted code decides, the model only proposes
 - [[SOL-006-defense-in-depth-for-tenants-identity-and-credentials]] Defense in depth for tenants, identity and credentials
 - [[SOL-007-immutable-releases-delivered-as-desired-state]] Immutable releases delivered as desired state
-- [[SOL-008-scale-out-on-postgresql-colocated-by-conversation]] Scale out on PostgreSQL, colocated by conversation
+- [[SOL-008-scale-out-on-postgresql-colocated-by-conversation]] Scale out on PostgreSQL, colocated by conversation and owner
 - [[SOL-009-privacy-by-design]] Privacy by design
 - [[SOL-010-conversations-as-a-durable-journal-with-live-delivery]] Conversations as a durable journal with live delivery
 - [[SOL-011-architecture-rules-enforced-by-tests-and-gates]] Architecture rules enforced by tests and gates

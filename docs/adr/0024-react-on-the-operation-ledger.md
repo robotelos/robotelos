@@ -3,6 +3,7 @@
 - **Status:** Accepted, 2026-11-25: decisions 1 to 4 and 6 to 8 by the project owner's answers Q2, Q5, Q6, Q8, Q9, Q10b, Q12 and Q13 to the ReAct plan; decisions 5 (design note D3) and 9 (design note D2) by the project owner in the fix round of the same day (they were recorded as Proposed until then); decision 10 (trace shape, D4-fix) by the project owner in the fix round.
 - **Implemented:** no. Nothing of the `react` runtime exists. The tables it uses exist, except `serving_connections`. Checked against the code on 2026-11-25 (read, not run).
 - **Date:** 2026-11-25
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): waiting runs no longer count toward a limit of five open runs, because that limit goes (decision 6).
 - **Scope:** How a run of the `react` strategy is stored and recovered, where the address and the credential of an MCP server come from on the data plane, and how a run behaves under the engine's lease. Not who owns the loop (ADR 0021), not delegated user credentials (ADR 0025).
 - **Depends on:** ADR 0002 (Operation ledger, fencing, `UNKNOWN`), ADR 0005 and ADR 0016 (secret references), ADR 0013 (data database, release store), ADR 0020, ADR 0021.
 - **Supersedes:** the paragraph "Storage (decision of 2026-11-22)" of ADR-MA-005. See "What changed".

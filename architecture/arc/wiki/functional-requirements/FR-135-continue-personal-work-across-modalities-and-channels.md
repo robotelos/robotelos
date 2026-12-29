@@ -4,7 +4,7 @@ type: functional-requirement
 title: "Continue personal work across modalities and channels"
 status: draft
 created: 2026-12-16
-updated: 2026-12-27
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-015-principal-aware-shared-agent-definitions]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
 related: ["[[FR-007-talk-to-agents-by-voice]]","[[FR-014-attach-a-client-to-a-running-conversation-with-snapshot-and]]","[[FR-065-expose-execution-artifacts-and-evidence-in-a-secure-workspac]]","[[FR-112-invite-a-personal-agent-into-an-ongoing-call]]","[[FR-113-authorize-and-bind-a-personal-agent]]","[[DR-047-widgets-generated-from-capability-results-and-buttons-that-a]]","[[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]"]
 tags: [functional-requirement, issue-598]
@@ -31,6 +31,8 @@ Issue: [robotelos#598](https://github.com/robotelos/robotelos/issues/598).
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
 - A voice-started goal can be continued via text and an authorized approval card; ending the call does not cancel accepted work.
+- Everything the person can do works in plain words, also on a phone call with no screen. Generated UI supports the conversation ([PRD invariant 11](https://github.com/robotelos/robotelos/blob/main/docs/PRD.md)).
+- For a goal the owner started in a call, its questions and its result go into that call while it lasts and the owner is in it. In a group chat only the answer to the owner's own message goes there. Everything else, also any goal started elsewhere, goes to the owner's own stream ([ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 5).
 - Files, artifacts and interactive surfaces remain accessible to authorized clients after reconnect, with accessible fallback for unsupported capabilities.
 - Channel binding verifies identity and audience; private personal context is never implicitly injected into group calls or other external channels.
 - A photo the owner shares in the conversation is read by a capability; what is written on it is kept apart from what is guessed, and a guess is confirmed by the owner before it is used. (added from [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]; see [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Decisions while grilling]])
