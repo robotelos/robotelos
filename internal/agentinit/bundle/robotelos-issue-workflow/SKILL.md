@@ -5,7 +5,7 @@ description: "Plan, implement, verify and resume issue work in the Robotelos rep
 
 # Robotelos issue workflow
 
-Use the development-only `robotelos-arc` CLI for architecture and issue work. First read the applicable `AGENTS.md` and the live issue. For issue work, read the managed plan with `robotelos-arc plan show`, inspect `robotelos-arc plan next`, and validate it with `robotelos-arc plan validate`. The managed issue comment is the source of truth for task state, evidence and acceptance checks; do not create a committed per-issue plan file.
+Use the development-only `robotelos-arc` CLI for architecture and issue work. When it is not on `PATH`, run `go run ./cmd/robotelos-arc` in a checkout of the repository instead. First read the applicable `AGENTS.md` and the live issue. For issue work, read the managed plan with `robotelos-arc plan show`, inspect `robotelos-arc plan next`, and validate it with `robotelos-arc plan validate`. The managed issue comment is the source of truth for task state, evidence and acceptance checks; do not create a committed per-issue plan file.
 
 ## Authoring and traceability
 

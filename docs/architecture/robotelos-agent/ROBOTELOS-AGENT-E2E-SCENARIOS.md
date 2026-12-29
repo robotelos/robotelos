@@ -1987,3 +1987,54 @@ nothing and the next tells once; **TL3**, two people of one account are each tol
 **TL4**, a telling found three hours late is told once and says so. Engine tests (`tellings_integration_test.go`): a step that ends the thing takes
 the telling back and nothing is told, a thing recorded twice has one telling, and one recorded after its time is not late. Unit tests: a
 thing that tells without a start is refused, the message without a model, and the required assert.
+
+### 3.70 A capability carried out by a tool the release pins (robotelos/robotelos#954, ADR 0058)
+
+> Heizfix can come on Tuesday at ten. Please enter that.
+
+The planner, the behavior tree and the ledger see `calendar.busy` as the capability of the product catalog it is. What carries it out
+is a tool of an MCP server that the release of the conversation pins; the engine maps the fields and calls the tool through the
+connection the `react` path already uses. This is step 3 of ADR 0058: the engine may run such a capability, in tests and in
+development. The engine role does not wire it yet.
+
+- **The engine chooses nothing, and neither does the provider.** For each call the engine reads the release the conversation is
+  admitted to and hands the provider that release and its pin of the capability (`engine.Call.Carried`). The provider builds the
+  connection key from it. No release, server or tool comes from a model, from the input of the step or from the server.
+- **Offered only if pinned** (decision 1). A capability whose provider is carried by a tool is shown to the planner only when the
+  release of the run pins it. A run without a release, and a release that pins something else, are not offered it, and a plan that
+  names it anyway reaches no server.
+- **An answer that does not fit ends the step as unreadable** (decision 6): the Operation is `UNKNOWN` with `RESULT_UNREADABLE`, it is
+  not looked up and not sent again, and the run stops uncertain. Before, such a read was authorized again without bound.
+- **A lost answer of a read is tried three times**, then the Operation is `FAILED` (decision 7): a read did nothing. A call that was
+  never sent fails at once; only a provider that is carried by a tool is believed when it says so.
+- **Never a shared answer** (decision 7): one account's reading does not serve another, whatever the contract declares.
+
+**Limits.**
+
+- The engine role admits no release (robotelos/robotelos#1071), the runtime refuses a release that carries capabilities (schema 5), and
+  the data plane does not read the pins of a release document. Until those three are built, only a test hands the engine a pin.
+- The pin is read when the step is sent, from the release the conversation is admitted to, and not stored with the plan. For a
+  conversation that keeps its first release that is the same pin; for one that follows the eligible release (3.65) it can be another
+  one. Freezing it with the plan belongs to #1071.
+- The call names the person the run acts for, and the connection carries no identity yet: the server cannot tell two people of an
+  account apart. So this stays out of every environment but development, and servers that need a credential stay refused (ADR 0060,
+  proposed).
+- The provider carries `calendar.busy` only, which reads. A write tool that waits for a yes is not built here, and the bound of
+  three tries holds only for a capability whose contract reads.
+- An answer the tool marks as an error ends the step as unreadable too. How `goal_task` should classify it is an open question of
+  ADR 0058.
+- A step that is sent again after the conversation moved to another release sends the same idempotency key to the server of the new
+  pin.
+- A release that cannot be read when a step is sent counts as a lost answer: three tries, then the step fails.
+- The time zone of the day read is one of the process, not yet the person's.
+
+**Design fit.** Two unrelated servers: `agenda_occupied` (`start`/`end`, a list `slots` with `begins`/`ends`, local offsets) and
+`freebusy.query` (`timeMin`/`timeMax`, a nested list under `calendars.primary.busy`, times in UTC). The same plan, catalog and engine
+run over both; only the pin differs.
+
+Tests (`runtime/internal/suites/scenarios/carried_test.go`): MC1 runs the plan of PA-J08 over either server: the tool is called once
+and the person is told that the offered time overlaps a busy one, which is the busy times bound to the next step by type. MC2: three
+answers that do not fit end the step as unreadable after one call, and nobody is asked. MC3: without a release, without a pin and
+with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
+answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
+made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.
