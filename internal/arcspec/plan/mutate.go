@@ -225,6 +225,13 @@ func mutationReceiptEpoch(mutation Mutation) int {
 }
 
 func applyMutation(payload *Payload, mutation Mutation) error {
+	data, err := json.Marshal(mutation)
+	if err != nil {
+		return fmt.Errorf("encode plan change: %w", err)
+	}
+	if err := refuseCredentials(string(data)); err != nil {
+		return err
+	}
 	if err := validateMutationReceiptEpoch(*payload, mutation); err != nil {
 		return err
 	}

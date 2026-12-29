@@ -671,7 +671,7 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 
 **Design.** *Reading.* `engine.GoalViews` is the read side of the Goal Manager for a conversation: every open goal, the last ten that ended, the standing goals and the last three of those that ended, each with one state from a closed set (`PLANNING`, `WORKING`, `CHANGING`, `STOPPING`, `NEEDS_ANSWER`, `NEEDS_APPROVAL`, `WATCHING`, `WAITING`, `ON_HOLD`, `STOPPED`, `ACHIEVED`, `DROPPED`, `ENDED`, `REPEATS`, `REPEATS_PAUSED`, `REPEATS_ENDED`), derived by code from the run, the goal, the open questions and timers and the state of the steps. A round belongs to its standing goal and is told as its last round; a goal that was done again after it was undone is one goal, and so is a request whose question was answered; a request that could not be done is listed although it never became a goal; a notice and the set-up of a schedule are none. A goal that another member of the conversation asked for is marked as theirs (`others`), and one that waits for what the person does themselves (3.31) as a handoff. It reads as the application role, so inputs and results are out of reach: what came of a goal that is over is taken from the message that told the person (`told`), read by its event id. *Recognising.* The interpreter is told the goals (`<goal state="…">`) and has the act `ASK_STATUS` (prompt 21), which carries no words and goes with any other act. *Choosing.* The work chooser picks the goal from the closed list (prompt 5). Reading is harmless, so words that fit none or several, and a chooser that cannot be reached, are answered with everything there is, and the person is not asked back: at most eight goals, first what waits for the person, then what goes on, then the last three that are over; the rest is counted. *Telling.* The state is read after the turn's other wishes were recorded, and the narrator writes it from the fact `goal.status` (`about` one or all, prompt 36 rule 32, assertion `GOAL_STATUS`, which the reply must make). Asking creates no goal, run, command or question. *Changing.* The interpreter is told all the work that can be changed or taken up again, not only the newest, except work that waits for values. A change while another goal waits for a value goes to the goal the chooser picks; the question stays open. A change of the goal that asks is asked about again as before, and one that names none is asked back, because it writes. A value that is given for what is asked is the answer, whatever the interpreter calls it. A change that cannot be taken, because another change of that goal is still being taken in or because somebody else asked for the goal, is told as that (`unchanged`) and starts no new goal, as it did until now. No migration.
 
-**Tests.** Every scenario runs with two unrelated sets of goals (a ride, a table and a camera price; an office appointment, a lamp and a shirt), each with one goal that waits for a yes, one for a value, one that watches, one that is over and one that repeats. Integration `TestGS1` (each asked about by description; the state, the last round, a paused schedule; nothing recorded, no identifier in a fact or a reply), `TestGS2` (all of them; words that fit none; no chooser), `TestGS3` (one is changed while another waits for a value; no goal named; the goal that asks named; the answer still reaches its goal), `TestGS4` (one is put on hold, taken up again and stopped while the others stay as they were, with the wish recorded but not applied, and an engine replaced after each), `TestGS5` (more goals open than the limit of five there was, 3.69), `TestGS6` (a goal of the person's other conversation is told, 3.69; none of another account), `TestGS7` (a yes and a question in one turn), `TestGS8` (a schedule whose rounds are used up is one goal), `TestGS9` (a second change while the first is not carried out yet), `TestGS10` (another member asks and may not change), `TestGS11` (a value the interpreter calls a change), `TestGS12` (a goal that waits for a time, a request that could not be done, a question that was answered, a stop and a question in one turn), `TestGS13` (many schedules that are over), `TestGS14` (a goal whose next step is the person's own, 3.31, with its three sources), and `TestS34a` for the successor. Specs `goals-status-evening.json` and `goals-status-office.json` play one person through asking, changing and asking again. Unit: every state from the ledger, the standing goals, the bounds of an answer, the entry of each kind of goal, the act. Mutations killed (34 of 34): among them the state of a goal taken without its pending change, its stop, its timer or its successor; rounds, notices, answered questions or goals of another conversation listed as goals; a request that could not be done left out; somebody else's goal not marked; the question about the goals silenced by a yes or a stop; a chooser that fails ending the turn; the change of another goal lost, sent to the goal that asks or turned into a new goal; a value treated as a change; the bounds and the order of an overview; and the numbering of schedules.
+**Tests.** Every scenario runs with two unrelated sets of goals (a ride, a table and a camera price; an office appointment, a lamp and a shirt), each with one goal that waits for a yes, one for a value, one that watches, one that is over and one that repeats. Integration `TestGS1` (each asked about by description; the state, the last round, a paused schedule; nothing recorded, no identifier in a fact or a reply), `TestGS2` (all of them; words that fit none; no chooser), `TestGS3` (one is changed while another waits for a value; no goal named; the goal that asks named; the answer still reaches its goal), `TestGS4` (one is put on hold, taken up again and stopped while the others stay as they were, with the wish recorded but not applied, and an engine replaced after each), `TestGS5` (more goals open than the limit of five there was, 3.69), `TestGS6` (a goal of the person's other conversation is told, 3.70; none of another account), `TestGS7` (a yes and a question in one turn), `TestGS8` (a schedule whose rounds are used up is one goal), `TestGS9` (a second change while the first is not carried out yet), `TestGS10` (another member asks and may not change), `TestGS11` (a value the interpreter calls a change), `TestGS12` (a goal that waits for a time, a request that could not be done, a question that was answered, a stop and a question in one turn), `TestGS13` (many schedules that are over), `TestGS14` (a goal whose next step is the person's own, 3.31, with its three sources), and `TestS34a` for the successor. Specs `goals-status-evening.json` and `goals-status-office.json` play one person through asking, changing and asking again. Unit: every state from the ledger, the standing goals, the bounds of an answer, the entry of each kind of goal, the act. Mutations killed (34 of 34): among them the state of a goal taken without its pending change, its stop, its timer or its successor; rounds, notices, answered questions or goals of another conversation listed as goals; a request that could not be done left out; somebody else's goal not marked; the question about the goals silenced by a yes or a stop; a chooser that fails ending the turn; the change of another goal lost, sent to the goal that asks or turned into a new goal; a value treated as a change; the bounds and the order of an overview; and the numbering of schedules.
 
 **Measured.** With `qwen3:8b` on a CPU, one run a case, so a difference of one or two cases is chance. The work chooser took the right goal in 9 of 10 new cases, never a wrong one, and asked back once. The interpreter was right in 26 of 30 new cases and started no work wrongly; it took two questions about goals and one about the calendar for general questions, and one change beside an open question for an answer. The part of its prompt about goals (`<goal_status>`) is sent only while there are goals: without one the prompt is byte for byte the one of version 20. The narrator told no wrong state in 12 cases; 7 passed every check, the others answered in English instead of German, copied a date in the system's format, used a code word, said nothing about the thing the person had named, or did not say that there are no goals.
 
@@ -1758,6 +1758,28 @@ k=3: the meanings help when `excerpt` is at least 10 points better than `names`,
 better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
 `qwen3:8b` met both on 2026-12-29 (20.0 and 56.9 points).
 
+**Whether an agent answers better when it knows the words of its company** ("A customer", "quiet day") is measured with `robotelos-eval
+glossary`. The agent gets the prompt of a ReAct step and answers 72 questions of the employees of two invented companies freely; a second
+call says which of four options the answer states, without seeing the glossary or the right option. The agent learns the nine terms of its
+company in no way, as text in its instructions, or in a `<terms>` block of the prompt with a rule of its own, in English and once in German.
+The block exists only in the measurement. The bars were set before the first run, for the held half with k=3: a glossary helps when at least 10
+points more of the answers about the company are right than without one; a block is better when it is at least 10 points above the text, which
+an operator can write today; and of the twelve questions that need no glossary, at most one of the held half may be lost (`evalkit/glossary.go`).
+
+Measured on 2026-12-29 with `qwen3:8b`, held, k=3; `qwen3.8:27b` read the answers (`--judge-model`), because `qwen3:8b` misread 8 of 144 on the
+dev half:
+
+| Arm | company, right | of them with two relations | control questions, right | input tokens p50 |
+|---|---|---|---|---|
+| `none` | 18/90 | 0/48 | 12/18 | 568 |
+| `text` | 66/90 | 27/48 | 15/18 | 877 |
+| `block` | 69/90 | 30/48 | 18/18 | 1056 |
+| `block-german` | 72/90 | 30/48 | 15/18, 3 calls failed | 1146 |
+
+A glossary helps (53.3 and 56.7 points). The block is not better than the text: 3.3 points are one question, so it is not built. The three runs of
+a case never differed in whether they were right, so the 90 runs are 30 independent questions. All answers were read again by hand: the judge
+misread three cases (9 of 432 runs), and no verdict changes with them. What a glossary leaves open are the questions with two relations.
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
@@ -1898,7 +1920,14 @@ the planner leaves the day out; **TK2**, while the pick is not trusted, the thin
 taken when the words mean none, or from a table of another person or agent; **TK4**, what the person said is not replaced. Unit tests:
 `take_test.go` in `taskplanner`; `capabilities/terms_test.go` checks that each value taken is one that the thing keeps.
 
-### 3.68 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
+### 3.68 Plans that an engine cannot run (robotelos/robotelos#1056)
+
+A stored plan names the lowest format that an engine must know (`Plan.Needs`; none means the first). Scenarios (`planformat_test.go`): **PF1**, after a
+rollback the older engine does not take a run whose plan has a later format, also not when the person says yes to it, and an engine that
+knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
+tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
+
+### 3.69 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
 
 > (on the phone) Book a table for Friday. … (in the app, later) How is the table going?
 
@@ -1933,7 +1962,7 @@ checks the columns and the rule that agent and principal come together. Mutation
 from the owner, the owner of a goal, the environment of a standing goal, the environment of an old run or of an old standing goal's
 round each fails a test.
 
-### 3.69 Words find the person's goals in every conversation (robotelos/robotelos#594, ADR 0065 decision 4, slice 0b)
+### 3.70 Words find the person's goals in every conversation (robotelos/robotelos#594, ADR 0065 decision 4, slice 0b)
 
 > (on the phone) Tell me when the camera costs less than 800. … (in the app, later) What is going on? … Leave the looking for now. …
 > Look again. … Never mind the looking.
@@ -1983,7 +2012,7 @@ told, of the standing goals, and of the wish to wait, to stop and to change; sta
 numbered per conversation; an agent without an environment finding nothing. Leaving the account out of the scope is caught by row
 level security, which binds every read to the account.
 
-### 3.70 New goals are admitted at a rate, and any number may be open (robotelos/robotelos#594, ADR 0065 decision 6, slice 0b)
+### 3.71 New goals are admitted at a rate, and any number may be open (robotelos/robotelos#594, ADR 0065 decision 6, slice 0b)
 
 > Book a table … Get me a taxi … Remind me of the gift … (and seven more within a minute, from a client stuck in a loop)
 

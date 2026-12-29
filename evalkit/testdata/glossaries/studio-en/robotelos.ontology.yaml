@@ -1,0 +1,58 @@
+# Relations of a glossary that `robotelos-eval glossary` measures with, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). They belong to the dataset glossary.json and not to the product.
+version: 0.3.0.dev0
+name: robotelos_eval_studio_en
+concepts:
+  - name: gold_ticket
+    type: EntityType
+    relationships:
+      - name: handed_to
+        roles: [{ concept: lighthouse }]
+        verbalizes: ["{gold_ticket} is handed to {lighthouse}"]
+  - name: lighthouse
+    type: EntityType
+  - name: greenhouse
+    type: EntityType
+    relationships:
+      - name: starts
+        roles: [{ concept: night_shift }]
+        verbalizes: ["{greenhouse} starts {night_shift}"]
+      - name: shown_to
+        roles: [{ concept: anchor }]
+        verbalizes: ["{greenhouse} is only shown to {anchor}"]
+  - name: harvest
+    type: EntityType
+    relationships:
+      - name: led_by
+        roles: [{ concept: lighthouse }]
+        verbalizes: ["{harvest} is led by {lighthouse}"]
+  - name: anchor
+    type: EntityType
+    relationships:
+      - name: gets
+        roles: [{ concept: traffic_light }]
+        verbalizes: ["{anchor} gets {traffic_light}"]
+  - name: night_shift
+    type: EntityType
+    relationships:
+      - name: reported_to
+        roles: [{ concept: captain }]
+        verbalizes: ["{night_shift} is reported to {captain}"]
+  - name: passport
+    type: EntityType
+    relationships:
+      - name: read_out_in
+        roles: [{ concept: harvest }]
+        verbalizes: ["{passport} is read out in {harvest}"]
+  - name: captain
+    type: EntityType
+    relationships:
+      - name: keeps
+        roles: [{ concept: passport }]
+        verbalizes: ["{captain} keeps {passport}"]
+  - name: traffic_light
+    type: EntityType
+    relationships:
+      - name: written_by
+        roles: [{ concept: captain }]
+        verbalizes: ["{traffic_light} is written by {captain}"]

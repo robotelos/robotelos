@@ -14,7 +14,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// Goals belong to an owner, not to a conversation (ADR 0065, robotelos/robotelos#594 slice 0b, plan 3.69). A conversation is only where
+// Goals belong to an owner, not to a conversation (ADR 0065, robotelos/robotelos#594 slice 0b, plan 3.70). A conversation is only where
 // the person's words come in: a goal set in one conversation is told, put on hold, taken up again and stopped from another conversation of
 // the same person with the same agent. Nobody else finds it: not another person, not the same person where others read along, not another
 // agent, environment or account. Each rule runs over two unrelated goals (goalSets): watching a price, and an office appointment.
