@@ -190,7 +190,9 @@ func renderArchitectureIndex(files map[string][]byte, model *Model) {
 			continue
 		}
 		fmt.Fprintf(&body, "## %s: [%s](/%s/) {#%s}\n\n", strings.ToUpper(strings.TrimPrefix(projection.anchor, "tile-")), projection.title, path.Dir(projection.indexPath), projection.anchor)
-		body.WriteString(recordCount(publicEntitiesOfType(model, projection.entityType), "pages") + "\n\n")
+		entities := publicEntitiesOfType(model, projection.entityType)
+		body.WriteString(recordCount(entities, "pages") + "\n\n")
+		writeIssueFlag(&body, entities, model)
 		if section, found := sectionOfType(projection.entityType); found {
 			body.WriteString(section.lead + "\n\n")
 		}
@@ -560,6 +562,7 @@ func entityBody(entity *Entity, model *Model) string {
 
 func renderTraceability(requirements []*Entity, model *Model) []byte {
 	var body strings.Builder
+	writeEpicCards(&body, requirements, model)
 	writeGoalDiagram(&body, requirements, model)
 	body.WriteString("## All requirements\n\n")
 	writeEntityTable(&body, requirements, []tableColumn{
@@ -649,7 +652,9 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		content.WriteString("{{< arc-facts >}}\n" + facts + "{{< /arc-facts >}}\n\n")
 	}
 	if entity.legacyPublicRoute != "" {
+		writePageIssues(&content, entity, model)
 		writeEntityDiagrams(&content, entity, model)
+		writeRuntimeChecks(&content, entity, model)
 	}
 	// Without its ADR, the text of a mirrored decision has no authority.
 	if entity.Type != "decision-record" || model.adrReferences[entity.ID].file != "" {

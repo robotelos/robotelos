@@ -331,12 +331,7 @@ func writeTermDiagram(output *strings.Builder, terms []*Entity, model *Model) {
 // writeBreakdownDiagram draws the published requirements below an epic, a
 // feature or a use case.
 func writeBreakdownDiagram(output *strings.Builder, root *Entity, model *Model) {
-	children := make(map[string][]*Entity)
-	for _, requirement := range publicEntitiesOfType(model, "functional-requirement") {
-		for _, parent := range requirement.Parents {
-			children[parent] = append(children[parent], requirement)
-		}
-	}
+	children := requirementChildren(model)
 	if len(children[root.ID]) == 0 {
 		return
 	}

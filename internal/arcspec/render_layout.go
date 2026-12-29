@@ -329,6 +329,13 @@ func renderOverview(files map[string][]byte, model *Model) {
 			continue
 		}
 		fmt.Fprintf(&body, "## [%s](%s)\n\n%s\n\n", hub.title, hub.route, hub.lead)
+		var inArea []*Entity
+		for _, section := range &viewSections {
+			if section.parent == area && section.entityType != "issue" && section.entityType != "" {
+				inArea = append(inArea, sectionEntities(section.entityType, model)...)
+			}
+		}
+		writeIssueFlag(&body, inArea, model)
 		for _, section := range &viewSections {
 			if section.parent != area || section.code == "" || len(files[section.file]) == 0 || !publicSection(section, model) {
 				continue
