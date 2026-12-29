@@ -21,7 +21,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/robotelos/robotelos/protocol/usage"
-	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/planning/behavior"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -734,6 +733,9 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		}
 		ev := goals.Evaluate(goal.Criteria, facts)
 		achieved, evs, err := goal.Achieve(ev, time.Now().UTC())
+		if errors.Is(err, goals.ErrNotSatisfied) && onlyNothingFound(goal.Criteria, ev) {
+			return e.stopNothingFound(ctx, st, facts)
+		}
 		if errors.Is(err, goals.ErrNotSatisfied) {
 			// The steps were carried out and what the person asked for was not reached: its own reason (UNMET), not a fault of ours
 			// (robotelos/robotelos#293). A run caught mid-stop at a deploy with r/stop/internal reports once more under r/stop/unmet.
@@ -956,12 +958,11 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 	key := "r/" + goal.ID + "/achieved"
 	if _, ok := st.Ops[key]; !ok {
 		sum := sha256.Sum256([]byte(st.ID + "/" + key))
-		outputs := map[string]any{}
 		recorded, err := e.goalFacts(ctx, st.Account, goal.ID)
 		if err != nil {
 			return false, err
 		}
-		recorded = e.withoutInternal(st.Plan, recorded)
+		recorded = e.withoutInternal(st.Plan, st.withoutReplaced(recorded))
 		// Where two times the goal found take up the same holder at once, the person is told first (robotelos/robotelos#780). A round of
 		// a standing goal tells each entry of its news, and each such overlap, once (news.go, ADR 0056 decision 5).
 		found := e.overlaps(st.Plan, recorded)
@@ -969,16 +970,8 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		if err != nil {
 			return false, err
 		}
-		for k, v := range recorded {
-			var x any
-			if json.Unmarshal(v, &x) == nil {
-				outputs[k] = x
-			}
-		}
-		data := map[string]any{"objective": goal.Objective, "outputs": outputs}
-		if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
-			data[foreign.OwnWords] = own
-		}
+		data := e.toldOf(st, recorded)
+		data["objective"] = goal.Objective
 		if toldBefore > 0 {
 			data["told_before"] = toldBefore
 		}
@@ -994,11 +987,6 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		if goal.Follows != "" {
 			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
 			data["again"] = true
-		}
-		if st.Plan != nil {
-			if dates := e.saidDates(st, st.Plan.Steps); len(dates) > 0 {
-				data["dates"] = dates
-			}
 		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).

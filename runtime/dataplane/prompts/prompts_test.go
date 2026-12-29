@@ -460,3 +460,17 @@ func TestThePromptWithTermsDiffersOnlyInWhatItSaysOfThem(t *testing.T) {
 		t.Errorf("the lines that begin with %q differ, want the input and the rules 1 and 3", changed)
 	}
 }
+
+// A search that found nothing (robotelos/robotelos#1053) is told as not reached, with the reasons its outputs give, and the prompt version
+// moved with it.
+func TestTheNarratorPromptTellsASearchThatFoundNothing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"NOTHING_FOUND", `from "outputs" what you looked at and why nothing fits`, "Never say that it is done"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 60 {
+		t.Errorf("the narrator prompt version is %q, want 60 or later", p.Version)
+	}
+}

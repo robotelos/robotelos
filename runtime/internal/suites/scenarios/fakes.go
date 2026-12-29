@@ -749,6 +749,8 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	}
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {
+		case narrator.StopNothingFound:
+			return answer("I looked and found nothing that fits.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopDeclined:
 			return answer("I did not do it, as you said no.", narrator.AssertWorkStopped, ws.ID), nil
 		case narrator.StopUnanswered:

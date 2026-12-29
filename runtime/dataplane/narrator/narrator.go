@@ -150,6 +150,9 @@ const (
 	StopChanged = "CHANGED"
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
+	// StopNothingFound: the steps were carried out and a search found nothing that fits (robotelos/robotelos#1053). The fact has the
+	// "outputs" of the steps, which say why.
+	StopNothingFound = "NOTHING_FOUND"
 	// StopBudgetSpent: the work used up what one task may use (its model calls) and was stopped before it was finished
 	// (robotelos/robotelos#771). Only the system sets it.
 	StopBudgetSpent = "BUDGET_SPENT"
@@ -369,6 +372,8 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopUnmet:
 		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
 		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
+	case StopNothingFound:
+		return "I looked, but I did not find what you asked for." + done, true
 	case StopBudgetSpent:
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
