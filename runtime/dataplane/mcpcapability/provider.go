@@ -26,7 +26,7 @@ import (
 
 // ErrUnreadable means the tool answered, and the answer is not one the contract can use. The call was sent, so the outcome of
 // a capability with an effect would be unknown; it is never a refusal.
-var ErrUnreadable = errors.New("mcpcapability: the answer of the tool cannot be used")
+var ErrUnreadable = engine.ErrUnreadable
 
 // Pin is what a release freezes about the tool that carries a capability out.
 type Pin struct {
@@ -184,6 +184,9 @@ func (p *Provider) readBusy(result mcpclient.CallResult) ([]capabilities.BusySpa
 	}
 	return spans, nil
 }
+
+// CarriedByTool implements engine.ToolCarried.
+func (p *Provider) CarriedByTool() {}
 
 // Lookup implements engine.Provider: a read has no effect and no evidence to give.
 func (p *Provider) Lookup(context.Context, engine.Call) (json.RawMessage, bool, error) {

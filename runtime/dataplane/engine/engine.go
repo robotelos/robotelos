@@ -1411,6 +1411,10 @@ func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt 
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
 		state, errText = steps.StateUnknown, callErr.Error()
+		if errors.Is(callErr, ErrUnreadable) {
+			// The provider read the answer and it does not fit: the same end as a result the engine cannot read.
+			code = codeResultUnreadable
+		}
 	}
 	var facts map[string]json.RawMessage
 	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
@@ -1684,7 +1688,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
-	if known && def.RetrySafe && isWatchCycle(o) && o.Attempt >= maxReadAttempts {
+	if known && def.RetrySafe && (isWatchCycle(o) || e.toolCarried(o.Capability)) && o.Attempt >= maxReadAttempts {
 		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
 		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
