@@ -4,7 +4,9 @@
 package arcspec
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -30,17 +32,21 @@ func writeDomainGlossary(output *strings.Builder, terms []*Entity, model *Model)
 	sort.SliceStable(terms, func(i, j int) bool {
 		return strings.ToLower(terms[i].Title) < strings.ToLower(terms[j].Title)
 	})
-	for _, term := range terms {
-		fmt.Fprintf(output, "### [%s — %s](%s)\n\n", term.ID, backlogText(term.Title), term.legacyPublicRoute)
-		if term.Terminology != nil {
-			writeDomainTermFields(output, term.Terminology)
-		}
-		fmt.Fprintf(output, "**Specification status:** %s\n\n", specificationStatus(term))
-		definition := labeledParagraph(rewriteWikiLinks(term, model), "Definition")
-		if definition != "" {
-			fmt.Fprint(output, string(escapeMarkdownPlaceholders([]byte(definition))), "\n\n")
-		}
-	}
+	writeEntityTable(output, terms, []tableColumn{
+		{"Definition", func(term *Entity) string { return renderedParagraph(term, "Definition", model) }},
+		{"Aliases", func(term *Entity) string {
+			if term.Terminology == nil {
+				return ""
+			}
+			return backlogText(strings.Join(term.Terminology.Aliases, ", "))
+		}},
+		{"Context", func(term *Entity) string {
+			if term.Terminology == nil {
+				return ""
+			}
+			return backlogText(term.Terminology.BoundedContext)
+		}},
+	})
 }
 
 func labeledParagraph(markdown, label string) string {
@@ -69,28 +75,29 @@ func renderDomainTermNetwork(terms []*Entity, model *Model) []byte {
 	output.WriteString("[Read the glossary](/domain-terms/).\n\n")
 	writeTermDiagram(&output, terms, model)
 	output.WriteString("## Related terms\n\n")
-	for _, term := range terms {
-		fmt.Fprintf(&output, "- [%s](%s) — %s", term.ID, term.legacyPublicRoute, backlogText(term.Title))
-		seen := make(map[TypedEdge]bool)
-		for _, edge := range term.TypedEdges {
-			target := model.Entities[edge.TargetID]
-			if target == nil || target.LocalAuthoring || entityURL(target) == "" || seen[edge] {
-				continue
-			}
-			seen[edge] = true
-			label := edge.Relation
-			if edge.Kind != "" {
-				label = edge.Kind
-			}
-			fmt.Fprintf(&output, ". %s: %s", backlogText(label), renderTargets([]string{target.ID}, model))
+	writeEntityTable(&output, terms, []tableColumn{{"Relationships", func(term *Entity) string { return termRelationships(term, model) }}})
+	return frontmatter(map[string]any{"title": "Term network"}, output.String())
+}
+
+func termRelationships(term *Entity, model *Model) string {
+	var relationships []string
+	add := func(label string, target *Entity) {
+		if target == nil || target.LocalAuthoring || entityURL(target) == "" {
+			return
 		}
-		for _, parentID := range term.Parents {
-			parent := model.Entities[parentID]
-			if parent != nil && !parent.LocalAuthoring && entityURL(parent) != "" {
-				fmt.Fprintf(&output, ". Parent: %s", renderTargets([]string{parentID}, model))
-			}
+		text := fmt.Sprintf("%s: %s %s", backlogText(label), renderTargets([]string{target.ID}, model), backlogText(target.Title))
+		if !slices.Contains(relationships, text) {
+			relationships = append(relationships, text)
 		}
-		output.WriteByte('\n')
 	}
-	return frontmatter(map[string]any{"title": "Domain term relationships"}, output.String())
+	for _, edge := range term.TypedEdges {
+		add(cmp.Or(edge.Kind, edge.Relation), model.Entities[edge.TargetID])
+	}
+	for _, parent := range term.Parents {
+		add("parent", model.Entities[parent])
+	}
+	if len(relationships) == 0 {
+		return "—"
+	}
+	return strings.Join(relationships, "; ")
 }

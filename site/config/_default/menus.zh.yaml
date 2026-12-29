@@ -88,7 +88,7 @@ main:
     weight: 5
   - name: "架构与需求"
     parent: developers
-    url: "/goals/"
+    url: "/architecture/"
     pre: "目标与需求可直接追踪（英文）"
     weight: 6
   - name: "功能需求"

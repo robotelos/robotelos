@@ -13,6 +13,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,7 +120,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	}
 	goals, requirements := publicEntitiesOfType(model, "goal"), publicEntitiesOfType(model, "functional-requirement")
 	files := make(map[string][]byte, len(goals)+len(requirements)+2)
-	files["goals/_index.md"] = renderGoalIndex(goals, model.legacyGoalFragments)
+	files["goals/_index.md"] = renderGoalIndex(goals, model)
 	files["req42/functional-requirements/_index.md"] = renderTraceability(requirements, model)
 	for _, entity := range goals {
 		files[path.Join("page/goals", slug(entity)+".md")] = renderEntity(entity, model)
@@ -135,7 +137,7 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 	}
 	renderScopeIndex(files, model)
 	if model.legacyPublicRoutes["/commons/"] {
-		renderCommonsIndex(files)
+		renderCommonsIndex(files, model)
 	}
 	renderSupportingModels(files, model)
 	renderRequirementsIndex(files, model)
@@ -146,7 +148,11 @@ func RenderViews(model *Model) (map[string][]byte, error) {
 		}
 		files["metamodel/_index.md"] = page
 	}
-	renderArchitectureIndex(files)
+	renderArchitectureIndex(files, model)
+	renderOverview(files, model)
+	for name, page := range files {
+		files[name] = frameView(name, page, model)
+	}
 	return files, nil
 }
 
@@ -177,31 +183,31 @@ func renderSupportingModels(files map[string][]byte, model *Model) {
 	}
 }
 
-func renderArchitectureIndex(files map[string][]byte) {
+func renderArchitectureIndex(files map[string][]byte, model *Model) {
 	var body strings.Builder
 	for _, projection := range &legacyProjections {
 		if projection.anchor == "" || len(files[projection.indexPath]) == 0 {
 			continue
 		}
-		fmt.Fprintf(&body, "## [%s](/%s/) {#%s}\n\n", projection.title, path.Dir(projection.indexPath), projection.anchor)
+		fmt.Fprintf(&body, "## %s: [%s](/%s/) {#%s}\n\n", strings.ToUpper(strings.TrimPrefix(projection.anchor, "tile-")), projection.title, path.Dir(projection.indexPath), projection.anchor)
+		body.WriteString(recordCount(publicEntitiesOfType(model, projection.entityType), "pages") + "\n\n")
+		if section, found := sectionOfType(projection.entityType); found {
+			body.WriteString(section.lead + "\n\n")
+		}
 	}
-	if len(files["decisions/_index.md"]) > 0 {
-		body.WriteString("## [Architecture decisions](/decisions/)\n\n")
-	}
-	if len(files["domain-terms/_index.md"]) > 0 {
-		body.WriteString("## [Domain glossary](/domain-terms/)\n\n")
-	}
-	if len(files["req42/scope/_index.md"]) > 0 {
-		body.WriteString("## [Scope and interfaces](/req42/scope/)\n\n")
-	}
-	if len(files["section/R5/_index.md"]) > 0 {
-		body.WriteString("## [Roadmap](/section/R5/)\n\n")
-	}
-	if len(files["metamodel/_index.md"]) > 0 {
-		body.WriteString("## [Systems42 metamodel](/metamodel/)\n\n")
+	for _, related := range []struct{ file, title, route, lead string }{
+		{"decisions/_index.md", "Architecture decisions", "/decisions/", "Why the architecture is as it is."},
+		{"domain-terms/_index.md", "Domain glossary", "/domain-terms/", "The terms that the architecture uses."},
+		{"req42/scope/_index.md", "Scope and interfaces", "/req42/scope/", "The system boundary and its neighbours."},
+		{"section/R5/_index.md", "Roadmap", "/section/R5/", "What is planned next."},
+		{"metamodel/_index.md", "Systems42 metamodel", "/metamodel/", "The page types and relations of this specification."},
+	} {
+		if len(files[related.file]) > 0 {
+			fmt.Fprintf(&body, "## [%s](%s)\n\n%s\n\n", related.title, related.route, related.lead)
+		}
 	}
 	if body.Len() != 0 {
-		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture views"}, body.String())
+		files["arc42/_index.md"] = frontmatter(map[string]any{"title": "Architecture"}, body.String())
 	}
 }
 
@@ -225,29 +231,11 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 	case "deployment-node":
 		writeDeploymentDiagram(&index, model)
 		index.WriteString("## Nodes\n\n")
-		writeArchitectureTree(&index, entities, model)
+		writeDeploymentTable(&index, entities, model)
 	case "crosscutting-concept":
 		writeConceptGroups(&index, entities, model)
-	case "runtime-scenario":
-		for _, entity := range entities {
-			writeLegacyIndexItem(&index, entity)
-			fmt.Fprintf(&index, " Steps: %d.", len(entity.RuntimeSteps))
-			if targets := legacyTargets(entity, "realizes"); len(targets) > 0 {
-				fmt.Fprintf(&index, " Realizes: %s.", renderTargets(targets, model))
-			}
-			index.WriteByte('\n')
-		}
 	case "decision-record":
-		index.WriteString("## Decision records {#decisions-table}\n\n")
-		for _, entity := range entities {
-			reference := model.adrReferences[entity.ID]
-			fmt.Fprintf(&index, "- [%s](%s) — %s. Imported record status: %s. ",
-				entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
-			if label := canonicalADRLabel(reference); label != "" {
-				fmt.Fprintf(&index, "%s. ", label)
-			}
-			fmt.Fprintln(&index, canonicalDecisionStatus(reference))
-		}
+		writeDecisionTable(&index, entities, model)
 	case "domain-term":
 		writeDomainGlossary(&index, entities, model)
 		files["graph/domain-terms/_index.md"] = renderDomainTermNetwork(entities, model)
@@ -260,15 +248,48 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 		return
 	case "issue":
 		index.WriteString("These questions were preserved from Robotelos-arc. For current work and decisions, see [Robotelos issues](https://github.com/robotelos/robotelos/issues).\n\n## Imported questions {#issues-table}\n\n")
-		for _, entity := range entities {
-			fmt.Fprintf(&index, "- [%s](%s) — %s. Imported status: %s.\n",
-				entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
-		}
+		writeEntityTable(&index, entities, []tableColumn{
+			{"Kind", func(entity *Entity) string { return chip(entity.Kind) }},
+			{"Category", func(entity *Entity) string { return chip(entity.Category) }},
+			{"Severity", func(entity *Entity) string { return chip(entity.Severity) }},
+		})
+	case "runtime-scenario":
+		writeEntityTable(&index, entities, []tableColumn{
+			{"Steps", func(entity *Entity) string { return strconv.Itoa(len(entity.RuntimeSteps)) }},
+			{"Realizes", func(entity *Entity) string { return targetLinks(legacyTargets(entity, "realizes"), model) }},
+			stateColumn,
+		})
+	case "solution-strategy":
+		writeEntityTable(&index, entities, []tableColumn{
+			{"In short", func(entity *Entity) string { return renderedParagraph(entity, "In short", model) }},
+			{"Drivers", func(entity *Entity) string { return targetLinks(legacyTargets(entity, "drivers"), model) }},
+			stateColumn,
+		})
+	case "quality-requirement":
+		writeEntityTable(&index, entities, []tableColumn{
+			{"Measure", func(entity *Entity) string {
+				return string(escapeMarkdownPlaceholders([]byte(bulletField(rewriteWikiLinks(entity, model), "Measure"))))
+			}},
+			{"Dimensions", func(entity *Entity) string {
+				if entity.Quality == nil {
+					return ""
+				}
+				return chips(entity.Quality.Dimensions)
+			}},
+			{"Priority", func(entity *Entity) string {
+				if entity.Quality == nil {
+					return ""
+				}
+				return chip(entity.Quality.Priority)
+			}},
+		})
+	case "constraint":
+		writeEntityTable(&index, entities, []tableColumn{
+			{"Limit", func(entity *Entity) string { return renderedParagraph(entity, "Constraint", model) }},
+			{"Category", func(entity *Entity) string { return chip(entity.Category) }},
+		})
 	default:
-		for _, entity := range entities {
-			writeLegacyIndexItem(&index, entity)
-			index.WriteByte('\n')
-		}
+		writeEntityTable(&index, entities, nil)
 	}
 	metadata := map[string]any{"title": projection.title}
 	if projection.entityType == "resource" {
@@ -277,11 +298,81 @@ func renderLegacyView(files map[string][]byte, model *Model, projection legacyPr
 	files[projection.indexPath] = frontmatter(metadata, index.String())
 }
 
-func writeLegacyIndexItem(index *strings.Builder, entity *Entity) {
-	fmt.Fprintf(index, "- [%s](%s) — %s. Specification status: %s.",
-		entity.ID, entity.legacyPublicRoute, backlogText(entity.Title), specificationStatus(entity))
-	if entity.DesignState != "" && entity.Type != "solution-strategy" {
-		fmt.Fprintf(index, " Architecture state: %s.", backlogText(entity.DesignState))
+type tableColumn struct {
+	title string
+	value func(*Entity) string
+}
+
+var stateColumn = tableColumn{"State", func(entity *Entity) string { return chip(entity.DesignState) }}
+
+// writeEntityTable lists pages with their ID, title, more columns and status.
+func writeEntityTable(output *strings.Builder, entities []*Entity, columns []tableColumn) {
+	head := []string{"ID", "Title"}
+	for _, column := range columns {
+		head = append(head, column.title)
+	}
+	head = append(head, "Status")
+	rows := make([][]string, 0, len(entities))
+	for _, entity := range entities {
+		row := []string{idLink(entity), titleLink(entity)}
+		for _, column := range columns {
+			row = append(row, column.value(entity))
+		}
+		rows = append(rows, append(row, statusChip(entity)))
+	}
+	writeTable(output, head, rows)
+}
+
+// writeDecisionTable shows the state of the ADR next to the state of the page
+// that mirrors it.
+func writeDecisionTable(output *strings.Builder, entities []*Entity, model *Model) {
+	output.WriteString("The ADR in the repository is the authority. The status column shows the state of the mirrored page.\n\n## Decision records {#decisions-table}\n\n")
+	writeEntityTable(output, entities, []tableColumn{
+		{"ADR", func(entity *Entity) string { return canonicalADRLabel(model.adrReferences[entity.ID]) }},
+		{"ADR status", func(entity *Entity) string { return chip(shortADRStatus(model.adrReferences[entity.ID].status)) }},
+		{"Drivers", func(entity *Entity) string { return targetLinks(legacyTargets(entity, "drivers"), model) }},
+		{"Decided", func(entity *Entity) string { return backlogText(entity.Decided) }},
+	})
+}
+
+// shortADRStatus returns the state at the start of an ADR status line. A mixed
+// or qualified state stays visible as such.
+func shortADRStatus(status string) string {
+	if strings.Contains(status, ";") && strings.Contains(status, "Accepted") && strings.Contains(status, "Proposed") {
+		if first, _, _ := strings.Cut(status, ","); len(first) < 40 {
+			return "Mixed"
+		}
+	}
+	end := strings.IndexAny(status, ",.(;:")
+	if end >= 0 {
+		status = status[:end]
+	}
+	words := strings.Fields(status)
+	return strings.Join(words[:min(len(words), 4)], " ")
+}
+
+func writeDeploymentTable(output *strings.Builder, entities []*Entity, model *Model) {
+	writeEntityTable(output, entities, []tableColumn{
+		{"Kind", func(entity *Entity) string { return chip(entity.Stereotype) }},
+		{"Hosts", func(entity *Entity) string { return targetLinks(legacyTargets(entity, "hosts"), model) }},
+		{"Connects to", func(entity *Entity) string {
+			if entity.Deployment == nil || len(entity.Deployment.Connections) == 0 {
+				return "—"
+			}
+			var connections []string
+			for _, connection := range entity.Deployment.Connections {
+				connections = append(connections, renderDeploymentConnection(connection, model))
+			}
+			return strings.Join(connections, "; ")
+		}},
+		stateColumn,
+	})
+}
+
+func writeListItem(index *strings.Builder, entity *Entity) {
+	fmt.Fprintf(index, "- %s %s %s", idLink(entity), titleLink(entity), statusChip(entity))
+	if state := chip(entity.DesignState); state != "" {
+		index.WriteString(" " + state)
 	}
 }
 
@@ -305,20 +396,9 @@ func writeArchitectureTree(index *strings.Builder, entities []*Entity, model *Mo
 	writeChildren = func(parent string, depth int) {
 		for _, entity := range children[parent] {
 			index.WriteString(strings.Repeat("  ", depth))
-			writeLegacyIndexItem(index, entity)
+			writeListItem(index, entity)
 			if targets := legacyTargets(entity, "uses"); len(targets) > 0 {
 				fmt.Fprintf(index, " Uses: %s.", renderTargets(targets, model))
-			}
-			if deployment := entity.Deployment; deployment != nil {
-				if entity.Stereotype != "" {
-					fmt.Fprintf(index, " Node type: %s.", backlogText(entity.Stereotype))
-				}
-				if targets := legacyTargets(entity, "hosts"); len(targets) > 0 {
-					fmt.Fprintf(index, " Hosts: %s.", renderTargets(targets, model))
-				}
-				for _, connection := range deployment.Connections {
-					fmt.Fprintf(index, " Connects to: %s.", renderDeploymentConnection(connection, model))
-				}
 			}
 			index.WriteByte('\n')
 			writeChildren(entity.ID, depth+1)
@@ -342,12 +422,12 @@ func writeConceptGroups(index *strings.Builder, concepts []*Entity, model *Model
 	}
 	sort.Strings(categories)
 	for _, category := range categories {
-		fmt.Fprintf(index, "## %s\n\n", backlogText(category))
+		fmt.Fprintf(index, "## %s\n\n", backlogText(categoryTitle(category)))
 		for _, concept := range groups[category] {
-			writeLegacyIndexItem(index, concept)
+			writeListItem(index, concept)
 			switch {
 			case concept.AppliesToWholeSystem:
-				index.WriteString(" Applies to: Whole system.")
+				index.WriteString(" Applies to: whole system.")
 			default:
 				targets := legacyTargets(concept, "applies-to")
 				if len(targets) > 0 {
@@ -358,6 +438,19 @@ func writeConceptGroups(index *strings.Builder, concepts []*Entity, model *Model
 		}
 		index.WriteByte('\n')
 	}
+}
+
+var categoryTitles = map[string]string{
+	"user-experience": "User experience", "safety-security": "Safety and security",
+	"patterns": "Architecture and design patterns", "under-the-hood": "Under the hood",
+	"development": "Development", "operations": "Operations",
+}
+
+func categoryTitle(category string) string {
+	if title := categoryTitles[category]; title != "" {
+		return title
+	}
+	return category
 }
 
 func WriteViews(output string, files map[string][]byte) error {
@@ -416,75 +509,71 @@ func sortedEntities(model *Model, entityType string) []*Entity {
 	return entities
 }
 
-// renderGoalIndex keeps the per-goal fragments of the reviewed legacy page, so
-// existing deep links into the goal tree still land on their goal.
-func renderGoalIndex(goals []*Entity, legacyFragments map[string]bool) []byte {
+// renderGoalIndex shows the vision and each goal with its text. It keeps the
+// per-goal fragments of the reviewed legacy page, so existing deep links into
+// the goal tree still land on their goal.
+func renderGoalIndex(goals []*Entity, model *Model) []byte {
 	var body strings.Builder
-	body.WriteString("# Robotelos goals\n\n")
-	children := make(map[string][]*Entity)
-	var roots []*Entity
 	public := make(map[string]bool, len(goals))
 	for _, goal := range goals {
 		public[goal.ID] = true
 	}
-	for _, goal := range goals {
-		if len(goal.Parents) == 0 || !public[goal.Parents[0]] {
-			roots = append(roots, goal)
-		} else {
-			children[goal.Parents[0]] = append(children[goal.Parents[0]], goal)
+	servedBy := make(map[string][]string)
+	for _, requirement := range publicEntitiesOfType(model, "functional-requirement") {
+		for _, goal := range requirement.Goals {
+			if requirement.Level != "story" {
+				servedBy[goal] = append(servedBy[goal], requirement.ID)
+			}
 		}
 	}
-	var writeTree func(*Entity, int)
-	writeTree = func(entity *Entity, depth int) {
-		body.WriteString(strings.Repeat("  ", depth))
-		body.WriteString("- ")
-		for _, fragment := range []string{entity.ID, slug(entity)} {
-			if legacyFragments[fragment] {
+	body.WriteString("## All goals\n\n")
+	writeEntityTable(&body, goals, []tableColumn{
+		{"Kind", func(goal *Entity) string { return chip(goal.Stereotype) }},
+		{"Served by", func(goal *Entity) string { return targetLinks(servedBy[goal.ID], model) }},
+	})
+	for _, goal := range goals {
+		body.WriteString("## ")
+		for _, fragment := range []string{goal.ID, slug(goal)} {
+			if model.legacyGoalFragments[fragment] {
 				fmt.Fprintf(&body, "{{< anchor %q >}}", fragment)
 			}
 		}
-		body.WriteString("[")
-		body.WriteString(entity.ID)
-		body.WriteString("](")
-		body.WriteString(entityURL(entity))
-		body.WriteString(") — ")
-		body.WriteString(entity.Title)
-		if len(entity.Parents) > 0 && !public[entity.Parents[0]] {
-			body.WriteString(" (parent relationship omitted because the parent is not published)")
+		fmt.Fprintf(&body, "%s %s\n\n", idLink(goal), backlogText(goal.Title))
+		if len(goal.Parents) > 0 && !public[goal.Parents[0]] {
+			body.WriteString("The parent relationship is omitted because the parent is not published.\n\n")
 		}
-		body.WriteByte('\n')
-		for _, child := range children[entity.ID] {
-			writeTree(child, depth+1)
+		text, _ := bodyAndFormat(entityBody(goal, model), goal.Title)
+		if text != "" {
+			body.WriteString(headingLine.ReplaceAllString(text, "**$1**") + "\n\n")
 		}
 	}
-	for _, root := range roots {
-		writeTree(root, 0)
-	}
-	return frontmatter(map[string]any{"title": "Vision & goals", "description": "Robotelos goals and their hierarchy."}, body.String())
+	return frontmatter(map[string]any{"title": "Vision & Goals", "description": "Robotelos goals and their hierarchy."}, body.String())
+}
+
+// headingLine matches a heading. The goal index shows the text of all goals on
+// one page, where their headings would repeat.
+var headingLine = regexp.MustCompile(`(?m)^#{1,6} (.+)$`)
+
+func entityBody(entity *Entity, model *Model) string {
+	return strings.TrimSpace(string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model)))))
 }
 
 func renderTraceability(requirements []*Entity, model *Model) []byte {
 	var body strings.Builder
-	body.WriteString("# Functional requirements traceability\n\n")
-	body.WriteString("| Requirement | Parent requirements | Goals served | Lifecycle | Delivery |\n")
-	body.WriteString("| --- | --- | --- | --- | --- |\n")
-	for _, entity := range requirements {
-		body.WriteString("| [")
-		body.WriteString(entity.ID)
-		body.WriteString("](")
-		body.WriteString(entityURL(entity))
-		body.WriteString(") — ")
-		body.WriteString(escapeTable(entity.Title))
-		body.WriteString(" | ")
-		body.WriteString(renderTargets(entity.Parents, model))
-		body.WriteString(" | ")
-		body.WriteString(renderRelationState(entity.GoalState, entity.Goals, model))
-		body.WriteString(" | ")
-		body.WriteString(escapeTable(entity.Status))
-		body.WriteString(" | ")
-		body.WriteString(escapeTable(entity.Delivery))
-		body.WriteString(" |\n")
-	}
+	writeGoalDiagram(&body, requirements, model)
+	body.WriteString("## All requirements\n\n")
+	writeEntityTable(&body, requirements, []tableColumn{
+		{"Level", func(entity *Entity) string { return chip(entity.Level) }},
+		{"Goals served", func(entity *Entity) string {
+			if entity.GoalState == RelationEmpty {
+				return "Enabler"
+			}
+			return targetLinks(entity.Goals, model)
+		}},
+		{"Parent", func(entity *Entity) string { return targetLinks(entity.Parents, model) }},
+		{"Priority", func(entity *Entity) string { return chip(entity.PlanningPriority) }},
+		{"Delivery", func(entity *Entity) string { return chip(entity.Delivery) }},
+	})
 	return frontmatter(map[string]any{"title": "Functional Requirements", "description": "Functional requirements and their goal traceability."}, body.String())
 }
 
@@ -534,6 +623,7 @@ func renderEntity(entity *Entity, model *Model) []byte {
 	case ScalarFieldValue:
 		metadata["delivery-checked"] = scalarYAMLNode(entity.DeliveryCheckedTag, entity.DeliveryCheckedRawValue)
 	}
+	frame := entityFrame(entity, model)
 	redactions := make([]string, 0, 3)
 	if setPublicRelationMetadata(metadata, "parent", entity.ParentState, entity.Parents, model) {
 		redactions = append(redactions, "parent")
@@ -552,69 +642,37 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		metadata["publication-redactions"] = redactions
 	}
 	var content strings.Builder
-	if entity.legacyPublicRoute != "" {
-		statusLabel := "Specification status"
-		switch entity.Type {
-		case "decision-record":
-			statusLabel = "Imported record status"
-		case "issue":
-			statusLabel = "Imported status"
-			content.WriteString("Historical capture from Robotelos-arc. See [Robotelos issues](https://github.com/robotelos/robotelos/issues) for the current backlog.\n\n")
-		}
-		fmt.Fprintf(&content, "**%s:** %s\n\n", statusLabel, specificationStatus(entity))
-		if entity.Category != "" {
-			fmt.Fprintf(&content, "**Category:** %s\n\n", backlogText(entity.Category))
-		}
-		if entity.DesignState != "" {
-			label := "Architecture state"
-			if entity.Type == "solution-strategy" {
-				label = "Strategy state"
-			}
-			fmt.Fprintf(&content, "**%s:** %s\n\n", label, backlogText(entity.DesignState))
-		}
-		if entity.CodeLocation != "" {
-			fmt.Fprintf(&content, "**Implementation location:** %s\n\n", inlineCode(entity.CodeLocation))
-		}
-		if deployment := entity.Deployment; deployment != nil {
-			if entity.Stereotype != "" {
-				fmt.Fprintf(&content, "**Node type:** %s\n\n", backlogText(entity.Stereotype))
-			}
-			if deployment.Technology != "" {
-				fmt.Fprintf(&content, "**Technology:** %s\n\n", backlogText(deployment.Technology))
-			}
-		}
-		if quality := entity.Quality; quality != nil && quality.Testable != nil {
-			fmt.Fprintf(&content, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
-		}
+	if entity.Type == "issue" && entity.legacyPublicRoute != "" {
+		fmt.Fprintf(&content, "Historical capture from Robotelos-arc. Imported status: %s. See [Robotelos issues](https://github.com/robotelos/robotelos/issues) for the current backlog.\n\n", specificationStatus(entity))
 	}
-	if entity.legacyPublicRoute != "" && entity.Terminology != nil {
-		writeDomainTermFields(&content, entity.Terminology)
+	if facts := entityFacts(entity, model); facts != "" {
+		content.WriteString("{{< arc-facts >}}\n" + facts + "{{< /arc-facts >}}\n\n")
 	}
 	if entity.legacyPublicRoute != "" {
-		if entity.Stakeholder != nil {
-			writeStakeholderDetails(&content, entity.Stakeholder)
-		}
-		if entity.ExternalInterface != nil {
-			writeInterfaceDetails(&content, entity.ExternalInterface)
-		}
+		writeEntityDiagrams(&content, entity, model)
 	}
-	if entity.legacyPublicRoute != "" && entity.Roadmap != nil {
-		writeRoadmapDetails(&content, entity.Roadmap, model)
-	}
-	if entity.Type == "decision-record" {
-		writeDecisionReference(&content, model.adrReferences[entity.ID])
-	} else {
-		body := strings.TrimSpace(string(escapeMarkdownPlaceholders([]byte(rewriteWikiLinks(entity, model)))))
+	// Without its ADR, the text of a mirrored decision has no authority.
+	if entity.Type != "decision-record" || model.adrReferences[entity.ID].file != "" {
+		body, format := bodyAndFormat(entityBody(entity, model), entity.Title)
+		frame.Format = format
 		if body != "" {
 			content.WriteString(body)
 			content.WriteString("\n\n")
 		}
 	}
+	if entity.legacyPublicRoute != "" {
+		writeArchitectureInteractions(&content, entity, model)
+		if entity.Type == "functional-requirement" {
+			writeBreakdownDiagram(&content, entity, model)
+		}
+	}
 	content.WriteString("## Relationships\n\n")
 	if entity.Type == "functional-requirement" {
-		content.WriteString("**Goals served:** ")
-		content.WriteString(renderRelationState(entity.GoalState, entity.Goals, model))
-		content.WriteString("\n\n")
+		if entity.GoalState == RelationLinked {
+			content.WriteString("**Goals served:**\n\n" + targetList(entity.Goals, model) + "\n")
+		} else {
+			content.WriteString("**Goals served:** " + renderRelationState(entity.GoalState, entity.Goals, model) + "\n\n")
+		}
 		content.WriteString("**Delivery:** ")
 		if entity.Delivery == "" {
 			content.WriteString("No delivery state is recorded.")
@@ -628,9 +686,9 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		}
 		content.WriteString("\n\n")
 	}
-	content.WriteString("**Parent:** ")
-	content.WriteString(renderTargets(entity.Parents, model))
-	content.WriteString("\n\n")
+	if len(entity.Parents) > 0 {
+		content.WriteString("**Parent:**\n\n" + targetList(entity.Parents, model) + "\n")
+	}
 	if entity.legacyPublicRoute != "" {
 		writeLegacyRelations(&content, entity, model)
 	}
@@ -660,37 +718,93 @@ func renderEntity(entity *Entity, model *Model) []byte {
 			content.WriteString("**Sources:** unpublished source\n\n")
 		}
 	}
-	if entity.legacyPublicRoute != "" {
-		writeArchitectureInteractions(&content, entity, model)
-	}
-	if backlinks := model.Backlinks[entity.ID]; len(backlinks) > 0 {
-		content.WriteString("## Referenced by\n\n")
-		for _, backlink := range backlinks {
-			source, ok := model.Entities[backlink.FromID]
-			if !ok {
-				continue
-			}
-			route := entityURL(source)
-			if route == "" {
-				continue
-			}
-			content.WriteString("- [")
-			content.WriteString(source.ID)
-			content.WriteString("](")
-			content.WriteString(route)
-			content.WriteString(") — ")
-			content.WriteString(escapeMarkdown(source.Title))
-			content.WriteString(" (")
-			content.WriteString(backlink.Kind)
-			if backlink.Line > 0 {
-				content.WriteString(" line ")
-				content.WriteString(strconv.Itoa(backlink.Line))
-			}
-			content.WriteString(")\n")
-		}
-	}
+	writeBacklinks(&content, entity, model)
+	metadata["layout"], metadata["arc"] = "architecture", frame
 	metadata["linkTitle"] = entity.ID
 	return frontmatter(metadata, content.String())
+}
+
+// entityFacts lists the fields of a page that its header does not show.
+func entityFacts(entity *Entity, model *Model) string {
+	if entity.legacyPublicRoute == "" {
+		return ""
+	}
+	var facts strings.Builder
+	if entity.Category != "" {
+		fmt.Fprintf(&facts, "**Category:** %s\n\n", backlogText(entity.Category))
+	}
+	if entity.Severity != "" {
+		fmt.Fprintf(&facts, "**Severity:** %s\n\n", backlogText(entity.Severity))
+	}
+	if entity.CodeLocation != "" {
+		fmt.Fprintf(&facts, "**Implementation location:** %s\n\n", inlineCode(entity.CodeLocation))
+	}
+	if deployment := entity.Deployment; deployment != nil {
+		if entity.Stereotype != "" {
+			fmt.Fprintf(&facts, "**Node type:** %s\n\n", backlogText(entity.Stereotype))
+		}
+		if deployment.Technology != "" {
+			fmt.Fprintf(&facts, "**Technology:** %s\n\n", backlogText(deployment.Technology))
+		}
+	}
+	if quality := entity.Quality; quality != nil {
+		if len(quality.Dimensions) > 0 {
+			fmt.Fprintf(&facts, "**Quality dimensions:** %s\n\n", backlogText(strings.Join(quality.Dimensions, ", ")))
+		}
+		if quality.Testable != nil {
+			fmt.Fprintf(&facts, "**Marked testable in the specification:** %t\n\n", *quality.Testable)
+		}
+	}
+	if entity.Terminology != nil {
+		writeDomainTermFields(&facts, entity.Terminology)
+	}
+	if entity.Stakeholder != nil {
+		writeStakeholderDetails(&facts, entity.Stakeholder)
+	}
+	if external := entity.ExternalInterface; external != nil {
+		writeInterfaceDetails(&facts, external)
+	}
+	if entity.Roadmap != nil {
+		writeRoadmapDetails(&facts, entity.Roadmap, model)
+	}
+	if entity.Type == "decision-record" {
+		writeDecisionReference(&facts, model.adrReferences[entity.ID])
+		if entity.Decided != "" {
+			fmt.Fprintf(&facts, "**Decided:** %s\n\n", backlogText(entity.Decided))
+		}
+	}
+	return facts.String()
+}
+
+// writeBacklinks names each page that links here once, with its relations.
+func writeBacklinks(content *strings.Builder, entity *Entity, model *Model) {
+	var order []*Entity
+	relations := make(map[string][]string)
+	for _, backlink := range model.Backlinks[entity.ID] {
+		source, ok := model.Entities[backlink.FromID]
+		if !ok || entityURL(source) == "" {
+			continue
+		}
+		if relations[source.ID] == nil {
+			order = append(order, source)
+		}
+		kind := backlink.Kind
+		if kind == "body" {
+			kind = "text"
+		}
+		if !slices.Contains(relations[source.ID], kind) {
+			relations[source.ID] = append(relations[source.ID], kind)
+		}
+	}
+	if len(order) == 0 {
+		return
+	}
+	content.WriteString("## Referenced by\n\n")
+	var rows [][]string
+	for _, source := range order {
+		rows = append(rows, []string{idLink(source), titleLink(source), backlogText(strings.Join(relations[source.ID], ", "))})
+	}
+	writeTable(content, []string{"ID", "Title", "Relation"}, rows)
 }
 
 func canonicalDecisionStatus(reference adrReference) string {
@@ -720,7 +834,7 @@ func writeDecisionReference(output *strings.Builder, reference adrReference) {
 		fmt.Fprintf(output, "**ADR reference:** %s\n\n", label)
 	}
 	if reference.status != "" {
-		fmt.Fprintf(output, "**Canonical ADR status:** %s\n\n", backlogText(reference.status))
+		fmt.Fprintf(output, "**Canonical ADR status:** %s\n\n", backlogText(strings.ReplaceAll(reference.status, "**", "")))
 	} else {
 		fmt.Fprintf(output, "%s\n\n", canonicalDecisionStatus(reference))
 	}
@@ -739,7 +853,7 @@ func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model)
 			}
 		}
 		if len(children) > 0 {
-			fmt.Fprintf(output, "**Child building blocks:** %s\n\n", renderTargets(children, model))
+			fmt.Fprintf(output, "**Child building blocks:**\n\n%s\n", targetList(children, model))
 		}
 	}
 	for _, field := range []struct{ relation, label string }{
@@ -755,12 +869,13 @@ func writeLegacyRelations(output *strings.Builder, entity *Entity, model *Model)
 	} {
 		targets := legacyTargets(entity, field.relation)
 		if len(targets) > 0 {
-			fmt.Fprintf(output, "**%s:** %s\n\n", field.label, renderTargets(targets, model))
+			fmt.Fprintf(output, "**%s:**\n\n%s\n", field.label, targetList(targets, model))
 		}
 	}
 }
 
-func writeArchitectureInteractions(output *strings.Builder, entity *Entity, model *Model) {
+// writeEntityDiagrams draws a page before its text.
+func writeEntityDiagrams(output *strings.Builder, entity *Entity, model *Model) {
 	switch entity.Type {
 	case "building-block":
 		writeWhiteBoxDiagram(output, "White box", entity.ID, model)
@@ -769,6 +884,15 @@ func writeArchitectureInteractions(output *strings.Builder, entity *Entity, mode
 	}
 	if len(entity.RuntimeSteps) > 0 {
 		writeSequenceDiagram(output, entity.RuntimeSteps, model)
+	}
+}
+
+func writeArchitectureInteractions(output *strings.Builder, entity *Entity, model *Model) {
+	if external := entity.ExternalInterface; external != nil && len(external.Flows) != 0 {
+		output.WriteString("## Data flows\n\n")
+		writeInterfaceFlows(output, external.Flows)
+	}
+	if len(entity.RuntimeSteps) > 0 {
 		output.WriteString("## Runtime steps\n\n")
 		for index, step := range entity.RuntimeSteps {
 			fmt.Fprintf(output, "%d. %s → %s — %s", index+1,
@@ -857,8 +981,13 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 		label := link.Label
 		if label == "" {
 			label = link.Target
+			if published(target) && target.Title != "" {
+				label = target.Title
+			}
 		}
 		switch {
+		case !ok && anchorRoute(link.Target, model) != "":
+			fmt.Fprintf(&output, "[%s](%s)", escapeMarkdown(label), anchorRoute(link.Target, model))
 		case ok && target != nil && !target.LocalAuthoring && strings.HasPrefix(target.Path, "raw/sources/"):
 			// Raw evidence is deliberately not published as a Hugo page. Keep its
 			// canonical repository path visible without creating a public route.
@@ -870,7 +999,7 @@ func rewriteWikiLinks(entity *Entity, model *Model) string {
 			output.WriteString(canonicalADRLabel(model.adrReferences[targetID]))
 		case ok && target != nil && (target.LocalAuthoring || target.publicRouteReviewed && target.legacyPublicRoute == ""):
 			output.WriteString("unpublished target")
-		case ok && model.adrReferences[targetID].file != "":
+		case ok && model.adrReferences[targetID].file != "" && !published(target):
 			reference := model.adrReferences[targetID]
 			fmt.Fprintf(&output, "[%s](%s%s)", escapeMarkdown(label), canonicalADRURL, reference.file)
 		case ok && target != nil && entityURL(target) == "":
@@ -940,7 +1069,7 @@ func renderTargets(ids []string, model *Model) string {
 			}
 			continue
 		}
-		if reference := model.adrReferences[id]; reference.file != "" {
+		if reference := model.adrReferences[id]; reference.file != "" && !published(model.Entities[id]) {
 			link := "[" + id + "](" + canonicalADRURL + reference.file + ")"
 			if reference.status != "" {
 				link += " (" + backlogText(reference.status) + ")"
@@ -1070,8 +1199,4 @@ func slug(entity *Entity) string {
 
 func escapeMarkdown(value string) string {
 	return strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "|", `\|`).Replace(value)
-}
-
-func escapeTable(value string) string {
-	return strings.ReplaceAll(escapeMarkdown(value), "|", `\|`)
 }

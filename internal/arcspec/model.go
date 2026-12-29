@@ -75,6 +75,11 @@ type Entity struct {
 	publicRouteReviewed     bool
 	Category                string
 	DesignState             string
+	Created                 string
+	Updated                 string
+	Decided                 string
+	Kind                    string
+	Severity                string
 	CodeLocation            string
 	AppliesToWholeSystem    bool
 	Path                    string
@@ -1163,8 +1168,15 @@ func parseModelPage(name string, data []byte) (*Entity, *yaml.Node, []byte, erro
 			entity.PlanningOrder = order
 		}
 	}
+	entity.Created, entity.Updated = text("created"), text("updated")
 	switch entity.Type {
-	case "constraint", "crosscutting-concept":
+	case "decision-record":
+		entity.Decided = text("decided")
+	case "issue":
+		entity.Kind, entity.Severity = text("kind"), text("severity")
+	}
+	switch entity.Type {
+	case "constraint", "crosscutting-concept", "issue":
 		entity.Category = text("category")
 	}
 	switch entity.Type {

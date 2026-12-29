@@ -327,3 +327,62 @@ func writeTermDiagram(output *strings.Builder, terms []*Entity, model *Model) {
 	}
 	writeDiagram(output, "Terminology graph", source.String()+edges.String())
 }
+
+// writeBreakdownDiagram draws the published requirements below an epic, a
+// feature or a use case.
+func writeBreakdownDiagram(output *strings.Builder, root *Entity, model *Model) {
+	children := make(map[string][]*Entity)
+	for _, requirement := range publicEntitiesOfType(model, "functional-requirement") {
+		for _, parent := range requirement.Parents {
+			children[parent] = append(children[parent], requirement)
+		}
+	}
+	if len(children[root.ID]) == 0 {
+		return
+	}
+	var source, edges strings.Builder
+	source.WriteString("flowchart LR\n")
+	drawn := make(map[string]bool)
+	var draw func(*Entity)
+	draw = func(entity *Entity) {
+		if drawn[entity.ID] {
+			return
+		}
+		drawn[entity.ID] = true
+		fmt.Fprintf(&source, "  %s\n", diagramNode(entity))
+		for _, child := range children[entity.ID] {
+			draw(child)
+			fmt.Fprintf(&edges, "  %s --> %s\n", diagramNodeID(entity), diagramNodeID(child))
+		}
+	}
+	draw(root)
+	writeDiagram(output, "Breakdown", source.String()+edges.String())
+}
+
+// writeGoalDiagram draws the goals and the epics and use cases that name them.
+func writeGoalDiagram(output *strings.Builder, requirements []*Entity, model *Model) {
+	var source, edges strings.Builder
+	source.WriteString("flowchart LR\n")
+	drawn := make(map[string]bool)
+	for _, requirement := range requirements {
+		if !published(requirement) || requirement.Level == "story" || requirement.Level == "feature" {
+			continue
+		}
+		for _, id := range requirement.Goals {
+			goal := model.Entities[id]
+			if !published(goal) {
+				continue
+			}
+			for _, entity := range []*Entity{goal, requirement} {
+				if !drawn[entity.ID] {
+					drawn[entity.ID] = true
+					fmt.Fprintf(&source, "  %s\n", diagramNode(entity))
+				}
+			}
+			fmt.Fprintf(&edges, "  %s --> %s\n", diagramNodeID(goal), diagramNodeID(requirement))
+		}
+	}
+	if edges.Len() > 0 {
+		writeDiagram(output, "Goals and the epics that serve them", source.String()+edges.String())
+	}
+}

@@ -87,7 +87,7 @@ main:
     weight: 5
   - name: "アーキテクチャと要件"
     parent: developers
-    url: "/goals/"
+    url: "/architecture/"
     pre: "目標と要件を直接トレース（英語）"
     weight: 6
   - name: "機能要件"
