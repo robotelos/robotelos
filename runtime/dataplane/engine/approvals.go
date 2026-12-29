@@ -558,8 +558,15 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		a.thing, concerns = nil, &a
 		st.Affected = nil // the question names one set of things
 	}
+	var stands []standingStep
+	if st.Request.Redo != nil {
+		if stands, err = e.stillStanding(ctx, st); err != nil {
+			return err
+		}
+	}
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		addStanding(data, stands)
 		if len(found.list) > 0 {
 			data["overlaps"] = found.list
 		}

@@ -40,7 +40,7 @@ The reasons for and against each are in [ADR 0052](https://github.com/robotelos/
 
 ## Decision Outcome
 
-The engine stays the only authority of progression. An observation arrives signed per source and account, and only wakes runs; the next authorised reading decides. Repeated work is a standing goal (a period or observation keys), each slot is decided once, with a firing limit (default 4 per day). An achieved goal whose effect is undone gets a successor that asks the person; it is never reopened. Unattended work is read-only unless the person gave an allowance in advance.
+The engine stays the only authority of progression. An observation arrives signed per source and account, and only wakes runs; the next authorised reading decides. Repeated work is a standing goal (a period or observation keys), each slot is decided once, with a firing limit (default 4 per day). An achieved goal whose effect is undone gets a successor that asks the person and does only what was undone again, taken by code from the stored plan; it is never reopened. Unattended work is read-only unless the person gave an allowance in advance.
 
 - **robotelos status:** Accepted
 - **Implemented:** yes (slices 1 to 5; see the ADR)

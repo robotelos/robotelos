@@ -7,7 +7,6 @@ package scenarios
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
@@ -23,9 +22,9 @@ const TaxiLater = `{"planFormat":"semantic-v2","status":"PLAN","goal":{"statemen
 	`{"key":"later","capability":"taxi.book","input":{"date":"2030-06-15","time":"20:00"},` +
 	`"provenance":{"date":{"source":"user","confidence":1,"quote":"2030-06-15"},"time":{"source":"user","confidence":1,"quote":"20:00"}}}]}`
 
-// successorIsAsked books the taxi after what the person did before their yes, has it cancelled, and returns what the planner of the
-// successor is asked.
-func successorIsAsked(t *testing.T, w *world, before func(), node string) string {
+// successorIsAsked books the taxi after what the person did before their yes, has it cancelled, and returns the time that the question
+// about booking it again names.
+func timeAskedAgain(t *testing.T, w *world, before func(), node string) string {
 	t.Helper()
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.ask(askToGo, "yes or no")
@@ -41,34 +40,34 @@ func successorIsAsked(t *testing.T, w *world, before func(), node string) string
 	if got := w.observe(cancelled("taxi/R-1", 1)); !got.Applied || got.Followed != 1 {
 		t.Fatalf("the cancel: %+v, want kept and one successor", got)
 	}
-	w.eventually("the successor to plan", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_engine_operations o JOIN robotelos_engine_runs r USING (run_id)
-			WHERE r.request->>'follows' IS NOT NULL AND o.kind = 'model' AND o.capability = 'planner' AND o.state = 'SUCCEEDED'`) >= 1
+	w.eventually("the successor to ask", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_waits x JOIN robotelos_engine_runs r USING (run_id)
+			WHERE r.request->>'follows' IS NOT NULL AND x.kind = 'APPROVAL' AND x.status = 'OPEN'`) == 1
 	})
-	asked := w.str(`SELECT o.input::jsonb -> 'input' ->> 'request' FROM robotelos_engine_operations o JOIN robotelos_engine_runs r USING (run_id)
-		WHERE r.request->>'follows' IS NOT NULL AND o.kind = 'model' AND o.capability = 'planner' ORDER BY o.op_key LIMIT 1`)
-	if !strings.HasPrefix(asked, askToGo) {
-		t.Fatalf("the planner of the successor is asked with the first request: %q", asked)
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_operations o JOIN robotelos_engine_runs r USING (run_id)
+		WHERE r.request->>'follows' IS NOT NULL AND o.kind = 'model' AND o.capability = 'planner'`); n != 0 {
+		t.Errorf("a planner was asked %d times about what was already agreed, want never", n)
 	}
-	return asked
+	return w.str(`SELECT x.payload->'details'->>'time' FROM robotelos_engine_waits x JOIN robotelos_engine_runs r USING (run_id)
+		WHERE r.request->>'follows' IS NOT NULL AND x.kind = 'APPROVAL'`)
 }
 
 func TestTheSuccessorOfAChangedBookingOffersWhatWasLastAgreed(t *testing.T) {
 	w, _, _ := replanWorld(t, JustATaxi, TaxiLater)
-	asked := successorIsAsked(t, w, func() {
+	at := timeAskedAgain(t, w, func() {
 		if err := w.amend(taxiLater, "evt_later"); err != nil {
 			t.Fatal(err)
 		}
 		w.changeApplied()
 	}, "await:later")
-	if asked != askToGo+"\n"+taxiLater {
-		t.Errorf("the successor plans from %q, want the request and the change after it", asked)
+	if at != "20:00" {
+		t.Errorf("the question is about a taxi at %q, want the changed time", at)
 	}
 }
 
 func TestTheSuccessorOfABookingWhoseValueWasSetOffersTheValue(t *testing.T) {
 	w, _, _ := replanWorld(t, JustATaxi)
-	asked := successorIsAsked(t, w, func() {
+	at := timeAskedAgain(t, w, func() {
 		account, conversation := w.ids()
 		if _, err := engine.ChangeValues(w.ctx, w.appDB(), engine.ChangeRequest{AccountID: account, ConversationID: conversation, TriggerEventID: "evt_value",
 			Changes: map[string]json.RawMessage{"by_taxi.time": json.RawMessage(`"20:00"`)}, By: w.starter()}); err != nil {
@@ -86,15 +85,15 @@ func TestTheSuccessorOfABookingWhoseValueWasSetOffersTheValue(t *testing.T) {
 				w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
 		})
 	}, "await:by_taxi")
-	if asked != askToGo+"\ntime: 20:00" {
-		t.Errorf("the successor plans from %q, want the request and the value set later", asked)
+	if at != "20:00" {
+		t.Errorf("the question is about a taxi at %q, want the value set later", at)
 	}
 }
 
 // A booking that was never changed is offered as before.
-func TestTheSuccessorOfAnUnchangedBookingPlansFromTheRequest(t *testing.T) {
+func TestTheSuccessorOfAnUnchangedBookingOffersTheSame(t *testing.T) {
 	w, _, _ := replanWorld(t, JustATaxi)
-	if asked := successorIsAsked(t, w, func() {}, "await:by_taxi"); asked != askToGo {
-		t.Errorf("the successor plans from %q, want the request alone", asked)
+	if at := timeAskedAgain(t, w, func() {}, "await:by_taxi"); at != "18:30" {
+		t.Errorf("the question is about a taxi at %q, want the time of the request", at)
 	}
 }

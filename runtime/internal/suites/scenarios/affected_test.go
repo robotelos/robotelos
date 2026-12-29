@@ -236,11 +236,12 @@ func TestTC2_OnlyWhatStillMattersIsNamed(t *testing.T) {
 
 // The successor cannot be planned, so it asks for no yes. The message that says so is the one that names them.
 func TestTC3_AMessageThatIsNoQuestionNamesThemToo(t *testing.T) {
-	w, _ := tableEvening(t, `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"No table can be booked."}`)
+	w, _ := tableEvening(t)
+	w.policy.Deny(capabilities.RestaurantReserve)
 	if got := w.observe(cancelled("booking/R-1", 1)); got.Followed != 1 {
 		t.Fatalf("the report: %+v", got)
 	}
-	w.eventually("the person to be told", func() bool { return w.saidTimes(nil, "I cannot do that") == 1 })
+	w.eventually("the person to be told", func() bool { return w.saidTimes(nil, "The other side cancelled") == 1 })
 	w.wantConcerned(eveningGone)
 }
 
