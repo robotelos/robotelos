@@ -1,4 +1,4 @@
--- pgTAP: what a person is told when a thing begins (migration 20270119100000).
+-- pgTAP: what a person is told when a thing begins (migration 20270119110000).
 
 BEGIN;
 
