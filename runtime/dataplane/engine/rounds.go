@@ -123,7 +123,7 @@ func (e *Engine) openNextRound(ctx context.Context, st *runState) (bool, error) 
 	}
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_waits SET expires_at = now() + $3 * interval '1 second', updated_at = now()
+			UPDATE robotelos_engine_waits SET expires_at = greatest(expires_at, now() + $3 * interval '1 second'), updated_at = now()
 			 WHERE run_id = $1 AND kind = 'INPUT' AND task_key <> '' AND status = 'OPEN' AND coalesce((payload::jsonb->>'round')::int, 1) = $2`,
 			st.ID, next, int64(e.inputTTL()/time.Second)); err != nil {
 			return fmt.Errorf("engine: renew the questions of round %d: %w", next, err)
