@@ -70,6 +70,10 @@ const (
 	envEngineInputTTL = "ROBOTELOS_ENGINE_INPUT_TTL"
 	// envEngineMaxModelCalls is the budget of model calls of one run (robotelos/robotelos#771); empty selects engine.DefaultMaxModelCalls.
 	envEngineMaxModelCalls = "ROBOTELOS_ENGINE_MAX_MODEL_CALLS"
+	// envEngineWorkers is how many runs the engine works on side by side (robotelos/robotelos#1054), 1 to maxEngineWorkers. Empty selects
+	// defaultEngineWorkers, and 1 with a model server that the operator runs (Ollama): it answers one request at a time by default, and a
+	// request that waits there uses up its timeout, while a run that waits in the database does not.
+	envEngineWorkers = "ROBOTELOS_ENGINE_WORKERS"
 	// The engine creates agent drafts for the person a run acts for, through the public Control API (ADR-MA-009). It needs the
 	// address of the native gRPC listener and its own signing key, a PEM file; neither alone is accepted.
 	envEngineControlAPIAddr    = "ROBOTELOS_ENGINE_CONTROLAPI_ADDR"
@@ -106,6 +110,12 @@ const (
 	envEngineMCPEgressAllowHTTP = "ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP"
 )
 
+// The number of runs an engine works on side by side. Each has connections of its own (runEngine).
+const (
+	defaultEngineWorkers = 4
+	maxEngineWorkers     = 32
+)
+
 // The default pass limit is passLimitModelCalls model calls of full length, and at least minPassLimit: one pass processes a whole run
 // and can make many calls. defaultModelTimeout is the timeout of package models when none is configured.
 const (
@@ -137,6 +147,8 @@ type EngineConfig struct {
 	InputTTL time.Duration
 	// MaxModelCalls is the budget of model calls of one run; zero selects the engine's default.
 	MaxModelCalls int
+	// Workers is how many runs the engine works on side by side; zero selects 1.
+	Workers int
 	// ControlAPIAddr and DelegationKey together switch agent authoring on: the agent.create_draft capability is offered and the
 	// engine signs a short-lived delegation for the person of each run.
 	ControlAPIAddr string
@@ -303,6 +315,17 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 		problems = append(problems, strings.TrimPrefix(err.Error(), "models: "))
 	}
 	cfg.Models = m
+	cfg.Workers = defaultEngineWorkers
+	if m.Provider == models.ProviderOllama {
+		cfg.Workers = 1
+	}
+	if v := strings.TrimSpace(getenv(envEngineWorkers)); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxEngineWorkers {
+			problems = append(problems, fmt.Sprintf("%s must be a number from 1 to %d", envEngineWorkers, maxEngineWorkers))
+		}
+		cfg.Workers = n
+	}
 	if cfg.DiagAddr = strings.TrimSpace(getenv(envEngineDiagAddr)); cfg.DiagAddr != "" {
 		if err := diag.CheckAddr(cfg.DiagAddr, false); err != nil {
 			problems = append(problems, envEngineDiagAddr+" takes a loopback address only: "+err.Error())
@@ -421,11 +444,11 @@ func runEngine(ctx context.Context, cfg EngineConfig, logger *slog.Logger) error
 		defer cancel()
 		_ = shutdown.Close(ctx, logger, "profiler listener", stopDiag)
 	}()
-	engineDB, err := openPool(ctx, cfg.DatabaseURL, 8)
+	engineDB, err := openPool(ctx, cfg.DatabaseURL, 4+4*max(cfg.Workers, 1))
 	if err != nil {
 		return fmt.Errorf("engine database: %w", err)
 	}
-	appDB, err := openPool(ctx, cfg.AppDatabaseURL, 4)
+	appDB, err := openPool(ctx, cfg.AppDatabaseURL, 2+2*max(cfg.Workers, 1))
 	if err != nil {
 		_ = engineDB.Close()
 		return fmt.Errorf("application database: %w", err)
@@ -653,7 +676,7 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 		Catalog: catalog, Known: knownCapabilities(cfg), Policy: allowAll{},
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
-		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls,
+		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls, Workers: cfg.Workers,
 		ReleaseTimeout: nonZero(cfg.ShutdownRelease, defaultEngineShutdownRelease), AnswerGrace: answerGrace(cfg.ShutdownRun),
 		Releases: releases, Environment: cfg.Environment,
 		KeepThings: cfg.KeepThings, TrustReferences: cfg.TrustReferences, Terms: known,

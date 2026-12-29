@@ -69,6 +69,9 @@ Measures, baselines and release horizons are maintained in the [architecture and
 4. Agent definitions and releases are immutable; executions pin their
    definition, policy, environment, model/capability bindings, and engine
    compatibility revision.
+   For a personal assistant, running work moves to the eligible release at the
+   next safe point, and a yes is asked again when what it covers changed
+   ([ADR 0063](adr/0063-one-assistant-address-and-the-release-it-follows.md)).
 5. The model proposes semantic work; trusted deterministic code validates,
    admits, compiles, authorizes, and executes it. The model cannot grant
    capabilities or provide trusted executable Behavior Tree topology.
@@ -85,6 +88,24 @@ Measures, baselines and release horizons are maintained in the [architecture and
    imply permission to use it.
 10. Protocols, UI representations, Kubernetes resources, and substrate actors
     are adapters or infrastructure; they do not redefine Robotelos domain state.
+11. **Conversation first** (owner, 2026-12-29). Speech and conversation are the
+    primary interface for people. Everything a person can do must work in plain
+    words, on a phone call with no screen. The conversation protocol gets no
+    commands that let a person steer work by machine-to-machine messages;
+    commands stay for transport (start a conversation, send a message, answer
+    an open question). Generative UI and data channels show widgets that support
+    the conversation, and a press does exactly what the spoken words do. Work is
+    never ended or cancelled without asking first.
+12. **Goals belong to an owner, conversations are streams** (owner, 2026-12-29,
+    [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
+    Every goal belongs to the instance of the person (later a group) the agent
+    works for, never to a conversation. Only the owner instructs and sees it, on
+    every channel, also when the agent is in a call or a group. There is no
+    limit on the number of open goals; budgets bound cost.
+13. **No internal identifiers on clients** (owner, 2026-12-29). Run, goal,
+    Operation, account and step ids stay on the server. Clients get opaque
+    handles, one per goal for all channels of its owner; a handle grants
+    nothing by itself.
 
 
 ## 4. Scope
