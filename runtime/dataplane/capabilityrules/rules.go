@@ -45,7 +45,16 @@ func (r Rule) covers(q taskplanner.Question) bool {
 	}
 	// What a tool of a server carries out is admitted only by a rule that names both: a rule that was written for the capability says
 	// nothing about the servers that may carry it out later. A refusal needs no such care.
-	return r.Deny || q.Tool == "" || (r.Server != "" && r.Tool != "")
+	// The key of the ReAct strategy has no class and stands for every tool of an agent, so a rule for everything does not admit it either.
+	switch {
+	case r.Deny:
+		return true
+	case q.Tool != "":
+		return r.Server != "" && r.Tool != ""
+	case q.Class == "":
+		return r.Capability != ""
+	}
+	return true
 }
 
 // narrow is how many fields restrict the rule.
@@ -59,7 +68,8 @@ func (r Rule) narrow() int {
 	return n
 }
 
-// Decide is the id of the rule that answers the question and whether it admits. A rule that refuses wins over every rule that admits,
+// Decide is the id of the rule that answers the question and whether it admits. Without a rule the default answers: an account with a
+// policy is never judged by it (Policy). A rule that refuses wins over every rule that admits,
 // however narrow, and without a rule for the question an account with rules refuses. Of several rules with the same answer the
 // narrowest is named, then the first by id, so the same rules always give the same name.
 func Decide(rules []Rule, q taskplanner.Question) (id string, admits bool) {

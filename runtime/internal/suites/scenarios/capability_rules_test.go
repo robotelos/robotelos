@@ -82,6 +82,22 @@ var (
 
 // CR1: a person without the right to write is not offered the write, and a plan that holds it all the same is not admitted.
 func TestCR1_AWriteThePersonMayNotDoIsNeitherOfferedNorPlanned(t *testing.T) {
+	t.Run("planned", func(t *testing.T) {
+		w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
+		w.setRules(1, mayAll)
+		// The planner was shown the write; the right goes before its plan is admitted.
+		w.start(w.engine("engine-1", engine.Hooks{AfterIntent: func(key string) error {
+			if key == "m1" {
+				w.setRules(2, mayRead)
+			}
+			return nil
+		}}))
+		w.converse().send(askDinner)
+		w.toldStop("not_allowed")
+		if got := w.ruled(capabilities.RestaurantReserve); got != "" {
+			t.Errorf("the write became an Operation: %s", got)
+		}
+	})
 	w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
 	w.setRules(1, mayRead)
 	w.start(w.engine("engine-1", engine.Hooks{}))
@@ -235,6 +251,38 @@ func TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight(t *testing.T) 
 	}
 }
 
+// refusesTheResend is a policy that refuses from the second question on that is asked after the first call.
+type refusesTheResend struct {
+	taskplanner.Policy
+	provider *lostOnce
+	after    atomic.Int64
+}
+
+func (r *refusesTheResend) Authorize(ctx context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
+	if q.Capability == capabilities.RestaurantReserve && r.provider.calls.Load() > 0 && r.after.Add(1) > 1 {
+		return taskplanner.Ruling{Rule: "gone", Version: 2}, taskplanner.ErrNotAuthorized
+	}
+	return r.Policy.Authorize(ctx, q)
+}
+
+// CR6: the same when the right goes between the decision to send the write again and the send.
+func TestCR6_AResendRefusedAtTheLastMomentStaysOpen(t *testing.T) {
+	w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
+	provider := &lostOnce{then: func() {}}
+	policy := &refusesTheResend{Policy: w.policy.rules, provider: provider}
+	w.policy.rules = policy
+	w.providers = map[string]engine.Provider{capabilities.RestaurantReserve: provider}
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	w.converse().send(askDinner)
+	w.toldStop("uncertain")
+	if got := w.ruled(capabilities.RestaurantReserve); got != "UNKNOWN//"+capabilityrules.RuleDefaultCompiled+"/0" {
+		t.Errorf("the step is %s: it is open, and the rule of its last send stays", got)
+	}
+	if n, asked := provider.calls.Load(), policy.after.Load(); n != 1 || asked < 3 {
+		t.Errorf("%d calls and %d questions after the first, want one call and the resend asked about", n, asked)
+	}
+}
+
 // CR7: what a tool of a server carries out needs a rule that names the server and the tool. Without rules, and with a rule for the
 // capability alone, it is not offered; with the rule of the one server the same plan runs over either server and records it.
 func TestCR7_AToolOfAServerNeedsARuleThatNamesIt(t *testing.T) {
@@ -276,5 +324,96 @@ func TestCR7_AToolOfAServerNeedsARuleThatNamesIt(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// silentOnce is a policy that gives no answer to the n-th question about one capability, counted from 1.
+type silentOnce struct {
+	taskplanner.Policy
+	capability string
+	n          int64
+	asked      atomic.Int64
+}
+
+func (s *silentOnce) Authorize(ctx context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
+	if q.Capability == s.capability && s.asked.Add(1) == s.n {
+		return taskplanner.Ruling{}, errors.New("the rules cannot be read")
+	}
+	return s.Policy.Authorize(ctx, q)
+}
+
+// CR8: a single question that gets no answer refuses nothing, wherever it is asked: the pass is tried again and the work goes on as if
+// nothing had been. Each question about the capability is left unanswered once, in a world of its own.
+func TestCR8_OneUnansweredQuestionRefusesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name, capability string
+		run              func(t *testing.T, silent *silentOnce)
+	}{
+		{"a first plan", capabilities.RestaurantReserve, func(t *testing.T, silent *silentOnce) {
+			t.Helper()
+			w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
+			silent.Policy, w.policy.rules = w.policy.rules, silent
+			w.start(w.engine("engine-1", engine.Hooks{}))
+			w.requireAchieved(w.ask(askDinner, "Done:"))
+		}},
+		{"a changed plan", "route.walk", func(t *testing.T, silent *silentOnce) {
+			t.Helper()
+			w, walk, _ := replanWorld(t, TableThenTaxi, LaterTableOnFoot)
+			silent.Policy, w.policy.rules = capabilityrules.New(pgtest.OpenDB(t, w.sch.Engine, 2)), silent
+			tableGone(t, w, engine.Hooks{})
+			w.eventually("the run to complete", func() bool {
+				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 1
+			})
+			if n := walk.calls.Load(); n != 1 {
+				t.Errorf("the way on foot was asked for %d times, want once", n)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for n := int64(1); ; n++ {
+				silent := &silentOnce{capability: c.capability, n: n}
+				c.run(t, silent)
+				if t.Failed() {
+					t.Fatalf("question %d about %s got no answer", n, c.capability)
+				}
+				if silent.asked.Load() < n {
+					if n < 4 {
+						t.Errorf("only %d questions were asked: offered, admitted and sent are three", n-1)
+					}
+					return
+				}
+			}
+		})
+	}
+}
+
+// CR9: a table is only requested, and the person may not read how it stands. That is no refusal of the restaurant: the run stops as not
+// allowed, and the request is told as open.
+func TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider(t *testing.T) {
+	w, _, _ := replanWorld(t, TableThenTaxi)
+	w.catalog = laterCatalog(t, 3600)
+	restaurant, status := &taking{}, &reading{}
+	status.status.Store("requested")
+	w.providers["restaurant.reserve"], w.providers["restaurant.status"] = restaurant, status
+	rulesWorld(t, w)
+	w.setRules(1, mayAll, capabilityrules.Rule{ID: "no-status", Deny: true, Capability: "restaurant.status"})
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	w.ask(askToGo, "On it")
+	w.toldStop("not_allowed")
+	if uncertain, _ := w.stopData()["uncertain"].([]any); len(uncertain) != 1 {
+		t.Errorf("the request may still be confirmed: %v", uncertain)
+	}
+	if n := status.calls.Load(); n != 0 {
+		t.Errorf("the restaurant was asked %d times how the request stands", n)
+	}
+}
+
+// CR10: a policy whose version has no rule admits nothing. It is not the same as an account without a policy.
+func TestCR10_APolicyWithoutARuleAdmitsNothing(t *testing.T) {
+	w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
+	w.setRules(1)
+	ruling, err := w.policy.rules.Authorize(w.ctx, taskplanner.Question{Account: alice.Account, Person: alice.ID, Capability: capabilities.RestaurantReserve, Class: taskplanner.KindAction})
+	if !errors.Is(err, taskplanner.ErrNotAuthorized) || ruling != (taskplanner.Ruling{Rule: capabilityrules.RuleNoMatch, Version: 1}) {
+		t.Errorf("Authorize = %+v, %v", ruling, err)
 	}
 }

@@ -30,7 +30,10 @@ func (p *Policy) Authorize(ctx context.Context, q taskplanner.Question) (taskpla
 	if err != nil {
 		return taskplanner.Ruling{}, err
 	}
-	id, admits := Decide(rules, q)
+	id, admits := RuleNoMatch, false // a policy without a rule admits nothing: it is not the same as no policy
+	if version == 0 || len(rules) > 0 {
+		id, admits = Decide(rules, q)
+	}
 	answer := taskplanner.Ruling{Rule: id, Version: version}
 	if !admits {
 		return answer, taskplanner.ErrNotAuthorized

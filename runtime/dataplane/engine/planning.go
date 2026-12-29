@@ -164,6 +164,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
 			plan, err := e.admit(ctx, st, d.Proposal)
+			if errors.Is(err, errNoRuling) {
+				return false, err
+			}
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)

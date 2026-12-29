@@ -31,6 +31,10 @@ const (
 // policyPatience is how long an Operation waits for a policy that gives no answer before it is refused.
 const policyPatience = time.Minute
 
+// errNoRuling marks an error of runPolicy that is no refusal: the rules or the release could not be read. Whoever plans tries again later;
+// telling the person that they may not would be wrong.
+var errNoRuling = errors.New("the policy gave no answer")
+
 // runPolicy asks the policy of the engine for a run: it adds the person the run acts for and the tool that carries the capability out.
 // It refuses a tool-carried capability that the release of the run does not pin.
 type runPolicy struct {
@@ -48,7 +52,7 @@ func (p runPolicy) Authorize(ctx context.Context, q taskplanner.Question) (taskp
 		return taskplanner.Ruling{}, taskplanner.ErrNotAuthorized
 	}
 	if err != nil {
-		return taskplanner.Ruling{}, fmt.Errorf("read the pin of %s: %w", q.Capability, err)
+		return taskplanner.Ruling{}, fmt.Errorf("%w: read the pin of %s: %w", errNoRuling, q.Capability, err)
 	}
 	return p.ask(ctx, q, carried)
 }
@@ -59,7 +63,11 @@ func (p runPolicy) ask(ctx context.Context, q taskplanner.Question, carried *Car
 	if carried != nil {
 		q.Server, q.Tool = carried.Pin.ServerID, carried.Pin.Tool
 	}
-	return p.e.cfg.Policy.Authorize(ctx, q)
+	ruling, err := p.e.cfg.Policy.Authorize(ctx, q)
+	if err != nil && !errors.Is(err, taskplanner.ErrNotAuthorized) {
+		err = fmt.Errorf("%w: %w", errNoRuling, err)
+	}
+	return ruling, err
 }
 
 // asksPolicy says whether the policy is asked about the Operation before it is sent: every capability of a plan, and neither what is told
@@ -184,10 +192,12 @@ func nodeOfOp(st *runState, o op) string {
 
 // refuseUnsent settles an AUTHORIZED Operation that the gate refused as FAILED with the code, in a commit fenced by the epoch, and wakes
 // the run. The error text is the code: the person is told by the narrator, not by this word.
+// Without a ruling the rule of the last send stays recorded, as in markDispatchingGated.
 func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code string, ruling taskplanner.Ruling) error {
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
-			UPDATE robotelos_engine_operations SET state = 'FAILED', error = $4, outcome_code = $4, policy_rule = $5, policy_version = $6, updated_at = now()
+			UPDATE robotelos_engine_operations SET state = 'FAILED', error = $4, outcome_code = $4,
+			       policy_rule = CASE WHEN $5 = '' THEN policy_rule ELSE $5 END, policy_version = CASE WHEN $5 = '' THEN policy_version ELSE $6 END, updated_at = now()
 			 WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED' AND attempt = $3`, st.ID, o.Key, o.Attempt, code, ruling.Rule, ruling.Version)
 		if err != nil {
 			return fmt.Errorf("refuse the operation: %w", err)
@@ -208,10 +218,16 @@ func (e *Engine) refuseUnsent(ctx context.Context, st *runState, o op, code stri
 	return err
 }
 
-// refusedAtFire is the code of the first Operation of the run that the gate refused, empty when none was.
+// refusedAtFire is the code of the first Operation of the run that the gate refused, empty when none was. A reading that belongs to a
+// step (whether a request was confirmed, whether a cancel was refused) counts as its step does.
 func refusedAtFire(st *runState) string {
 	for _, k := range sortedOpKeys(st.Ops) {
-		if o := st.Ops[k]; o.State == steps.StateFailed && (st.Plan == nil || nodeOfOp(st, o) != "") && refusedCode(o.OutcomeCode) {
+		o := st.Ops[k]
+		if o.State != steps.StateFailed || !refusedCode(o.OutcomeCode) {
+			continue
+		}
+		step := op{Key: strings.TrimSuffix(stepOpKey(o.Key), earlySuffix)}
+		if st.Plan == nil || nodeOfOp(st, step) != "" {
 			return o.OutcomeCode
 		}
 	}

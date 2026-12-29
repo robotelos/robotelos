@@ -1272,7 +1272,8 @@ func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, r
 		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
-			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, policy_rule = $5, policy_version = $6, updated_at = now()
+			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now(),
+			    policy_rule = CASE WHEN $5 = '' THEN policy_rule ELSE $5 END, policy_version = CASE WHEN $5 = '' THEN policy_version ELSE $6 END
 			WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED'`, st.ID, o.Key, attempt, st.Epoch, ruling.Rule, ruling.Version)
 		if err != nil {
 			return fmt.Errorf("mark the operation dispatching: %w", err)

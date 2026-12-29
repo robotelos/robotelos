@@ -13,6 +13,7 @@ func TestDecide(t *testing.T) {
 	write := taskplanner.Question{Account: "acct", Person: "ada", Capability: "table.book", Class: taskplanner.KindAction}
 	read := taskplanner.Question{Account: "acct", Person: "ada", Capability: "weather.read", Class: taskplanner.KindQuery}
 	tool := taskplanner.Question{Account: "acct", Person: "ada", Capability: "busy.read", Class: taskplanner.KindQuery, Server: "srv", Tool: "busy"}
+	react := taskplanner.Question{Account: "acct", Person: "ada", Capability: "mcp"}
 	nobody := write
 	nobody.Person = ""
 	all := Rule{ID: "all"}
@@ -37,6 +38,8 @@ func TestDecide(t *testing.T) {
 		"a yes for its server is none":         {[]Rule{{ID: "r", Server: "srv"}}, tool, RuleNoMatch, false},
 		"a yes that names the tool":            {[]Rule{{ID: "r", Server: "srv", Tool: "busy"}}, tool, "r", true},
 		"a refusal for all is one for a tool":  {[]Rule{{ID: "r", Server: "srv", Tool: "busy"}, {ID: "no", Deny: true}}, tool, "no", false},
+		"a yes for all is none for react":      {[]Rule{all}, react, RuleNoMatch, false},
+		"a yes that names react":               {[]Rule{{ID: "r", Capability: "mcp"}}, react, "r", true},
 		"a rule for a tool is none without it": {[]Rule{{ID: "r", Server: "srv", Tool: "busy"}}, read, RuleNoMatch, false},
 	} {
 		t.Run(name, func(t *testing.T) {

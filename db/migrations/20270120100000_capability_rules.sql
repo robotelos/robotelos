@@ -1,7 +1,8 @@
 -- Which person of an account may use which capability (robotelos/robotelos#945, ADR 0035 decisions 10 and 11).
 --
---   * robotelos_capability_policies: the version of the policy that holds for an account. An account without a row, or whose version
---     has no rule, is judged by the default rules of the engine (runtime/dataplane/capabilityrules). A version never goes back.
+--   * robotelos_capability_policies: the version of the policy that holds for an account. An account without a row is
+--     judged by the default rules of the engine (runtime/dataplane/capabilityrules); a version without a rule admits nothing. A version
+--     never goes back.
 --   * robotelos_capability_rules: the rules of a version. An empty column says nothing: a rule with an empty person_id is for everyone.
 --     A rule is never changed: another version replaces it, so the rule that an Operation names is the one that admitted it.
 --   * No role of the application may write either table yet. The rules arrive with the pull of the fleet agent, which is a slice of its own.
