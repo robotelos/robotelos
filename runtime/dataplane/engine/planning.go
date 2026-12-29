@@ -60,6 +60,13 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		rep, made := st.Ops[reportNotice]
 		switch {
 		case !made:
+			if n.Telling != nil {
+				fact, err := e.tellingFact(ctx, st, *n.Telling)
+				if err != nil {
+					return true, err
+				}
+				return true, e.reportAlone(ctx, st, reportNotice, fact)
+			}
 			data := map[string]any{"objective": st.Request.Text, "reason": n.Reason, "code": n.Reason, "effects": []any{}, "uncertain": []any{}}
 			return true, e.reportPlanless(ctx, st, reportNotice, narratorFact("work.stopped", data))
 		case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
@@ -410,6 +417,20 @@ func (e *Engine) reportPlanless(ctx context.Context, st *runState, key string, f
 	in, err := planlessReportInput(st, key, fact)
 	if err != nil {
 		return err
+	}
+	return e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
+}
+
+// reportAlone is reportPlanless without the request as a message of the person: nobody said anything now, so the message is written from
+// the fact alone and cannot pass for a reply to words of long ago.
+func (e *Engine) reportAlone(ctx context.Context, st *runState, key string, fact map[string]any) error {
+	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	in, err := json.Marshal(map[string]any{
+		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
+		"event_id": "evt_" + hex.EncodeToString(sum[:12]), "facts": []map[string]any{fact},
+	})
+	if err != nil {
+		return fmt.Errorf("engine: encode the report: %w", err)
 	}
 	return e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
 }

@@ -1927,6 +1927,67 @@ rollback the older engine does not take a run whose plan has a later format, als
 knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
 tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
 
+### 3.69 The person is told when the thing they asked for starts (robotelos/robotelos#943)
+
+> Remind me tomorrow at nine to call Anna. … (the next day, at nine) … Call Anna.
+
+A reminder was stored and never delivered: nothing read its time. Now the person is told when the time has come, once.
+
+**The declaration.** `Thing.Tells` says that the person is told when the thing a capability made starts. The owner of the capability sets
+it; the model neither sees nor writes it. A thing that tells needs a start. In the product's catalog only `reminder.create` sets it. It is
+a rule about things, not about reminders: any capability whose thing has a time can set it, and the scenarios run on two that have nothing
+in common (a note with a time the person gives, a parcel whose time the provider assigns).
+
+**Why not a standing goal.** Every round of a standing goal is planned by a model. A reminder is due by the clock and says what the
+person wrote, so no model decides anything about it.
+
+**How it works.**
+
+- **Recorded with the result.** In the transaction that records a succeeded Operation, the engine writes one row of `robotelos_tellings`
+  for the thing, with its time (`keepTelling` in `engine/tellings.go`). The key is the identity of the thing (account, owner, source, type
+  and the provider's identifier), so a result recorded again makes no second row. The row holds no words of the person. A telling is kept
+  whether or not things are (`KeepThings`): it does not depend on the retention decision that is still open for things.
+- **Decided once.** A pass of the engine beside the one for standing goals (`TellDue`) locks one due row, makes a notice run in the
+  conversation the thing was asked in, and records the decision, in one transaction. A crash before the commit keeps nothing; a second
+  engine skips the locked row.
+- **Told like every other message.** The notice run reports a `thing.due` fact with the type, the values the person recognises the thing
+  by, and its time, read from the Operation that made it, and nothing else: no message of the person, so the answer cannot pass for a
+  reply. The narrator writes the sentence (prompt 63, rule 42); code requires the assert `THING_DUE` (`narrator.Required`); the
+  reporter posts it; the notifier decides whether and how the person is reached, with its opt-in, quiet hours and limits. Without a model
+  the message is the time and the person's own text, with no word of any language.
+- **Whose it is.** The owner and the conversation come from the run that made the thing, never from a text. A person who left the
+  conversation is not told there (`standingleft.go`).
+- **Late.** A telling found more than `DefaultTellingWindow` (15 minutes) after its time is told all the same and says that it is late
+  (`TOLD_LATE`, `"late": true` in the fact). Lateness counts from the time of the thing, or from when it was recorded if that was
+  later: a thing recorded after its time is told at once and is not late.
+
+**Limits.**
+
+- A telling is taken back when a step of the person ends its thing (`endTelling`, decision `ENDED`), in the transaction of that step's
+  result. It is not taken back when the other side undoes the thing (an observation), or when a cancel is only confirmed by a later
+  reading: such a thing is still told. No capability of the product's catalog ends a thing that tells yet.
+- Delivery is at most once, not guaranteed: the decision is recorded when the notice run is made. If that run cannot post (the agent left
+  the conversation, or no model can write and the thing keeps no values), it ends without a message and the telling stays `TOLD`. The log
+  names the telling and its run.
+- A thing whose start is a date tells at the midnight the day begins with.
+- Without a model a late telling does not say that it is late.
+- Reminders made before this change have no telling and are not delivered.
+- The window is fixed in code. A setting per agent is not built.
+- The channels are the simulated ones (robotelos/robotelos#862).
+
+**Design fit check (3.14).** Goal manager: unchanged; the notice run is an ordinary run without a goal, as the notices of a standing
+goal are. Task planner: one declared field, checked by the registry. Behavior tree: unchanged. Capability graph: the rule hangs on the
+thing a capability makes (ADR 0059), not on a capability's name. Generic: two unrelated capabilities in the scenarios.
+
+**Evals.** Six narrator cases in `evalkit/testdata/narrator-proactive.json` (two languages, a late one, another kind of thing, and a reminder text that tries to give the assistant an order). They were not measured against a real model, and there is no spec: the spec format cannot move the clock of a telling.
+
+Scenarios (`tellings_test.go`): **TL1**, for both things: nothing is told before the time, then the person is told once, with two engines
+running, and reached once on the channel without their text in the notification; **TL2**, an engine that dies inside the decision keeps
+nothing and the next tells once; **TL3**, two people of one account are each told only their own, in their own conversation;
+**TL4**, a telling found three hours late is told once and says so. Engine tests (`tellings_integration_test.go`): a step that ends the thing takes
+the telling back and nothing is told, a thing recorded twice has one telling, and one recorded after its time is not late. Unit tests: a
+thing that tells without a start is refused, the message without a model, and the required assert.
+
 ### 3.70 A capability carried out by a tool the release pins (robotelos/robotelos#954, ADR 0058)
 
 > Heizfix can come on Tuesday at ten. Please enter that.

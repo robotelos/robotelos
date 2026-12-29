@@ -752,6 +752,14 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		text, _ := narrator.Fallback(wr)
 		return answer(text, narrator.AssertWorkRequested, wr.ID), nil
 	}
+	if td, ok := by[narrator.KindThingDue]; ok {
+		// What the person asked to be told about, from the values of the fact, and that it is late when it is.
+		text := "Due: " + strings.Join(textsWith(td.Data["values"], ""), "; ")
+		if late, _ := td.Data["late"].(bool); late {
+			text += " (this comes late)"
+		}
+		return answer(text, narrator.AssertThingDue, td.ID), nil
+	}
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {
 		case narrator.StopNothingFound:

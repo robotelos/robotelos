@@ -87,6 +87,10 @@ const (
 	// "zone", "told", and of one that repeats "when", "made", "rounds" and "round"}], "more"?, "unchanged"?: true when the person asked to
 	// change the goal and it could not be changed}. It is read from the ledger; with no goals there is nothing to tell about.
 	KindGoalStatus = "goal.status"
+	// KindThingDue says that the time of something the person asked to be told about has come, such as a reminder (robotelos/robotelos#943):
+	// data {"type", "values": what the person recognises it by, "at": its local time, "zone", "objective": what the person asked for then,
+	// "late"?: true when the time had passed a while before it could be told}. Nothing was done; it only tells.
+	KindThingDue = "thing.due"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -197,6 +201,8 @@ const (
 	AssertStandingCreated = "STANDING_CREATED"
 	// AssertGoalStatus: the message says how what the person asked about stands.
 	AssertGoalStatus = "GOAL_STATUS"
+	// AssertThingDue: the message tells the person what they asked to be told about now.
+	AssertThingDue = "THING_DUE"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -304,6 +310,22 @@ var needs = map[string][]string{
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
 	AssertStandingCreated:   {KindStandingCreated},
 	AssertGoalStatus:        {KindGoalStatus},
+	AssertThingDue:          {KindThingDue},
+}
+
+// mustAssert are the fact kinds whose message has to make one assertion and no other will do: a message that only replies to something
+// would pass for the telling and tell nothing.
+var mustAssert = map[string]string{KindThingDue: AssertThingDue}
+
+// Required are the assertion kinds a message from these facts must make (Input.Require), in the order of the facts.
+func Required(facts []Fact) []string {
+	var out []string
+	for _, f := range facts {
+		if kind, ok := mustAssert[f.Kind]; ok && !slices.Contains(out, kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -312,7 +334,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested, AssertThingDue,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -466,6 +488,10 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkLimit {
 		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+	}
+	if f.Kind == KindThingDue {
+		// No words of any language: the time and what the person wrote for it.
+		return dueWords(f)
 	}
 	if f.Kind == KindStandingCreated {
 		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
@@ -967,4 +993,31 @@ func truncate(s string, limit int) string {
 		return s
 	}
 	return string(r[:limit])
+}
+
+// dueWords is a thing.due fact without a sentence: its time and the values the person recognises the thing by, in the order of their
+// names. A fact without values has none, for a bare time tells nobody anything.
+func dueWords(f Fact) (string, bool) {
+	var parts []string
+	if values, ok := f.Data["values"].(map[string]any); ok {
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			switch v := values[k].(type) {
+			case string:
+				parts = append(parts, v)
+			case json.RawMessage:
+				var text string
+				if json.Unmarshal(v, &text) == nil {
+					parts = append(parts, text)
+				}
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	text := strings.Join(parts, "; ")
+	if at, _ := f.Data["at"].(string); at != "" {
+		text = at + ": " + text
+	}
+	return text, true
 }
