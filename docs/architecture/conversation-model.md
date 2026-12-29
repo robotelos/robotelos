@@ -54,7 +54,7 @@ The user can send a message at any time. What it does is decided in two layers.
 **Policy** (configuration, not model choice), in two parts:
 
 - **Per capability: how it can be stopped.** `cancel: none | before_dispatch | at_provider | compensate`, plus `amend: none | before_dispatch | compensate`. For example a taxi booking can be cancelled at the provider; a sent email cannot be recalled.
-- **Per use case: what a new message does by default.** `supersede` (the new request replaces the old), `queue`, `parallel`, or `ask`. An explicit user intent ("cancel", "make it three") always wins over the default.
+- **Per use case: what a new message does by default.** `supersede` (the new request replaces the old), `queue`, `parallel`, or `ask`. An explicit user intent ("cancel", "make it three") always wins over the default. *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md) decisions 2 and 3, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 3): for goals, a stop is applied only after the owner's yes. A stop keeps what was booked; undoing a booking is its own work with its own yes ([ADR 0061](../adr/0061-a-booking-that-the-provider-confirms-later.md)). The question before a stop is not built yet.*
 
 How the engine applies a cancel:
 
@@ -75,7 +75,7 @@ An amend is a cancel of the not-yet-dispatched steps plus a replan from the amen
 | 4 s | Engine event: table found. Narrator: found a table at 19:00, booking it. |
 | 6 s | User: "Make it three people." Classified as amend of run 7. The booking step is not dispatched yet: the plan changes. |
 | 9 s | Narrator: the table is now for three. |
-| 12 s | User: "Cancel everything." Cancel command stored; the engine stops new steps. The taxi was never booked; the table is cancelled at the provider. |
+| 12 s | User: "Cancel everything." Cancel command stored; the engine stops new steps. The taxi was never booked; the table is cancelled at the provider. *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md)): a stop keeps what was booked; cancelling the table is its own work with its own yes. Built for a booking that was being sent when the stop came (robotelos/robotelos#1007; only the test catalog can cancel, robotelos/robotelos#300). Decided, not built yet: the assistant asks before stopping.* |
 | 14 s | Narrator, from facts: the taxi was never booked; the restaurant is cancelling, to be confirmed. |
 | 20 s | Engine event: provider confirmed. Narrator: the restaurant confirmed the cancellation. |
 

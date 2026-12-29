@@ -4,7 +4,7 @@ type: functional-requirement
 title: "Provide a persistent personal assistant interaction profile"
 status: draft
 created: 2026-12-16
-updated: 2026-12-27
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-015-principal-aware-shared-agent-definitions]]","[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
 related: ["[[FR-099-reliable-goal-outcomes]]","[[FR-107-run-trusted-agent-work-in-shared-pools-without-per-user-workloads]]","[[CON-013-personal-assistant-communicates-only-with-its-owner]]","[[CON-014-first-personal-assistant-journeys-use-goal-task]]"]
 tags: [functional-requirement, issue-592]
@@ -40,7 +40,7 @@ Tracker: [robotelos#592](https://github.com/robotelos/robotelos/issues/592).
 - **Children:** [[FR-137-serve-personalized-instances-from-shared-agent-definitions]], [[FR-127-discover-and-resume-the-primary-assistant-conversation]], [[FR-128-manage-independent-activities-while-conversing]], [[FR-129-receive-durable-agent-initiated-messages]], [[FR-130-receive-and-manage-authorized-offline-notifications]], [[FR-131-manage-ongoing-responsibilities-and-scheduled-work]], [[FR-132-inspect-and-control-persistent-assistant-memory]], [[FR-133-control-assistant-autonomy-and-lifecycle]], [[FR-134-upgrade-an-assistant-without-losing-identity-or-work]], [[FR-135-continue-personal-work-across-modalities-and-channels]], [[FR-136-use-a-reference-personal-assistant-through-public-interfaces]], [[FR-148-research-current-information-with-verifiable-sources]], [[FR-149-compare-eligible-offers-and-their-total-costs]], [[FR-150-prepare-owner-controlled-handoffs-for-external-tasks]].
 
 > [!note] Open points
-> Target only. Resolve identity and release pinning with #593 and #450, and proactive activation with the existing #294 decision gate before implementing affected slices.
+> Target only. Identity and release selection are decided in [ADR 0063](https://github.com/robotelos/robotelos/blob/main/docs/adr/0063-one-assistant-address-and-the-release-it-follows.md) and [ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md); #593 and #450 build them. Resolve proactive activation with the existing #294 decision gate before implementing affected slices.
 
 ## Acceptance evidence
 

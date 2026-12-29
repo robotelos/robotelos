@@ -235,7 +235,7 @@ Failing scenario first, smallest change, a review of the diff, then the next. Do
 | M0 (done, 2026-12-18) | W1, W2, W3, W4 and the offline price watch as specs; W5 stays a Go test and asserts the provider side; N1 stays a Go test for the receipt | SDK additions of 3.2; the stop code readable from the database; the expired watch's goal status made explicit | the specs pass; mutations: remove the TIMER wake in `release()` (W2 fails at its short `max_seconds`), remove the Lookup before a resend (N5 fails) |
 | M1 (done, 2026-12-18) | the plan-format guard (R6), then T1, T2, T7 (T4 is open) | an engine claims only plans whose features it knows (`semantic-v1` plans with a `watch` carry a required-feature mark); `onMiss` and `lateAfterSeconds`; the horizon check and approval expiry use the database `now()` (`st.Now`), and the process clock has a test seam | an old engine does not claim a watch run (no false ACHIEVED); a late wake-up skips or asks as declared and says so once; a skewed process clock changes nothing; the horizon passing while a cycle is UNKNOWN ends as expired only after the cycle is settled by evidence |
 | M2 (done, 2026-12-18; T4 open) | O1, O2, O3, O4, O5 | bounds on the watched field; n consecutive reads; "unchanged for n reads" as its own reason | a reading outside its bounds never achieves a goal; the oracle for O5: neither the recorded inputs of the scripted model nor any report holds a byte of the planted page text |
-| M3 (built: SG1, SG2, SG4, SG5; see 3.13) | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told |
+| M3 (built: SG1, SG2, SG4, SG5; see 3.13) | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the cap of five goes for goals and for the rounds of standing goals; the limit of standing goals per owner stays until a budget per owner exists (robotelos/robotelos#771). Until built, the code still has the cap.* |
 | M4 | E1-E6 | observations as facts with provenance and version; the watch set derived from the plan; wake by key; a watch decides from a fact version as well as from its last read | an event wakes exactly the runs whose watch set holds the key; a stale version and a foreign account change nothing; a poll and a webhook for one fact never flip-flop |
 | M5 | S1-S6 | authority revalidated when a step fires; scope, cap and expiry on the approval | an out-of-scope price asks again and sends nothing; a stop beats a read in flight |
 | M6 | D1, D3, D4, D5, D7 | a gate before delivery on the database clock; reply correlation | no send after the revocation commits; at most n per period |
@@ -310,7 +310,7 @@ A mutation check per milestone names the line it removes. `make check` and pgTAP
 ### 3.6 Risks and open decisions
 
 - **Reopen or successor** (#294, FR-104): the plan builds the successor; reopening needs the owner's decision.
-- **Standing goals and the cap of five**: M3 counts children, not the parent; undecided by the owner.
+- **Standing goals and the cap of five**: M3 counts children, not the parent; undecided by the owner. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): decided. There is no cap of open goals, and the limit of standing goals per owner stays until a budget per owner exists (robotelos/robotelos#771). Until built, the code still has the cap.*
 - **Minimum polling period** is a product decision; `MinWatchEvery` (one second) is for tests.
 - **New tables need RLS and a pgTAP test** (`db/AGENTS.md`); pgTAP cannot run in this environment, so those tests are reviewed and not run here.
 - **Real providers** (WhatsApp window and templates, idempotency keys of channel libraries) are unverified until their adapters and sandboxes exist.
@@ -371,7 +371,7 @@ Accepted, not done: (5) two negative assertions use a fixed sleep (a record that
 - The planner cannot yet write a standing schedule. The spec runner calls `engine.Stand` where the gateway would after planning, and does not send the message.
 - Children are not yet limited to read-only and notify-only plans; that needs M5 (authority revalidation).
 - SG3 (re-arm after a cooldown) is not built.
-- Standing goals do not count toward the cap of five; their children do (`conversationFull`).
+- Standing goals do not count toward the cap of five; their children do (`conversationFull`). *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the cap goes; see the note at the standing goals and the cap of five.*
 - `db/tests/standing-goals.test.sql` (pgTAP) is written but was not run: pgTAP is unavailable here. CI is the first run.
 - The process clock still serves `Stand`'s `Until` check; slot timing uses the database clock.
 
@@ -677,7 +677,7 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 
 **Fit check (3.14).** (a) Generic: goals, states and refs; no capability, use case or word of a language in the code. (b) Goal Manager: the states are derived from its ledger and nothing is written; the lifecycle and the cap are unchanged. (c) Task planner: unchanged; a change still goes through a revised plan. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; a question reaches no provider.
 
-**Limits.** Only the goals of the conversation are told, not those of another conversation of the person (robotelos/robotelos#594 is the view of all activity). The time or the task of a standing goal is not changed in place: it is ended and set up again. Of a source that is watched, the last value read is not told, because the application role cannot read results. A goal that stopped twice under the same plan for different reasons is told without a reason, because that role cannot read which came last. Of several sources a goal watches at once, the first is told.
+**Limits.** Only the goals of the conversation are told, not those of another conversation of the person (robotelos/robotelos#594 is the view of all activity). The time or the task of a standing goal is not changed in place: it is ended and set up again. Of a source that is watched, the last value read is not told, because the application role cannot read results. A goal that stopped twice under the same plan for different reasons is told without a reason, because that role cannot read which came last. Of several sources a goal watches at once, the first is told. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 4, [ADR 0064](../../adr/0064-every-client-sees-the-persons-goals.md)): goals are found by owner across every conversation, so this limit goes. Until built, the code still reads per conversation.*
 
 ### 3.33 A person sees how their responsibilities run and pauses one while it runs (robotelos/robotelos#597)
 
@@ -1926,3 +1926,54 @@ A stored plan names the lowest format that an engine must know (`Plan.Needs`; no
 rollback the older engine does not take a run whose plan has a later format, also not when the person says yes to it, and an engine that
 knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
 tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
+
+### 3.70 A capability carried out by a tool the release pins (robotelos/robotelos#954, ADR 0058)
+
+> Heizfix can come on Tuesday at ten. Please enter that.
+
+The planner, the behavior tree and the ledger see `calendar.busy` as the capability of the product catalog it is. What carries it out
+is a tool of an MCP server that the release of the conversation pins; the engine maps the fields and calls the tool through the
+connection the `react` path already uses. This is step 3 of ADR 0058: the engine may run such a capability, in tests and in
+development. The engine role does not wire it yet.
+
+- **The engine chooses nothing, and neither does the provider.** For each call the engine reads the release the conversation is
+  admitted to and hands the provider that release and its pin of the capability (`engine.Call.Carried`). The provider builds the
+  connection key from it. No release, server or tool comes from a model, from the input of the step or from the server.
+- **Offered only if pinned** (decision 1). A capability whose provider is carried by a tool is shown to the planner only when the
+  release of the run pins it. A run without a release, and a release that pins something else, are not offered it, and a plan that
+  names it anyway reaches no server.
+- **An answer that does not fit ends the step as unreadable** (decision 6): the Operation is `UNKNOWN` with `RESULT_UNREADABLE`, it is
+  not looked up and not sent again, and the run stops uncertain. Before, such a read was authorized again without bound.
+- **A lost answer of a read is tried three times**, then the Operation is `FAILED` (decision 7): a read did nothing. A call that was
+  never sent fails at once; only a provider that is carried by a tool is believed when it says so.
+- **Never a shared answer** (decision 7): one account's reading does not serve another, whatever the contract declares.
+
+**Limits.**
+
+- The engine role admits no release (robotelos/robotelos#1071), the runtime refuses a release that carries capabilities (schema 5), and
+  the data plane does not read the pins of a release document. Until those three are built, only a test hands the engine a pin.
+- The pin is read when the step is sent, from the release the conversation is admitted to, and not stored with the plan. For a
+  conversation that keeps its first release that is the same pin; for one that follows the eligible release (3.65) it can be another
+  one. Freezing it with the plan belongs to #1071.
+- The call names the person the run acts for, and the connection carries no identity yet: the server cannot tell two people of an
+  account apart. So this stays out of every environment but development, and servers that need a credential stay refused (ADR 0060,
+  proposed).
+- The provider carries `calendar.busy` only, which reads. A write tool that waits for a yes is not built here, and the bound of
+  three tries holds only for a capability whose contract reads.
+- An answer the tool marks as an error ends the step as unreadable too. How `goal_task` should classify it is an open question of
+  ADR 0058.
+- A step that is sent again after the conversation moved to another release sends the same idempotency key to the server of the new
+  pin.
+- A release that cannot be read when a step is sent counts as a lost answer: three tries, then the step fails.
+- The time zone of the day read is one of the process, not yet the person's.
+
+**Design fit.** Two unrelated servers: `agenda_occupied` (`start`/`end`, a list `slots` with `begins`/`ends`, local offsets) and
+`freebusy.query` (`timeMin`/`timeMax`, a nested list under `calendars.primary.busy`, times in UTC). The same plan, catalog and engine
+run over both; only the pin differs.
+
+Tests (`runtime/internal/suites/scenarios/carried_test.go`): MC1 runs the plan of PA-J08 over either server: the tool is called once
+and the person is told that the offered time overlaps a busy one, which is the busy times bound to the next step by type. MC2: three
+answers that do not fit end the step as unreadable after one call, and nobody is asked. MC3: without a release, without a pin and
+with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
+answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
+made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.

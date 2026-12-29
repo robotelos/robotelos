@@ -1,10 +1,10 @@
 ---
 id: FR-128
 type: functional-requirement
-title: "Manage independent activities while continuing the conversation"
+title: "Manage independent goals while continuing the conversation"
 status: draft
 created: 2026-12-16
-updated: 2026-12-27
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-014-persistent-personal-assistant-experience]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
 related: ["[[FR-016-see-progress-and-approvals-without-private-model-data]]","[[FR-059-add-an-execution-explorer-backed-by-authoritative-execution]]","[[FR-061-build-a-reusable-agent-activity-transcript-and-execution-tim]]","[[FR-100-cancel-work-that-stopped]]","[[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]]","[[DR-051-a-graph-of-the-things-that-capabilities-return]]"]
 tags: [functional-requirement, issue-594]
@@ -20,19 +20,19 @@ delivery:
 delivery-checked:
 ---
 
-# Manage independent activities while continuing the conversation
+# Manage independent goals while continuing the conversation
 
 ## Story
 
-As a [[STK-002-customer-or-represented-party]] I want **to ask questions and manage several independent activities**, so that **one long-running task does not block unrelated work**.
+As a [[STK-002-customer-or-represented-party]] I want **to ask questions and manage several independent goals**, so that **one long-running task does not block unrelated work**.
 
 Issue: [robotelos#594](https://github.com/robotelos/robotelos/issues/594).
 
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
-- While A awaits input, B completes and ordinary conversation remains responsive; each activity has an authoritative identity, status, result and pending decisions.
-- An explicit amendment, pause, cancellation or approval affects only its intended activity; ambiguous references ask for clarification without modifying work.
-- Completion or failure of B cannot suppress A's relevant progress; reconnect restores the same activity state without exposing hidden reasoning or secrets.
+- While A awaits input, B completes and ordinary conversation remains responsive; each goal has an authoritative identity, status, result and pending decisions. A client sees a goal under one opaque handle, the same on every channel of its owner, and no internal id reaches it ([ADR 0064](https://github.com/robotelos/robotelos/blob/main/docs/adr/0064-every-client-sees-the-persons-goals.md) decision 1).
+- An explicit amendment, pause, cancellation or approval affects only its intended goal; ambiguous references ask for clarification without modifying work. Ending a goal needs the person's yes first ([ADR 0064](https://github.com/robotelos/robotelos/blob/main/docs/adr/0064-every-client-sees-the-persons-goals.md) decision 2).
+- Completion or failure of B cannot suppress A's relevant progress; reconnect restores the same goal state without exposing hidden reasoning or secrets.
 
 ## Hierarchy
 

@@ -21,7 +21,7 @@ A review with the owner of how an assistant learns words, keeps things and follo
 ## Closing round
 
 1. Is a relation needed that says that a device was bought with an invoice? → open; recommended: decide with the first case that needs it (ADR 0059, decision 16).
-2. How long is a remembered thing kept, and how is it erased? → open; it was open before (ADR 0059, the owner's answers, 4).
+2. How long is a remembered thing kept, and how is it erased? → decided on the same day in another review: [ADR 0066](https://github.com/robotelos/robotelos/blob/main/docs/adr/0066-retention-and-erasure-of-things.md).
 
 ## Decisions while grilling
 

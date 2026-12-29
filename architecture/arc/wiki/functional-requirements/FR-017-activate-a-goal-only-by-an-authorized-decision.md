@@ -4,7 +4,7 @@ type: functional-requirement
 title: Activate a goal only by an authorized decision
 status: draft
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-001-robotelos-prd-2026-12-02]]"]
 related: []
 tags: [functional-requirement]
@@ -37,6 +37,7 @@ Duplicate goals created by a repeated request: 0.
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
 - **Given** a goal already satisfied **when** the person asks again **then** no duplicate work is created.
+- **Given** a turn with no verified principal **when** work is requested **then** no goal starts and the agent says so in words. Questions are still answered ([ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 2). Not built yet.
 
 **Scope.** in: the behaviour above · out: what the parent epic and [[CTX-001-robotelos-platform-scope]] exclude.
 

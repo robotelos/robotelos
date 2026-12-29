@@ -12,6 +12,7 @@
   Operation row and revocation are later slices of robotelos/robotelos#593; the personalization of an
   instance is robotelos/robotelos#642.
 - **Date:** 2026-12-28
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): instances exist for every agent, goals of every agent move to the eligible release at safe points, and the cleanup keeps an instance while the owner has open goals (decisions 1, 8 and 9).
 - **Scope:** What one personal assistant is, how every client of the same person finds the same one and its primary conversation, and
   which release its work runs on as releases change.
   - Out of scope: personalization parameters and resources (robotelos/robotelos#642, #643 to #648); the memory of an assistant

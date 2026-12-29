@@ -24,14 +24,14 @@ delivery-checked:
 
 ## Story
 
-As a [[STK-002-customer-or-represented-party]] I want **to receive drafts, checklists and clear next steps when my task requires contacting someone**, so that **I can carry out the external step myself without losing the activity's context**.
+As a [[STK-002-customer-or-represented-party]] I want **to receive drafts, checklists and clear next steps when my task requires contacting someone**, so that **I can carry out the external step myself without losing the goal's context**.
 
 Tracker: [robotelos#783](https://github.com/robotelos/robotelos/issues/783).
 
 **Acceptance criteria.** > follows [[acceptance-criteria]]
 
 - Given a claim, invitation or repair inquiry requires communication outside the owner relationship, then the assistant prepares an owner-sendable artifact and records an explicit waiting-for-owner state rather than sending it.
-- Given the owner provides a reply or proof of submission on another device, then the assistant correlates it to the correct activity and resumes without asking for already available information.
+- Given the owner provides a reply or proof of submission on another device, then the assistant correlates it to the correct goal and resumes without asking for already available information.
 - Given a draft or proposed appointment exists without confirmation, then the assistant does not report the external action as completed. After the scheduling gate, authorized follow-up reminders go only to the owner.
 - Given a separately permitted structured service action, then its authority and approval are enforced independently of the messaging restriction.
 - An appointment is entered into the owner's calendar only at a time a recorded answer offered and only after the owner's yes; offered times that collide with the owner's busy times are named before the question. (added from [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]; see [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Decisions while grilling]])

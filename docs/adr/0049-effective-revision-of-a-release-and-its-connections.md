@@ -20,6 +20,7 @@
   release writer as the mark reader, so a read error turns an item without a revision Degraded until the next sync.
   Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
+- **Amended by:** [ADR 0063](0063-one-assistant-address-and-the-release-it-follows.md) (2026-12-28), for assistant conversations: slice S3b and decision 5, the first pin no longer keeps its effective revision for the life of the conversation.
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
 

@@ -313,7 +313,13 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look up who started the work: %w", err)
 		}
 	}
-	if spoken && approval != nil && starter {
+	if spoken && approval != nil && starter && approval.EndsSomething() {
+		// A cancel is not agreed to by voice in the first release (design-cancel-with-approval.md, decision 4): nothing is approved, the
+		// question stays open, and the person is told that they can agree in writing. A spoken no declines as any.
+		unheard, spokenOutcome = true, spokenGaveUp
+		facts = append(facts, narrator.Fact{ID: gaveUpID, Kind: narrator.KindSpokenYesGaveUp, Data: map[string]any{}})
+		require = []string{narrator.AssertSpokenYesGaveUp}
+	} else if spoken && approval != nil && starter {
 		check, err := a.checkSpokenYes(ctx, account, last, *approval)
 		if err != nil {
 			return protocol.AgentTurn{}, err

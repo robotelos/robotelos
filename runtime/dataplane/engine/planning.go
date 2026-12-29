@@ -261,6 +261,14 @@ func (e *Engine) planningCall(ctx context.Context, st *runState) (planCall, erro
 func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
 	var allowed []taskplanner.CapabilityDef
 	for _, d := range e.cfg.Catalog.List() {
+		if e.toolCarried(d.ID) {
+			// Offered only if the release of the run pins it (ADR 0058 decision 1).
+			if _, cerr := e.carriedFor(ctx, st, d.ID); errors.Is(cerr, errNotPinned) {
+				continue
+			} else if cerr != nil {
+				return nil, fmt.Errorf("engine: read the pin of %s: %w", d.ID, cerr)
+			}
+		}
 		err := e.cfg.Policy.Authorize(ctx, st.Account, d.ID)
 		switch {
 		case err == nil:

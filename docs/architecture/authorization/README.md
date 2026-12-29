@@ -1,6 +1,6 @@
 # Fine-grained authorization: analysis, model, enforcement and plan
 
-> Status: PROPOSED | 2026-11-30 | Not agreed by the owner, except the two decisions recorded under "Agreed so far" in ADR 0035. Code claims were spot-read on the authorization branch of this pull request (read, not run); external facts come from a research pass of 2026-11-30. Do not implement from this document.
+> Status: PROPOSED | 2026-11-30 | The analysis behind ADR 0035, which the owner accepted on 2026-12-29; where the two differ, the ADR counts. Code claims were spot-read on the authorization branch of this pull request (read, not run); external facts come from a research pass of 2026-11-30. Do not implement from this document.
 
 Decision record: [ADR 0035](../../adr/0035-fine-grained-authorization.md). Relationship model and its tests:
 [MODEL.md](MODEL.md), [model.fga](model.fga), [model.fga.yaml](model.fga.yaml). This is not the index of all security
@@ -180,7 +180,7 @@ another agent than the acting one is refused (tested). A user who holds
 [writer invariants in MODEL.md](MODEL.md#invariants-for-whoever-writes-tuples).
 
 **OpenFGA triggers and parties.** Not introducing OpenFGA is decided "for now" (2026-11-30). The triggers are in ADR 0035
-decision 8 (proposed, not agreed). [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
+decision 8. [ADR 0036](../../adr/0036-party-access-to-agents.md) gives agents
 audiences of parties without a stored row per party and agent, and records that sharing or per-resource roles re-open
 "no OpenFGA".
 
@@ -473,10 +473,15 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 
 ## 12. Open questions for the owner
 
-1. **Decided 2026-11-30:** OpenFGA is not introduced for now. The rest of ADR 0035 is not agreed.
-2. Live user check for consequential data-plane effects (amends ADR 0013's "control plane down" promise), or a replicated
-   snapshot with a staleness bound, and which bound?
-3. May the engine's policy seam change (ADR 0020 decision 10) for that check?
+1. **Decided 2026-11-30:** OpenFGA is not introduced for now. ADR 0035 as a whole was accepted on 2026-12-29.
+2. **Decided 2026-12-29:** no live user check. The data plane does not ask the control plane at run time; rights are
+   delivered or carried and checked locally (ADR 0035 decision 6 as revised). What sections 6.2, 6.3 and 6.6, section 8 (T6, T12),
+   section 10 (slice 4) and section 11 (AZ06, AZ12) say about a live check for data-plane effects is superseded by it and
+   is rewritten with the first slice. **Decided 2026-12-29:** the user's right is a signed token of
+   1 hour that the data plane validates; a goal that outlives it is renewed in the background, an unattended goal as long as
+   its allowance, an ordinary goal for 24 hours after its person's last word; a refused renewal is the revocation; reads are
+   not exempt (this answers question 4 for the data plane and the lifetime part of question 9).
+3. May the policy question gain the person and the class (ADR 0020 decision 10; ADR 0035 decision 10)?
 4. Which effects count as consequential: `ACTION` and not-read-only only?
 5. May another conversation member answer or cancel a person's open question (G6)? Related: an observer who is named as a
    responder may answer an obligation, although observers may not otherwise speak.

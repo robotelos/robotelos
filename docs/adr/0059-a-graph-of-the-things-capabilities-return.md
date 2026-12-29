@@ -138,7 +138,7 @@ The four decisions come from a review of the design with the owner. None of them
     - Kept are what it is called, the dates that matter, the name of the other party, and a reference to the document: its source and its identifier there. Not kept are the content, prices and contact details (decision 13).
     - The graph answers "which document?", and a capability answers "what does it say?". The capability loads the document each time and checks that the person may see it. A relation gives no right.
     - A document is foreign text. An address or a number in it is used only after the person confirmed it.
-    - The person can see, correct and delete what is kept. Decisions 10 and 11 come first: the origin of facts, and rules for retention and erasure. Until then this runs on simulated data only.
+    - The person can see, correct and delete what is kept. Two things come first: the origin of facts (decision 10), and retention and erasure as [ADR 0066](0066-retention-and-erasure-of-things.md) decides them. Until both are built, this runs on simulated data only. ADR 0066 counts the period of a thing without a time from the day it was kept. For a device or a contract that is too early, so this has to be settled when the first such thing is built.
     - Open: `for`, `part_of` and `read_from` do not say that a device was bought with an invoice. The first case that needs it decides whether a relation is added (decision 4).
 
 17. **A graph database needs a measured reason.** Decision 6 stays. It is looked at again when a query over the relations, with its indexes, misses the time that a person can wait for, or when questions need paths whose length is not known beforehand. The number of things alone is no reason.
