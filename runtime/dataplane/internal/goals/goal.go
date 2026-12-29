@@ -102,7 +102,7 @@ type Owner struct {
 
 // Columns are the owner as the three nullable owner columns: all null for the zero Owner.
 func (o Owner) Columns() (environment, agent, principal sql.NullString) {
-	if o.Principal == "" {
+	if o.Principal == "" || o.Agent == "" {
 		return sql.NullString{}, sql.NullString{}, sql.NullString{}
 	}
 	return sql.NullString{String: o.Environment, Valid: true}, sql.NullString{String: o.Agent, Valid: true}, sql.NullString{String: o.Principal, Valid: true}

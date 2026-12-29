@@ -80,21 +80,48 @@ func TestOpenWorkFromBeforeTheOwnerGetsItsOwnerAndTheEngineGivesItsEnvironment(t
 	want("robotelos_standing_goals", "standing_id", "std_open", "", "concierge", "user:ada")
 	want("robotelos_standing_goals", "standing_id", "std_over", "", "", "")
 
-	n, err := FillOwnerEnvironment(ctx, engineDB, "prod")
+	// A gateway of the release before still stores a run without an owner after the migration; an engine that states no environment
+	// gives it principal and agent only, so that one that states its environment can still fill that.
+	if _, err := admin.ExecContext(ctx, `INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status) VALUES
+		('run_late', 'acct_1', 'conv_1', '{"agent_id":"concierge","origin":{"Subject":"user:ada"}}', 'RUNNING')`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := FillOwners(ctx, engineDB, ""); err != nil || n != 1 {
+		t.Errorf("an engine without an environment filled %d rows (%v), want the late run", n, err)
+	}
+	want("robotelos_engine_runs", "run_id", "run_late", "", "concierge", "user:ada")
+	n, err := FillOwners(ctx, engineDB, "prod")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 4 {
-		t.Errorf("the engine filled %d rows, want the 4 open ones with an owner", n)
+	if n != 5 {
+		t.Errorf("the engine filled %d rows, want the 5 open ones with an owner", n)
 	}
 	want("robotelos_engine_runs", "run_id", "run_open", "prod", "concierge", "user:ada")
 	want("robotelos_engine_runs", "run_id", "run_paused", "prod", "concierge", "user:ada")
+	want("robotelos_engine_runs", "run_id", "run_late", "prod", "concierge", "user:ada")
 	want("robotelos_goals", "goal_id", "goal_open", "prod", "concierge", "user:ada")
 	want("robotelos_standing_goals", "standing_id", "std_open", "prod", "concierge", "user:ada")
 	want("robotelos_engine_runs", "run_id", "run_anonymous", "", "", "")
-	if n, err := FillOwnerEnvironment(ctx, engineDB, "stg"); err != nil || n != 0 {
-		t.Errorf("a second engine filled %d rows (%v), want none: an environment once given stays", n, err)
+	want("robotelos_engine_runs", "run_id", "run_done", "", "", "")
+	if n, err := FillOwners(ctx, engineDB, "stg"); err != nil || n != 0 {
+		t.Errorf("a second engine filled %d rows (%v), want none: an owner once given stays", n, err)
 	}
+
+	// A round of a standing goal from before takes the environment its standing goal was given.
+	tx, err := engineDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	g, err := loadSlotGoal(ctx, tx, "std_open", "acct_1", "conv_1", "concierge", OverlapSkip, Request{Origin: Origin{Subject: "user:ada"}}, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := OwnerOf(g.request("standing/std_open/1")); got != (Owner{Environment: "prod", Agent: "concierge", Principal: "user:ada"}) {
+		t.Errorf("the round's owner is %+v", got)
+	}
+	_ = tx.Rollback()
 
 	// A run of an old request that goes on takes the environment its owner was given, so what it makes has the same owner.
 	e := &Engine{cfg: Config{DB: engineDB, Owner: "eng-1", Environment: "prod"}}

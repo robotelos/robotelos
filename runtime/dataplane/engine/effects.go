@@ -147,12 +147,17 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		}
 	}
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT request FROM robotelos_engine_runs WHERE run_id = $1`, l.runID).Scan(&raw); err != nil {
+	var ownerEnv string
+	if err := tx.QueryRowContext(ctx, `SELECT request, COALESCE(owner_environment, '') FROM robotelos_engine_runs WHERE run_id = $1`, l.runID).
+		Scan(&raw, &ownerEnv); err != nil {
 		return "", fmt.Errorf("engine: read the request of %s: %w", l.runID, err)
 	}
 	var first Request
 	if err := json.Unmarshal(raw, &first); err != nil {
 		return "", fmt.Errorf("engine: decode the request of %s: %w", l.runID, err)
+	}
+	if first.Environment == "" {
+		first.Environment = ownerEnv // a run asked before requests carried the environment (ADR 0065), as load does
 	}
 	news, err := firstUndone(ctx, tx, o.AccountID, l.thing)
 	if err != nil {

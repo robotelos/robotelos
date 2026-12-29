@@ -27,20 +27,47 @@ func OwnerOf(r Request) Owner {
 	return Owner{Environment: r.Environment, Agent: r.AgentID, Principal: r.Origin.Subject}
 }
 
-// FillOwnerEnvironment gives the open runs, goals and standing goals that have an owner but no environment the environment env. The
-// migration that added the owner filled open rows from their requests, which did not record an environment; one engine serves one
-// environment, so the engine that finds such rows when it starts is the one they belong to. It returns how many rows it filled. A
-// row it does not find open stays without an environment, as ended work is never read by owner.
-func FillOwnerEnvironment(ctx context.Context, db *sql.DB, env string) (int64, error) {
+// fillOwnerQueries give open work without an owner the principal and agent of its request (as the migration did, again for rows an
+// older gateway stored while the new schema was already in place), then the environment env to open work that has an owner but no
+// environment. Ended work is left alone: nothing reads it by owner.
+var fillOwnerQueries = []string{
+	`UPDATE robotelos_engine_runs SET owner_agent = request->>'agent_id', owner_principal = request->'origin'->>'Subject'
+	  WHERE owner_principal IS NULL AND status IN ('RUNNING', 'PAUSED')
+	    AND COALESCE(request->>'agent_id', '') <> '' AND COALESCE(request->'origin'->>'Subject', '') <> ''
+	    AND char_length(request->>'agent_id') <= 256 AND char_length(request->'origin'->>'Subject') <= 512`,
+	`UPDATE robotelos_goals g SET owner_agent = r.owner_agent, owner_principal = r.owner_principal
+	   FROM robotelos_engine_runs r
+	  WHERE r.run_id = 'run_' || substr(g.goal_id, 6) AND r.goal_id = g.goal_id AND r.owner_principal IS NOT NULL
+	    AND g.owner_principal IS NULL AND g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')`,
+	`UPDATE robotelos_standing_goals SET owner_agent = agent_id, owner_principal = request->'origin'->>'Subject'
+	  WHERE owner_principal IS NULL AND status IN ('ACTIVE', 'PAUSED')
+	    AND agent_id <> '' AND char_length(agent_id) <= 256
+	    AND COALESCE(request->'origin'->>'Subject', '') <> '' AND char_length(request->'origin'->>'Subject') <= 512`,
+	`UPDATE robotelos_engine_runs SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('RUNNING', 'PAUSED')`,
+	`UPDATE robotelos_goals SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')`,
+	`UPDATE robotelos_standing_goals SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('ACTIVE', 'PAUSED')`,
+}
+
+// FillOwners gives open work stored without an owner, or with an owner but no environment, its owner. The migration filled open rows
+// from their requests, which did not record an environment, and a gateway of the release before keeps storing rows without an owner
+// until it is replaced; one engine serves one environment, the one the gateways of its installation serve (ROBOTELOS_ENGINE_ENVIRONMENT
+// and ROBOTELOS_GATEWAY_ENVIRONMENT name the same), so the engine that finds such rows when it starts gives them its environment. An
+// engine that states no environment fills only principal and agent, so that a later engine that states one can still fill the rest. It
+// returns how many rows it changed; running it again changes nothing.
+func FillOwners(ctx context.Context, db *sql.DB, env string) (int64, error) {
+	queries := fillOwnerQueries
+	if env == "" {
+		queries = queries[:3]
+	}
 	var filled int64
-	for _, q := range []string{
-		`UPDATE robotelos_engine_runs SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('RUNNING', 'PAUSED')`,
-		`UPDATE robotelos_goals SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')`,
-		`UPDATE robotelos_standing_goals SET owner_environment = $1 WHERE owner_principal IS NOT NULL AND owner_environment IS NULL AND status IN ('ACTIVE', 'PAUSED')`,
-	} {
-		res, err := db.ExecContext(ctx, q, env)
+	for i, q := range queries {
+		var args []any
+		if i >= 3 {
+			args = []any{env}
+		}
+		res, err := db.ExecContext(ctx, q, args...)
 		if err != nil {
-			return filled, fmt.Errorf("engine: fill the environment of the owners: %w", err)
+			return filled, fmt.Errorf("engine: fill the owners of open work: %w", err)
 		}
 		n, _ := res.RowsAffected()
 		filled += n

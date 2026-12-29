@@ -1882,15 +1882,18 @@ and the question in the app above then finds the goal set on the phone.
 
 - **The owner** is the instance of ADR 0063 without the account, which every row holds already: the environment the agent serves, the
   agent and the verified principal that asked. Runs, goals and standing goals store it in `owner_environment`, `owner_agent` and
-  `owner_principal` (the name `owner` on runs is the lease holder). A row has all three or none.
+  `owner_principal` (the name `owner` on runs is the lease holder). Agent and principal come together or not at all; the
+  environment may wait for the engine to fill it (work from before), and is empty where an installation states none.
 - **Who sets it.** The goal agent puts its environment into every request; the engine records the owner of a run from its request, a
   goal takes the owner of the run that proposes it, a standing goal the owner of the run that sets it up, and a round, a follow-up or
   a notice the owner of what it comes from. Work asked without a verified principal records no owner and works as before.
 - **Work from before.** The migration fills open runs, goals and standing goals from their requests; the environment was not in an
-  old request, so the engine fills it with the environment it serves when it starts. Ended work stays without an owner: nothing will
-  read it by owner.
+  old request, so the engine fills it with the environment it serves when it starts, together with the owner of any open row a
+  gateway of the release before stored meanwhile. The engine's and the gateways' environment settings must name the same
+  environment. A run, round or follow-up of such work takes the environment its row was given. Ended work stays without an owner:
+  nothing will read it by owner.
 - **Not in this slice**: the other tables of ADR 0065 decision 10 (goal events, Operations, waits, commands, slots), which get the
-  owner when goal data is placed by owner (decision 8); every query by owner; row level security by principal.
+  owner when goal data is placed by owner (decision 8); the indexes and every query by owner; row level security by principal.
 
 **Evals.** No spec: nothing a person or a client can see changes, and the spec format reads no engine rows.
 
@@ -1898,6 +1901,8 @@ Tests: the scenario oracle checks, at the end of every scenario of the suite, th
 environment of its request, that a goal has the owner of the run that made it, that a standing goal has the owner of the run that set
 it up, and that each round has the owner of its standing goal; the dinner, the household repair and the schedules run under it. The
 engine test applies the migration again over rows stored without an owner and checks that open work gets its owner, ended and
-anonymous work does not, the engine gives open rows its environment once, and a run of an old request goes on with that environment.
-pgTAP checks the columns, the indexes and the rule that a row has all of the owner or none. Mutation checks: dropping the environment
-from the owner, the owner of a goal, the environment of a standing goal or the environment of an old run's request each fails a test.
+anonymous work does not, a row an older gateway stored meanwhile gets its owner, an engine without an environment fills only principal
+and agent, the engine gives open rows its environment once, and a run and a round of old work go on with that environment. pgTAP
+checks the columns and the rule that agent and principal come together. Mutation checks: dropping the environment
+from the owner, the owner of a goal, the environment of a standing goal, the environment of an old run or of an old standing goal's
+round each fails a test.

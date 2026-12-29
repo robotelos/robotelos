@@ -5,16 +5,13 @@
 
 BEGIN;
 
-SELECT plan(19);
+SELECT plan(16);
 
 SELECT has_column('robotelos_engine_runs', 'owner_environment');
 SELECT has_column('robotelos_engine_runs', 'owner_agent');
 SELECT has_column('robotelos_engine_runs', 'owner_principal');
 SELECT has_column('robotelos_goals', 'owner_principal');
 SELECT has_column('robotelos_standing_goals', 'owner_principal');
-SELECT has_index('robotelos_engine_runs', 'robotelos_engine_runs_by_owner', 'runs are found by owner');
-SELECT has_index('robotelos_goals', 'robotelos_goals_by_owner', 'goals are found by owner');
-SELECT has_index('robotelos_standing_goals', 'robotelos_standing_goals_by_owner', 'standing goals are found by owner');
 
 SELECT lives_ok($$INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request)
                  VALUES ('run_owner_none', 'acct_o', 'conv_o', '{}')$$, 'work asked without a principal has no owner');

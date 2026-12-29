@@ -107,12 +107,12 @@ func New(cfg Config) (*Engine, error) {
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash.
 func (e *Engine) Run(ctx context.Context) error {
-	// Owners of open work from before the owner was recorded get this engine's environment (ADR 0065 decision 10). A failure only
-	// leaves them without one; nothing reads the owner yet.
-	if n, err := FillOwnerEnvironment(ctx, e.cfg.DB, e.cfg.Environment); err != nil && ctx.Err() == nil {
-		e.log.Error("engine could not fill the environment of owners", "owner", e.cfg.Owner, "error", err)
+	// Open work stored without an owner, or before the environment was recorded, gets its owner and this engine's environment
+	// (ADR 0065 decision 10). A failure only leaves it without one; nothing reads the owner yet.
+	if n, err := FillOwners(ctx, e.cfg.DB, e.cfg.Environment); err != nil && ctx.Err() == nil {
+		e.log.Error("engine could not fill the owners of open work", "owner", e.cfg.Owner, "error", err)
 	} else if n > 0 {
-		e.log.Info("engine filled the environment of owners", "rows", n)
+		e.log.Info("engine filled the owners of open work", "rows", n)
 	}
 	for ctx.Err() == nil {
 		worked, err := e.RunOnce(ctx)
@@ -319,7 +319,7 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		return st, fmt.Errorf("engine: decode request of %s: %w", runID, err)
 	}
 	if st.Request.Environment == "" {
-		// A run asked before requests carried the environment: the one its owner was given (FillOwnerEnvironment), so that the work it
+		// A run asked before requests carried the environment: the one its owner was given (FillOwners), so that the work it
 		// makes (a goal, a standing goal, a follow-up) has the same owner.
 		st.Request.Environment = ownerEnv
 	}
