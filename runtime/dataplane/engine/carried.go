@@ -43,6 +43,10 @@ func (e *Engine) carriedFor(ctx context.Context, st *runState, capability string
 		return nil, errNotPinned
 	}
 	agent, err := e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+	if errors.Is(err, ErrRefused) {
+		// The agent is not available to this conversation: an answer, and no release pins anything for it.
+		return nil, errNotPinned
+	}
 	if err != nil {
 		return nil, fmt.Errorf("admit the agent: %w", err)
 	}

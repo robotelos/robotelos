@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -172,8 +174,8 @@ func TestMC2_AnAnswerThatDoesNotFitEndsTheStepAsUnreadable(t *testing.T) {
 	}
 }
 
-// MC3: a tool the release does not pin cannot back the capability: it is not offered to the planner, and a plan that names it anyway
-// reaches no server. A release that pins another capability only does not pin this one either.
+// MC3: a tool the release does not pin cannot back the capability: it is not offered to the planner, so a proposal that names it anyway
+// is not admitted and no Operation is made. A release that pins another capability only does not pin this one either.
 func TestMC3_AToolTheReleaseDoesNotPinBacksNoCapability(t *testing.T) {
 	s := carriedServers()[0]
 	other := s.pin()
@@ -246,9 +248,55 @@ func TestMC4_ALostAnswerIsTriedThreeTimesAndAnUnsentCallOnce(t *testing.T) {
 		if got := w.busyOp(); got != "FAILED/1/" {
 			t.Errorf("calendar.busy is %s, want FAILED/1/", got)
 		}
-		time.Sleep(300 * time.Millisecond)
+		w.eventually("the run to stop", func() bool {
+			return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status IN ('PENDING', 'RUNNING')`) == 0
+		})
 		if n := caller.calls.Load(); n != 1 {
 			t.Errorf("the connection was asked %d times, want once", n)
 		}
 	})
+}
+
+// setAgent changes the release every later admission answers with.
+func (f *fakeAgents) setAgent(a engine.Agent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.agent = a
+}
+
+// MC5: the pin is read when the step is sent. A release that stopped pinning the capability after the plan was made sends nothing, and
+// neither does an agent that is refused by then: the step fails once. A release that cannot be read is no answer: the step is tried
+// three times like a lost answer, and the tool is never called.
+func TestMC5_AStepIsNotSentWhenItsReleaseNoLongerPinsIt(t *testing.T) {
+	s := carriedServers()[0]
+	for name, c := range map[string]struct {
+		change func(*fakeAgents)
+		want   string
+	}{
+		"the pin is gone":         {func(f *fakeAgents) { f.setAgent(engine.Agent{Digest: "sha256:rel", EffectiveRevision: reactRevision}) }, "FAILED/1/"},
+		"the agent is refused":    {func(f *fakeAgents) { f.setErr(fmt.Errorf("no active release: %w", engine.ErrRefused)) }, "FAILED/1/"},
+		"the release is not read": {func(f *fakeAgents) { f.setErr(errors.New("the database is away")) }, "FAILED/3/NOT_APPLIED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, counts := carriedWorld(t, s, s.answer)
+			agents := carriedAgent(s.pin())
+			w.agents = agents
+			var once sync.Once
+			// The first capability of the plan was sent: the plan is made, and calendar.busy is next.
+			w.start(w.engine("engine-1", engine.Hooks{AfterDispatch: func(key string) error {
+				if strings.Contains(key, "answer") {
+					once.Do(func() { c.change(agents) })
+				}
+				return nil
+			}}))
+			w.converse().send(appointmentCases()[1].ask)
+			w.eventually("the read to fail", func() bool { return strings.HasPrefix(w.busyOp(), "FAILED/") })
+			if got := w.busyOp(); got != c.want {
+				t.Errorf("calendar.busy is %s, want %s", got, c.want)
+			}
+			if n := counts.Calls(s.tool); n != 0 {
+				t.Errorf("the tool was called %d times, want never", n)
+			}
+		})
+	}
 }

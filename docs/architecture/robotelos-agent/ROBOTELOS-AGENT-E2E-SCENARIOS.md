@@ -1903,7 +1903,13 @@ development. The engine role does not wire it yet.
 - The call names the person the run acts for, and the connection carries no identity yet: the server cannot tell two people of an
   account apart. So this stays out of every environment but development, and servers that need a credential stay refused (ADR 0060,
   proposed).
-- The provider carries `calendar.busy` only, which reads. A write tool that waits for a yes is not built here.
+- The provider carries `calendar.busy` only, which reads. A write tool that waits for a yes is not built here, and the bound of
+  three tries holds only for a capability whose contract reads.
+- An answer the tool marks as an error ends the step as unreadable too. How `goal_task` should classify it is an open question of
+  ADR 0058.
+- A step that is sent again after the conversation moved to another release sends the same idempotency key to the server of the new
+  pin.
+- A release that cannot be read when a step is sent counts as a lost answer: three tries, then the step fails.
 - The time zone of the day read is one of the process, not yet the person's.
 
 **Design fit.** Two unrelated servers: `agenda_occupied` (`start`/`end`, a list `slots` with `begins`/`ends`, local offsets) and
@@ -1914,4 +1920,5 @@ Tests (`runtime/internal/suites/scenarios/carried_test.go`): MC1 runs the plan o
 and the person is told that the offered time overlaps a busy one, which is the busy times bound to the next step by type. MC2: three
 answers that do not fit end the step as unreadable after one call, and nobody is asked. MC3: without a release, without a pin and
 with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
-answer is called three times, one that cannot be opened once.
+answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
+made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.
