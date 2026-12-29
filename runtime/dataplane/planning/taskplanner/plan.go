@@ -211,7 +211,7 @@ type PortType struct {
 // without its key and fact name (the planner derives those).
 type Outcome struct {
 	Field string          `json:"field"` // one of the capability's Outputs
-	Op    string          `json:"op"`    // goals.OpEquals or goals.OpExists
+	Op    string          `json:"op"`    // goals.OpEquals, goals.OpExists or goals.OpAtLeast
 	Value json.RawMessage `json:"value,omitempty"`
 }
 

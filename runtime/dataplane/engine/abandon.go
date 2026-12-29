@@ -452,14 +452,23 @@ func (e *Engine) unreadableOf(st *runState) []map[string]any {
 // reportInput builds the input of a conversation.post Operation from the person's words and one
 // fact. The event id comes from the key, so posting twice appends one message.
 func (e *Engine) reportInput(st *runState, key, said, kind string, data map[string]any) (json.RawMessage, error) {
-	in, err := json.Marshal(map[string]any{
+	return e.reportWith(st, key, said, kind, data, nil)
+}
+
+// reportWith is reportInput with the widgets that are shown beside the words.
+func (e *Engine) reportWith(st *runState, key, said, kind string, data map[string]any, surfaces []map[string]any) (json.RawMessage, error) {
+	post := map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": reportEventID(st.ID, key),
 		"facts": []map[string]any{
 			{"id": "f1", "kind": "user.message", "data": map[string]any{"text": said}},
 			{"id": "f2", "kind": kind, "data": st.Affected.addTo(data)},
 		},
-	})
+	}
+	if len(surfaces) > 0 {
+		post["surfaces"] = surfaces
+	}
+	in, err := json.Marshal(post)
 	if err != nil {
 		return nil, fmt.Errorf("engine: encode the report: %w", err)
 	}

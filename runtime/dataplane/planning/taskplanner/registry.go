@@ -203,6 +203,10 @@ func checkOutcome(o Outcome, outputs []string) error {
 		if len(o.Value) != 0 {
 			return errors.New("an exists outcome takes no value")
 		}
+	case goals.OpAtLeast:
+		if _, ok := goals.Number(o.Value); !ok {
+			return errors.New("an at_least outcome needs a number")
+		}
 	default:
 		return fmt.Errorf("the outcome has the unknown operator %q", o.Op)
 	}

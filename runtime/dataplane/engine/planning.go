@@ -321,7 +321,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
+		Objective: plan.Goal.Statement, Criteria: criteriaOf(st, plan), Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)
@@ -477,6 +477,26 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 					delete(out, fact)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// withoutReplaced removes the facts of steps that a revision took out of the plan: the person is told what the plan they have now found,
+// and a search that was replaced is not part of that.
+func (st *runState) withoutReplaced(recorded map[string]json.RawMessage) map[string]json.RawMessage {
+	if st.Plan == nil || st.PlanRevision < 2 {
+		return recorded
+	}
+	out := make(map[string]json.RawMessage, len(recorded))
+	for _, s := range st.Plan.Steps {
+		for fact := range s.Produces {
+			if v, ok := recorded[fact]; ok {
+				out[fact] = v
+			}
+		}
+		if fact := s.Satisfies + ".satisfied"; s.Satisfies != "" && recorded[fact] != nil {
+			out[fact] = recorded[fact]
 		}
 	}
 	return out

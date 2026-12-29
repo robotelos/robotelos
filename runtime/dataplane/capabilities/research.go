@@ -4,6 +4,8 @@
 package capabilities
 
 import (
+	"encoding/json"
+
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
@@ -13,6 +15,12 @@ const (
 	WebSearch     = "web.search"
 	OffersCompare = "offers.compare"
 )
+
+// somethingFound is what a search promises: at least one thing that fits. One that found nothing did not reach what the person asked for
+// (robotelos/robotelos#1053). What only reads what is there, such as the free days of a calendar, promises an answer, which may be empty.
+func somethingFound() *taskplanner.Outcome {
+	return &taskplanner.Outcome{Field: "count", Op: "at_least", Value: json.RawMessage(`1`)}
+}
 
 func webSearch() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
@@ -29,7 +37,7 @@ func webSearch() taskplanner.CapabilityDef {
 		},
 		Outputs:  []string{"results", "count", "left_out", "retrieved_at", "source"},
 		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Outcome: somethingFound(),
 	}
 }
 
@@ -71,7 +79,7 @@ func offersCompare() taskplanner.CapabilityDef {
 			About: "both are over the months compared: lowest_total is the lowest total of the offers that fit, best_saving the largest lasting saving " +
 				"against what is paid now, without bonuses that have a condition; for a line per year compare 12 months",
 		},
-		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Outcome: somethingFound(),
 		// The ranked offers side by side: who sells it, what it is, what it costs in all and what it saves (ADR 0054).
 		Presents: &taskplanner.Presentation{Widget: taskplanner.WidgetTable, From: "offers", Details: []string{"seller", "name", "total", "saving"}},
 	}
@@ -99,7 +107,7 @@ func restaurantSearch() taskplanner.CapabilityDef {
 		},
 		Outputs: []string{"options", "count", "left_out", "left_out_count", "basis", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 		RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Outcome: somethingFound(),
 		// The places side by side, the preferred ones starred, each with a button that books its table: the booking is a goal of its own,
 		// with the yes the booking asks for (ADR 0054).
 		Presents: &taskplanner.Presentation{
