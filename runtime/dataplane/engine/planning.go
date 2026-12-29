@@ -166,6 +166,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 					return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 				}
 			}
+			usual, err := e.inputTTL(ctx, st)
+			if err != nil {
+				return false, err
+			}
 			lives := map[string]time.Duration{}
 			for _, s := range plan.Steps {
 				if len(s.Open) == 0 {
@@ -179,7 +183,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 				// The person is told the first round; the steps of the later rounds wait as well, and are told in their turn.
 				first := d
 				first.Asks = firstRoundAsks(d.Asks)
-				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1], lives)
+				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1], usual, lives)
 			})
 		}
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
@@ -413,28 +417,36 @@ func planlessReportInput(st *runState, key string, fact map[string]any) (json.Ra
 // it could, and the person's next message is a new request.
 func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error) {
 	for key, o := range st.Ops {
-		if strings.HasPrefix(key, planningReportRoot) && o.State == steps.StateSucceeded {
-			err := e.decide(ctx, st, func(tx *sql.Tx) error {
-				// A question stays open: the run is done, and the answer is a new run.
-				if key == reportNeedsInput {
-					if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input)); err != nil {
-						return err
-					}
-				}
-				_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
-				if err != nil {
-					return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
-				}
-				return nil
-			})
-			if err == nil {
-				e.runEnded(ctx, st, "completed")
-				if key == reportNeedsInput {
-					e.tel.wait(ctx, "input", "opened")
+		if !strings.HasPrefix(key, planningReportRoot) || o.State != steps.StateSucceeded {
+			continue
+		}
+		var usual time.Duration
+		if key == reportNeedsInput {
+			var err error
+			if usual, err = e.inputTTL(ctx, st); err != nil {
+				return false, err
+			}
+		}
+		err := e.decide(ctx, st, func(tx *sql.Tx) error {
+			// A question stays open: the run is done, and the answer is a new run.
+			if key == reportNeedsInput {
+				if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input), usual); err != nil {
+					return err
 				}
 			}
-			return true, err
+			_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
+			if err != nil {
+				return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
+			}
+			return nil
+		})
+		if err == nil {
+			e.runEnded(ctx, st, "completed")
+			if key == reportNeedsInput {
+				e.tel.wait(ctx, "input", "opened")
+			}
 		}
+		return true, err
 	}
 	return false, nil
 }

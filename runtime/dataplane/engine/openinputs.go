@@ -27,7 +27,7 @@ const reportOpenInput = "r/ask/open"
 // openTaskInputs opens one obligation for each step that has an ask, and the report that tells the person, in the decision that
 // adopts the plan. Every step that lacks a value waits from then on; the report tells only the first round (rounds.go), and said is
 // what that round asks. lives is how long the question of each step stays open; one that is not in it has the usual time. A question that the step had open from an earlier run of the conversation is superseded: a step has one.
-func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, asks []taskplanner.Ask, said map[string]any, when taskplanner.When, answer json.RawMessage, lives map[string]time.Duration) error {
+func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, asks []taskplanner.Ask, said map[string]any, when taskplanner.When, answer json.RawMessage, usual time.Duration, lives map[string]time.Duration) error {
 	byStep := map[string][]taskplanner.Ask{}
 	for _, a := range asks {
 		if a.Step != "" {
@@ -56,7 +56,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 		}
 		// A question of a later round lives one more time for each round before it: round 1 lapses first, so the run cannot lapse in
 		// the gap between the last answer of an earlier round and the telling of the next (openNextRound renews it then).
-		life := e.inputTTL() * time.Duration(rounds[step])
+		life := usual * time.Duration(rounds[step])
 		if own, ok := lives[step]; ok && (rounds[step] == 1 || own > life) {
 			life = own
 		}
