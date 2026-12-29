@@ -47,3 +47,7 @@ func TestAReactReleaseIsNotServedAsPlainChatWhenTheProviderHasNoReactOption(t *t
 		t.Fatalf("turn = %+v, model calls %d, want a failed \"cannot run\" turn and no model call", turn, co.calls.Load())
 	}
 }
+
+func (r reactRouter) Follow(ctx context.Context, a, g, e string, c split.Conversation) (split.Choice, error) {
+	return r.Route(ctx, a, g, e, c)
+}

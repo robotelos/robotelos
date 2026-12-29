@@ -193,6 +193,9 @@ func TestNothingReferencesRetiredDeployFiles(t *testing.T) {
 		if err != nil || bytes.IndexByte(data, 0) >= 0 {
 			continue // deleted in the working tree, or binary
 		}
+		if matchesPinnedArchive(f, data, importedADRArchive, importedADRArchiveDigest) {
+			continue
+		}
 		for _, ref := range retiredReferences {
 			if refersTo(data, ref) {
 				t.Errorf("%s refers to %s", f, ref)

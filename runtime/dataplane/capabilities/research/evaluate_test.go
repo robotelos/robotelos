@@ -101,6 +101,56 @@ func TestAPurchaseIsPaidOnceAndLongNamesStayApart(t *testing.T) {
 	}
 }
 
+// A service is priced as a call-out paid once and an hourly rate: at the hours the request names, or else at those each seller states,
+// which the offer then says. Without either it cannot be priced, and two sources that state other hours for one offer contradict each
+// other.
+func TestAServiceIsPricedAtTheHoursTheRequestOrTheSellerNames(t *testing.T) {
+	repair := func(seller, callOut, hourly string, hours *string) Offer {
+		return phone(func(o *Offer) {
+			o.Seller, o.Name, o.OneTime, o.Monthly, o.PerUnit, o.Unit, o.PromoMonths, o.PromoMonthly = seller, "Repair", new(callOut), new("0"), new(hourly), "hour", 0, nil
+			o.StatedUsage = hours
+			o.Evidence = []Evidence{seen("https://services.example.net/"+seller, time.Hour)}
+		})
+	}
+	offers := []Offer{repair("Kaltwasser", "39", "65", new("2")), repair("Spuelfix", "59", "49", new("1.5")), repair("Ohnezeit", "29", "55", nil)}
+	got := compare(Request{StartsOn: now, Months: 12}, offers...)
+	if len(got.Offers) != 2 || len(got.LeftOut) != 1 || got.LeftOut[0].Reason != UsageUnknown {
+		t.Fatalf("comparison = %+v", got)
+	}
+	for i, want := range []struct{ seller, total, later, stated string }{{"Spuelfix", "132.50", "0.00", "1.50 hour"}, {"Kaltwasser", "169.00", "0.00", "2.00 hour"}} {
+		if o := got.Offers[i]; o.Seller != want.seller || o.Total != want.total || o.LaterTotal != want.later || o.UsageStated != want.stated {
+			t.Errorf("offer %d = %+v, want %+v", i, o, want)
+		}
+		// Paid once: nothing is paid later, so no price can change afterwards.
+		if o := got.Offers[i]; o.PriceMayChange != any(false) {
+			t.Errorf("offer %d: price may change = %v", i, o.PriceMayChange)
+		}
+	}
+	// The hours the request names count for every offer, the stated ones for none.
+	got = compare(Request{StartsOn: now, Months: 12, YearlyUsage: decimal(new("6")), UsageUnit: "hour"}, offers...)
+	if len(got.Offers) != 3 || got.Offers[1].Seller != "Ohnezeit" || got.Offers[1].Total != "359.00" || got.Offers[0].Total != "353.00" || got.Offers[0].UsageStated != "" {
+		t.Errorf("at the request's hours: %+v", got.Offers)
+	}
+	// A seller's hours are taken once, whatever the months of the comparison.
+	if got = compare(Request{StartsOn: now, Months: 24}, offers[0]); len(got.Offers) != 1 || got.Offers[0].Total != "169.00" {
+		t.Errorf("over 24 months: %+v", got.Offers)
+	}
+	// A stated amount without a unit, or of nothing, prices nothing.
+	for name, o := range map[string]Offer{
+		"no unit": func() Offer { o := repair("Kaltwasser", "39", "65", new("2")); o.Unit = ""; return o }(),
+		"zero":    repair("Kaltwasser", "39", "65", new("0")),
+	} {
+		if got := compare(Request{StartsOn: now, Months: 12}, o); len(got.Offers) != 0 || len(got.LeftOut) != 1 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	twice := repair("Kaltwasser", "39", "65", new("3"))
+	twice.Evidence = []Evidence{seen("https://other.example.net/k", time.Hour)}
+	if got := compare(Request{StartsOn: now, Months: 12}, offers[0], twice); len(got.Offers) != 0 {
+		t.Errorf("other hours for one offer are a contradiction: %+v", got)
+	}
+}
+
 // A saving needs all of what the person pays now: a part that is not known is not nothing, and an amount without a currency is not in the
 // currency of the source.
 func TestNoSavingIsWorkedOutFromAPartOfThePrice(t *testing.T) {

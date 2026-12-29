@@ -6,6 +6,7 @@ package narrator
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,22 @@ func TestAnApprovalHasAFixedQuestionForWhenNoModelCanWriteIt(t *testing.T) {
 	text, ok := Fallback(approvalFacts()[1])
 	if !ok || !strings.Contains(strings.ToLower(text), "yes or no") || !strings.Contains(text, "Books a taxi") {
 		t.Errorf("the question says what would be done and asks for a yes or a no: %q %v", text, ok)
+	}
+	if strings.Contains(text, "no longer stands") {
+		t.Errorf("a question of the person's own request speaks of a report: %q", text)
+	}
+	reported := approvalFacts()[1]
+	reported.Data = maps.Clone(reported.Data)
+	reported.Data["reported_undone"] = true
+	if again, _ := Fallback(reported); !strings.Contains(again, "no longer stands. I have not checked that") || !strings.Contains(again, "Books a taxi") {
+		t.Errorf("a question that comes from a report says so and what would be done: %q", again)
+	}
+	concerns := approvalFacts()[1]
+	concerns.Data = maps.Clone(concerns.Data)
+	concerns.Data["made_for_it"] = []any{map[string]any{"type": "ride", "starts": "2030-06-15T18:30"}, map[string]any{"type": "reminder"}}
+	concerns.Data["made_for_it_private"], concerns.Data["made_for_it_more"] = float64(2), true
+	if made, _ := Fallback(concerns); !strings.Contains(made, "not changed: ride 2030-06-15T18:30, reminder, 2 that I do not name here, more. ") || !strings.Contains(made, "Books a taxi") {
+		t.Errorf("a question about a thing says what was made for it: %q", made)
 	}
 	if len(Guard(text, approvalFacts()...)) != 0 {
 		t.Errorf("the question shows an identifier: %q", text)

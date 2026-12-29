@@ -172,6 +172,29 @@ type StoredEvent struct {
 	CommandID string
 }
 
+// Instance names one assistant in the account of the context (ADR 0063): the environment the server serves, the agent, and the
+// verified principal it acts for.
+type Instance struct {
+	Environment, AgentID, Principal string
+}
+
+// Primaries is a Store that keeps the primary conversation of each assistant instance (ADR 0063). It is optional: a server whose store
+// does not implement it refuses primary conversations.
+type Primaries interface {
+	// CreatePrimary returns the primary conversation of inst in the context's account. When inst has none, it creates the conversation
+	// id as Create does, runs fn in that transaction and records id as inst's primary in the same commit, so that concurrent calls for
+	// one instance create one conversation. It returns the id of the primary and whether this call created it. A failing fn creates
+	// nothing.
+	CreatePrimary(ctx context.Context, inst Instance, id string, fn func(Tx) error) (primary string, created bool, err error)
+	// ReplacePrimary is CreatePrimary for an instance whose primary conversation stale can no longer serve it (the person left it, or
+	// its agent did): when stale is still inst's primary, or inst has none, it creates id as the new primary. When another call
+	// replaced stale first, it returns that primary and false.
+	ReplacePrimary(ctx context.Context, inst Instance, stale, id string, fn func(Tx) error) (primary string, created bool, err error)
+}
+
+// ErrNoPrimaries is returned by a store that wraps another and finds that it keeps no primary conversations.
+var ErrNoPrimaries = errors.New("store: no primary conversations are kept")
+
 // ReceiptKey identifies a command: command_id is unique per (sender, conversation).
 // Conversation is empty for create_conversation.
 type ReceiptKey struct {

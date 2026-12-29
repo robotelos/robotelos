@@ -707,3 +707,32 @@ func TestTheObservationIngressIsOffUnlessAKeysFileIsNamed(t *testing.T) {
 		t.Errorf("%q %v", cfg.ObservationKeysFile, err)
 	}
 }
+
+// ADR 0063, robotelos/robotelos#593: the personal agents are named by id, and they need the environment, which is part of an assistant.
+func TestPersonalAgentsAreNamedAndNeedTheEnvironment(t *testing.T) {
+	m := valid()
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+	m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = " concierge , 6f1c2b8e-0000-4000-8000-000000000001"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.personal("concierge") || !cfg.personal("6f1c2b8e-0000-4000-8000-000000000001") || cfg.personal("mock") {
+		t.Errorf("personal agents %q", cfg.PersonalAgents)
+	}
+	if cfg, err := LoadConfig(env(valid())); err != nil || len(cfg.PersonalAgents) != 0 {
+		t.Errorf("unset: %q, %v; want none", cfg.PersonalAgents, err)
+	}
+	for name, change := range map[string]func(map[string]string){
+		"an empty id":        func(m map[string]string) { m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge,," },
+		"no environment set": func(m map[string]string) { delete(m, "ROBOTELOS_GATEWAY_ENVIRONMENT") },
+	} {
+		m := valid()
+		m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+		m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge"
+		change(m)
+		if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_PERSONAL_AGENTS") {
+			t.Errorf("%s: %v; want a refusal that names the variable", name, err)
+		}
+	}
+}

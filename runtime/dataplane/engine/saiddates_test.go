@@ -16,14 +16,14 @@ func TestOnlyTheDatesOfFinishedStepsAreSaid(t *testing.T) {
 	prop := func(format string) map[string]any { return map[string]any{"type": "string", "format": format} }
 	cat, err := taskplanner.NewRegistry(
 		taskplanner.CapabilityDef{
-			ID: "test.table", Version: "1", Description: "x", Kind: taskplanner.KindAction, Outputs: []string{"status"},
+			ID: "test.table", Version: "1", Description: "x", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, Outputs: []string{"status"},
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "exists"},
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"date": prop("date"), "time": prop("local-time"), "name": map[string]any{"type": "string"},
 			}},
 		},
 		taskplanner.CapabilityDef{
-			ID: "test.ride", Version: "1", Description: "x", Kind: taskplanner.KindAction, Outputs: []string{"status"},
+			ID: "test.ride", Version: "1", Description: "x", Kind: taskplanner.KindAction, Approval: taskplanner.AskUnattended, Outputs: []string{"status"},
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "exists"},
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"at": prop("local-date-time"), "pickup": prop("local-time"),

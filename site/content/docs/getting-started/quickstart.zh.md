@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-本指南帮你在本机运行一个完整的 Robotelos 实例，并演示如何与它对话。你需要 Go 1.27 和 Docker。与内置智能体对话之后，可以[创建你自己的智能体](/docs/getting-started/create-your-first-agent/)：在控制台中、用 `robotelos apply -f`，或请 Claude 来创建。
+本指南帮你在本机运行一个完整的 Robotelos 实例，并演示如何与它对话。你需要 Docker；从源码构建时还需要 Go 1.27。不想构建时，请参阅 [Install from published artifacts](/docs/getting-started/install/)（英文）。与内置智能体对话之后，可以[创建你自己的智能体](/docs/getting-started/create-your-first-agent/)：在控制台中、用 `robotelos apply -f`，或请 Claude 来创建。
 
 ## 步骤 1：获取工具
 

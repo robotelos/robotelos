@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -101,19 +102,123 @@ func TestRoleStopRunsBeforeThenHTTPThenGRPCThenTheCloses(t *testing.T) {
 	}
 }
 
-// listenAgain fails the test unless address can be bound again now.
-func listenAgain(t *testing.T, address, what string) {
-	t.Helper()
-	again, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
-	if err != nil {
-		t.Fatalf("the %s address is still held when the stop sequence returns: %v", what, err)
+// dialRefused is nil only when a TCP dial to addr is refused, that is, when nobody listens there. It does not ask
+// whether addr can be bound again: any socket, such as an outgoing connection of another test or process that got the
+// freed port as its source port, can hold it without anybody serving it. One dial and no retries: the role closes its
+// listeners before it returns. The timeout is long because Windows repeats a refused SYN for about two seconds.
+func dialRefused(ctx context.Context, addr string) error {
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
+	if err == nil {
+		_ = conn.Close()
+		return fmt.Errorf("something accepts on %s", addr)
 	}
-	_ = again.Close()
+	if !isRefused(err) {
+		return fmt.Errorf("dial %s was not refused: %w", addr, err)
+	}
+	return nil
+}
+
+// nobodyAccepts fails the test unless nobody accepts connections on address now.
+func nobodyAccepts(t *testing.T, address, what string) {
+	t.Helper()
+	if err := dialRefused(t.Context(), address); err != nil {
+		t.Fatalf("the %s address may still be served: %v", what, err)
+	}
+}
+
+// listenLocal listens on a free loopback port until the test ends.
+func listenLocal(t *testing.T) net.Listener {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l
+}
+
+// closedAddress is a loopback address that was just listened on and is closed again.
+func closedAddress(t *testing.T) string {
+	t.Helper()
+	l := listenLocal(t)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return l.Addr().String()
+}
+
+func TestDialRefusedIsNilForAClosedAddress(t *testing.T) {
+	if err := dialRefused(t.Context(), closedAddress(t)); err != nil {
+		t.Fatalf("dialRefused of a closed address = %v, want nil", err)
+	}
+}
+
+func TestDialRefusedReportsAListenerThatAccepts(t *testing.T) {
+	l := listenLocal(t)
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		if conn, err := l.Accept(); err == nil {
+			_ = conn.Close()
+		}
+	}()
+	err := dialRefused(t.Context(), l.Addr().String())
+	_ = l.Close() // ends Accept if the dial never arrived
+	<-accepted
+	if err == nil || !strings.Contains(err.Error(), "something accepts on "+l.Addr().String()) {
+		t.Fatalf("dialRefused of a served address = %v, want it reported", err)
+	}
+}
+
+// A listener that is left open is the leak the check is for, even when nothing calls Accept: the kernel completes the
+// handshake.
+func TestDialRefusedReportsAnOpenListenerThatNeverAccepts(t *testing.T) {
+	l := listenLocal(t)
+	err := dialRefused(t.Context(), l.Addr().String())
+	if err == nil || !strings.Contains(err.Error(), "something accepts on "+l.Addr().String()) {
+		t.Fatalf("dialRefused of an open listener = %v, want it reported", err)
+	}
+}
+
+// A dial that fails for another reason than a refusal proves nothing and is an error.
+func TestDialRefusedReportsADialThatWasNotRefused(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := dialRefused(ctx, closedAddress(t))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("dialRefused with a canceled context = %v, want the cause", err)
+	}
+}
+
+// An outgoing connection that has a freed port as its source port holds the port without serving it: binding it again
+// may fail although the role let go, and the dial is still refused.
+func TestDialRefusedIgnoresASocketThatOnlyHoldsThePort(t *testing.T) {
+	address := closedAddress(t)
+	source, err := net.ResolveTCPAddr("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := listenLocal(t)
+	conn, err := (&net.Dialer{LocalAddr: source}).DialContext(t.Context(), "tcp", elsewhere.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	if again, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address); err == nil {
+		_ = again.Close()
+		t.Log("this platform allows to listen on the source port of a connection; a re-listen is not broken by it here")
+	} else {
+		t.Logf("a re-listen on the held port fails: %v", err)
+	}
+	if err := dialRefused(t.Context(), address); err != nil {
+		t.Fatalf("dialRefused of a port that only a connection holds = %v, want nil", err)
+	}
 }
 
 // A start can fail before the gRPC server takes its listener; GracefulStop then finds no listener to close, and Serve
-// would close it only later, after the role returned. The stop sequence closes it itself: the address is free when it
-// returns.
+// would close it only later, after the role returned. The stop sequence closes it itself: nobody accepts on the address
+// when it returns.
 func TestRoleStopFreesAGRPCListenerThatWasNeverServed(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -126,7 +231,7 @@ func TestRoleStopFreesAGRPCListenerThatWasNeverServed(t *testing.T) {
 	if err := stop.run(); err != nil {
 		t.Fatalf("stop = %v, want nil", err)
 	}
-	listenAgain(t, listener.Addr().String(), "gRPC")
+	nobodyAccepts(t, listener.Addr().String(), "gRPC")
 	if logs.String() != "" {
 		t.Errorf("a clean stop logged %q", logs.String())
 	}
@@ -145,7 +250,7 @@ func TestRoleStopFreesAnHTTPListenerThatWasNeverServed(t *testing.T) {
 	if err := stop.run(); err != nil {
 		t.Fatalf("stop = %v, want nil", err)
 	}
-	listenAgain(t, listener.Addr().String(), "HTTP")
+	nobodyAccepts(t, listener.Addr().String(), "HTTP")
 	if logs.String() != "" {
 		t.Errorf("a clean stop logged %q", logs.String())
 	}
@@ -175,7 +280,7 @@ func TestRoleStopIgnoresAListenerTheServerClosed(t *testing.T) {
 	if logs.String() != "" {
 		t.Errorf("a clean stop logged %q", logs.String())
 	}
-	listenAgain(t, listener.Addr().String(), "gRPC")
+	nobodyAccepts(t, listener.Addr().String(), "gRPC")
 }
 
 // failingListener is a listener whose Close fails with an error other than net.ErrClosed.

@@ -26,6 +26,29 @@ const (
 	judgeReadLimit = 5 * time.Second
 )
 
+// JudgeModel, JudgedEffect and JudgeResult name the judge's types for a runner that plays specs in process, such as the live lane of the
+// scenarios (robotelos/robotelos#974).
+type (
+	JudgeModel   = judge.Model
+	JudgedEffect = judge.Effect
+	JudgeResult  = judge.Result
+)
+
+// JudgedOffer is what the agent of a judged conversation could use (Capabilities) and what of it it called and saw fail or refused (Tried).
+type JudgedOffer struct{ Capabilities, Tried []string }
+
+// Ask asks the judge one rubric about a finished conversation: request is what the person asked for, effects every action the providers
+// recorded for it and offer what the agent could use and tried in vain. A nil judge or one without a model answers NOT_JUDGED. It never
+// fails.
+func (j *Judge) Ask(ctx context.Context, rubric, request string, tr evals.Transcript, effects []JudgedEffect, offer JudgedOffer) JudgeResult {
+	if j == nil {
+		return judge.Judge(ctx, nil, "", rubric, judge.Input{})
+	}
+	ctx, cancel := context.WithTimeout(ctx, j.timeout())
+	defer cancel()
+	return judge.Judge(ctx, j.Model, j.Name, rubric, judge.Input{Transcript: tr, Effects: effects, EffectsRead: true, Request: request, Capabilities: offer.Capabilities, Tried: offer.Tried})
+}
+
 func (j *Judge) timeout() time.Duration { return cmp.Or(max(j.Timeout, 0), defaultJudgeTimeout) }
 
 // rubrics are the rubrics of the spec's judge criteria for the profile, each once.

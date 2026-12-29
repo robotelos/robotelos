@@ -25,9 +25,11 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	cpmodels "github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/releases"
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/releaseagent"
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // releaseRig is a gateway that serves released agents from a real data database next to the goal agent.
@@ -439,5 +441,84 @@ func TestAnOutageOfTheDataDatabaseIsRetriedNotFailed(t *testing.T) {
 	var rows int
 	if err := r.data.Admin.QueryRow(ctx(t), `SELECT count(*) FROM conversation_releases WHERE conversation_id = $1`, h.conv).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("conversation_releases rows = %d (%v), want 1", rows, err)
+	}
+}
+
+// ADR 0063 decision 1 (robotelos/robotelos#593): the conversation of a personal agent follows the eligible release. A fix
+// released while the person talks to their assistant reaches the next turn of the same conversation, and a rollback does
+// too, while the conversation's pin stays the record of the release it started on.
+func TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"personal-user-token", "par_personal_user", account}
+	r := newReleaseRigWith(t, func(c *Config) { c.PersonalAgents = []string{agentID} }, false, u)
+	v1, v2 := compileRelease(t, agentID, "Answer as version one."), compileRelease(t, agentID, "Answer as version two.")
+	item1 := r.activate(t, account, agentID, 1, v1)
+
+	assistant := r.open(t, u, agentID)
+	assistant.say(t, "Hello?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as version one.") {
+		t.Fatalf("the first turn was asked with %q", r.log.Latest())
+	}
+	r.activate(t, account, agentID, 2, v2)
+	assistant.say(t, "And now?", protocol.TypeMessage)
+	if r.log.Count() != 2 || !strings.Contains(r.log.Latest(), "Answer as version two.") {
+		t.Fatalf("after the fix the assistant was asked %d times with %q, want the new instructions", r.log.Count(), r.log.Latest())
+	}
+	again := r.open(t, u, agentID) // the person's other device: the same conversation
+	if again.conv != assistant.conv {
+		t.Fatalf("a second create opened %s, want the assistant's conversation %s", again.conv, assistant.conv)
+	}
+	rollback := r.activate(t, account, agentID, 3, v1)
+	assistant.say(t, "And after the rollback?", protocol.TypeMessage)
+	if r.log.Count() != 3 || !strings.Contains(r.log.Latest(), "Answer as version one.") {
+		t.Fatalf("after the rollback the assistant was asked %d times with %q", r.log.Count(), r.log.Latest())
+	}
+	if p := r.pinOf(t, ctx(t), assistant.conv); p.release != item1.ReleaseID {
+		t.Fatalf("pin = %+v, want the first release, written once", p)
+	}
+	// With no release eligible the assistant does not fall back to the one it started on.
+	if err := r.writer.Unload(ctx(t), rollback.Key()); err != nil {
+		t.Fatal(err)
+	}
+	before := r.log.Count()
+	if got := refusal(t, assistant.say(t, "Still there?", protocol.TypeOutcome)); got != "This agent is not deployed here." {
+		t.Fatalf("refusal = %q", got)
+	}
+	if r.log.Count() != before {
+		t.Fatalf("the model was asked %d times with no release eligible", r.log.Count()-before)
+	}
+}
+
+// ADR 0063 decision 3 (robotelos/robotelos#593): a canary takes whole assistants. The rollout places the person's assistant,
+// not the conversation, in a bucket, so a share just above that bucket puts the assistant on the candidate and a share at it
+// keeps the assistant on the stable release, at the next turn of the same conversation.
+func TestACanaryTakesTheWholeAssistant(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"canary-user-token", "par_canary_user", account}
+	r := newReleaseRigWith(t, func(c *Config) { c.PersonalAgents = []string{agentID} }, false, u)
+	stable, cand := compileRelease(t, agentID, "Answer as the stable release."), compileRelease(t, agentID, "Answer as the candidate.")
+	candID := uuid.NewString()
+	bucket := split.Bucket(candID, releaseagent.Cohort("dev", agentID, u.id))
+	withShare := func(generation int64, percent int) {
+		t.Helper()
+		item := fleet.Item{
+			AccountID: account, AgentID: agentID, Environment: "dev", Generation: generation, State: "ACTIVE",
+			ReleaseID: uuid.NewString(), Digest: stable.Digest, SchemaVersion: stable.SchemaVersion, Artifact: string(stable.Bytes),
+		}
+		c := &releasestore.Candidate{ReleaseID: candID, Digest: cand.Digest, SchemaVersion: cand.SchemaVersion, Artifact: string(cand.Bytes), Percent: percent}
+		if err := r.writer.Activate(ctx(t), item, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withShare(1, bucket+1)
+	assistant := r.open(t, u, agentID)
+	assistant.say(t, "Hello?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as the candidate.") {
+		t.Fatalf("with a share above the assistant's bucket the model was asked with %q", r.log.Latest())
+	}
+	withShare(2, bucket)
+	assistant.say(t, "And now?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as the stable release.") {
+		t.Fatalf("with a share at the assistant's bucket the model was asked with %q", r.log.Latest())
 	}
 }

@@ -22,7 +22,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/platformtest/fakes"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // ---- fuzz: the application's rule and the database's rule must be the same rule --------------

@@ -46,6 +46,16 @@ export interface ApiMcpServerPin {
   serverVersion?: number;
 }
 
+/** Which pinned tool carries out a product capability. The pages do not edit it; a save keeps it. */
+export interface ApiAgentCapability {
+  capability: string;
+  serverId: string;
+  tool: string;
+  access: string;
+  input?: Record<string, string>;
+  output?: Record<string, string>;
+}
+
 /** The editable content of an agent: what the draft holds and a release freezes. */
 export interface ApiAgentSpec {
   modelVersionId: string;
@@ -65,6 +75,7 @@ export interface ApiAgentSpec {
   skillVersionIds?: string[];
   subAgentReleaseIds?: string[];
   mcpServers?: ApiMcpServerPin[];
+  capabilities?: ApiAgentCapability[];
 }
 
 export interface ApiAgentDraft {
@@ -326,7 +337,7 @@ export function toAgentRecord(
 
 /**
  * The spec UpdateAgentDraft stores: what the pages edit, over what the draft holds and the pages do not edit (the
- * execution type, the strategy, the guardrails, the sub-agents). A state_machine agent takes no strategy. An empty
+ * execution type, the strategy, the guardrails, the sub-agents, the capabilities). A state_machine agent takes no strategy. An empty
  * model keeps the pinned one. A server pin names no version: the API keeps the version the draft pins for the server,
  * or takes the current version of a server that is new to it.
  */
@@ -347,6 +358,7 @@ export function toDraftSpec(input: AgentUpdateInput, stored: ApiAgentSpec | unde
     subAgentReleaseIds: stored?.subAgentReleaseIds ?? [],
     mcpServers: toServerPins(input.mcp_tool_version_ids),
   };
+  if (stored?.capabilities) spec.capabilities = stored.capabilities;
   if (input.max_output_tokens) spec.maxOutputTokens = input.max_output_tokens;
   if (stored?.strategy && spec.executionType !== 'state_machine') spec.strategy = stored.strategy;
   return spec;

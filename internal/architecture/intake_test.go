@@ -15,7 +15,7 @@ func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
 	const pkg = modulePath + "runtime/dataplane/internal/intake"
 	forbidden := []string{
 		modulePath + "runtime/controlplane",
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/internal/migrate",
 		modulePath + "runtime/controlplane/internal/web",

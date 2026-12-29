@@ -14,7 +14,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // observe records what a fleet's observation stream would have stored: a session last heard of secondsAgo ago.

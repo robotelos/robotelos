@@ -16,7 +16,7 @@ SELECT is_empty(
 );
 SELECT policies_are('robotelos_engine_commands', ARRAY['account_isolation', 'engine_all']);
 SELECT table_privs_are('robotelos_engine_commands', 'robotelos_app', ARRAY['SELECT', 'INSERT'], 'the application asks; it never changes a command');
-SELECT table_privs_are('robotelos_engine_commands', 'robotelos_engine', ARRAY['SELECT', 'UPDATE'], 'the engine decides and records how a command ended');
+SELECT table_privs_are('robotelos_engine_commands', 'robotelos_engine', ARRAY['SELECT', 'INSERT', 'UPDATE'], 'the engine decides and records how a command ended, and asks to stop work whose arrangement was undone');
 
 INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request) VALUES ('r1', 'a', 'c', '{}');
 

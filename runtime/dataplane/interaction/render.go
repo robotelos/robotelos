@@ -69,6 +69,9 @@ func Render(req Request) string {
 	for _, o := range req.OpenPaused {
 		fmt.Fprintf(&b, "<paused_work>%s</paused_work>\n", escape(o))
 	}
+	for _, g := range req.Goals {
+		fmt.Fprintf(&b, "<goal state=\"%s\">%s</goal>\n", escapeAttr(strings.ToLower(g.State)), escape(g.Objective))
+	}
 	fmt.Fprintf(&b, "<input>%s</input>", escape(req.TurnText))
 	if req.Correction != "" {
 		fmt.Fprintf(&b, "\n<correction>%s</correction>", escape(req.Correction))

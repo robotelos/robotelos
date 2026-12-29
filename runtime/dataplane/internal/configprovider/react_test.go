@@ -363,3 +363,16 @@ func TestAReactReleaseOfAnotherSubjectIsStillRefusedBeforeAnyCheck(t *testing.T)
 		t.Fatalf("err = %v, checks %d, want ErrSubjectNotAllowed before the react check", err, checks.Load())
 	}
 }
+
+// A conversation that follows takes the same choice as a new one: these routers do not tell them apart.
+func (s *sequenceRouter) Follow(ctx context.Context, a, g, e string, c split.Conversation) (split.Choice, error) {
+	return s.Route(ctx, a, g, e, c)
+}
+
+func (e *erroringRouter) Follow(ctx context.Context, a, g, env string, c split.Conversation) (split.Choice, error) {
+	return e.Route(ctx, a, g, env, c)
+}
+
+func (v variantRouter) Follow(ctx context.Context, a, g, e string, c split.Conversation) (split.Choice, error) {
+	return v.Route(ctx, a, g, e, c)
+}

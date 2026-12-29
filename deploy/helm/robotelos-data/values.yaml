@@ -221,9 +221,15 @@ engine:
     ollamaURL: ""
     # The one model of every role.
     model: qwen3:8b
+    # The context window that the gateway and the engine ask Ollama for, in tokens (ROBOTELOS_MODELS_NUM_CTX), as a string such as
+    # "32768". Empty: the binary's default (16384). A longer prompt is cut without an error, and the instructions alone take about 8000.
+    numCtx: ""
   # How long one pass of the work loop may run before /healthz fails (ROBOTELOS_ENGINE_PASS_LIMIT, a Go duration such as
   # 45m). Empty: the binary's default.
   passLimit: ""
+  # How many runs an engine works on side by side (ROBOTELOS_ENGINE_WORKERS, 1 to 32), so that a slow provider holds up its own run only.
+  # Each takes up to six connections. Empty: the binary's default, which is 1 with Ollama and 4 with a hosted model.
+  workers: ""
   # The engine's MCP calls (robotelos/robotelos#470), DEVELOPMENT ONLY: the chart refuses enabled unless gateway.environment is
   # dev, and refuses it with engine.envFrom and with gateway.externalConfig. Off, nothing below is rendered. Nothing listed in
   # targets means no MCP server is called, not even a public one. The engine reads the settings at start and refuses a bad

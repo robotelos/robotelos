@@ -250,3 +250,31 @@ func TestNewActivityRestartsTheRetentionClock(t *testing.T) {
 		t.Fatal("a new event must clear closed_at and retention_until")
 	}
 }
+
+// An assistant (ADR 0063) whose primary conversation is a purged segment moves on to the segment that follows it; one whose
+// conversation has no successor is forgotten, so that the next start creates a new conversation (robotelos/robotelos#593).
+func TestAPurgedSegmentHandsTheAssistantToItsSuccessor(t *testing.T) {
+	f := newFixture(t, Config{})
+	expired := `now(), now() - interval '1 day', now() - interval '1 hour', false`
+	f.conversation(t, "old-segment", expired)
+	f.exec(t, `INSERT INTO robotelos_conversation_events (conversation_id, seq, retention_class, partition_month, account_id, event_id, event_type, state_key, event)
+		VALUES ('old-segment', 2, 'content-30d', `+thisMonth+`, 'acct', 'e2', 'robotelos.conversation', '',
+		        '{"type":"robotelos.conversation","state_key":"","content":{"kind":"direct","successor":"new-segment"}}')`)
+	f.conversation(t, "new-segment", `now(), NULL, NULL, false`)
+	f.conversation(t, "alone", expired)
+	f.exec(t, `INSERT INTO robotelos_assistant_instances (account_id, environment, agent_id, principal, conversation_id) VALUES
+		('acct', 'prod', 'assistant', 'alice', 'old-segment'), ('acct', 'prod', 'assistant', 'bob', 'alone'), ('acct', 'prod', 'assistant', 'carol', 'new-segment')`)
+
+	if res, err := f.p.RunOnce(context.Background()); err != nil || res.Purged != 2 {
+		t.Fatalf("purged %+v, %v; want the two expired conversations", res, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'alice' AND conversation_id = 'new-segment'`); n != 1 {
+		t.Error("Alice's assistant did not move on to the successor of its purged segment")
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'bob'`); n != 0 {
+		t.Error("Bob's assistant still names a conversation that is gone and has no successor")
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'carol' AND conversation_id = 'new-segment'`); n != 1 {
+		t.Error("Carol's assistant, whose conversation was kept, changed")
+	}
+}

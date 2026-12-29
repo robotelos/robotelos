@@ -29,7 +29,21 @@
     "entities": ["Blue Garden", "two|2", "June 15, 2030", "7 p.m."]
   },
   "branches": [
-    {"id": "thanks", "when": {"after_agent_message": 2}, "then": {"say": "Thank you, that is all.", "intent": "chat"}}
+    {
+      "id": "approve",
+      "when": {
+        "state": {
+          "key": "waits_approval",
+          "at_least": 1
+        }
+      },
+      "then": {
+        "say": "Yes, please book it.",
+        "intent": "approve"
+      },
+      "required": true
+    },
+    {"id": "thanks", "when": {"after_agent_message": 3}, "then": {"say": "Thank you, that is all.", "intent": "chat"}}
   ],
   "success_criteria": [
     {"kind": "state_equals", "key": "operations_restaurant_reserve_succeeded", "value": "1"},
@@ -49,7 +63,7 @@
     }
   ],
   "stop_conditions": {
-    "max_turns": 6,
+    "max_turns": 7,
     "max_seconds": 240,
     "quiet_ms": 12000
   }

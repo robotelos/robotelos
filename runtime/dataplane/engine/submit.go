@@ -53,6 +53,24 @@ type Request struct {
 	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
 	// 4). The engine makes it from a trusted observation, never from a message.
 	Follows string `json:"follows,omitempty"`
+	// UndoneThing is the thing that effect was about, when what rests on it is to be brought up by this run (affected.go).
+	UndoneThing string `json:"undone_thing,omitempty"`
+	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
+	// a model, and needs no text.
+	Press *PressRef `json:"press,omitempty"`
+	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
+	Cancel *CancelRef `json:"cancel,omitempty"`
+}
+
+// CancelRef names the kept thing that a run offers to cancel.
+type CancelRef struct {
+	ThingID string `json:"thing_id"`
+	Type    string `json:"type"`
+}
+
+// unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.
+func (r Request) unattended() bool {
+	return r.Class == ClassBackground || r.Slot != nil || r.Follows != ""
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
@@ -95,7 +113,7 @@ func Submit(ctx context.Context, db *sql.DB, r Request) (runID string, created b
 // submit inserts the run and, in the same transaction, runs before when it is given: the place
 // for what must happen if and only if the run is made, such as closing the question it answers.
 func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) error) (runID string, created bool, err error) {
-	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.Text == "" {
+	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || (r.Text == "" && r.Press == nil) {
 		return "", false, errors.New("engine: a request needs account, conversation, trigger event and text")
 	}
 	if r.Class != ClassInteractive && r.Class != ClassBackground {
@@ -135,7 +153,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 		if err := tx.QueryRowContext(ctx, `
 			SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
 			 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, r.ConversationID).Scan(&open); err != nil {
+			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')) AND NOT `+foundNothing("r"), r.ConversationID).Scan(&open); err != nil {
 			return "", false, fmt.Errorf("engine: count the open work of %s: %w", r.ConversationID, err)
 		}
 		if open >= MaxOpenGoals {

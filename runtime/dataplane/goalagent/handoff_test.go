@@ -20,7 +20,7 @@ func TestAHandoffHoldsBackNoChangeAndAnOrdinaryQuestionDoes(t *testing.T) {
 		"nothing is asked": {nil, false}, "a handoff": {[]engine.Obligation{claim}, false},
 		"an ordinary question": {[]engine.Obligation{table}, true}, "both": {[]engine.Obligation{claim, table}, true},
 	} {
-		if got := holdsChange(c.open); got != c.want {
+		if got := len(holding(c.open)) > 0; got != c.want {
 			t.Errorf("%s: %v", why, got)
 		}
 	}

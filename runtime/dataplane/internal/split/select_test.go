@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/fleet"
@@ -174,5 +175,45 @@ func TestAMatchThatCannotBeReadServesTheStableReleaseAndSaysSo(t *testing.T) {
 	c, err := split.Select(active(100, "team in ("), conv("c"))
 	if !errors.Is(err, split.ErrInvalidMatch) || c.Variant != split.Stable || c.Release.ReleaseID != "stable" {
 		t.Fatalf("choice = %+v, %v", c, err)
+	}
+}
+
+// A cohort is placed in a bucket instead of the conversation (ADR 0063 decision 3): every conversation of one cohort runs the
+// same variant, the share counts cohorts, and a rising share keeps every cohort already on the candidate.
+func TestACohortRunsOneVariantInEveryConversation(t *testing.T) {
+	inCohort := func(cohort string, i int) split.Conversation {
+		return split.Conversation{ID: fmt.Sprintf("%s-segment-%d", cohort, i), Attributes: split.Attributes{Cohort: cohort}}
+	}
+	const cohorts = 2000
+	onCandidate := map[string]bool{}
+	for i := range cohorts {
+		cohort := fmt.Sprintf("assistant-%d", i)
+		first, err := split.Select(active(30, ""), inCohort(cohort, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for seg := 1; seg < 4; seg++ {
+			if c, _ := split.Select(active(30, ""), inCohort(cohort, seg)); c.Variant != first.Variant {
+				t.Fatalf("cohort %s: segment %d runs %s, segment 0 runs %s", cohort, seg, c.Variant, first.Variant)
+			}
+		}
+		if first.Variant == split.Candidate {
+			onCandidate[cohort] = true
+			if split.Bucket("cand", cohort) >= 30 {
+				t.Fatalf("cohort %s is on the candidate outside its share", cohort)
+			}
+		}
+	}
+	if share := float64(len(onCandidate)) / cohorts; share < 0.26 || share > 0.34 {
+		t.Fatalf("%.3f of the cohorts are on the candidate, want about 0.30", share)
+	}
+	for cohort := range onCandidate {
+		if c, _ := split.Select(active(60, ""), inCohort(cohort, 9)); c.Variant != split.Candidate {
+			t.Fatalf("raising the share moved cohort %s off the candidate", cohort)
+		}
+	}
+	long := split.Conversation{ID: "c", Attributes: split.Attributes{Cohort: strings.Repeat("x", split.MaxConversationIDBytes+1)}}
+	if _, err := split.Select(active(30, ""), long); !errors.Is(err, split.ErrInvalidConversation) {
+		t.Fatalf("an over-long cohort: %v", err)
 	}
 }

@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/scenarios"
+	"github.com/robotelos/robotelos/runtime/internal/suites/scenarios"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 

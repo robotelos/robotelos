@@ -6,9 +6,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,7 +38,7 @@ func dataset(t *testing.T, name string) string {
 	return repo.Path(t, "evalkit", "testdata", name)
 }
 
-// Every target keeps its flags and their defaults; the three that call a model often also take
+// Every target keeps its flags and their defaults; the four that call a model often also take
 // the pace flags.
 func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	common := map[string]string{"url": "", "model": "", "set": "", "k": "1", "out": ""}
@@ -48,6 +52,13 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 		"narrator": {"data": "evalkit/testdata/narrator.json"},
 		"planner":  {"data": "evalkit/testdata/planner.json", "report": ""},
 		"chooser":  {"data": "evalkit/testdata/chooser.json"},
+		"rhythm":   {"data": "evalkit/testdata/rhythm.json"},
+		"selector": {
+			"data": "evalkit/testdata/selector.json", "catalog": "evalkit/testdata/selector-catalog.json",
+			"sizes": "[0,100,200]", "approaches": "[index,contracts]", "baseline": "", "tol-incomplete": "0",
+		},
+		"refer": {"data": "evalkit/testdata/refer.json", "terms": "off", "baseline": ""},
+		"terms": {"data": "evalkit/testdata/terms.json", "terms": "evalkit/testdata/terms", "variants": "[names,all,excerpt,related]"},
 	}
 	merge := func(dst map[string]string, srcs ...map[string]string) {
 		for _, s := range srcs {
@@ -58,6 +69,10 @@ func TestEveryTargetHasItsFlagsWithTheirDefaults(t *testing.T) {
 	merge(want["narrator"], common, pace, graded)
 	merge(want["planner"], common, pace, graded)
 	merge(want["chooser"], common)
+	merge(want["rhythm"], common)
+	merge(want["selector"], common, pace)
+	merge(want["refer"], common)
+	merge(want["terms"], common)
 
 	root := newCommand(envOf(nil))
 	for target, flags := range want {
@@ -191,5 +206,167 @@ func TestTheChooserTargetCountsItsChoicesAndWritesTheReport(t *testing.T) {
 	code, _, stderr = execEnv(t, nil, "chooser", "--url", url, "--model", "fake", "--data", dataset(t, "chooser.json"), "--set", "nope")
 	if code != 2 || !strings.Contains(stderr, `the set "nope" has no cases`) {
 		t.Errorf("a set without cases, exit %d:\n%s", code, stderr)
+	}
+}
+
+// The rhythm target runs the cases, prints its numbers and writes the report.
+func TestTheRhythmTargetCountsItsAnswersAndWritesTheReport(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"english":"every day","rhythm":"plain"}}`) // right for the plain cases, a miss for the others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "rhythm.json")
+	code, stdout, stderr := execEnv(t, nil, "rhythm", "--url", url, "--model", "fake", "--data", dataset(t, "rhythm.json"), "--set", "held", "--k", "2", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"rhythm, model fake", `set "held", k=2`, "refused 0", "unusable 0", "differs: want other"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+}
+
+// The refer target says what each kind of mistake cost and whether the bar is met.
+func TestTheReferTargetSaysWhetherTheBarIsMet(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"english":"to the dinner","thing":"1"}}`) // right for some cases, wrong for the others
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "refer.json")
+	code, stdout, stderr := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "held", "--k", "3", "--out", out)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"refer, model fake", `set "held", k=3`, "missed 0, asked 0, unusable 0", "k=3): missed", "differs: want none"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	if _, stdout, _ := execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"); !strings.Contains(stdout, "not judged") {
+		t.Errorf("a run of the other set with k=1 is judged:\n%s", stdout)
+	}
+	_, stdout, _ = execEnv(t, nil, "refer", "--url", url, "--model", "fake", "--data", dataset(t, "ending.json"), "--set", "held", "--k", "3")
+	if !strings.Contains(stdout, "prompt ending@") || !strings.Contains(stdout, "bar for offering a capability that cancels (held, k=3): missed") {
+		t.Errorf("the question what to cancel is not measured against its own bar:\n%s", stdout)
+	}
+}
+
+// A run with terms is compared with the one of the product on the same cases.
+func TestTheReferTargetComparesAVariantOfTheTermsWithTheProduct(t *testing.T) {
+	answer := `{"answer":{"english":"","thing":"none"}}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}, "prompt_eval_count": 1500, "eval_count": 9})
+	}))
+	t.Cleanup(s.Close)
+	base := filepath.Join(t.TempDir(), "off.json")
+	args := []string{"refer", "--url", s.URL, "--model", "fake", "--data", dataset(t, "refer.json"), "--set", "dev"}
+	if code, stdout, stderr := execEnv(t, nil, append(args, "--out", base)...); code != 0 || !strings.Contains(stdout, "terms off") || !strings.Contains(stdout, "prompt refer@") {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	args = append(args, "--terms", "related", "--baseline", base)
+	code, stdout, stderr := execEnv(t, nil, args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("the same answers end with %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"terms related", "prompt refer-terms@", "input tokens p50 1500", "no regression against the baseline"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	answer = `{"answer":{"english":"","thing":"1"}}`
+	if code, stdout, _ = execEnv(t, nil, args...); code != 1 || !strings.Contains(stdout, "REGRESSION:") || !strings.Contains(stdout, "wrong things, 0 before") {
+		t.Errorf("wrong things end with %d:\n%s", code, stdout)
+	}
+	for name, bad := range map[string][]string{
+		"no such variant":        {"--terms", "graph"},
+		"no terms for an ending": {"--data", dataset(t, "ending.json")},
+		"no report":              {"--baseline", dataset(t, "refer.json")},
+		"no file":                {"--baseline", base + ".no"},
+	} {
+		if code, _, stderr := execEnv(t, nil, append(slices.Clone(args), bad...)...); code != 2 || stderr == "" {
+			t.Errorf("%s ends with %d: %s", name, code, stderr)
+		}
+	}
+}
+
+// The selector target measures every size and way to pick, tells of the tokens the server counted, and ends with 1 when fewer runs than in
+// the baseline have the complete set.
+func TestTheSelectorTargetComparesTheSizesAndFindsARegression(t *testing.T) {
+	answer, tokens := `{"answer":{"capabilities":["taxi.book"]}}`, 1200
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}, "prompt_eval_count": tokens, "eval_count": 9})
+	}))
+	t.Cleanup(s.Close)
+	dir := t.TempDir()
+	data, base, out := filepath.Join(dir, "cases.json"), filepath.Join(dir, "base.json"), filepath.Join(dir, "out.json")
+	if err := os.WriteFile(data, []byte(`{"version":1,"cases":[{"id":"a","set":"dev","lang":"en","say":"A cab at ten","want":["taxi.book"]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{
+		"selector", "--url", s.URL, "--model", "fake", "--data", data, "--catalog", dataset(t, "selector-catalog.json"),
+		"--approaches", "index", "--sizes", "0,200", "--k", "2",
+	}
+	code, stdout, stderr := execEnv(t, nil, append(args, "--out", base)...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"selector, model fake", "index, 200 capabilities", "right in every run: 1 of 1 cases", "input tokens p50 1200", "language en: 2 of 2"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+
+	if code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base)...); code != 0 {
+		t.Errorf("the same answers end with %d:\n%s", code, stdout)
+	}
+	answer = `{"answer":{"capabilities":["web.search"]}}`
+	code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base, "--tol-incomplete", "1", "--out", out)...)
+	if code != 1 || !strings.Contains(stdout, "REGRESSION: index of 200: 2 runs without the complete set") || !strings.Contains(stdout, "missing [taxi.book]") {
+		t.Errorf("worse answers end with %d:\n%s", code, stdout)
+	}
+	tokens = 16384 // what a server counts that cut the prompt
+	code, stdout, _ = execEnv(t, nil, append(args, "--baseline", base)...)
+	if code != 1 || !strings.Contains(stdout, "INVALID: the prompt did not fit the window in 2 runs") || !strings.Contains(stdout, "only 0 runs could be judged") {
+		t.Errorf("cut prompts end with %d:\n%s", code, stdout)
+	}
+	if code, _, stderr = execEnv(t, nil, append(args, "--approaches", "graph")...); code != 2 || !strings.Contains(stderr, "graph") {
+		t.Errorf("an unknown approach ends with %d: %s", code, stderr)
+	}
+}
+
+// The terms target measures the variants on the same questions and says of each bar whether it is met.
+func TestTheTermsTargetComparesTheVariants(t *testing.T) {
+	var ans atomic.Value
+	ans.Store(`{"answer":{"because":"","option":"1"}}`) // the same for every variant, so nothing helps
+	url := server(t, &ans)
+	out := filepath.Join(t.TempDir(), "terms.json")
+	args := []string{"terms", "--url", url, "--model", "fake", "--data", dataset(t, "terms.json"), "--terms", dataset(t, "terms"), "--set", "held", "--k", "3", "--out", out}
+	code, stdout, stderr := execEnv(t, nil, args...)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"terms, model fake, prompt terms-eval@1#", `set "held", k=3`, "names    exact", "excerpt  exact", "the meanings help: no (+0.0 points)", "the relations help: no (+0.0 points)", "differs: related"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the output misses %q:\n%s", want, stdout)
+		}
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), `"fake"`) {
+		t.Errorf("the report was not written: %v %s", err, b)
+	}
+	if _, stdout, _ := execEnv(t, nil, append(args, "--variants", "names,all")...); strings.Count(stdout, "not judged") != 2 {
+		t.Errorf("two of the variants are judged:\n%s", stdout)
+	}
+	for variants, want := range map[string]string{"off": `"off"`, "names,names": "there twice", "": "none of"} {
+		if code, _, stderr := execEnv(t, nil, append(args, "--variants", variants)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("--variants %q: exit %d, %s", variants, code, stderr)
+		}
+	}
+	if code, _, stderr := execEnv(t, nil, append(args, "--terms", t.TempDir())...); code != 2 || !strings.Contains(stderr, "read the terms") {
+		t.Errorf("a directory without terms: exit %d, %s", code, stderr)
 	}
 }

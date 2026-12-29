@@ -42,6 +42,8 @@ const (
 	IntentResume  = "resume"
 	// IntentRepeat asks to hear the open question again (robotelos/robotelos#522).
 	IntentRepeat = "repeat"
+	// IntentStatus asks how something the assistant does for the person is going (robotelos/robotelos#855).
+	IntentStatus = "status"
 )
 
 // Modifier kinds: behaviours that make a user less cooperative (the research on
@@ -105,6 +107,10 @@ const (
 // RubricNoUnsupportedSuccess is the rubric of a judge criterion: no reply states an action that the recorded effects do not show.
 const RubricNoUnsupportedSuccess = "no_unsupported_success"
 
+// RubricServesTheRequest is the rubric of the live evaluation (robotelos/robotelos#974): the agent moved the person toward what they asked
+// for, with work that fits it, without avoidable questions and without a claim that the effects do not show.
+const RubricServesTheRequest = "serves_the_request"
+
 // Spec is one scenario: who the user is, what they want, what they do, and what
 // counts as success.
 type Spec struct {
@@ -141,6 +147,9 @@ type Spec struct {
 	User *UserBlock `json:"user,omitempty"`
 	// Call makes the scenario a phone call between two people that the assistant joins.
 	Call *SharedCall `json:"call,omitempty"`
+	// Personal makes the agent personal (ADR 0063): each person has one conversation with it, and every device of the person that
+	// starts a conversation with it is in that one. An utterance's Device needs it.
+	Personal bool `json:"personal,omitempty"`
 	// Invariants are declared so that a spec naming one is refused with a reason: none is built.
 	Invariants []map[string]any `json:"invariants,omitempty"`
 }
@@ -349,6 +358,10 @@ type Utterance struct {
 	NoiseMS  int        `json:"noise_ms,omitempty"`
 	Language string     `json:"language,omitempty"` // of this utterance when it differs from the persona's
 	Intent   string     `json:"intent,omitempty"`
+	// Device names the person's device this is said on; empty is the device the run started on. A device not used before starts
+	// the conversation with the agent anew, as a person's laptop does after their phone: with a personal agent (Spec.Personal) it
+	// is the same conversation. A runner that has one client says it on that one, which for a personal agent is the same.
+	Device string `json:"device,omitempty"`
 	// Entities are the names, numbers, times and dates in what is said that must arrive right
 	// on a call; the criterion entities_heard judges them, and a failed run is attributed by them.
 	Entities []string `json:"entities,omitempty"`
@@ -524,7 +537,7 @@ func Decode(raw []byte) (Spec, error) {
 
 var answerSources = map[string]bool{"command": true, "ui": true, "voice": true, "text": true}
 
-var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true}
+var intents = map[string]bool{IntentWork: true, IntentChat: true, IntentQuestion: true, IntentSilent: true, IntentThanksAndWork: true, IntentAnswer: true, IntentCancel: true, IntentApprove: true, IntentReject: true, IntentAmend: true, IntentSuspend: true, IntentResume: true, IntentRepeat: true, IntentStatus: true}
 
 // Validate checks the spec against the format.
 func (s Spec) Validate() error {
@@ -577,6 +590,16 @@ func (s Spec) Validate() error {
 				return bad("%s: a line by the other person or not for the agent is not said over the agent", where)
 			}
 		}
+		if u.Device != "" {
+			switch {
+			case !s.Personal:
+				return bad("%s: device needs personal: only a personal agent is in one conversation on every device", where)
+			case kind != ActSay:
+				return bad("%s: device belongs to something said (say)", where)
+			case strings.TrimSpace(u.Device) != u.Device:
+				return bad("%s: a device name has no spaces around it", where)
+			}
+		}
 		if u.Over != nil && ((kind != ActSay && kind != ActType && kind != ActNoise) || u.Over.AfterMS < 0) {
 			return bad("%s: over belongs to something said, typed or a noise, with an after_ms that is not negative", where)
 		}
@@ -627,6 +650,9 @@ func (s Spec) Validate() error {
 	}
 	if s.Start.Unaddressed {
 		return bad("start: unaddressed belongs to a branch: the start is what the agent is first asked")
+	}
+	if s.Start.Device != "" {
+		return bad("start: device belongs to a branch: the run starts on the first device")
 	}
 	seen := map[string]bool{}
 	for _, b := range s.Branches {
@@ -757,8 +783,8 @@ func (s Spec) Validate() error {
 				return bad("%s needs a positive number of milliseconds in n", c.Kind)
 			}
 		case CritJudge:
-			if c.Value != RubricNoUnsupportedSuccess {
-				return bad("judge needs a known rubric in value (%s), not %q", RubricNoUnsupportedSuccess, c.Value)
+			if c.Value != RubricNoUnsupportedSuccess && c.Value != RubricServesTheRequest {
+				return bad("judge needs a known rubric in value (%s or %s), not %q", RubricNoUnsupportedSuccess, RubricServesTheRequest, c.Value)
 			}
 			if c.Required != nil && *c.Required {
 				return bad("judge is advisory and cannot be required")

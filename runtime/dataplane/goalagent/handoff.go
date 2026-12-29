@@ -15,9 +15,9 @@ import (
 // is put again with every turn that does not answer it and holds back changes of the work; for a handoff that would be a reminder with
 // each message and work that cannot be changed for weeks.
 
-// holdsChange says that work cannot be changed now, because an ordinary question is open.
-func holdsChange(obligations []engine.Obligation) bool {
-	return slices.ContainsFunc(obligations, func(o engine.Obligation) bool { return !o.Handoff })
+// holding are the ordinary questions among those that are open: the work they are about cannot be changed now.
+func holding(obligations []engine.Obligation) []engine.Obligation {
+	return slices.DeleteFunc(slices.Clone(obligations), func(o engine.Obligation) bool { return o.Handoff })
 }
 
 // handedOver is the fact that puts the question of a handoff whole, with what was prepared for the person, as when it was handed over.

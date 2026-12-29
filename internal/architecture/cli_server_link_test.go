@@ -16,6 +16,7 @@ import (
 // until the entry is deleted here, so the list cannot go stale.
 var cliServerPackages = []string{
 	"dataplane/engine",
+	"dataplane/foreign", // the engine and the narrator take the ways to reach somebody out of what others wrote with it
 	"dataplane/interaction",
 	"dataplane/internal/goals",
 	"dataplane/internal/planning/behavior",
@@ -26,11 +27,13 @@ var cliServerPackages = []string{
 	"dataplane/prompts",
 	"dataplane/react",
 	"dataplane/steps",
+	"dataplane/terms",   // the planner's question for an earlier thing can carry them (ADR 0062); it leaves the CLI with the planner
+	"dataplane/widgets", // the engine renders a capability's widget with it (ADR 0054); it leaves the CLI with the engine
 }
 
 // forbiddenInCLI are the server trees the CLI must end up without. Gateway, dataplane, persistence, migrate and the control plane
 // server run as released binaries that dev up supervises. (devstack no longer links any of them: it only starts processes.)
-var forbiddenInCLI = []string{"dataplane", "persistence", "controlplane", "migrate"} // dataplane covers the gateway and the engine
+var forbiddenInCLI = []string{"dataplane", "persistence", "controlplane", "migrate", "testsupport/platformtest"} // dataplane covers the gateway and the engine
 
 func TestTheReleaseCLILinksOnlyTheKnownRemainingServerPackages(t *testing.T) {
 	root := repoRoot(t)

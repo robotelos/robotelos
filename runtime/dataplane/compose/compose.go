@@ -29,6 +29,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -40,6 +41,8 @@ type Models struct {
 	Planner     engine.Model
 	// Chooser picks which piece of work a wish is about when several are open; nil asks the person instead.
 	Chooser interaction.ChooserModel
+	// Contacts says which contact details a person asked for; nil gives none that others wrote (narrator.Shield).
+	Contacts narrator.ContactModel
 }
 
 // AgentConfig assembles the protocol agent.
@@ -48,7 +51,7 @@ type AgentConfig struct {
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
 	Models        Models
-	Capabilities  []string // ids shown to the interpreter for orientation; they grant nothing
+	Capabilities  []string // ids shown to the interpreter while no engine has published its own (engine.PublishOffer); they grant nothing
 }
 
 // Agent builds the protocol agent and the narrator it writes with. The same narrator
@@ -66,7 +69,7 @@ func Agent(c AgentConfig) (*goalagent.Agent, *narrator.Narrator, error) {
 	case c.Models.Narrator == nil:
 		return nil, nil, errors.New("compose: the agent needs a narrator model")
 	}
-	nar := &narrator.Narrator{Model: c.Models.Narrator}
+	nar := &narrator.Narrator{Model: c.Models.Narrator, Contacts: c.Models.Contacts}
 	var chooser *interaction.Chooser
 	if c.Models.Chooser != nil {
 		chooser = &interaction.Chooser{Model: c.Models.Chooser}
@@ -88,12 +91,22 @@ type EngineConfig struct {
 	DB            *sql.DB // connects as robotelos_engine
 	Owner         string  // identifies this process in the run row
 	Lease, Poll   time.Duration
+	// Workers is how many runs the engine works on side by side; zero selects 1.
+	Workers int
 	// AbandonPoll is how often a stop is looked for during a call; zero selects the engine default.
 	AbandonPoll time.Duration
 	// ReleaseTimeout and AnswerGrace are the engine's shutdown bounds (engine.Config); zero selects the engine defaults.
 	ReleaseTimeout, AnswerGrace time.Duration
 	// MaxCrashes and WatchJitter are the quarantine bound and the spread of watch readings (engine.Config); zero selects the defaults.
-	MaxCrashes    int
+	MaxCrashes int
+	// KeepThings is engine.Config.KeepThings: for simulated data only.
+	KeepThings bool
+	// Known is engine.Config.Known.
+	Known taskplanner.Catalog
+	// TrustReferences is engine.Config.TrustReferences.
+	TrustReferences bool
+	// Terms is engine.Config.Terms.
+	Terms         *terms.Graph
 	WatchJitter   time.Duration
 	Conversations store.Store // where results are posted
 	Models        Models
@@ -138,6 +151,8 @@ type Built struct {
 	Emitter *goalagent.ProgressEmitter
 	// Capabilities lists the registered providers, sorted.
 	Capabilities []string
+	// Catalog is what the engine plans with.
+	Catalog taskplanner.Catalog
 }
 
 // Wait returns once the progress lines in flight have ended.
@@ -171,7 +186,7 @@ func Engine(c EngineConfig) (*Built, error) {
 			return nil, fmt.Errorf("compose: %s belongs to the platform and cannot be provided by the domain", reserved)
 		}
 	}
-	nar := &narrator.Narrator{Model: c.Models.Narrator}
+	nar := &narrator.Narrator{Model: c.Models.Narrator, Contacts: c.Models.Contacts}
 	providers := make(map[string]engine.Provider, len(c.Providers)+3)
 	maps.Copy(providers, c.Providers)
 	var emitter *goalagent.ProgressEmitter
@@ -192,9 +207,9 @@ func Engine(c EngineConfig) (*Built, error) {
 	}
 	e, err := engine.New(engine.Config{
 		DB: c.DB, Owner: c.Owner, Lease: c.Lease, Poll: c.Poll, AbandonPoll: c.AbandonPoll, ReleaseTimeout: c.ReleaseTimeout, AnswerGrace: c.AnswerGrace, MaxCrashes: c.MaxCrashes, WatchJitter: c.WatchJitter, Model: c.Models.Planner, Catalog: c.Catalog,
-		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
-		MaxModelCalls: c.MaxModelCalls,
-		Releases:      c.Releases, Environment: c.Environment,
+		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Joined: goalagent.Joined(c.Conversations), Alone: goalagent.Alone(c.Conversations), Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
+		MaxModelCalls: c.MaxModelCalls, Workers: c.Workers, KeepThings: c.KeepThings, Known: c.Known, TrustReferences: c.TrustReferences, Terms: c.Terms,
+		Releases: c.Releases, Environment: c.Environment,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose: build the engine: %w", err)
@@ -204,5 +219,5 @@ func Engine(c EngineConfig) (*Built, error) {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	return &Built{Engine: e, Emitter: emitter, Capabilities: ids}, nil
+	return &Built{Engine: e, Emitter: emitter, Capabilities: ids, Catalog: c.Catalog}, nil
 }

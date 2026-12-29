@@ -42,6 +42,24 @@ func TestABranchSatisfiesItsSetOnlyWhenItsOwnPromiseHolds(t *testing.T) {
 	}
 }
 
+// An output that the capability declares as optional may be missing: the result is read, and what an earlier reading said is forgotten. Any
+// other missing output makes the result unreadable.
+func TestAnOptionalOutputMayBeMissing(t *testing.T) {
+	p := walkPlan()
+	o := op{Key: opKeyFor(p, "cap:on_foot"), Capability: "route.walk"}
+	if _, err := factsFor(p, o, json.RawMessage(`{"status":"found"}`)); err == nil {
+		t.Error("a result without a promised output is read")
+	}
+	p.Steps[0].OptionalOutputs = []string{"route"}
+	facts, err := factsFor(p, o, json.RawMessage(`{"status":"found"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, named := facts["ride.route"]; !named || v != nil || string(facts["ride.status"]) != `"found"` {
+		t.Errorf("the facts are %v, want the route without a value", facts)
+	}
+}
+
 func TestAStepThatIsNoBranchWritesNoSatisfiedFact(t *testing.T) {
 	p := walkPlan()
 	p.Steps[0].Satisfies, p.Steps[0].SatisfiedWhen = "", nil

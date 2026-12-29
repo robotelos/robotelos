@@ -12,7 +12,8 @@ description: "How robotelos's quality gates behave — make check locally, the C
 | `make check` | `generate-check`, `build`, `coverage`, `vet`, `lint` | The full gate. Run before reporting a change as done. |
 | `go test ./...` | The platform module's tests | Add `-race` in CI; locally it needs cgo. |
 | `make test-integration` | PostgreSQL tests (build tag `integration`) | Needs Docker or Podman, or `ROBOTELOS_TEST_DATABASE_URL`. |
-| `make test-telemetry` | The OpenTelemetry end-to-end test against a Grafana stack | Opt-in. |
+| `make test-telemetry` | The OpenTelemetry end-to-end test against a Grafana stack | Opt-in. Fails since usage series joined its list (robotelos/robotelos#851). |
+| `make test-telemetry-participation` | The dashboard and the alert rules of `robotelos-participation` against the same stack | Opt-in. |
 | `make generate` | Regenerates protobuf code | Never edit generated files by hand. |
 | `go -C apps/console test ./...` | The Console module's tests | Separate module, not in `make check`. |
 | `pwsh scripts/check.ps1` | Build, test, vet on Windows without make | |

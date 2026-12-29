@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/scenarios"
+	"github.com/robotelos/robotelos/runtime/internal/suites/scenarios"
 )
 
 // A person who asks to hear an open approval question, or an open question of guessed values, again gets the whole question again,

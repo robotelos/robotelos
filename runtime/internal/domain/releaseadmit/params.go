@@ -10,8 +10,8 @@ import (
 )
 
 // ParamTemperature is the only model parameter a react step applies from its release, on Ollama and on Azure. The
-// other keys the model package knows (num_ctx, seed) are process settings of the structured calls and are never sent
-// with a react step, so a react release that names them, or any other key, is refused rather than silently ignored.
+// other keys the model package knows are no release's to set: num_ctx is a setting of the process (ROBOTELOS_MODELS_NUM_CTX) and
+// seed is never sent with a react step. A react release that names them, or any other key, is refused rather than silently ignored.
 const ParamTemperature = "temperature"
 
 // MaxTemperature is the highest temperature a react release may ask for (the range of Azure OpenAI, 0 to 2).

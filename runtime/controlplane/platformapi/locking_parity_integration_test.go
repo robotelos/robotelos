@@ -22,7 +22,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // One lock for every resource that is changed in place: models, prompts, skills, MCP servers and the environments

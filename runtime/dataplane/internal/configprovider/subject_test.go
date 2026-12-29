@@ -19,6 +19,10 @@ func (r fixedRouter) Route(context.Context, string, string, string, split.Conver
 	return r.choice, nil
 }
 
+func (r fixedRouter) Follow(context.Context, string, string, string, split.Conversation) (split.Choice, error) {
+	return r.choice, nil
+}
+
 // A release that allows one subject runs only for that subject: another caller, or none, is refused before the release
 // is even read, and a conversation already pinned to it is refused the same way.
 func TestAReleaseAllowingOneSubjectRefusesAnyOtherCaller(t *testing.T) {

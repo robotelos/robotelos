@@ -2,7 +2,7 @@
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
 */ -}}
-{{- /* Left navigation for the docs. Adapted from the Agent Substrate site: one
+{{- /* Left navigation for the docs and the architecture pages. Adapted from the Agent Substrate site: one
      collapsible group per section; the group that holds the current page starts
      open, the others start closed. Docsy's scripts still use the IDs
      td-sidebar-menu and td-section-nav, so they are kept. */ -}}
@@ -19,7 +19,10 @@ SPDX-License-Identifier: Apache-2.0
     {{ partial "search-input.html" . }}
   </form>
 
-  <nav class="ms-sb collapse d-md-flex" id="td-section-nav" aria-label="Documentation navigation">
+  <nav class="ms-sb collapse d-md-flex" id="td-section-nav" aria-label="{{ if .Params.arc }}Architecture and requirements{{ else }}Documentation{{ end }} navigation">
+    {{- if .Params.arc }}
+    {{- partial "architecture/nav.html" . }}
+    {{- else }}
     {{- $root := .FirstSection -}}
     {{- range where $root.Sections.ByWeight ".Params.toc_hide" "!=" true }}
     {{- $secActive := eq $.RelPermalink .RelPermalink -}}
@@ -35,6 +38,7 @@ SPDX-License-Identifier: Apache-2.0
       </a>
       {{- end }}
     </details>
+    {{- end }}
     {{- end }}
   </nav>
 </div>

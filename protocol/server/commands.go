@@ -133,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead, protocol.CmdSurfaceAction:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -188,6 +188,8 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.markHeard(ctx, tx, p, cmd)
 		case protocol.CmdMarkRead:
 			rcp, err = s.markRead(ctx, tx, p, cmd)
+		case protocol.CmdSurfaceAction:
+			rcp, err = s.surfaceAction(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -299,10 +301,23 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		specs = append(specs, spec)
 	}
 
+	// A personal agent has one conversation with each person (ADR 0063): a direct conversation with it is that one.
+	var primaries store.Primaries
+	if in.Kind == "direct" && specs[0].Personal {
+		var ok bool
+		if primaries, ok = s.store.(store.Primaries); !ok {
+			return reject(cmd, protocol.CodeInvalidCommand, noPrimaries), nil
+		}
+		// A personal agent is one per verified principal. A connection whose principal stands for others (a gateway credential
+		// acting for its end users) would give all of them one conversation.
+		if p.CallerClass == CallerGateway {
+			return reject(cmd, protocol.CodeNotAuthorized, "a personal agent is reached by its person, not through a gateway credential"), nil
+		}
+	}
+
 	convID := protocol.NewID("conv")
 	var rcp protocol.Receipt
-	// A conversation belongs to the account of the principal that creates it.
-	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, func(tx store.Tx) error {
+	create := func(tx store.Tx) error {
 		drafts := []draft{
 			{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: protocol.ConversationContent{
 				Kind: in.Kind, ConversationVersion: protocol.ConversationVersion, Title: in.Title, HomeAccount: p.Account,
@@ -328,7 +343,12 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		rcp = receiptFor(convID, cmd, evs)
 		tx.PutReceipt(key, store.ReceiptRecord{Digest: digest, Receipt: rcp})
 		return nil
-	})
+	}
+	if primaries != nil {
+		return s.createPrimary(ctx, p, cmd, digest, primaries, specs[0], convID, create, &rcp)
+	}
+	// A conversation belongs to the account of the principal that creates it.
+	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, create)
 	switch {
 	case err != nil:
 		return commitFailure(cmd, err)
@@ -368,6 +388,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 	}
 	for i, part := range in.Parts {
 		if err := part.Validate(); err != nil {
+			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
+		}
+		if err := protocol.CheckPhoto(part); err != nil {
 			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
 		}
 	}

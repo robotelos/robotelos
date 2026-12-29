@@ -27,7 +27,7 @@ import (
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformtest/stack"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // transportRig is the coordinator reachable two ways, as a deployment offers it: gRPC, and the HTTP/1.1

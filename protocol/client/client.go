@@ -281,6 +281,16 @@ func (c *Client) SendMessage(ctx context.Context, conversationID, commandID, tex
 	return c.Command(ctx, cmd)
 }
 
+// SendParts submits a message of the given parts, such as a text and a photo (ADR 0057 decision 1). The server checks a photo's type
+// against its bytes.
+func (c *Client) SendParts(ctx context.Context, conversationID, commandID string, parts []protocol.Part, mentions []string) (protocol.Receipt, error) {
+	content, err := json.Marshal(protocol.SubmitMessageContent{Parts: parts, Mentions: mentions})
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal submit_message: %w", err)
+	}
+	return c.Command(ctx, protocol.Command{CommandID: commandID, Type: protocol.CmdSubmitMessage, ConversationID: conversationID, Content: content})
+}
+
 // SendText submits a plain text message.
 func (c *Client) SendText(ctx context.Context, conversationID, commandID, text string) (protocol.Receipt, error) {
 	cmd, err := textCommand(conversationID, commandID, text)
@@ -327,6 +337,23 @@ func (c *Client) MarkRead(ctx context.Context, conversationID, commandID, eventI
 	}
 	return c.Command(ctx, protocol.Command{
 		CommandID: commandID, Type: protocol.CmdMarkRead, ConversationID: conversationID, Target: target,
+	})
+}
+
+// SurfaceAction presses the button actionID of revision revision of the surface surfaceID (ADR 0054). It sends nothing else: what the
+// action does is decided by whoever made the surface. A press on another revision than the current one is answered as stale. A repeat
+// with the same commandID is idempotent.
+func (c *Client) SurfaceAction(ctx context.Context, conversationID, commandID, surfaceID string, revision int, actionID string) (protocol.Receipt, error) {
+	target, err := json.Marshal(protocol.SurfaceActionTarget{SurfaceID: surfaceID, Revision: revision})
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal target: %w", err)
+	}
+	content, err := json.Marshal(protocol.SurfaceActionContent{ActionID: actionID})
+	if err != nil {
+		return protocol.Receipt{}, fmt.Errorf("marshal content: %w", err)
+	}
+	return c.Command(ctx, protocol.Command{
+		CommandID: commandID, Type: protocol.CmdSurfaceAction, ConversationID: conversationID, Target: target, Content: content,
 	})
 }
 

@@ -16,6 +16,8 @@ import (
 // Router chooses and pins the release of a conversation. *split.Router is one.
 type Router interface {
 	Route(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (split.Choice, error)
+	// Follow is the release eligible now for a conversation whose pin follows (ADR 0063 decision 1).
+	Follow(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (split.Choice, error)
 }
 
 // Admission is what a conversation runs: the release it is pinned to, which variant that is, and the agent
@@ -84,12 +86,15 @@ func New(router Router, sizes Sizes, opts ...Option) (*Provider, error) {
 }
 
 // Admit returns the agent a conversation runs. The first call of a conversation chooses and pins its release;
-// every later call, on this node or another, returns the same one, whatever the pointer says by then. It reads
-// only the data database, and only when the conversation or the release is new to this node.
+// every later call, on this node or another, returns the same one, whatever the pointer says by then. A
+// conversation of a personal agent follows the eligible release instead (ADR 0063): each call chooses again, and only the
+// first one on a node reads its pin. It reads only the data database, and for an ordinary conversation only when the
+// conversation or the release is new to this node.
 func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (Admission, error) {
 	k := pinKey{accountID, agentID, environment, c.ID}
 	choice, ok := p.pins.get(k)
-	if !ok {
+	switch {
+	case !ok:
 		var err error
 		if choice, err = p.router.Route(ctx, accountID, agentID, environment, c); err != nil {
 			err = fmt.Errorf("route the conversation: %w", err)
@@ -100,6 +105,13 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 			return Admission{}, err
 		}
 		p.pins.put(k, choice)
+	case choice.Follows:
+		// The pin follows the eligible release (ADR 0063), and that never changes: the rollout chooses again at every
+		// admission, without reading the pin.
+		var err error
+		if choice, err = p.router.Follow(ctx, accountID, agentID, environment, c); err != nil {
+			return Admission{}, fmt.Errorf("route the conversation: %w", err)
+		}
 	}
 	// A release that allows one subject runs for that subject only, for a new conversation and for one already pinned.
 	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {

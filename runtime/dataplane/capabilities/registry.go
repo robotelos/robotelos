@@ -23,13 +23,27 @@ const RestaurantReserve = "restaurant.reserve"
 // not offer it until a design with the person's approval exists.
 const RestaurantCancel = "restaurant.cancel"
 
+// RestaurantStatus is the id of the capability that reads how one booking stands, for a restaurant that answers a request later (ADR 0061,
+// robotelos/robotelos#1033). The product catalog does not offer it until the wait for that answer is built (robotelos/robotelos#1034).
+const RestaurantStatus = "restaurant.status"
+
+// RestaurantSearch is the id of the capability that finds restaurants with a free table (robotelos/robotelos#781).
+const RestaurantSearch = "restaurant.search"
+
 // TaxiBook is the id of the capability that books a taxi for a time.
 const TaxiBook = "taxi.book"
+
+// The types of the things that the capabilities make (taskplanner.Thing, ADR 0059). They are stored with each thing: a type is never renamed.
+const (
+	ThingReservation = "reservation"
+	ThingRide        = "ride"
+	ThingReminder    = "reminder"
+)
 
 // Registry returns the catalog of the domain capabilities. The entries are fixed in this
 // package, so a malformed one is a build-time defect, covered by a test.
 func Registry() *taskplanner.Registry {
-	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare())
+	reg, err := taskplanner.NewRegistry(reminderCreate(), restaurantReserve(), taxiBook(), scheduleList(), schedulePause(), scheduleResume(), scheduleEnd(), webSearch(), offersCompare(), restaurantSearch(), documentsDates(), documentsCorrect(), photosRead(), draftsWrite(), quotesRecord(), calendarBusy(), appointmentRecord())
 	if err != nil {
 		panic(err)
 	}
@@ -51,9 +65,11 @@ func restaurantReserve() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+		Approval: taskplanner.AskAlways, // a booking commits the person
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		// The restaurant can cancel the table until the time of the booking, and reports it under the booking's key.
 		Lasting: cancelledBefore("booking/{reservation_id}"),
+		Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
 	}
 }
 
@@ -68,25 +84,12 @@ func cancelledBefore(key string) *taskplanner.Lasting {
 
 func restaurantCancel() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
-		ID: RestaurantCancel, Version: "1",
-		Description: "For tests only: cancels a table that was reserved earlier. Name the booking only by what the person said about it: the restaurant, the day, the time, how many people. Leave out what they did not say; the system finds the booking.",
-		// The booking is named by reference (design-cancel-with-approval.md, 3.3): the engine binds the reservation id from the ledger and
-		// sends {"reservation_id": ...}; the model never writes it. Nothing is required, so a cancel with no reference is not asked back.
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false,
-			"properties": map[string]any{
-				"party_size":      map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people the booking is for, if the person said it."},
-				"time":            map[string]any{"type": "string", "format": "local-time", "description": "The time of the booking, HH:MM on the 24-hour clock, if the person said it."},
-				"date":            map[string]any{"type": "string", "format": "date", "description": "The day of the booking, YYYY-MM-DD, if the person named it."},
-				"restaurant_name": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The restaurant, as the person named it, if they did."},
-			},
-		},
-		Outputs: []string{"status", "reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		ID: RestaurantCancel, Version: "2",
+		Description: "For tests only: cancels a table that was reserved earlier. It takes no input: the system finds the table the user means.",
+		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
+		Outputs:     []string{"status", "reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
 		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
-		Supersedes: []taskplanner.Supersede{{
-			Capability: RestaurantReserve, Field: "reservation_id",
-			Reference: []string{"date", "party_size", "restaurant_name", "time"},
-		}},
+		Ends:    &taskplanner.Ending{Type: ThingReservation, Input: "reservation_id"},
 	}
 }
 
@@ -104,10 +107,22 @@ func taxiBook() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-		Serves:  []string{"transport"},
+		Approval: taskplanner.AskAlways, // a booking commits the person
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+		Serves:   []string{"transport"},
 		// The taxi company can drop the ride until its time, and reports it under the ride's key.
 		Lasting: cancelledBefore("taxi/{reservation_id}"),
+		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
+		// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
+		// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
+		Refers: &taskplanner.Reference{
+			Relation: taskplanner.RelationFor, Types: []string{ThingReservation},
+			Takes: []taskplanner.Take{
+				{Type: ThingReservation, Input: "date", Starts: true},
+				{Type: ThingReservation, Input: "destination", Value: "restaurant_name"},
+				{Type: ThingReservation, Input: "time", Starts: true, Suggest: true},
+			},
+		},
 	}
 }
 
@@ -142,9 +157,12 @@ func reminderCreate() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "reminder_id"}, Internal: []string{"reminder_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
+		Approval: taskplanner.AskNever, // a reminder says something to the person and changes nothing else
 		// A reminder at a wrong time is put right by saying so. No other capability says this.
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}},
+		Refers:           &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation, ThingRide}},
 	}
 }
 
@@ -168,7 +186,8 @@ func AgentCreateDraftDef() taskplanner.CapabilityDef {
 			},
 		},
 		Outputs: []string{"status", "agent_id", "model_version_id"}, Internal: []string{"agent_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Approval: taskplanner.AskUnattended, // a draft serves nobody until a person releases it
+		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
 	}
 }
 

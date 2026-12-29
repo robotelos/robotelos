@@ -343,7 +343,7 @@ func TestResearchEndToEnd_TwoSourcesAnswerOneGoal(t *testing.T) {
 	}}
 	offers := &playedService{reply: offerSheet}
 	w := newResearchWorld(t, planOf(powerStep+","+newsStep, ""), search, offers, nil)
-	w.ask("Compare electricity offers and tell me what is new", 1)
+	w.ask("Compare electricity offers for 60311 at 3500 kWh and tell me what is new", 1)
 	w.awaitSaid("Done:")
 
 	w.equal("goal", w.str(`SELECT string_agg(status, ',') FROM robotelos_goals`), "ACHIEVED")
@@ -366,7 +366,7 @@ func TestResearchEndToEnd_TwoSourcesAnswerOneGoal(t *testing.T) {
 			t.Errorf("the report is written from %s", never)
 		}
 	}
-	if len(w.sent("Compare electricity offers and tell me")) == 0 || strings.Contains(w.words(), injected) {
+	if len(w.sent("Compare electricity offers for 60311 at 3500 kWh and tell me")) == 0 || strings.Contains(w.words(), injected) {
 		t.Errorf("the agent said %s", w.words())
 	}
 	// What a page says reaches the narrator as data and no model that decides.
@@ -393,7 +393,7 @@ func TestResearchEndToEnd_ARefusedChoiceFallsBackToTheNext(t *testing.T) {
 	}
 	plan := planOf(step("two_years", "24")+","+step("one_year", "12"), `,"alternatives":[{"key":"term","branches":["two_years","one_year"]}]`)
 	w := newResearchWorld(t, plan, &playedService{reply: searchPages}, offers, nil)
-	w.ask("Compare electricity over two years, or over one year if that is not possible", 1)
+	w.ask("Compare electricity for 60311 at 3500 kWh over two years, or over one year if that is not possible", 1)
 	w.awaitSaid("Done:")
 
 	w.equal("goal", w.str(`SELECT string_agg(status, ',') FROM robotelos_goals`), "ACHIEVED")
@@ -407,7 +407,7 @@ func TestResearchEndToEnd_ASourceThatRefusesIsToldHonestly(t *testing.T) {
 	t.Parallel()
 	offers := &playedService{reply: rejects(http.StatusUnauthorized)}
 	w := newResearchWorld(t, planOf(powerStep, ""), &playedService{reply: searchPages}, offers, nil)
-	w.ask("Compare electricity offers", 1)
+	w.ask("Compare electricity offers for 60311 at 3500 kWh", 1)
 	w.awaitStopped()
 
 	if got := w.str(`SELECT string_agg(status, ',') FROM robotelos_goals`); got == "ACHIEVED" {

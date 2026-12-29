@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 )
 
 // AnswerKey is the member of the root object that holds the answer. Providers that
@@ -82,11 +81,17 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 			{"input", ModelInputSchema(d)},
 			{"dependsOn", ordered{{"type", "array"}, {"maxItems", MaxPlanSteps - 1}, {"items", bounded(64)}}},
 		}
+		if d.Watchable != nil {
+			stepProps = append(stepProps, kv{"watch", watchSchema(*d.Watchable)})
+		}
 		if req := requiredFields(ModelInputSchema(d)); len(req) > 0 {
+			// An askable field is labelled when the step fills it or leaves it to the person, and has no label when the request needs none.
+			prov := provenanceSchema(append(req, d.Askable...), dayValuedFields(d))
+			prov[1] = kv{"required", sortedCopy(req)}
 			stepRequired = append(stepRequired, "provenance")
-			stepProps = append(stepProps, kv{"provenance", provenanceSchema(req, dayValuedFields(d))})
-		} else if refs := append(ReferenceFields(d), broughtBack(d)...); len(refs) > 0 {
-			// A step that names a booking by reference, or that hands over, labels the fields it fills, and a field it leaves out has no label:
+			stepProps = append(stepProps, kv{"provenance", prov})
+		} else if refs := append(broughtBack(d), d.Askable...); len(refs) > 0 {
+			// A step that hands over, or that may leave a field to the person, labels the fields it fills, and a field it leaves out has no label:
 			// none is required.
 			prov := provenanceSchema(refs, dayValuedFields(d))
 			prov[1] = kv{"required", []string{}}
@@ -176,7 +181,14 @@ func AnswerSchema(defs []CapabilityDef) (json.RawMessage, error) {
 // standingSchema is the shape of an answer that sets up a standing schedule (standing.go). It names no capability, so it is the same
 // for every catalog. The bounds that depend on the time of the request are checked by CheckStanding.
 func standingSchema() ordered {
-	days := ordered{{"type", "array"}, {"maxItems", 7}, {"items", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", 6}}}}
+	units, names := make([]string, len(standingUnits)), make([]string, len(standingDayNames))
+	for i, u := range standingUnits {
+		units[i] = u.name
+	}
+	for i, d := range standingDayNames {
+		names[i] = d.name
+	}
+	days := ordered{{"type", "array"}, {"minItems", 1}, {"maxItems", 7}, {"items", enum(names...)}}
 	return ordered{
 		{"type", "object"},
 		{"required", []string{"planFormat", "status", "standing"}},
@@ -190,12 +202,17 @@ func standingSchema() ordered {
 				{"additionalProperties", false},
 				{"properties", ordered{
 					{"task", bounded(maxStandingTask)},
-					{"everySeconds", ordered{{"type", "integer"}, {"minimum", int(MinStandingEvery / time.Second)}, {"maximum", int(MaxStandingHorizon / time.Second)}}},
+					{"every", ordered{
+						{"type", "object"},
+						{"required", []string{"value", "unit"}},
+						{"additionalProperties", false},
+						{"properties", ordered{{"value", ordered{{"type", "integer"}, {"minimum", 1}, {"maximum", 1000}}}, {"unit", enum(units...)}}},
+					}},
 					{"calendar", ordered{
 						{"type", "object"},
-						{"required", []string{"at"}},
 						{"additionalProperties", false},
-						{"properties", ordered{{"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
+						{"required", []string{"said"}},
+						{"properties", ordered{{"said", bounded(200)}, {"at", ordered{{"type", "string"}, {"pattern", clockTime.String()}}}, {"days", days}, {"zone", bounded(64)}}},
 					}},
 					{"until", ordered{{"type", "string"}, {"maxLength", 32}}},
 					{"maxSlots", ordered{{"type", "integer"}, {"minimum", 0}, {"maximum", MaxStandingSlots}}},
@@ -269,12 +286,17 @@ func daySchema() ordered {
 	}}}
 }
 
+func sortedCopy(fields []string) []string {
+	out := append([]string(nil), fields...)
+	sort.Strings(out)
+	return out
+}
+
 // dayValuedFields names the required fields of a capability that hold a day, alone (date) or with a time of day (local-date-time).
 func dayValuedFields(def CapabilityDef) map[string]bool {
 	out := map[string]bool{}
 	props, _ := def.InputSchema["properties"].(map[string]any)
-	// A reference field that holds a day is worked out from its label as a required one is (references.go).
-	for _, f := range append(requiredFields(def.InputSchema), ReferenceFields(def)...) {
+	for _, f := range append(requiredFields(def.InputSchema), def.Askable...) {
 		if format, _ := props[f].(map[string]any)["format"].(string); format == "date" || format == "local-date-time" {
 			out[f] = true
 		}

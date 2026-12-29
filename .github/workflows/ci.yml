@@ -291,7 +291,7 @@ jobs:
     runs-on: ubuntu-latest
     # Unit and integration tests with coverage, in five parallel shards (make coverage-tests, scripts/coverage-shard.sh).
     # In one job they took 27 to 53 minutes in December 2026: the tests of 230 packages add up to more than an hour of
-    # CPU time on 4 cores. Shard 1 runs runtime/internal/scenarios alone, the slowest package: it once reached the
+    # CPU time on 4 cores. Shard 1 runs runtime/internal/suites/scenarios alone, the slowest package: it once reached the
     # 30-minute go test timeout, until each scenario got a copy of a once-migrated template database instead of
     # migrating a schema of its own (pgtest.NewDatabase, issue 501). The other packages are dealt over shards 2 to 5.
     # COVERAGE_SHARDS in the Makefile must match the matrix.

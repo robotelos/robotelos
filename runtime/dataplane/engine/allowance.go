@@ -109,11 +109,13 @@ type rowQuerier interface {
 }
 
 // coverByAllowance gives the approval of a step by an allowance of the person who started the run, when one covers the input as it will
-// be sent: for a round of a standing goal an allowance that names that goal, for any other run one that names none. It reports whether the step was approved. The use, the approval and the wake are one commit, and a use is counted once for a
+// be sent: for a round of a standing goal an allowance that names that goal, for any other run one that names none, and never for a run that follows an undone goal. It reports whether the step was approved. The use, the approval and the wake are one commit, and a use is counted once for a
 // step and its fingerprint, however often this is decided.
 func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskplanner.Step, aw behavior.AwaitRequest) (bool, error) {
 	subject := st.Request.Origin.Subject
-	if subject == "" {
+	if subject == "" || st.Request.Follows != "" {
+		// Work that starts because a source reported an effect undone uses no allowance: nobody checked the report, so a wrong one would
+		// do the work twice (robotelos/robotelos#880).
 		return false, nil
 	}
 	input, err := e.resolveBindings(st, step.Key, step.Input)
@@ -150,7 +152,7 @@ func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskp
 	if err := rows.Close(); err != nil {
 		return false, err
 	}
-	fingerprint := taskplanner.ApprovalFingerprint(*st.Plan, *step)
+	fingerprint := approvalFingerprint(st, *step) // the bound values the allowance was checked against are part of it
 	n := st.Approvals[aw.NodeKey].Asked
 	for _, id := range candidates {
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {

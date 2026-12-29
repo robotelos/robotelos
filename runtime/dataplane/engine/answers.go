@@ -595,7 +595,7 @@ func (e *Engine) withAnswer(st *runState, task string, filled json.RawMessage, c
 		if !ok {
 			return taskplanner.Plan{}, fmt.Errorf("%w: step %q has no capability", ErrChangeRefused, stepKey)
 		}
-		if props, _ := def.InputSchema["properties"].(map[string]any); props[field] == nil {
+		if props, _ := def.InputSchema["properties"].(map[string]any); props[field] == nil || slices.Contains(def.InternalInputs, field) {
 			return taskplanner.Plan{}, fmt.Errorf("%w: step %q has no field %q", ErrChangeRefused, stepKey, field)
 		}
 		base := step.Input
@@ -720,6 +720,9 @@ func ChangeableValues(ctx context.Context, db *sql.DB, account, conversation str
 		}
 		sort.Strings(fields)
 		for _, f := range fields {
+			if slices.Contains(s.InternalInputs, f) {
+				continue // the system's own: no person is told of it
+			}
 			if slices.Contains(s.Open, f) {
 				continue // an open value is answered by its own question
 			}

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // A desired-state change, its revision, its audit record and its outbox event are one transaction: when the last of

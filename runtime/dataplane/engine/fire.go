@@ -22,7 +22,7 @@ import (
 // The codes of an Operation that was refused at the moment it was to be sent.
 const (
 	codeNotAllowed        = "NOT_ALLOWED"        // the policy no longer lets the account use the capability
-	codeCapabilityChanged = "CAPABILITY_CHANGED" // the capability is no longer offered, or its version is not the one the plan was made for
+	codeCapabilityChanged = "CAPABILITY_CHANGED" // the capability is no longer offered, its version is not the one the plan was made for, or it asks for a yes that the plan did not
 	codeApprovalWithdrawn = "APPROVAL_WITHDRAWN" // the allowance that approved the step was revoked, is over, or does not cover the input as sent
 )
 
@@ -47,7 +47,29 @@ func (e *Engine) fireGate(ctx context.Context, st *runState, o op) (string, erro
 			return codeCapabilityChanged, nil
 		}
 	}
+	if lacksYes(st, o, def) {
+		e.log.Warn("an operation without the person's yes was not sent", "run", st.ID, "op", o.Key, "capability", o.Capability)
+		return codeCapabilityChanged, nil
+	}
 	return "", nil
+}
+
+// lacksYes says whether the Operation of a plan needs a yes that nobody gave.
+func lacksYes(st *runState, o op, def taskplanner.CapabilityDef) bool {
+	return st.Plan != nil && o.Kind == "capability" && o.Capability != ReportCapability && o.Capability != ProgressCapability &&
+		def.AsksFirst(st.Request.unattended()) && !approvedToSend(st, o)
+}
+
+// approvedToSend says whether a yes that still holds was given for exactly this Operation, by the person or by an allowance. The behavior
+// tree asks before it lets a step run; this is the check that does not depend on the plan: a plan that was stored before its capability
+// asked for a yes, or that lost the mark on the way, sends nothing (robotelos/robotelos#874).
+func approvedToSend(st *runState, o op) bool {
+	for _, a := range st.Approvals {
+		if a.state() == taskplanner.ApprovalApproved && a.authorizedOpKey() == strings.TrimSuffix(baseKey(o.Key), againSuffix) { // a cancel sent again is under its yes (again.go)
+			return true
+		}
+	}
+	return false
 }
 
 // refusal is a refusal of the gate that was found inside a commit.
@@ -84,7 +106,7 @@ func (e *Engine) lastGate(st *runState, o op) func(tx *sql.Tx) (string, error) {
 
 // nodeOfOp is the node of the plan that an Operation belongs to, empty when it belongs to none.
 func nodeOfOp(st *runState, o op) string {
-	base := baseKey(o.Key)
+	base := strings.TrimSuffix(baseKey(o.Key), againSuffix)
 	for _, s := range st.Plan.Steps {
 		if opKeyFor(st.Plan, "cap:"+s.Key) == base {
 			return "cap:" + s.Key

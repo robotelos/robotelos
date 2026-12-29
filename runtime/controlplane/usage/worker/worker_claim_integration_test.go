@@ -23,7 +23,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/obstest"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/controlplane/usage/worker"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 // probeMeter wraps the fake meter, which counts an event id once, and records what the fake hides: every send of an id, the

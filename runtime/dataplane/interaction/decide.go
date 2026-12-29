@@ -27,6 +27,8 @@ type Outcome struct {
 	// Repeat is the person asking to hear the open question again (robotelos/robotelos#522). The caller asks it again from what it stored.
 	// A yes in the same turn approves nothing: the person asked to hear what they would agree to.
 	Repeat bool
+	// Status is the person asking how the work is going. It creates nothing and goes with any other act.
+	Status bool
 	// Objective is the interpreter's wording of the request, kept for the log. The
 	// planner is given the user's own words, never this: a second intent string that
 	// can disagree with the turn is not accepted.
@@ -63,6 +65,8 @@ func Decide(in Interpretation) Outcome {
 			out.Resume = true
 		case ActRepeatQuestion:
 			out.Repeat = true
+		case ActAskStatus:
+			out.Status = true
 		}
 	}
 	if out.Cancel || out.Reject {

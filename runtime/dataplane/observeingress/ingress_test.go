@@ -29,14 +29,14 @@ var (
 
 type keys map[[2]string][][]byte
 
-func (k keys) Secrets(source, account string) ([][]byte, error) {
-	return k[[2]string{source, account}], nil
+func (k keys) Grant(source, account string) (observeingress.Grant, error) {
+	return observeingress.Grant{Secrets: k[[2]string{source, account}], Prefixes: []string{"price/"}}, nil
 }
 
 type brokenKeys struct{}
 
-func (brokenKeys) Secrets(string, string) ([][]byte, error) {
-	return nil, errors.New("the file is gone")
+func (brokenKeys) Grant(string, string) (observeingress.Grant, error) {
+	return observeingress.Grant{}, errors.New("the file is gone")
 }
 
 type inbox struct {
@@ -214,6 +214,20 @@ func TestOnlyAPostOfTheRouteIsServed(t *testing.T) {
 	}
 }
 
+// A source reports only the keys it was given: a signed report of another source's key is refused and nothing is stored.
+func TestASourceReportsOnlyItsOwnKeys(t *testing.T) {
+	for _, key := range []string{"booking/R-1", "pricelist/camera", "price", " price/camera"} {
+		in := &inbox{stored: true}
+		rec := post(t, shopKeys(), in, delivery{body: `{"key":"` + key + `","version":3,"value":{"status":"cancelled"}}`})
+		if rec.Code != http.StatusForbidden || len(in.got) != 0 {
+			t.Errorf("%q: %d %s, %d stored, want it refused", key, rec.Code, rec.Body, len(in.got))
+		}
+	}
+	if (observeingress.Grant{}).Covers("price/camera") {
+		t.Error("a grant without a key covers one")
+	}
+}
+
 func TestTheKeysFileIsReadAgainWhenItChangesAndFailsClosed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	write := func(content string) {
@@ -228,32 +242,34 @@ func TestTheKeysFileIsReadAgainWhenItChangesAndFailsClosed(t *testing.T) {
 		}
 	}
 	k := &observeingress.FileKeys{Path: path}
-	write(`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"]}]}`)
-	if got, err := k.Secrets("shop", "acct_1"); err != nil || len(got) != 1 || !bytes.Equal(got[0], secret) {
-		t.Fatalf("%q %v", got, err)
+	write(`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"],"keys":["price/"]}]}`)
+	if got, err := k.Grant("shop", "acct_1"); err != nil || len(got.Secrets) != 1 || !bytes.Equal(got.Secrets[0], secret) || !got.Covers("price/camera") || got.Covers("booking/R-1") {
+		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err := k.Secrets("shop", "acct_2"); err != nil || len(got) != 0 {
-		t.Errorf("an unknown pair: %q %v", got, err)
+	if got, err := k.Grant("shop", "acct_2"); err != nil || len(got.Secrets) != 0 || got.Covers("price/camera") {
+		t.Errorf("an unknown pair: %+v %v", got, err)
 	}
-	write(`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `","` + string(newer) + `"]}]}`)
-	if got, _ := k.Secrets("shop", "acct_1"); len(got) != 2 {
-		t.Errorf("the rotated file was not read again: %d secrets", len(got))
+	write(`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `","` + string(newer) + `"],"keys":["price/"]}]}`)
+	if got, _ := k.Grant("shop", "acct_1"); len(got.Secrets) != 2 {
+		t.Errorf("the rotated file was not read again: %d secrets", len(got.Secrets))
 	}
 	for _, bad := range []string{
 		`not json`,
-		`{"sources":[{"source":"shop","account":"acct_1","secrets":["short"]}]}`,
-		`{"sources":[{"source":"","account":"acct_1","secrets":["` + string(secret) + `"]}]}`,
-		`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"]},{"source":"shop","account":"acct_1","secrets":["` + string(newer) + `"]}]}`,
+		`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"]}]}`,
+		`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"],"keys":[""]}]}`,
+		`{"sources":[{"source":"shop","account":"acct_1","secrets":["short"],"keys":["price/"]}]}`,
+		`{"sources":[{"source":"","account":"acct_1","secrets":["` + string(secret) + `"],"keys":["price/"]}]}`,
+		`{"sources":[{"source":"shop","account":"acct_1","secrets":["` + string(secret) + `"],"keys":["price/"]},{"source":"shop","account":"acct_1","secrets":["` + string(newer) + `"],"keys":["price/"]}]}`,
 	} {
 		write(bad)
-		if _, err := k.Secrets("shop", "acct_1"); err == nil {
+		if _, err := k.Grant("shop", "acct_1"); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Secrets("shop", "acct_1"); err == nil {
+	if _, err := k.Grant("shop", "acct_1"); err == nil {
 		t.Error("a missing file was accepted")
 	}
 }

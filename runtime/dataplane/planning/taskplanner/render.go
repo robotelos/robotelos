@@ -53,6 +53,8 @@ type PlanningInput struct {
 	// Refused lists, for a revision, the steps a provider refused with evidence that nothing was done. It is frozen into the first call
 	// of the revision for the check of code (RepeatsRefusal) and is not rendered: the prompt does not explain it yet (issue #293).
 	Refused []RefusedStep `json:"refused,omitempty"`
+	// Answers are the lines at the end of Request that the person answered with. They are for the checks of code and are not rendered.
+	Answers []string `json:"answers,omitempty"`
 }
 
 // RenderPlanning builds the two messages of a planning call. The system message holds the
@@ -142,8 +144,20 @@ func renderCatalog(defs []CapabilityDef) string {
 		if len(d.Serves) > 0 {
 			b.WriteString(" (serves: " + strings.Join(d.Serves, ", ") + ")")
 		}
+		if d.Ends != nil {
+			fmt.Fprintf(&b, endsNote, d.Ends.Type)
+		}
 		if d.Handoff != nil {
 			b.WriteString(handoffNote)
+		}
+		if d.Watchable != nil {
+			fmt.Fprintf(&b, watchNote, strings.Join(d.Watchable.Fields, ", "), d.Watchable.MinEverySeconds)
+			if d.Watchable.About != "" {
+				b.WriteString(" (" + d.Watchable.About + ")")
+			}
+		}
+		if len(d.Askable) > 0 {
+			b.WriteString(" (ask for " + strings.Join(d.Askable, ", ") + " like a required value when this request needs it and does not give it; leave out what it does not need)")
 		}
 		for _, line := range inputschema.Describe(ModelInputSchema(d)) {
 			b.WriteString("\n  " + line)
@@ -152,10 +166,24 @@ func renderCatalog(defs []CapabilityDef) string {
 	return b.String()
 }
 
+// endsNote is what the model is told of a capability with an Ending. It is in the entry and not in the prompt, so that a catalog without
+// one costs nothing and is planned as before.
+const endsNote = " (cancels one %s that the user already has: when the user wants it gone, plan this step with the input {}, also when they " +
+	"do not say which one or say nothing that identifies it; the system finds it and asks the user before anything is cancelled. Never ask " +
+	"which one. This cannot change or move anything: when the user wants something that was arranged earlier to be different (another time, more " +
+	"people) and no capability says that it changes such a thing, answer UNSUPPORTED and say that it cannot be changed; never cancel it " +
+	"instead and never arrange it a second time)"
+
 // handoffNote is what the model is told of a capability with a Handoff. It is in the entry and not in the prompt, so that a catalog
 // without one costs nothing.
 const handoffNote = " (the user does this themselves after the steps before it: plan the steps before it and this one, never ask first for the values below, " +
 	"and leave out each one that the request does not give)"
+
+// watchNote is what the model is told of a watchable capability. It is in the entry and not in the prompt, so that a catalog without one
+// costs nothing.
+const watchNote = " (when the user wants to be told once %s crosses a number (\"tell me when it is below 700\"), plan this step once with " +
+	"\"watch\": the field, the operator, the number the user named, \"everySeconds\" as the user says and at least %d, and \"until\" only when " +
+	"the user names an end; this is a PLAN, not STANDING)"
 
 func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)

@@ -46,6 +46,9 @@ type AgentSpec struct {
 	// TurnTimeout limits each call into the agent during a turn. Zero selects the
 	// server's Config.TurnTimeout; a negative value sets no limit.
 	TurnTimeout time.Duration
+	// Personal says that each verified principal has one assistant of this agent with one conversation (ADR 0063): every direct
+	// conversation a principal starts with it is that one.
+	Personal bool
 }
 
 // Principal is the authenticated identity of a connection. ID becomes the
@@ -82,9 +85,11 @@ type Config struct {
 	// account, because two of those places run inside a store transaction and the caller's
 	// account must never decide which agent an id names. Nil means only Agents exist.
 	Resolve func(agentID string) (AgentSpec, bool)
-	Limits  protocol.Limits // zero value selects protocol.DefaultLimits
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// Environment is the environment this server serves; it is part of an assistant's identity (ADR 0063 decision 2).
+	Environment string
+	Limits      protocol.Limits // zero value selects protocol.DefaultLimits
+	Now         func() time.Time
+	Logger      *slog.Logger
 	// StrictCapabilities follows the proposal to the letter (section 9.2, rule 1): what a client
 	// does not report it cannot do, so a client that says nothing about widgets is sent the plain
 	// text only. The default is the older behaviour: such a client is sent everything.
@@ -192,6 +197,8 @@ type Server struct {
 	log     *slog.Logger
 	ttl     time.Duration
 	store   store.Store
+	// environment is Config.Environment.
+	environment string
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
@@ -247,7 +254,8 @@ func New(cfg Config) (*Server, error) {
 		ttl:     cfg.ObligationTTL,
 		store:   cfg.Store,
 
-		strictCaps: cfg.StrictCapabilities,
+		environment: cfg.Environment,
+		strictCaps:  cfg.StrictCapabilities,
 	}
 	if s.store == nil {
 		s.store = memstore.New()
@@ -505,6 +513,7 @@ func asText(ev protocol.Event) protocol.Event {
 		return ev
 	}
 	sc.Messages = []json.RawMessage{}
+	sc.Actions = nil // no button to press in text
 	sc.Format = protocol.SurfaceFormatText
 	b, err := json.Marshal(sc)
 	if err != nil {
@@ -676,6 +685,14 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		// leave the turn alone, so its lease expires and it is claimed again.
 		hist, choices, unh, hrd, herr := s.readHistory(ctx, t)
 		history, unheard, heard = hist, unh, hrd
+		// The press that caused the turn, if one did, is read the same way: a read that fails is no failure of the agent's.
+		var (
+			pr      protocol.Event
+			pressed bool
+		)
+		if herr == nil && t.Kind != store.TurnResume {
+			pr, pressed, herr = s.pressOf(ctx, t)
+		}
 		if herr != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("could not read the history of a turn; giving it back to the queue", "turn", t.ID, "error", herr)
@@ -699,6 +716,13 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		turn, err = s.callAgent(actx, spec, t, func(ctx context.Context) (protocol.AgentTurn, error) {
 			if t.Kind == store.TurnResume && t.Resume != nil {
 				return spec.Agent.Resume(ctx, history, t.Resume.Request, t.Resume.Approved)
+			}
+			if pressed {
+				presser, ok := spec.Agent.(Presser)
+				if !ok {
+					return protocol.AgentTurn{}, fmt.Errorf("agent %s takes no presses", spec.ID)
+				}
+				return presser.Press(ctx, history, pr)
 			}
 			return spec.Agent.Reply(ctx, history)
 		})
@@ -899,7 +923,7 @@ func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Eve
 			choices, unheard, heard = nil, nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {
 				trigger := history[len(history)-1]
-				choices = s.openChoicesFor(r, trigger.Sender)
+				choices = s.openChoicesFor(r, t.ParticipantID, trigger.Sender)
 				if spoken(trigger) {
 					unheard = s.unheardChoicesFor(r, t.ParticipantID, trigger)
 				}

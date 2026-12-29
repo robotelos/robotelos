@@ -160,7 +160,7 @@ func TestAnInventedTimeEndsWithAQuestionAndATimeSaidInAnAnswerIsShown(t *testing
 func TestInARevisionTheModelsOwnOldGoalStatementCountsAsProofOfATime(t *testing.T) {
 	reg := answerRegistry(t)
 	later := raw(laterReminder)
-	withTime := admitted(t, reg, strings.Replace(tableThenReminder, "A table, then a reminder", "A table, then a reminder at 10 am", 1))
+	withTime := admitted(t, reg, strings.Replace(tableThenReminder, "A table, then a reminder", "A table, then a reminder at 10:00", 1))
 	if d := NextRevisionFor([]json.RawMessage{later}, reg, When{}, withTime, []string{"table"}); d.Kind != DecidePlan {
 		t.Errorf("a time in the old goal statement is taken as shown: %+v", d)
 	}

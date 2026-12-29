@@ -31,11 +31,13 @@ const (
 	watchUnobservable = "watch_unobservable" // the calls failed maxObserveFailures times in a row
 	watchMissed       = "watch_missed"       // the time came and went while no engine could act, and the step says to skip
 	watchFrozen       = "watch_frozen"       // the watched value was the same in FrozenAfter readings in a row
+	watchUnanswered   = "unanswered"         // a request was not answered in time (later.go)
 )
 
 // observation is what the ledger and the clock say of the leaf of a watch.
 type observation struct {
 	Node    string
+	Base    string           // the Operation key of the readings, without their cycle
 	Outcome behavior.Outcome // empty: the next call is due
 	Set     bool             // Outcome is meaningful
 	Cycle   int              // the cycle of the next call when Set is false
@@ -77,17 +79,31 @@ func observations(st *runState) map[string]observation {
 		return out
 	}
 	for _, s := range st.Plan.Steps {
-		if s.Watch == nil {
+		node := "cap:" + s.Key
+		if s.Watch != nil {
+			out[node] = observe(st, node, s.Watch, opKeyFor(st.Plan, node))
 			continue
 		}
-		node := "cap:" + s.Key
-		out[node] = observe(st, node, s.Watch, opKeyFor(st.Plan, node))
+		// The watches that the engine derives: for a cancel refused too early (again.go), and for a request (later.go).
+		key := st.current(opKeyFor(st.Plan, node))
+		var ob observation
+		if a, ok := st.Early[key]; ok {
+			ob = observe(st, node, &a.watch, key+earlySuffix)
+		} else if p, ok := st.Unanswered[key]; ok {
+			ob = observe(st, node, &p.watch, key+readSuffix)
+		} else {
+			continue
+		}
+		if ob.End == watchExpired {
+			ob.End = watchUnanswered
+		}
+		out[node] = ob
 	}
 	return out
 }
 
 func observe(st *runState, node string, w *taskplannerWatch, base string) observation {
-	ob := observation{Node: node}
+	ob := observation{Node: node, Base: base}
 	horizon, err := w.Horizon()
 	if err != nil { // Validate refused it: a plan with a bad horizon is never stored
 		return observation{Node: node, Set: true, Outcome: behavior.Failed, End: watchExpired}
@@ -299,7 +315,7 @@ func (e *Engine) parkObservations(ctx context.Context, st *runState) error {
 		if !ob.Waiting {
 			continue
 		}
-		_, cycle, _ := lastCycleOp(st.Ops, opKeyFor(st.Plan, ob.Node))
+		_, cycle, _ := lastCycleOp(st.Ops, ob.Base)
 		id := timerWaitID(st.ID, ob.Node, cycle)
 		err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 			if err := compactWatch(ctx, tx, st, ob.Node, cycle); err != nil {
@@ -331,7 +347,7 @@ func (e *Engine) resolveDueTimers(ctx context.Context, st *runState) error {
 	keep := []string{}
 	for _, k := range sortedKeys(observations(st)) {
 		if ob := observations(st)[k]; ob.Waiting {
-			_, cycle, _ := lastCycleOp(st.Ops, opKeyFor(st.Plan, ob.Node))
+			_, cycle, _ := lastCycleOp(st.Ops, ob.Base)
 			keep = append(keep, timerWaitID(st.ID, ob.Node, cycle))
 		}
 	}

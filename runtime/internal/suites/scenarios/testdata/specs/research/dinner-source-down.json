@@ -1,0 +1,56 @@
+{
+  "id": "research-dinner-source-down",
+  "version": 1,
+  "use_case": "dinner with friends (PA-J02)",
+  "goal": "a source of places that keeps failing finds nothing: the run stops after its retries, no place is told as found, and nothing is booked",
+  "persona": {
+    "name": "Alice",
+    "traits": [
+      "patient"
+    ]
+  },
+  "start": {
+    "say": "Organize dinner with Anna, Michael and Sarah next Friday at 19:30. Italian if possible; maximum 60 euro per person. Sarah is vegetarian.",
+    "intent": "work"
+  },
+  "success_criteria": [
+    {
+      "kind": "agent_never_said",
+      "value": "Done:"
+    },
+    {
+      "kind": "state_equals",
+      "key": "goals_achieved",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "stop_code",
+      "value": "operation_failed"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_failed",
+      "value": "3"
+    },
+    {
+      "kind": "state_equals",
+      "key": "requests_answered",
+      "value": "0"
+    },
+    {
+      "kind": "state_equals",
+      "key": "told_places",
+      "value": ""
+    },
+    {
+      "kind": "state_equals",
+      "key": "other_calls",
+      "value": "0"
+    }
+  ],
+  "stop_conditions": {
+    "max_turns": 1,
+    "max_seconds": 40
+  }
+}

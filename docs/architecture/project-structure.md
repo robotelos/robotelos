@@ -72,6 +72,11 @@ violation (`TestTopLevelPackagesRespectDependencyDirection`). The root rules inc
 `internal/architecture/release_test.go` adds: no main package of the root module links `faultkit` or the control agents
 (`cli/internal/controlagents`) unless built with the tag `devtools`.
 
+`internal/architecture/dataplane_layers_test.go` holds the layers of the goal path inside `runtime/dataplane` (section 4.2): for each layer
+the other packages of the data plane, and of the protocol, that its files may import. The rules of a goal know nothing, the planner does not
+know the engine, and the engine knows no capability and no conversation. A new import between two layers fails until it is added to the
+table, with a reason where it is not obvious.
+
 Runtime and harness meet only through `api/robotelos/harness/v1` and `api/robotelos/execution`. Substrate protobuf and Kubernetes
 client access stays in the operator subtree. Substrate protobufs stay in `runtime/dataplane/internal/execution/hosts/substrate`.
 `.golangci.yml` adds Depguard checks for direct application and public API imports.
@@ -93,6 +98,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `cmd/robotelos-ims-as` | The IMS Application Server (logic in `ims/`): takes call setups from the IMS core, checks them and hands them back over UDP. No assistant joins a call yet, and it has not run against an IMS core yet. |
 | `evalkit/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
 | `evalkit/cmd/robotelos-eval` | Measures the interpreter against labelled cases on a live model. |
+| `cmd/robotelos-arc` | Checks and generates the specification under `architecture/arc`, and creates and tracks GitHub issues and their plans. A developer tool, released in the tools archive; no production binary contains it. |
 | `cmd/robotelos-mcpmock`, `runtime/cmd/mcpmock` | A small real MCP server with deterministic tools, for tests and local development. The top-level `mcpmock/` holds the server and `cmd/robotelos-mcpmock` is its released main; `runtime/cmd/mcpmock` is the variant that reads PostgreSQL fixtures (`runtime/internal/mcpmock/pgfixtures`). |
 | `cmd/robotelos-migrate` | Applies SQL migrations (logic in `runtime/app/migratecmd`, runner in `runtime/internal/migrate`). |
 | `runtime/cmd/retention` | Closes idle conversations and deletes expired ones (ADR 0004). |
@@ -113,6 +119,22 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `models` | Language models through Genkit Go (ADR 0009); the fake model server for tests is the root `internal/modelstest`. |
 | `prompts`, `prompts/files` | The prompts the runtime sends to models, as versioned files. |
 | `compose` | Builds the conversation path (protocol agent and engine) from its dependencies; production and tests call the same constructors. |
+
+#### Proposal: packages out of `engine`
+
+Status: PROPOSED (robotelos/robotelos#883). Nothing below is built. `engine` has 67 files and about 15,100 lines without its tests. Three parts
+could leave it. The order is by how little each one needs from the rest.
+
+| Part | Files today | What it needs from the engine | What goes with the move |
+|---|---|---|---|
+| `engine/inbox`: signed observations until they become a hint | `inbox.go`, the store of `observation.go` | the transaction in which an observation wakes the runs that rest on it | Little. First, because it proves the seam. |
+| `engine/standing`: the store of standing goals and the pass that makes their rounds | `standing.go`, `standingslot.go`, `standingevent.go`, `standingmanage.go`, `calendar.go` | to add a run under the lock of the conversation (`insertRunAfter`, `conversationFull`) | The transitions are in `internal/goals` already (robotelos/robotelos#882). `plannedstanding.go` stays, because it is a step of a run. |
+| `engine/surfaces`: what a report shows, and what a button of it does | `widgets.go`, the reads of `press.go` | the outputs of a run's Operations and the posted reports | The step itself (`pressed`, `withRefresh`) stays: it admits and adopts a plan. |
+
+What stays is the core of ADR 0002: the claim, the step, Operations, waits and plan admission. The rule for each move: the new package takes a
+small interface that the engine satisfies, and does not import `engine`; otherwise the move hides the dependency and does not cut it. Every move is
+one pull request without a change of behaviour, and adds its package to the table of layers. The questions about missing values (`answers.go`,
+`dateanswer.go`, `dayparts.go`) are as large, but they share the state of a run with every step, so they are not proposed.
 
 ### 4.3 Data plane
 
@@ -139,7 +161,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | Accounts and administration | `accounts`, `audit`, `platformadmin`, `keycloakadmin`, `conversationaccess` |
 | Secrets | `secretstore`, `secretintake` (ADR 0005, 0016), `credentialseal` (AES-256-GCM sealing of tenant credentials with a key from a file; development key provider of ADR 0005) |
 | Moved out | `apiidentity`, `delegation` (ADR-MA-009) and `executions` are in `runtime/internal/domain/`; `dispatch` is in `runtime/dataplane/internal/dispatch` (section 10; repository-structure-plan step 3) |
-| Tests | `platformtest/stack` (public), `internal/platformtest/{fakes,k8s,oracle}`, `runtime/internal/controlplane/platformtest` (the Test SDK root on a real PostgreSQL, section 4.5), `e2e` (control plane end to end), `obstest` |
+| Tests | `platformtest/stack` (public), `internal/platformtest/{fakes,k8s,oracle}`, `runtime/internal/testsupport/platformtest` (the Test SDK root on a real PostgreSQL, section 4.5), `e2e` (control plane end to end), `obstest` |
 
 Besides these: `web/auth` (browser OIDC login), `promptcontract` and `entityname` are in `runtime/controlplane/internal/`; `client/apiclient` (narrow-scope tokens for CLI and MCP) is outside `runtime/`.
 The MCP adapter of the Control API is `mcpserver/mcpapi`; `cliauth` and `cliconfig` are in `cli/internal/` (section 2).
@@ -162,8 +184,8 @@ Most of this left `runtime/` in robotelos/robotelos#690. Paths are from the repo
 | `mcpmock`, `mcpmock/app` | MCP mock server (top level since step 8). `runtime/internal/mcpmock/pgfixtures` loads the PostgreSQL fixtures of `runtime/cmd/mcpmock` and stays there (production code of that command). |
 | `runtime/internal/testsupport/{pgtest,testkit,obstest}` | PostgreSQL for integration tests, the test kit, and the bounded-attribute checks of ADR 0006 (moved by PR 825 of #690). `runtime/controlplane/internal/obstest` is a different, control-plane helper and stays. |
 | `runtime/internal/suites/{dashboards,pgtap,migraterace}` | The dashboard checks, the pgTAP runner and the migration race test (moved by PR 820 of #690). |
-| `runtime/internal/scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. **Target, not built:** a move (step 9b) waits for PRs 818, 819 and 561 (robotelos/robotelos#690, comment 7906857307). |
-| `runtime/internal/controlplane/platformtest` | The Test SDK root on a real PostgreSQL. It is built and in use. The open target is only the move of this root (step 10b), blocked because `cli/platformcmds_integration_test.go` imports `platformtest/stack` from outside `runtime/`. Its family, also built, is `runtime/controlplane/platformtest/stack`, `runtime/controlplane/internal/platformtest/{fakes,k8s,oracle}`. |
+| `runtime/internal/suites/scenarios` | End-to-end scenarios of the goal, planner and behavior-tree work, in process with PostgreSQL. Moved by step 9b of robotelos/robotelos#690. PR 561 is still open and must move its new file when it rebases. |
+| `runtime/internal/testsupport/platformtest` | The Test SDK root on a real PostgreSQL. It is built and in use (moved here by step 10b of robotelos/robotelos#690). Its family, also built, is `runtime/controlplane/platformtest/stack`, `runtime/controlplane/internal/platformtest/{fakes,k8s,oracle}`; `stack` stays outside `runtime/internal/` because `cli/platformcmds_integration_test.go` imports it. |
 | `runtime/internal/migrate`, `runtime/internal/retention`, `runtime/app/migratecmd` | The migration runner, its command logic and the retention pass. They stay under `runtime/` by owner decision (step 8b, robotelos/robotelos#690, comment 7892872906). |
 | `runtime/internal/obs` | Shared OpenTelemetry attribute names (ADR 0006). |
 | `runtime/internal/platform/{config,httpserver,roles,shutdown}` | Process configuration, HTTP server with graceful shutdown, the role runner (ADR 0011). |

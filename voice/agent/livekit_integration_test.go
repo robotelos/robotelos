@@ -250,12 +250,18 @@ func TestRoomClosesAndEndsTheJobWhenThePersonLeaves(t *testing.T) {
 		}
 		t.Fatalf("the room did not close and the job did not end within 40 s of the person leaving; rooms: %v", names)
 	}
-	list, err := rooms.ListRooms(ctx, &livekit.ListRoomsRequest{Names: []string{"close-room"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Rooms) != 0 {
-		t.Errorf("the job ended but the room still exists")
+	// The server first tells the participants that the room is closed, which ends the job, and then removes the room from its list.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		list, err := rooms.ListRooms(ctx, &livekit.ListRoomsRequest{Names: []string{"close-room"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Rooms) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job ended but the room still exists 10 s later")
+		}
 	}
 }
 

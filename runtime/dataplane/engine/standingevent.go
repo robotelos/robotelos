@@ -73,22 +73,17 @@ func fireStanding(ctx context.Context, tx *sql.Tx, o Observation) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		g.limit, g.limitPeriod = f.limit, time.Duration(f.period)*time.Second
-		before := g.spawned
+		g.state.Limit, g.limitPeriod = f.limit, time.Duration(f.period)*time.Second
+		before := g.state.Rounds
 		d := slotDue{N: f.next, Due: f.now}
-		paused, reason, err := g.decide(ctx, tx, d, false, g.limitPeriod, &slotEvent{Key: o.Key, Version: o.Version})
-		if err != nil {
+		if err := g.decide(ctx, tx, d, false, g.limitPeriod, &slotEvent{Key: o.Key, Version: o.Version}); err != nil {
 			return 0, err
 		}
-		status := "ACTIVE"
-		if paused {
-			status = "PAUSED"
-		}
 		if _, err := tx.ExecContext(ctx, `UPDATE robotelos_standing_goals SET next_slot = $2, status = $3, end_reason = $4, updated_at = now() WHERE standing_id = $1`,
-			f.id, f.next+1, status, reason); err != nil {
+			f.id, f.next+1, g.state.Status, g.state.Reason); err != nil {
 			return 0, fmt.Errorf("engine: advance standing goal %s: %w", f.id, pglock.Classify(err))
 		}
-		made += g.spawned - before
+		made += g.state.Rounds - before
 	}
 	return made, nil
 }

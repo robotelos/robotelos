@@ -130,6 +130,9 @@ func (e *Engine) loadObserved(ctx context.Context, st *runState) error {
 			keys = append(keys, s.Watch.Keys...)
 		}
 	}
+	for _, p := range st.Unanswered {
+		keys = append(keys, p.watch.Keys...)
+	}
 	st.Observed = map[string]time.Time{}
 	if len(keys) == 0 {
 		return nil

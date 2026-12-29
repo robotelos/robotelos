@@ -279,7 +279,7 @@ and the engine if it runs. No installation holds data to keep (owner's assumptio
 
 `engine.enabled` of `robotelos-data` (off by default; needs `gateway.enabled`) runs the engine as the Deployment
 `robotelos-engine` and switches the gateway to the goal agent. Both use one model on an Ollama server
-(`engine.models.ollamaURL`, required; `engine.models.model`, `qwen3:8b`). The engine connects as `svc_engine_role`, a
+(`engine.models.ollamaURL`, required; `engine.models.model`, `qwen3:8b`; `engine.models.numCtx`, the context window asked of Ollama). The engine connects as `svc_engine_role`, a
 member of `robotelos_engine` that is no superuser and does not bypass row level security (keys `engine-password` and
 `engine-url` of the gateway's database secret), and writes into the conversation with the gateway's application login.
 

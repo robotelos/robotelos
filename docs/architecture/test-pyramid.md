@@ -15,7 +15,7 @@ About 185 test files in the main tree; 27 of them carry the build tag `integrati
 |---|---|---|---|
 | Pure and fake-backed tests | everywhere, no tag | nothing | unit |
 | Store, migration, row level security, pgTAP, gateway, controlplane, dataplane | `runtime/internal/...` with `integration` | Docker (Testcontainers) or `ROBOTELOS_TEST_DATABASE_URL` | integration |
-| Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
+| Goal, plan and engine scenarios (S1, crashes, repair, clarification) | `runtime/internal/suites/scenarios` with `integration` | Docker | integration, but they speak the protocol through an in-memory pipe in one process |
 | Protocol conformance over four transports with a mock agent | `protocol/e2e` | nothing | called "e2e", it is a protocol test: no real agent, no real process |
 | Gateway on PostgreSQL chatted with over WebSocket, gRPC and SSE | `runtime/dataplane/gateway` with `integration` | Docker | integration, with the mock agent |
 | Interpreter and planner against a real model | `evalkit`, `robotelos-eval`, `models/live_planner_test.go` | Ollama | evaluation of a model, not of the system |

@@ -643,6 +643,7 @@ func TestAnEarlierTeardownTimerDoesNotCutALaterLingerShort(t *testing.T) {
 		if _, err := c.Subscribe(ctx, conv, nil); err != nil {
 			t.Fatal(err)
 		}
+		synctest.Wait()              // the subscription has taken the feed: ended before, it would never create one
 		_ = c.Unsubscribe(ctx, conv) // the first release: its timer fires at 1.0
 		synctest.Wait()
 		first := r.srv.feedOf(conv)

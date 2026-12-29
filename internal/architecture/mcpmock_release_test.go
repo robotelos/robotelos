@@ -22,7 +22,7 @@ func TestTheReleasedMCPMockLinksNoDatabaseOrPlaneCode(t *testing.T) {
 		modulePath + "runtime/internal/mcpmock/pgfixtures",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/controlplane",
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/dataplane",
 	}
 	deps := goList(t, repoRoot(t), "", "-mod=readonly", "-deps", modulePath+"cmd/robotelos-mcpmock")
@@ -65,9 +65,9 @@ func TestGoreleaserNeverBuildsTheMockToolingMain(t *testing.T) {
 	}
 }
 
-// The released main of the mock is built, shipped in the tools archive with robotelos-chat, and built into its image
+// The released main of the mock is built, shipped in the tools archive with robotelos-arc and robotelos-chat, and built into its image
 // (issue 529); the tooling main is not (the test above).
-func TestGoreleaserBuildsTheReleasedMockAndTheChatTool(t *testing.T) {
+func TestGoreleaserBuildsTheReleasedMockAndTheDeveloperTools(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".goreleaser.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestGoreleaserBuildsTheReleasedMockAndTheChatTool(t *testing.T) {
 			cliOS, cliArch = b.Goos, b.Goarch
 		}
 	}
-	for _, name := range []string{"robotelos-chat", "robotelos-mcpmock"} {
+	for _, name := range []string{"robotelos-arc", "robotelos-chat", "robotelos-mcpmock"} {
 		found := false
 		for _, b := range doc.Builds {
 			if b.ID != name {
@@ -124,8 +124,8 @@ func TestGoreleaserBuildsTheReleasedMockAndTheChatTool(t *testing.T) {
 			continue
 		}
 		tools = true
-		if !slices.Equal(sortedSet(a.IDs), []string{"robotelos-chat", "robotelos-mcpmock"}) {
-			t.Errorf("archive tools holds %q, want robotelos-chat and robotelos-mcpmock", a.IDs)
+		if !slices.Equal(sortedSet(a.IDs), []string{"robotelos-arc", "robotelos-chat", "robotelos-mcpmock"}) {
+			t.Errorf("archive tools holds %q, want robotelos-arc, robotelos-chat and robotelos-mcpmock", a.IDs)
 		}
 		if a.NameTemplate != "robotelos-tools_{{ .Version }}_{{ .Os }}_{{ .Arch }}" {
 			t.Errorf("archive tools is named %q", a.NameTemplate)

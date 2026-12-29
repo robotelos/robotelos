@@ -18,13 +18,14 @@ import (
 )
 
 // softphonePath is the standalone SIP phone (issue 716). It must stay usable without the lab around it, so it may import only the
-// standard library, pion/rtp, voice/rtp, the message, transport and transaction package of sipgo (ADR 0051, amendment of
+// standard library, pion/rtp, voice/rtp, voice/rtp/jitter (the jitter buffer of the received audio, issue 963), voice/rtp/rtcp (the
+// reports and the receive statistics, issue 964), the message, transport and transaction package of sipgo (ADR 0051, amendment of
 // 2026-12-17) and wmnsk/milenage for IMS AKA (issue 731), tests included, and never the lab or the voice service.
 const softphonePath = modulePath + "voice/softphone"
 
 // softphoneAllowed are the imports outside the standard library that voice/softphone may have.
 var softphoneAllowed = []string{
-	"github.com/pion/rtp", modulePath + "voice/rtp", softphonePath, "github.com/emiago/sipgo/sip", "github.com/wmnsk/milenage",
+	"github.com/pion/rtp", modulePath + "voice/rtp", modulePath + "voice/rtp/jitter", modulePath + "voice/rtp/rtcp", softphonePath, "github.com/emiago/sipgo/sip", "github.com/wmnsk/milenage",
 }
 
 // softphoneForbidden are named in the message, because they are why the rule exists.
@@ -39,7 +40,7 @@ func softphoneImportProblems(files map[string][]string) []string {
 			if !strings.Contains(first, ".") || slices.Contains(softphoneAllowed, p) {
 				continue
 			}
-			why := "only the standard library, pion/rtp, voice/rtp, sipgo/sip and wmnsk/milenage are allowed"
+			why := "only the standard library, pion/rtp, voice/rtp, voice/rtp/jitter, voice/rtp/rtcp, sipgo/sip and wmnsk/milenage are allowed"
 			for _, f := range softphoneForbidden {
 				if p == modulePath+f || strings.HasPrefix(p, modulePath+f+"/") {
 					why = "the phone must not depend on " + f
@@ -88,7 +89,7 @@ func TestTheSoftphoneImportsNeitherTheLabNorTheVoiceService(t *testing.T) {
 
 func TestTheSoftphoneImportCheckReportsTheLabAndForeignModules(t *testing.T) {
 	got := softphoneImportProblems(map[string][]string{
-		"call.go": {"net", "github.com/pion/rtp", modulePath + "voice/rtp", modulePath + "voice/phonelab"},
+		"call.go": {"net", "github.com/pion/rtp", modulePath + "voice/rtp", modulePath + "voice/rtp/rtcp", modulePath + "voice/phonelab"},
 		"x.go":    {modulePath + "voice/participation/recordtest", "github.com/emiago/sipgo"},
 		"sip.go":  {"github.com/emiago/sipgo/sip"},
 		"aka.go":  {"github.com/wmnsk/milenage", "crypto/subtle"},

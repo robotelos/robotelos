@@ -84,7 +84,7 @@ func NewLookup(pool *pgxpool.Pool) (*Lookup, error) {
 // that it hashes to the revision and names the key's account, agent, environment and release, and returns the
 // address and transport of the key's server. A server that needs a credential is refused.
 func (l *Lookup) Connection(ctx context.Context, key Key) (Connection, error) {
-	if err := key.validate(); err != nil {
+	if err := key.Validate(); err != nil {
 		return Connection{}, err
 	}
 	acct, err := uuid.Parse(key.AccountID)

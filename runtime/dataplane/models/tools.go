@@ -11,7 +11,6 @@ import (
 
 	"github.com/firebase/genkit/go/ai"
 	"github.com/firebase/genkit/go/genkit"
-	gollama "github.com/firebase/genkit/go/plugins/ollama"
 
 	"github.com/robotelos/robotelos/runtime/internal/domain/toolschema"
 )
@@ -158,7 +157,7 @@ func (m *Models) sendTools(ctx context.Context, step toolStep) (ToolModelRespons
 			resp, callErr = genkit.Generate(ctx, m.g,
 				ai.WithModelName("ollama/"+m.cfg.ReAct.Name), ai.WithMessages(step.messages...),
 				ai.WithTools(step.toolRefs...), ai.WithReturnToolRequests(true),
-				ai.WithConfig(&gollama.GenerateContentConfig{Think: gollama.ThinkEnabled(false), Temperature: &temperature}),
+				ai.WithConfig(m.ollamaOptions(Spec{Temperature: temperature, NumCtx: m.cfg.ReAct.NumCtx})),
 			)
 		}
 		if callErr != nil {

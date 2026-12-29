@@ -41,6 +41,7 @@ type Request struct {
 	Currency     string
 	CurrentMonth *big.Rat
 	CurrentUnit  *big.Rat
+	Requirements []Requirement
 }
 
 // Ranked is an offer that is backed by evidence and comparable. Amounts are decimals with two places, tax included. What the source did
@@ -63,9 +64,19 @@ type Ranked struct {
 	PriceGuaranteeMonths any         `json:"price_guarantee_months"`
 	NoticeDays           any         `json:"notice_days"`
 	// PriceMayChange says that the price is not guaranteed for all the months of the comparison, so Total holds only if it stays.
-	PriceMayChange any          `json:"price_may_change"`
-	ValidUntil     string       `json:"valid_until"`
-	Sources        []SourceLink `json:"sources"`
+	PriceMayChange any    `json:"price_may_change"`
+	ValidUntil     string `json:"valid_until"`
+	// Features are the values it states for the properties the person asked about.
+	Features []Feature `json:"features,omitempty"`
+	// WishesMissed are the wishes it does not meet, and WishesUnknown those it says nothing about; offers that meet more wishes come first.
+	WishesMissed  []string `json:"wishes_missed,omitempty"`
+	WishesUnknown []string `json:"wishes_unknown,omitempty"`
+	// AddressCheck says that it is not confirmed for the exact place: the seller checks that only for an address.
+	AddressCheck bool `json:"address_check,omitempty"`
+	// UsageStated is the amount of units, with the unit, that the seller states and the offer is priced at, because the request named
+	// none: the hours a repair takes. Two sellers may state different amounts for the same work.
+	UsageStated string       `json:"usage_stated,omitempty"`
+	Sources     []SourceLink `json:"sources"`
 }
 
 // Condition is a bonus that is paid only when a condition is met.
@@ -87,7 +98,9 @@ type LeftOut struct {
 	Seller string `json:"seller,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Reason string `json:"reason"`
-	URL    string `json:"url,omitempty"`
+	// Feature is the property of a requirement that the offer misses or does not state.
+	Feature string `json:"feature,omitempty"`
+	URL     string `json:"url,omitempty"`
 }
 
 // Comparison is the result: the offers by cost, those left out, and what the person pays now over the same months ("" when not known).
@@ -122,6 +135,9 @@ type candidate struct {
 	conditional *big.Rat
 	later       *big.Rat
 	conditions  []Condition
+	missed      []string // wishes it does not meet
+	unsure      []string // wishes it does not state
+	stated      string   // the usage the seller stated, at which it is priced; empty when priced at the request's
 }
 
 // Evaluate compares offers for a request. It is a pure function of its arguments: every offer is either ranked by its cost, or left out
@@ -130,8 +146,8 @@ type candidate struct {
 // of them is ranked.
 func Evaluate(offers []Offer, req Request, now time.Time, maxAge time.Duration) Comparison {
 	out := Comparison{Currency: req.Currency}
-	leave := func(o Offer, ev []SourceLink, why string) {
-		l := LeftOut{Reason: why}
+	leave := func(o Offer, ev []SourceLink, why string, feature ...string) {
+		l := LeftOut{Reason: why, Feature: strings.Join(feature, "")}
 		if why != NoEvidence { // what nothing vouches for is not named either: its words would reach the person unasked
 			l.Seller, l.Name = clean(o.Seller, maxName), clean(o.Name, maxName)
 		}
@@ -188,18 +204,28 @@ func Evaluate(offers []Offer, req Request, now time.Time, maxAge time.Duration) 
 			}
 			continue
 		}
+		// What the person must have is judged on all that the sources of one offer state together.
+		if why, feature := required(one.offer, req.Requirements); why != "" {
+			for _, c := range g {
+				leave(c.offer, c.evidence, why, feature)
+			}
+			continue
+		}
+		one.missed, one.unsure = wishes(one.offer, req.Requirements)
 		one.evidence = distinct(one.evidence)
 		ranked = append(ranked, one)
 	}
 	slices.SortStableFunc(ranked, func(a, b candidate) int {
-		return cmp.Or(a.total.Cmp(b.total), a.later.Cmp(b.later), cmp.Compare(identity(a.offer), identity(b.offer)))
+		return cmp.Or(cmp.Compare(len(a.missed), len(b.missed)), cmp.Compare(len(a.unsure), len(b.unsure)), a.total.Cmp(b.total), a.later.Cmp(b.later), cmp.Compare(identity(a.offer), identity(b.offer)))
 	})
 	current := paidNow(req)
 	if current != nil {
 		out.CurrentTotal = money(current)
 	}
 	for i, c := range ranked {
-		out.Offers = append(out.Offers, c.ranked(i+1, req.Months, current))
+		r := c.ranked(i+1, req.Months, current)
+		r.Features = asked(c.offer, req.Requirements)
+		out.Offers = append(out.Offers, r)
 	}
 	return out
 }
@@ -284,12 +310,21 @@ func priced(o Offer, req Request) (candidate, string) {
 	if o.TaxIncluded == nil || !*o.TaxIncluded {
 		return candidate{}, TaxUnknown
 	}
-	if perUnit.Sign() > 0 && (req.YearlyUsage == nil || !sameUnit(o.Unit, req.UsageUnit)) {
-		return candidate{}, UsageUnknown
-	}
 	c := candidate{offer: o, conditional: new(big.Rat)}
-	c.later = cost(monthly, perUnit, req)
-	c.total = new(big.Rat).Add(c.later, oneTime)
+	once := new(big.Rat).Set(oneTime)
+	switch stated := decimal(o.StatedUsage); {
+	case perUnit.Sign() > 0 && req.YearlyUsage == nil && stated != nil && stated.Sign() > 0 && strings.TrimSpace(o.Unit) != "":
+		// The seller's own amount is what the offer comes to once, not an amount a year: a repair takes its hours once. It is paid with
+		// the one-time part, so nothing of it counts as later payments, and no guarantee is asked of it.
+		c.later = new(big.Rat).Mul(monthly, big.NewRat(int64(req.Months), 1))
+		once.Add(once, new(big.Rat).Mul(perUnit, stated))
+		c.stated = stated.FloatString(2) + " " + clean(o.Unit, maxName)
+	case perUnit.Sign() > 0 && (req.YearlyUsage == nil || !sameUnit(o.Unit, req.UsageUnit)):
+		return candidate{}, UsageUnknown
+	default:
+		c.later = cost(monthly, perUnit, req)
+	}
+	c.total = new(big.Rat).Add(c.later, once)
 	if o.PromoMonths != 0 || o.PromoMonthly != nil {
 		promo := decimal(o.PromoMonthly)
 		if promo == nil || o.PromoMonths < 0 {
@@ -344,6 +379,7 @@ func (c candidate) ranked(rank, months int, current *big.Rat) Ranked {
 		Total: money(c.total), LaterTotal: money(c.later), Conditions: c.conditions,
 		ContractMonths: stated(c.offer.ContractMonths), PriceGuaranteeMonths: stated(c.offer.PriceGuaranteeMonths), NoticeDays: stated(c.offer.NoticeDays),
 		ValidUntil: cmp.Or(c.offer.ValidUntil, Unknown), Sources: c.evidence,
+		WishesMissed: c.missed, WishesUnknown: c.unsure, AddressCheck: c.offer.AddressCheck, UsageStated: c.stated,
 	}
 	r.PriceMayChange = Unknown
 	if g := c.offer.PriceGuaranteeMonths; stated(g) != any(Unknown) {
@@ -381,7 +417,7 @@ func identity(o Offer) string {
 // of them states is no contradiction.
 func (c candidate) agrees(d candidate) bool {
 	same := func(a, b *int) bool { return stated(a) == any(Unknown) || stated(b) == any(Unknown) || *a == *b }
-	return price(c.offer) == price(d.offer) && same(c.offer.ContractMonths, d.offer.ContractMonths) &&
+	return price(c.offer) == price(d.offer) && featuresAgree(c.offer.Features, d.offer.Features) && same(c.offer.ContractMonths, d.offer.ContractMonths) &&
 		same(c.offer.PriceGuaranteeMonths, d.offer.PriceGuaranteeMonths) && same(c.offer.NoticeDays, d.offer.NoticeDays)
 }
 
@@ -397,6 +433,8 @@ func (c candidate) with(d candidate) candidate {
 	c.offer.ContractMonths = fill(c.offer.ContractMonths, d.offer.ContractMonths)
 	c.offer.PriceGuaranteeMonths = fill(c.offer.PriceGuaranteeMonths, d.offer.PriceGuaranteeMonths)
 	c.offer.NoticeDays = fill(c.offer.NoticeDays, d.offer.NoticeDays)
+	c.offer.Features = withFeatures(c.offer.Features, d.offer.Features)
+	c.offer.AddressCheck = c.offer.AddressCheck || d.offer.AddressCheck
 	if c.offer.ValidUntil == "" || (d.offer.ValidUntil != "" && d.offer.ValidUntil < c.offer.ValidUntil) {
 		c.offer.ValidUntil = d.offer.ValidUntil
 	}
@@ -417,7 +455,7 @@ func price(o Offer) string {
 	}
 	slices.Sort(bonuses)
 	return strings.Join(append([]string{
-		strings.ToUpper(o.Currency), num(o.OneTime), num(o.Monthly), num(o.PerUnit), strconv.Itoa(o.PromoMonths), num(o.PromoMonthly),
+		strings.ToUpper(o.Currency), num(o.OneTime), num(o.Monthly), num(o.PerUnit), num(o.StatedUsage), strconv.Itoa(o.PromoMonths), num(o.PromoMonthly),
 	}, bonuses...), "|")
 }
 

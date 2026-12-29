@@ -27,6 +27,10 @@ type When struct {
 	Request string
 	Now     time.Time
 	Zone    string
+	Answers []string // what the person answered so far: the last lines of Request (RequestWithAnswers)
+	// Earlier is what the person said before the change that Request is, in a revision: their first request and what was agreed since. A
+	// value that is planned again is theirs when it is said there.
+	Earlier string
 }
 
 // CheckDates faults every date field of the plan that falls before today or after the horizon; for the day of something that has happened
