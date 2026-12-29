@@ -115,20 +115,20 @@ Run from the repository root.
 
 ## Keeping this file current
 
-- Update the relevant plan or handoff document when architecture, verified behavior, commands or known gaps change.
+- Update the relevant long-lived architecture specification or agent instruction when architecture, verified behavior, commands or known gaps change. Issue-specific plans and progress belong in the canonical versioned GitHub issue comment; do not add or update a tracked operational plan by default.
 - Do not run destructive cluster or repository cleanup unless the task explicitly requires it.
 
 ## Development workflow
 
 Every development task follows three stages: plan, implement, and review.
 
-- **Plan:** Before editing, inspect the working tree and applicable instructions and canonical documents. For a small change, keep the plan brief and in the task notes. For a multi-step or architectural change, use Plan mode and record milestones, acceptance criteria, and verification commands in the relevant plan document. Do not start implementation until the scope and approach are clear.
-- **Implement:** Deliver the smallest useful vertical slice. Follow the repository and nearest-directory instructions for focused tests and validation. For multi-step work, verify each milestone before continuing and keep the plan or handoff current when its status or decisions change.
+- **Plan:** Before editing, inspect the working tree and applicable instructions and canonical documents. For a GitHub issue, use the versioned managed issue comment as the authoritative source for milestones, tasks, dependencies, acceptance status, evidence references, blockers and code checkpoints; use `robotelos-arc plan show/next/validate/init` when available. `plan next` is read-only and available to issue readers; writes still require the managed comment's authorized owner. Persist online transitions through the authenticated CLI and verify read-back. If an explicit offline mode is needed, keep its operation cache untracked and reconcile it deliberately. For work without a GitHub issue, keep a short-lived plan in task notes. Do not create a repository plan file by default.
+- **Implement:** Deliver the smallest useful vertical slice. Follow the repository and nearest-directory instructions for focused tests and validation. For multi-step work, verify each milestone before continuing and update the canonical issue comment when progress or decisions change. Keep only long-lived specifications, ADRs, templates, skills, source code and tests in Git.
 - **Review:** After implementation, run a separate review pass against the complete diff and the task’s acceptance criteria. For code changes, delegate this pass to the project-scoped `reviewer` agent when available. The reviewer must inspect without editing and return only actionable findings, with severity, file/line evidence, impact, and a suggested correction. The implementation agent evaluates each finding, fixes valid issues, reruns affected checks, and requests another review if fixes materially change behavior. For documentation-only or mechanical changes, the implementation agent may perform the review directly.
 - **Pull request:** Every code change has a GitHub issue. Name the branch `<type>/<issue>-<slug>`. The pull request says `Closes` or `Refs` the issue as `robotelos/robotelos#<n>`, and its title is `type(scope): subject (#<n>)`: `type` is `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `ci` or `chore` and matches the branch prefix; `scope` is optional and one of `cli`, `control-plane`, `data-plane`, `mcp`, `ui`, `e2e`; a `docs` pull request may omit `(#<n>)` or carry the `no-issue` label, which exempts nothing else. Dependabot pull requests (author `dependabot[bot]`, branch `dependabot/...`) are exempt. The `pr-issue-link` check enforces this. Details are in the `github-pr-workflow` skill.
 - **Close out:** Report the plan outcome, files changed, review findings and their disposition, and the exact validation commands and results. Do not claim a check passed unless it was run.
 
-Keep process proportional: small tasks need a short plan and review, not a new plan document. Use written milestones and repeated review cycles for larger or higher-risk work.
+Keep process proportional: small tasks need a short plan and review, not a new plan document. Use the issue comment for written milestones and repeated review cycles for larger or higher-risk work.
 
 ## Code review rules
 

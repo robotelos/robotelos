@@ -87,9 +87,19 @@ main:
     weight: 5
   - name: "アーキテクチャと要件"
     parent: developers
-    url: "https://arc.robotelos.dev/"
-    pre: "目標、要件、意思決定を相互にリンク"
+    url: "/goals/"
+    pre: "目標と要件を直接トレース（英語）"
     weight: 6
+  - name: "機能要件"
+    parent: developers
+    url: "/req42/functional-requirements/"
+    pre: "目標カバレッジ、階層、要件詳細（英語）"
+    weight: 7
+  - name: "アーキテクチャビュー"
+    parent: developers
+    url: "/arc42/"
+    pre: "構成要素、配置、実行時、横断的概念（英語）"
+    weight: 8
   - name: "API とプロトコルのリファレンス"
     parent: developers
     url: "/docs/specification/"

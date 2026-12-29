@@ -10,9 +10,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inferBasePath, stripBasePath } from "./lib/base-path.mjs";
+import { isRefresh, startTags } from "./lib/html-tags.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] || join(here, "..", "public"));
+const rootHTML = existsSync(join(root, "index.html")) ? readFileSync(join(root, "index.html"), "utf8") : "";
+const basePath = inferBasePath(rootHTML);
 
 const htmlFiles = [];
 (function walk(dir) {
@@ -26,24 +30,24 @@ const htmlFiles = [];
 const idsOf = new Map();
 const pages = new Map();
 for (const f of htmlFiles) {
-  const html = readFileSync(f, "utf8");
-  pages.set(normalize(f), html);
-  idsOf.set(normalize(f), new Set([...html.matchAll(/\sid=["']?([^"'\s>]+)/g)].map((m) => m[1])));
+  const tags = startTags(readFileSync(f, "utf8"));
+  pages.set(normalize(f), tags);
+  idsOf.set(normalize(f), new Set(tags.flatMap((tag) => tag.attributes.get("id") ?? [])));
 }
 
 const broken = new Set();
 const missing = new Set();
 const external = /^(https?:|mailto:|tel:|javascript:|data:|\/\/)/;
-for (const [file, html] of pages) {
-  if (/http-equiv=["']?refresh/i.test(html)) continue;
+for (const [file, tags] of pages) {
+  if (tags.some(isRefresh)) continue;
   const rel = "/" + file.slice(root.length + 1).replace(/index\.html$/, "");
-  for (const m of html.matchAll(/<a\s[^>]*?href=["']?([^"'\s>]+)/g)) {
-    const href = m[1].replace(/&amp;/g, "&");
-    if (external.test(href)) continue;
+  for (const tag of tags) {
+    const href = tag.name === "a" ? tag.attributes.get("href") : "";
+    if (!href || external.test(href)) continue;
     const [pathPart, frag] = href.split("#");
     let target = file;
     if (pathPart) {
-      const url = new URL(pathPart, "https://x.invalid" + rel).pathname;
+      const url = stripBasePath(new URL(pathPart, "https://x.invalid" + rel).pathname, basePath);
       let t = join(root, decodeURIComponent(url));
       if (existsSync(t) && statSync(t).isDirectory()) t = join(t, "index.html");
       if (!existsSync(t)) {
