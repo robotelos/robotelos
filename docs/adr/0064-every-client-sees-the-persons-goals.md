@@ -26,8 +26,9 @@
     latest round, at most 10 ended goals and 3 ended standing goals;
   - `planning.go:321` (a goal's id is derived from its run), `submit.go` (an answer to a pre-plan question goes on in a new run);
   - `db/migrations/20261219100000_standing_goals.sql` (a standing goal is never a run; its rounds are runs), `standingmanage.go`;
-  - `goalagent/agent.go` (`resolveWork`: one candidate is taken, several are narrowed by a small model question and otherwise asked in
-    words; `cancel` records `ABANDON` at once, `pause` records `SUSPEND` or `RESUME`), `suspend.go`, `abandon.go`, `starter.go`;
+  - `runtime/dataplane/goalagent/agent.go` (`resolveWork`: one candidate is taken, several are narrowed by a small model question and
+    otherwise asked in words; `cancel` records `ABANDON` at once, `pause` records `SUSPEND` or `RESUME`), `suspend.go`, `abandon.go`,
+    `starter.go`;
   - `protocol/obligation.go` (an agent turn can open a choice of two to eight options), `goalagent/bind.go` (a spoken or written answer
     is bound to an open choice);
   - `protocol/server/segments.go` (a successor segment gets the conversation event and the members only); `goalagent/progress.go`
@@ -61,13 +62,16 @@ The event is for showing; nothing is steered through it, and a client that only 
   way.
 - **Internal key.** Work is keyed internally by its `goal_id`, standing goals by their `standing_id`, with `kind: work | standing`. A
   goal's id is derived from its run, so the event exists from the request on, and a request that asks before it has a plan shows that.
-  When the answer goes on in a new run, its goal keeps the id derived from the run that asked, so the handle does not change.
+  Today an answer run gets a goal id of its own; the answer run's request will carry the id of the run that asked, and its goal keeps
+  the id derived from that run, so the handle does not change.
 - **Standing goals.** The event of a standing goal holds its own state and next round and, inside it, its latest round's state and asks.
   A round has no event of its own.
 - **Follow-up and undo.** When a goal is undone, its event gets a last revision with that state and the handle of the follow-up goal;
   the follow-up's event names the handle it follows.
-- **Segments.** Revisions are appended to the head segment of the conversation. When it rolls over (ADR 0004), the open goals and
-  standing goals are published into the new segment. Goals are read by owner, never by segment or conversation.
+- **Segments.** Revisions are appended to the head segment of the conversation. Marks and the sweep are keyed by owner, goal and the
+  head segment the latest revision is in, so a rollover (ADR 0004) leaves every open goal unpublished in the new head segment and the
+  sweep publishes it there; ended goals are published there too while they are among the latest ended goals the view keeps, so the list
+  and the chat agree. Goals are read by owner, never by segment or conversation.
 - **Name.** The goal's statement, as the planner restated it from the person's words, is its name for people: shown, read aloud and
   offered in a question back. It is data, never a key, and the code writes no words of its own.
 
@@ -85,9 +89,11 @@ what was said, the conversation's history and the engine's view of the open goal
   so a restart or another channel answers the same question. The small model question that narrows the candidates first stays.
 - **Pausing and going on** are applied once the goal is known; both can be undone by saying the other.
 - **Stopping** is applied only after the person said yes to stopping that goal, by name: a choice of two options, or a yes in words.
-  Whether every stop asks, or only a stop of a goal that already booked or sent something, is the owner's choice on
-  robotelos/robotelos#594 (open on 2026-12-29); this ADR is updated with the answer. A yes binds only to the owner's latest open stop
-  question, while it is open, and only when the owner says it; a yes from anyone else in a call or group is not a yes (ADR 0065).
+  Until the owner narrows it, every stop asks; whether only a stop of a goal that already booked or sent something should ask is the
+  owner's choice on robotelos/robotelos#594 (open on 2026-12-29). No build keeps today's stop without a question. A yes binds only to
+  the owner's latest open stop question, while it is open, and only when the owner says it. The server sets the goal's owner as the only
+  responder of the choice (a responder field on `ChoiceRequest`; today the responder is the agent participant's owner); a yes from
+  anyone else in a call or group is not a yes (ADR 0065).
 - **Standing goals** are steered today through the `schedule.*` capabilities, and ending a schedule always asks
   (robotelos/robotelos#874). Whether words steer them through the same path as goals, and whether a stop ends a round already running,
   is the owner's choice on robotelos/robotelos#594 (open on 2026-12-29).

@@ -21,6 +21,8 @@
   - ADR 0018 decision 16, for goal runs: the split is stable per owner, not per conversation (decision 8);
   - ADR 0004: goals, runs, standing goals and Operations are kept and erased per owner, not with a conversation's segments (decision 9);
   - DR-003 / SOL-008 (proposed): goal data is colocated by owner, the conversation journal by conversation (decision 8);
+  - `ROBOTELOS-AGENT-ARCHITECTURE.md` sections 3.2 ("one to one with a run, at most five"), 3.4 (the conversation's pin), 4.3, 5.2
+    and 5.3 (release per conversation), for goal runs;
   - requirements FR-036 (a repeated request is found per owner across channels), FR-100 (no lock after five stops), FR-127 and FR-128
     (goals with a handle, not "activities"), and SOL-016 (the open question on the cap is closed).
 - **Evidence:** the code on `main` at cc753e3a, read on 2026-12-29, not run: `db/migrations/20261113130000_goals_and_engine.sql` and
@@ -57,8 +59,15 @@ for the principal who asked.
   handed to someone else.
 - The conversation the work started in is kept as its **origin**, for provenance and as the first place to answer. It is not a key: no
   query finds, counts or authorizes work by conversation.
-- An instance row exists for a personal agent today. For an ordinary agent the owner is the same four values, stored on the goal; it
-  needs no primary conversation.
+- Every agent gets an instance row for each principal it works for, created on the first admitted goal, as ADR 0063 does for personal
+  agents. The row names the owner's **stream**: the primary conversation of a personal agent, and for an ordinary agent one direct
+  conversation of the owner with it, chosen when the row is made (the one the first goal came from, if it is direct) and created by
+  the protocol server on request when there is none. The engine never writes conversations itself.
+- The owner is stored on each row as `owner_environment`, `owner_agent` and `owner_principal` (with the existing `account_id`); the
+  name `owner` on runs is already the lease holder. The environment is the data plane's configured environment, the value the gateway
+  writes into the instance row, at most 64 characters.
+- A run the engine makes itself (a follow-up, an undo, a round of a standing goal, an answer run) copies the owner of the run or
+  standing goal it comes from, as it already copies `Origin`.
 
 ### 2. A principal is a person now, and a group later
 
@@ -83,18 +92,27 @@ The agent may answer in a call or a group, and the others hear the answer. That 
 Listing, resolving ("the dinner"), counting and finding a repeated request all read the owner's goals, in every conversation and
 channel of that owner. A request that repeats one of the owner's open goals is the same goal whether it came by phone or by app.
 
+- The advisory lock that serializes admission (today `goals/<conversation>`) becomes `goals/<account>/<owner>`, in `submit` and in
+  the admission of a standing goal's round, so two channels at once cannot start the same goal twice.
+- The supersede ledger and its lock are scoped by owner, so a booking made by phone is replaced, not doubled, by a change asked in the
+  app.
+- The idempotency key sent to a provider stays as it is for a run already in flight: each run keeps the scope stored on it until it
+  ends, and only runs admitted after the migration use the owner scope. No provider sees a new key for an Operation it already got.
+
 ### 5. Reports go to where the owner is
 
-A report, a question or a result goes to the origin conversation's head segment while the owner is still a member of it. When the owner
-is not (the call ended, the group was left), it goes to the owner's own stream: the primary conversation of a personal assistant (ADR
-0063), and for an ordinary agent the owner's direct conversation with it, created if needed. Delivery to devices that are offline is
+A report, a question or a result goes to the origin conversation while the owner is still a member of it. When the owner is not (the
+call ended, the group was left), it goes to the owner's stream (decision 1). The target conversation is decided once, when the report's
+Operation is authorized, and stored in its input; a retry posts to the same conversation, and the head segment is found by following
+its successors. A membership change after that point never makes a second post. Delivery to devices that are offline is
 robotelos/robotelos#595. A report in a conversation with others says only what the owner would say aloud there (decision 7).
 
 ### 6. No limit on open goals
 
-`MaxOpenGoals` and the refusal `ErrTooManyGoals` go, for goals and for standing goals. Cost and fairness are bounded where they belong:
-the budget of robotelos/robotelos#771 and the background class of robotelos/robotelos#772. A person can have as much open work as their
-budget allows.
+`MaxOpenGoals` and the refusal `ErrTooManyGoals` go, for goals and for the rounds of standing goals, and so do the limit of standing
+goals (`MaxStandings`, `ErrStandingFull`), the slot decision `SKIPPED_FULL` / `STANDING_FULL` and the narrator's work-limit message.
+Cost and fairness are bounded where they belong: the budget of robotelos/robotelos#771 and the background class of
+robotelos/robotelos#772. A person can have as much open work as their budget allows.
 
 ### 7. Only the owner sees the goals
 
@@ -108,26 +126,37 @@ conversation with more than the owner, the agent speaks about a goal only in ans
   conversation journal stays colocated by conversation. A step that reads both reads the owner's shard and appends to the conversation.
   This amends DR-003 / SOL-008 (proposed) for goal data.
 - **Rollout.** A goal run's release split is stable per owner (the instance cohort of ADR 0063), so all goals of one owner run on the
-  same release. A conversation with exactly one principal uses the same cohort for its chat; a conversation with several keeps today's
-  per-conversation split for its chat, while each goal run still follows its owner.
+  same release. The admitter takes the owner instead of the conversation. A run records its release when it is admitted and its
+  answer and revision runs carry it on, so one request is never read under one release and planned under another. A personal agent's
+  runs then move at safe points (ADR 0063 decision 1); an ordinary agent's runs keep the recorded release to their end. A
+  conversation with exactly one principal uses the owner's cohort for its chat; a conversation with several keeps today's
+  per-conversation split for its chat.
 
 ### 9. Retention and erasure are per owner
 
 A goal outlives the segments of the conversations it was discussed in. Segment rollover (ADR 0004) copies nothing of a goal and never
-ends one. Goals, runs, standing goals and Operations are kept and erased with their owner: the subject index of ADR 0004 maps the owner's
-principal to them, so access, export and erasure find them without walking conversations. An erased owner's open goals are ended first,
-by the existing abandon path, so no Operation is left in flight.
+ends one.
+
+- **Retention.** An open goal is kept while it is open. An ended goal, its runs, events, Operations and commands are kept for a
+  retention period after it ended, set per environment like the segment lifetime of ADR 0004, then purged by a job.
+- **Access and erasure.** ADR 0004's subject index gains the owner principal and names the kinds of rows it covers (goals, runs,
+  standing goals, Operations), so access, export and erasure find them without walking conversations.
+- An erased owner's open goals are ended first by the abandon path. An Operation whose outcome is unknown is looked up first; the
+  erasure waits for that lookup, so nothing is left in flight and nothing is sent again.
 
 ### 10. Migration
 
-- A migration adds the owner (environment, agent, principal; the account is already there) to goals, runs and standing goals, and an
-  index on account and owner.
-- Rows are filled from the run's request: account, agent, `Origin.Subject`, and the environment of the data plane. A standing goal takes
-  the owner of the run that made it.
+- A migration adds the owner columns to runs, goals, standing goals, standing slots, goal events, Operations, waits and commands, and
+  an index on account and owner.
+- Runs are filled from their request: account, agent, `Origin.Subject`, and the data plane's environment. Goals through the run that
+  made them (`runs.goal_id`), standing goals from the run that made them, and the other tables from their run, goal or standing goal.
+  The fallback owner `conversation/<id>` that standing goals use today goes.
 - A row with no subject (work started before subjects were recorded) is left without an owner. It finishes under today's
   per-conversation rules, and nothing new is added to it. Once no such row is open, the old path is removed.
-- Row-level security adds the owner check for the application role: the session's principal must match. The engine role keeps its
-  account-wide access.
+- Row-level security adds the owner check for the application role on every table above. The application sets `robotelos.principal`
+  per transaction from the verified sender, as it sets `robotelos.account_id`. The policy is `owner_principal = robotelos.principal`,
+  or, for a row with no owner, today's rule. The engine role keeps its account-wide access; operator access goes through a separate,
+  audited role.
 
 ## Consequences
 
