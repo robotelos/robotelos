@@ -135,10 +135,11 @@ func startGoals(t *testing.T, goals []goalOf, more ...string) *severalGoals {
 
 func (s *severalGoals) ask(goals []goalOf) {
 	s.t.Helper()
+	before := s.count(`SELECT count(*) FROM robotelos_goals`) // goals asked earlier, in this conversation or another one
 	for i, g := range goals {
 		s.c.say(g.say, g.until)
 		s.eventually("the goal to stand: "+g.objective, func() bool {
-			return s.count(`SELECT count(*) FROM robotelos_goals`) == i+1 && s.count(`SELECT count(*) FROM robotelos_goals g WHERE g.status = 'ACTIVE'
+			return s.count(`SELECT count(*) FROM robotelos_goals`) == before+i+1 && s.count(`SELECT count(*) FROM robotelos_goals g WHERE g.status = 'ACTIVE'
 				AND NOT EXISTS (SELECT 1 FROM robotelos_engine_runs r JOIN robotelos_engine_waits w USING (run_id) WHERE r.goal_id = g.goal_id AND w.status = 'OPEN')`) == 0
 		})
 		s.runs = append(s.runs, s.str(`SELECT run_id FROM robotelos_engine_runs ORDER BY created_at DESC LIMIT 1`))
