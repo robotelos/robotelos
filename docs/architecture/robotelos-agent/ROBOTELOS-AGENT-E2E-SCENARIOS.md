@@ -1440,7 +1440,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
 | Hiding private members lives in one provider | robotelos/robotelos#993 |
-| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
@@ -2054,3 +2054,54 @@ made, and an agent refused by then, send nothing and the step fails once; a rele
 The release side: `capabilities_test.go` of `configprovider` reads a release the compiler wrote and refuses each kind of broken pin and
 every environment but `dev`; the integration test `TestTheEngineIsHandedTheCapabilityPinsOfTheReleaseInDevelopmentOnly` activates
 that release in a data database and admits a run to it; the fleet and router tests serve it in `dev` and refuse it elsewhere.
+
+### 3.71 Which person may use which capability (robotelos/robotelos#945, #411, ADR 0035)
+
+> Book a table for two at 19:00.
+
+Before this change the engine asked a policy that said yes to everything. Now it asks the rules of the account, before it offers a
+capability to the planner, when it admits the plan, and once more before every send. The question names the account, the person the run
+acts for, the capability, whether it reads or writes, and the tool of a server when one carries it out. None of it comes from a model.
+
+- **The rules are in the data database.** The engine reads them there with its own role, which can only read. It asks no other service,
+  so an outage of the control plane changes nothing here (ADR 0035 decision 6).
+  This is the `goal_task` path; `react` is under the limits.
+- **How a rule is chosen** (decision 11). A rule that refuses wins over every rule that admits. When an account has rules and none
+  speaks about the question, the answer is no. A tool of a server is admitted only by a rule that names the server and the tool.
+- **An account without rules** may use every compiled-in capability and no tool of a server. Both answers have a name
+  (`default:compiled-in`, `default:tool`), so that they can be found.
+- **The Operation keeps the rule** that admitted or refused its last send, with the version of the rules (`policy_rule`,
+  `policy_version`).
+- **Refused is told.** The step is `FAILED` with `NOT_ALLOWED`, nothing is sent, and the person hears that they may not.
+- **Rules that cannot be read are no permission.** The step waits up to one minute and is then refused with `POLICY_UNREADABLE`.
+- **A write that was sent and never answered** is not sent again when the right was taken away meanwhile. The run stops as uncertain,
+  because nobody knows whether it was done.
+
+**Limits.**
+
+- Nothing writes the rules yet. They arrive with the pull of the fleet agent, in a slice of its own; until then every account is judged
+  by the default. An update cannot take the version of the rules back; that a writer
+  neither deletes a policy nor adds to a version that holds, and the digest of the rules (decision 11), belong to that slice.
+- The right of the person is the rule about them. The signed right that a run carries and renews (ADR 0035 decision 6), and with it the
+  refusal of a run without a person, is not built. A run without a person is judged by the rules that name nobody.
+- A rule speaks about the capability and not about its input, so "up to 50 euros" cannot be said.
+- The `react` path asks once, with the key `mcp` and without class or tool, when the call is made and not again when it is sent after a
+  restart. So a rule that refuses writes or one tool **does not reach** a `react` agent: only a rule that names `mcp` admits it, and it
+  admits all its tools. Its Operations do not name the rule, and while the rules cannot be read the call waits without an end.
+- Rules that change between the check and the send, some milliseconds, are seen at the next send.
+- The minute is counted from the last change of the Operation. A write that waited longer for its next try ends as uncertain at the
+  first question that is not answered.
+- While the rules cannot be read, planning waits and tries again; it sends nothing to a provider.
+
+| ID | Scenario | Test |
+|---|---|---|
+| CR1 | A write the person may not do is neither offered nor planned | `TestCR1_AWriteThePersonMayNotDoIsNeitherOfferedNorPlanned` |
+| CR2 | The right is taken away after the plan: refused, told, zero calls | `TestCR2_AWriteRefusedAfterThePlanIsNotSentAndTold` |
+| CR3 | With the right the step runs and the Operation names the rule | `TestCR3_AWriteThatIsAllowedRecordsItsRule` |
+| CR4 | Two people of one account get their own answer | `TestCR4_TwoPeopleOfOneAccountGetTheirOwnAnswer` |
+| CR5 | Unreadable rules: the step waits, runs when they are back, or is refused | `TestCR5_RulesThatCannotBeReadAreNoPermission` |
+| CR6 | A write with an open outcome is not sent again without the right | `TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight`, `TestCR6_AResendRefusedAtTheLastMomentStaysOpen` |
+| CR7 | A tool of a server needs a rule that names it, over two unrelated servers | `TestCR7_AToolOfAServerNeedsARuleThatNamesIt` |
+| CR8 | One unanswered question refuses nothing: a first plan and a changed plan go on | `TestCR8_OneUnansweredQuestionRefusesNothing` |
+| CR9 | A reading of a request that is refused is told as not allowed, with the request as open | `TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider` |
+| CR10 | A policy without a rule admits nothing | `TestCR10_APolicyWithoutARuleAdmitsNothing` |

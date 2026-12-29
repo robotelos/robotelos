@@ -82,7 +82,9 @@ func engineConfig() compose.EngineConfig {
 
 type allowAll struct{}
 
-func (allowAll) Authorize(context.Context, string, string) error { return nil }
+func (allowAll) Authorize(context.Context, taskplanner.Question) (taskplanner.Ruling, error) {
+	return taskplanner.Ruling{}, nil
+}
 
 func TestEngineRegistersThePlatformCapabilitiesAndRefusesToLetADomainProviderTakeTheirPlace(t *testing.T) {
 	e, err := compose.Engine(engineConfig())

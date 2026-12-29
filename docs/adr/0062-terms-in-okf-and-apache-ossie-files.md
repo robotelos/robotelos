@@ -1,10 +1,10 @@
 # ADR 0062: What the types of things mean is kept in reviewed term files
 
-- **Status:** Proposed, 2026-12-28.
+- **Status:** Proposed, 2026-12-28. Decision 8 was taken by the owner on 2026-12-29.
 - **Implemented:** the package `runtime/dataplane/terms` with the terms of the types that capabilities make. The question what a new thing is for can carry them (`ROBOTELOS_ENGINE_TERMS`, off; prompt `refer-terms`), and `robotelos-eval refer --terms` measures that. `robotelos-eval terms` asks whether meanings and relations help a model to understand at all. `robotelos-eval glossary` asks whether an agent answers better with the words of its company: it does, and as text in its instructions as well as in a block of its own (section 3.63 of the scenarios). The product asks without them (decision 7).
 - **Date:** 2026-12-28
 - **Scope:** Where the assistant's knowledge of what a type such as `reservation` means is written, how the types relate, and how a model gets the part it needs.
-  - Out of scope: which capability a request needs (robotelos/robotelos#962); concrete things and their links (ADR 0059); terms that a workspace or a connector brings, which need their own decision.
+  - Out of scope: which capability a request needs (robotelos/robotelos#962); concrete things and their links (ADR 0059); terms that a connector brings, which need their own decision.
 - **Depends on:**
   - [ADR 0019](0019-capabilities-as-control-plane-resources-and-the-release-capability-list.md) (no stored capability graph);
   - [ADR 0027](0027-typed-ports-derivation-and-progressive-disclosure.md) (typed ports);
@@ -29,12 +29,20 @@ The sentence is in two prompts, it is read when no reservation is involved, and 
 3. **The formats end at the reader.** Both are young and still change in breaking ways. The rest of the code sees Go types only. The version of the ontology is fixed, and a part of the format that is not supported is refused and not skipped.
 
 4. **The graph is in memory.** It is read from the binary once. There is no table and no graph database: the terms are few and the ways between them short.
+   - Measured on 2026-12-29 with invented terms and three relations each: an excerpt over two relations takes 0.3 ms with 4,000 terms. Loading takes 0.5 s for 1,000 terms and 8.4 s for 4,000, because each term is compared with each other. An index in the code would remove that; a database is not needed for it.
+   - The prompt is full long before the memory is: all terms are given up to about 50 of them (an estimate, at 35 to 40 tokens each).
 
 5. **Code picks the terms, the model reads the excerpt.** Code knows the types that a question is about and takes their terms. A relation to a supertype is said of the types at hand. Code never compares the words with what a person wrote, so no language is preferred.
 
 6. **The contracts stay the source for what a capability does.** `CheckTerms` compares: each type that a capability makes, ends or refers to has a term, and the ontology allows each relation that it declares.
 
 7. **A prompt uses terms only after a measurement.** The bars are set in code before the first run: the question for an earlier thing gets no worse, and terms or relations have to help with questions that need them. If neither helps, the package is removed.
+
+8. **The words of a company are text in the instructions of its agent.** An operator writes them at the end of the prompt, one line for each word, with its meaning and its relations as sentences.
+   - Reason: with `qwen3:8b` a glossary as text brought 66 of 90 right answers, a block of its own 69, and none 18 (section 3.63 of the scenarios). The difference between text and block is one question of 30.
+   - *Alternative:* a glossary as a resource of the control plane, with a block in the prompt and a page in the console. Not built: it brings no better answers.
+   - It is looked at again when many agents have to share one glossary, or when a glossary is too long to be given as a whole. Neither was measured.
+   - A glossary explains and does not enforce. What needs a yes is declared by the capability (robotelos/robotelos#874).
 
 ## Consequences
 
@@ -59,7 +67,7 @@ Both bars are met: the meanings bring 20.0 points, and the relations 56.9 points
 
 **Do they help the question for an earlier thing?** `robotelos-eval refer`, 40 requests: no. Without terms 108 of 120 answers are right, with them 93 (`names`), 98 (`excerpt`), 96 (`related`) and 96 (`all`). The model says more often that nothing is meant. Six changes of the prompt and of the place of the terms were tried on the 34 dev requests: none had more of them right every time than the unchanged prompt with terms (32, against 33 without terms), so none was run on the held-out ones.
 
-What follows: the package stays, and `ROBOTELOS_ENGINE_TERMS` stays off, because the question for an earlier thing got worse (decision 7). Terms are worth their tokens where a word means something that the model cannot know. A first use for that is not decided.
+What follows: the package stays, and `ROBOTELOS_ENGINE_TERMS` stays off, because the question for an earlier thing got worse (decision 7). Terms are worth their tokens where a word means something that the model cannot know. Decision 8 says how the words of a company reach an agent.
 
 Limits: one author wrote the terms and the questions. The relations reach the model as sentences, so the numbers show that the knowledge helps, and not that a graph is better than a well-chosen text.
 
