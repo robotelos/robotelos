@@ -441,3 +441,37 @@ func TestAnOutageOfTheDataDatabaseIsRetriedNotFailed(t *testing.T) {
 		t.Fatalf("conversation_releases rows = %d (%v), want 1", rows, err)
 	}
 }
+
+// ADR 0063 decision 1 (robotelos/robotelos#593): the conversation of a personal agent follows the eligible release. A fix
+// released while the person talks to their assistant reaches the next turn of the same conversation, and a rollback does
+// too, while the conversation's pin stays the record of the release it started on.
+func TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn(t *testing.T) {
+	account, agentID := uuid.NewString(), uuid.NewString()
+	u := releaseUser{"personal-user-token", "par_personal_user", account}
+	r := newReleaseRigWith(t, func(c *Config) { c.PersonalAgents = []string{agentID} }, false, u)
+	v1, v2 := compileRelease(t, agentID, "Answer as version one."), compileRelease(t, agentID, "Answer as version two.")
+	item1 := r.activate(t, account, agentID, 1, v1)
+
+	assistant := r.open(t, u, agentID)
+	assistant.say(t, "Hello?", protocol.TypeMessage)
+	if !strings.Contains(r.log.Latest(), "Answer as version one.") {
+		t.Fatalf("the first turn was asked with %q", r.log.Latest())
+	}
+	r.activate(t, account, agentID, 2, v2)
+	assistant.say(t, "And now?", protocol.TypeMessage)
+	if r.log.Count() != 2 || !strings.Contains(r.log.Latest(), "Answer as version two.") {
+		t.Fatalf("after the fix the assistant was asked %d times with %q, want the new instructions", r.log.Count(), r.log.Latest())
+	}
+	again := r.open(t, u, agentID) // the person's other device: the same conversation, on the same release
+	if again.conv != assistant.conv {
+		t.Fatalf("a second create opened %s, want the assistant's conversation %s", again.conv, assistant.conv)
+	}
+	r.activate(t, account, agentID, 3, v1)
+	assistant.say(t, "And after the rollback?", protocol.TypeMessage)
+	if r.log.Count() != 3 || !strings.Contains(r.log.Latest(), "Answer as version one.") {
+		t.Fatalf("after the rollback the assistant was asked %d times with %q", r.log.Count(), r.log.Latest())
+	}
+	if p := r.pinOf(t, ctx(t), assistant.conv); p.release != item1.ReleaseID {
+		t.Fatalf("pin = %+v, want the first release, written once", p)
+	}
+}

@@ -116,7 +116,24 @@ type countingRouter struct {
 func (c *countingRouter) Route(_ context.Context, _, _, _ string, conv split.Conversation) (split.Choice, error) {
 	c.calls.Add(1)
 	c.last.Store(&conv)
-	return split.Choice{Release: c.release, Variant: split.Stable}, c.err
+	return split.Choice{Release: c.release, Variant: split.Stable, Follows: conv.Attributes.Follows}, c.err
+}
+
+// A conversation that follows the eligible release (ADR 0063) is routed at every admission: the provider keeps no pin of it.
+func TestTheProviderRoutesAConversationThatFollowsAtEveryAdmission(t *testing.T) {
+	router := &countingRouter{release: release(artifactJSON)}
+	p, err := configprovider.New(router, configprovider.Sizes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, err := p.Admit(context.Background(), "acct", "agent", "dev", split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if router.calls.Load() != 3 || p.CachedConfigs() != 1 {
+		t.Fatalf("routed %d times, %d configs cached: want every admission routed and one config", router.calls.Load(), p.CachedConfigs())
+	}
 }
 
 func TestTheProviderRoutesAConversationOnceAndParsesAReleaseOnce(t *testing.T) {

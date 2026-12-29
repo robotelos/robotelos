@@ -255,3 +255,48 @@ func TestRoutingRefusesInvalidInputWithoutPinning(t *testing.T) {
 		t.Fatalf("%d pins after refused requests", n)
 	}
 }
+
+// ADR 0063 decision 1 (robotelos/robotelos#593): a conversation of a personal agent follows the eligible release. A new stable
+// release and a rollback reach it at its next call, while an ordinary conversation started at the same time keeps its first pin.
+// A stopped agent leaves it without a release, not on its old one.
+func TestAConversationThatFollowsMovesWithThePointer(t *testing.T) {
+	r := newRig(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	follows := func() (split.Choice, error) {
+		return r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}})
+	}
+	first, err := follows()
+	if err != nil || first.Release.Artifact != `{"v":1}` || !first.Follows {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	ordinary := r.route(t, "dev", "ordinary")
+	fix := r.item("dev", 2, `{"v":2}`)
+	if err := r.writer.Activate(ctx, fix, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A later call that does not say it follows still does: the pin says so.
+	if got := r.route(t, "dev", "assistant"); got.Release.Artifact != `{"v":2}` || !got.Follows {
+		t.Fatalf("after a new stable release: %+v, want the fix", got)
+	}
+	if got := r.route(t, "dev", "ordinary"); got.Release.ReleaseID != ordinary.Release.ReleaseID {
+		t.Fatalf("an ordinary conversation moved: %+v", got)
+	}
+	if err := r.writer.Activate(ctx, r.item("dev", 3, `{"v":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := follows(); err != nil || got.Release.Artifact != `{"v":1}` {
+		t.Fatalf("after a rollback: %+v, %v", got, err)
+	}
+	var stored string
+	if err := r.db.Admin.QueryRow(ctx, `SELECT release_id::text FROM conversation_releases WHERE account_id = $1 AND conversation_id = 'assistant'`, r.acct).Scan(&stored); err != nil || stored != first.Release.ReleaseID {
+		t.Fatalf("the pin is %q, %v; want the first release, written once", stored, err)
+	}
+	if err := r.writer.Unload(ctx, fix.Key()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := follows(); !errors.Is(err, releasestore.ErrNotActive) {
+		t.Fatalf("on a stopped agent: %v, want ErrNotActive", err)
+	}
+}

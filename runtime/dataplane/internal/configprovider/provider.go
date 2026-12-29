@@ -61,7 +61,8 @@ func New(router Router, sizes Sizes) (*Provider, error) {
 }
 
 // Admit returns the agent a conversation runs. The first call of a conversation chooses and pins its release;
-// every later call, on this node or another, returns the same one, whatever the pointer says by then. It reads
+// every later call, on this node or another, returns the same one, whatever the pointer says by then. A
+// conversation of a personal agent follows the eligible release instead (ADR 0063): each call routes it again. It reads
 // only the data database, and only when the conversation or the release is new to this node.
 func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment string, c split.Conversation) (Admission, error) {
 	k := pinKey{accountID, agentID, environment, c.ID}
@@ -71,7 +72,10 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 		if choice, err = p.router.Route(ctx, accountID, agentID, environment, c); err != nil {
 			return Admission{}, fmt.Errorf("route the conversation: %w", err)
 		}
-		p.pins.put(k, choice)
+		// A conversation that follows the eligible release (ADR 0063) is asked again at every admission.
+		if !choice.Follows {
+			p.pins.put(k, choice)
+		}
 	}
 	// A release that allows one subject runs for that subject only, for a new conversation and for one already pinned.
 	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {

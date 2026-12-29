@@ -1797,3 +1797,34 @@ that is not personal still starts a new conversation each time. The store's conf
 first calls, one conversation per part of the instance, that a failed create leaves no assistant, and that a stale one is replaced
 once. Server tests cover the receipt of a later create, a gateway credential, an agent that left, a missing successor and two
 environments on one store; the retention test moves an assistant to the successor of a purged segment.
+
+### 3.65 The assistant moves to the eligible release at the next turn (robotelos/robotelos#593, ADR 0063 decision 1)
+
+> Hello? … (a fix is released) … And now?
+
+A conversation with a personal agent is not bound to the release it started on. A bug fix, a security fix or a new feature that is
+released while the person talks to their assistant reaches the next turn of the same conversation; a rollback does too.
+
+- **The safe point of a chat is between turns.** Every turn of a released agent is admitted on its own. For a conversation that
+  follows, admission chooses the eligible release again (the stable release, or the candidate when the conversation falls into the
+  canary) instead of reading its pin. A turn that has started finishes on the release it was admitted to.
+- **The pin stays a record.** The first admission writes the pin as before, with `follows = true`, and it never changes: it is the
+  release the conversation started on. Whether a conversation follows is the pin's, not the caller's: a later call that does not say so
+  still follows, and an ordinary conversation never starts to follow (decision 5: conversations that exist when an agent becomes
+  personal stay on their pin). The configuration provider keeps no cached pin of a conversation that follows.
+- **No eligible release is no release.** When the agent is stopped or revoked, a conversation that follows is refused at its next
+  turn; it does not fall back to the release it started on.
+- **Opt-in per agent**, with the same list as 3.64 (`ROBOTELOS_GATEWAY_PERSONAL_AGENTS`).
+- **Not in this slice**: goals of released agents. The goal engine admits no release in production yet (the concierge goal agent has
+  none), so moving a running goal between two steps waits until it does; the engine's admission already goes through the same router.
+  Also later: the canary bucket over the instance id, the release on the Operation row, and pausing a goal when no release is eligible.
+
+**Evals.** No spec: the spec format starts no release and cannot move one, so this slice is checked by the tests below. It was not run
+against a real model.
+
+Tests: the gateway test `TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn` talks to a released personal agent through a real
+gateway and data database, releases a fix and a rollback between turns, and checks that the model gets the instructions of the new
+release each time, that a second device opens the same conversation and that the pin still names the first release. The router tests
+(unit and on a real data database) check that a conversation that follows moves with the pointer and the canary, that an ordinary one
+started at the same time keeps its pin, and that a stopped agent leaves it with no release; the provider test checks that it is routed
+at every admission; pgTAP checks the column and that it cannot be changed.

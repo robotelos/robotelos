@@ -165,3 +165,40 @@ func TestACandidateThatCannotBeUsedServesTheStableReleaseAndIsLogged(t *testing.
 		}
 	}
 }
+
+// A conversation of a personal agent follows the eligible release (ADR 0063 decision 1): it is pinned once, as a record,
+// and every later call chooses again, so a new stable release or a rollback reaches it. Whether it follows is the pin's:
+// a later call that does not say so still follows, and an ordinary pin does not start to follow because a call says so.
+func TestAConversationThatFollowsGetsTheEligibleReleaseAtEveryCall(t *testing.T) {
+	pointer := &fixedPointer{active: active(-1, "")}
+	pins := &memPins{}
+	r := router(t, pointer, pins, nil)
+	follows := split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}}
+	first, err := r.Route(context.Background(), acct, agent, "dev", follows)
+	if err != nil || first.Release.ReleaseID != "stable" || !first.Follows || pins.puts != 1 {
+		t.Fatalf("first = %+v, %v, puts %d", first, err, pins.puts)
+	}
+	pointer.active = active(100, "") // a candidate takes every conversation
+	again, err := r.Route(context.Background(), acct, agent, "dev", conv("assistant"))
+	if err != nil || again.Release.ReleaseID != "cand" || !again.Follows || pins.puts != 1 {
+		t.Fatalf("after the rollout = %+v, %v, puts %d; want the candidate, and the pin left alone", again, err, pins.puts)
+	}
+	pointer.active = active(-1, "") // rolled back
+	if back, err := r.Route(context.Background(), acct, agent, "dev", follows); err != nil || back.Release.ReleaseID != "stable" {
+		t.Fatalf("after the rollback = %+v, %v", back, err)
+	}
+	pointer.err = releasestore.ErrNotActive // revoked: nothing is eligible, and the conversation does not fall back to its pin
+	if _, err := r.Route(context.Background(), acct, agent, "dev", follows); !errors.Is(err, releasestore.ErrNotActive) {
+		t.Fatalf("with no eligible release err = %v, want ErrNotActive", err)
+	}
+
+	pointer.err, pointer.active = nil, active(-1, "")
+	if _, err := r.Route(context.Background(), acct, agent, "dev", conv("ordinary")); err != nil {
+		t.Fatal(err)
+	}
+	pointer.active = active(100, "")
+	ordinary, err := r.Route(context.Background(), acct, agent, "dev", split.Conversation{ID: "ordinary", Attributes: split.Attributes{Follows: true}})
+	if err != nil || ordinary.Release.ReleaseID != "stable" || ordinary.Follows {
+		t.Fatalf("an ordinary conversation = %+v, %v; want its first pin", ordinary, err)
+	}
+}
