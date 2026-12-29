@@ -781,6 +781,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		switch refusedAtFire(st) {
 		case codeNotAllowed:
 			return e.stopWith(ctx, st, "not_authorized", failedSteps(st), stopNotAllowed, nil)
+		case codePolicyUnreadable:
+			return e.stopWith(ctx, st, "policy_unreadable", failedSteps(st), stopInternal, nil)
 		case codeCapabilityChanged:
 			return e.stopWith(ctx, st, "capability_changed", failedSteps(st), stopCapabilityChanged, nil)
 		case codeApprovalWithdrawn:
@@ -1264,12 +1266,12 @@ func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 // fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
 // Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
 func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
-	return e.markDispatchingGated(ctx, st, o, nil)
+	return e.markDispatchingGated(ctx, st, o, taskplanner.Ruling{}, nil)
 }
 
 // markDispatchingGated is markDispatching with a last check inside the same commit: when gate answers a code, nothing is marked and the
 // code is returned as a refusal. A check made here is serialised with whatever it locks, so a change that commits first is seen.
-func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, gate func(tx *sql.Tx) (string, error)) (int, error) {
+func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, ruling taskplanner.Ruling, gate func(tx *sql.Tx) (string, error)) (int, error) {
 	attempt := o.Attempt + 1
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		if gate != nil {
@@ -1283,8 +1285,9 @@ func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, g
 		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
-			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
-			WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED'`, st.ID, o.Key, attempt, st.Epoch)
+			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now(),
+			    policy_rule = CASE WHEN $5 = '' THEN policy_rule ELSE $5 END, policy_version = CASE WHEN $5 = '' THEN policy_version ELSE $6 END
+			WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED'`, st.ID, o.Key, attempt, st.Epoch, ruling.Rule, ruling.Version)
 		if err != nil {
 			return fmt.Errorf("mark the operation dispatching: %w", err)
 		}
@@ -1312,16 +1315,24 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		// does not send it again.
 		return e.setState(ctx, st, o, steps.StateUnknown, "sent before the capability asked for a yes")
 	}
-	code, err := e.fireGate(ctx, st, o)
+	sender := e.carrierOf(ctx, st, o)
+	code, ruling, err := e.fireGate(ctx, st, o, sender)
 	if err != nil {
 		return err
 	}
-	if code != "" {
-		return e.refuseUnsent(ctx, st, o, code)
+	if (code == codeNotAllowed || code == codePolicyUnreadable) && o.Attempt > 0 {
+		if def, ok := e.capDef(o.Capability); !ok || def.Kind != taskplanner.KindQuery {
+			// It was sent before and its outcome is open, so a refusal now does not say that nothing was done (ADR 0029 decision 4):
+			// reconcile looks for evidence and does not send it again.
+			return e.setState(ctx, st, o, steps.StateUnknown, "sent before the policy refused it")
+		}
 	}
-	attempt, err := e.markDispatchingGated(ctx, st, o, e.lastGate(st, o))
+	if code != "" {
+		return e.refuseUnsent(ctx, st, o, code, ruling)
+	}
+	attempt, err := e.markDispatchingGated(ctx, st, o, ruling, e.lastGate(st, o))
 	if refused, ok := errors.AsType[*refusal](err); ok {
-		return e.refuseUnsent(ctx, st, o, refused.code)
+		return e.refuseUnsent(ctx, st, o, refused.code, ruling)
 	}
 	if err != nil {
 		return err
@@ -1370,16 +1381,15 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 		if e.toolCarried(o.Capability) {
-			carried, cerr := e.carriedFor(callCtx, st, o.Capability)
-			if errors.Is(cerr, errNotPinned) {
+			if errors.Is(sender.err, errNotPinned) {
 				// Nothing was sent: the release of the run does not pin the capability, or the agent is not available.
-				return nil, false, &notSent{err: cerr}
+				return nil, false, &notSent{err: sender.err}
 			}
-			if cerr != nil {
+			if sender.err != nil {
 				// The release could not be read. Nothing was sent, and that is no answer: the Operation is asked again like a lost answer.
-				return nil, false, cerr
+				return nil, false, sender.err
 			}
-			call.Carried = carried
+			call.Carried = sender.carried
 		}
 		if share {
 			// One reading of a source per window serves every watch of the same input (share.go).
@@ -1722,6 +1732,17 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		// Sent before its capability asked for a yes: it is not sent again without one, and nothing shows that it did nothing.
 		_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and nobody said yes to sending it again", o.Key))
 		return err
+	}
+	if known && asksPolicy(st, o) && def.Kind != taskplanner.KindQuery {
+		code, _, err := e.fireGate(ctx, st, o, e.carrierOf(ctx, st, o))
+		if err != nil {
+			return err
+		}
+		if code == codeNotAllowed || code == codePolicyUnreadable {
+			// It is not sent again without a permission, and nothing shows that it did nothing.
+			_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and the policy does not allow sending it again", o.Key))
+			return err
+		}
 	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {

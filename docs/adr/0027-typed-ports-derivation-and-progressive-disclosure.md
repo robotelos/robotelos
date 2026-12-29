@@ -7,6 +7,19 @@
 - **Depends on:** ADR 0002, ADR 0019, ADR 0020.
 - **Evidence:** code read on 2026-11-25, nothing executed: `runtime/dataplane/planning/taskplanner/plan.go` (`CapabilityDef`, `PortType`, `Pins`), `derive.go` (`ExpandAnswer`, `maxDerivationDepth`), `select.go` (`SelectionThreshold`, `MaxSelection`, `NeedsSelection`, `NarrowCatalog`, `RenderSelection`), `runtime/dataplane/engine/bindings.go` (`resolveBindings`), `runtime/dataplane/capabilities/platform/catalog.go`. Measurements: ledger rows E18 and E19 of `ROBOTELOS-AGENT-PROGRESS.md`. Research: the primary sources read for the consolidation (41 papers; the numbers were transcribed from extracted page text and must be checked against the PDFs before they are quoted outside this project). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The planner prompt carried every capability with every input, so it grew with the catalog, and a step could not use the output of an earlier step.
+
+**Options.**
+
+- Hand-written decompositions per task
+- Let the model compose everything
+- Types inferred from field names
+- Typed inputs and outputs, with derivation and progressive disclosure
+
+**Decision.** Capability inputs and outputs carry semantic types. An unfilled typed input becomes a precondition the planner must satisfy, a typed output is an effect, and steps are derived from these contracts. The model sees capabilities progressively instead of the whole catalog.
+
 ## Context
 
 Before these slices the planner prompt carried every offered capability with every input line (11,188 characters with 3 capabilities, 17,665 with 31; ledger E15, E16), and the model composed the steps: which capabilities, in which order, with which inputs. A step that needs the output of another (a write fenced by the version that a read returns) could not be expressed, because a step's input was a fixed JSON value.

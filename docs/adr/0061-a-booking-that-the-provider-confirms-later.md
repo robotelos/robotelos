@@ -11,6 +11,18 @@
   - [ADR 0059](0059-a-graph-of-the-things-capabilities-return.md) (the booking as a thing, and the capability that ends it).
 - **Evidence:** the code on `main` at e16f410, read on 2026-12-28, not run.
 
+## In short
+
+**Problem.** Many restaurants take a request now and confirm it hours later. The engine knew only confirmed or failed, so such an answer counted as an error.
+
+**Options.**
+
+- A new state of the Operation
+- A watch written by the model
+- "Requested" as a result of the step (chosen)
+
+**Decision.** A requested booking is kept, and what depends on it waits until it is confirmed. A cancel is a request too: the provider may accept it, answer later or refuse it, and it may cost money. The person's yes covers the terms they were told; if these become worse, they are asked again. A confirmation that arrives after a cancel is never ignored.
+
 ## Context
 
 A booking is confirmed or it failed. `validResultFor` (`capabilities/reservation/provider.go`) accepts only `confirmed` (or `cancelled` for a cancel). `restaurant.reserve` promises `status = confirmed`, and a result that does not show the promise keeps no thing and no lasting effect (`engine/things.go`, `engine/effects.go`). Many restaurants answer later, so such an answer counts as an error, the outcome becomes unknown and the work stops.

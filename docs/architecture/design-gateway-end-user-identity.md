@@ -5,9 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: a gateway call acts as the verified end user
 
-> Status: TARGET | 2026-12-14, accepted by the owner 2026-12-16 | Built: none | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 and 2026-12-16 are in section 2; on 2026-12-16 the owner accepted recommendations O1 to O8 (section 12; O8 was replaced on 2026-12-17, see the note below). The owner accepted the document as a whole on 2026-12-16. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
+> Status: TARGET | 2026-12-14, accepted by the owner 2026-12-16 | Built: slice 1 (section 11), 2026-12-29 | Issue robotelos/robotelos#521. Owner decisions of 2026-12-14 and 2026-12-16 are in section 2; on 2026-12-16 the owner accepted recommendations O1 to O8 (section 12; O8 was replaced on 2026-12-17, see the note below). The owner accepted the document as a whole on 2026-12-16. Code read on `main` at b0961394 (after robotelos/robotelos#570). Every file:line was read. Nothing was built or run. Consistent with [ADR 0050](../adr/0050-who-may-give-an-agent-a-task.md) (Proposed), decisions 3 and 7.
 
 Note 2026-12-17: [design-gateway-token-exchange.md](design-gateway-token-exchange.md), accepted by the owner that day, changes how end-user identity tokens are issued and replaces O8 (its decision 12a). Its section 9 lists each change to sections 5, 6, 10, 11 and 12 below; where the two differ, that document holds.
+
+Built as slice 1 (2026-12-29): `auth.Admission` and `auth.EndUserTokens` (`protocol/server/auth/admission.go`, `enduser.go`), used on every route of the gateway. Three points were settled while building. The identity tokens have their own key source and issuer (`ROBOTELOS_GATEWAY_IDENTITY_JWT_JWKS_URL`, `_ISSUER`, `_AUDIENCE`, set together), because a gateway may verify its credentials with another provider's keys or a shared secret; what a marked static token needs is these settings, not JWT credentials. The mark is on the principal: a tokens file that marks one token of a principal and not another is refused. Until slice 5 a gateway credential is refused in `refresh_auth`, and its connection ends when the first of the two tokens expires. Slice 1 alone still keeps the credential's ID as the principal.
 
 ## 1. Why
 

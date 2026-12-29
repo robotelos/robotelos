@@ -113,6 +113,11 @@ func isEscaped(source []byte, offset int) bool {
 }
 
 func escapeMarkdownPlaceholders(source []byte) []byte {
+	return escapeRawHTML(source, isMarkdownPlaceholder)
+}
+
+// escapeRawHTML shows the matching inline HTML tags as text.
+func escapeRawHTML(source []byte, matches func([]byte) bool) []byte {
 	document := goldmark.DefaultParser().Parse(textm.NewReader(source))
 	type replacement struct {
 		start, end int
@@ -130,7 +135,7 @@ func escapeMarkdownPlaceholders(source []byte) []byte {
 		for i := range raw.Segments.Len() {
 			segment := raw.Segments.At(i)
 			text := segment.Value(source)
-			if !isMarkdownPlaceholder(text) {
+			if !matches(text) {
 				continue
 			}
 			replacements = append(replacements, replacement{

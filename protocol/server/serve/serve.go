@@ -40,12 +40,11 @@ type Config struct {
 	// providers. To let clients refresh a token on an open connection, also set
 	// server.Config.Reauthenticate to Auth.Authenticate when you build the server.
 	Auth auth.Authenticator
-	// Identity, when set, makes every transport accept the end user's own token in the X-Auth-Identity
-	// header (x-auth-identity metadata on gRPC) next to the credential in Authorization, which a gateway
-	// in front takes for its own. The token must verify and belong to the same account; its claims
-	// (see auth.JWTConfig.LabelClaims) become the principal's Claims. Without Identity the header is
-	// ignored.
-	Identity auth.Authenticator
+	// Admission, when set, is used instead of Auth and Tokens. It also reads the end user's token in the
+	// X-Auth-Identity header (x-auth-identity metadata on gRPC), which a gateway sends next to its own
+	// credential. Without it that header is not read. To let clients refresh a token, set
+	// server.Config.Reauthenticate to Admission.Reauthenticate, never to that of its credentials.
+	Admission *auth.Admission
 	// Tokens is a development shortcut for Auth: a fixed map from bearer token to
 	// principal. It is used only when Auth is nil.
 	Tokens map[string]server.Principal
@@ -88,11 +87,10 @@ type Config struct {
 	MaxHeaderBytes    int
 }
 
-// httpAuth is the HTTP authentication of the configuration: the credential, and the end user's token
-// when an Identity authenticator is set.
+// httpAuth is the HTTP authentication of the configuration.
 func (c Config) httpAuth() func(*http.Request) (server.Principal, bool) {
-	if c.Identity != nil {
-		return auth.HTTPWithIdentity(c.authenticator(), c.Identity)
+	if c.Admission != nil {
+		return c.Admission.HTTP
 	}
 	return auth.HTTP(c.authenticator())
 }
@@ -122,8 +120,8 @@ func stamp(p server.Principal, transport string) server.Principal {
 }
 
 func (c Config) grpcAuth() grpcbind.Authenticator {
-	if c.Identity != nil {
-		return grpcbind.FromAuthWithIdentity(c.authenticator(), c.Identity)
+	if c.Admission != nil {
+		return grpcbind.FromAdmission(c.Admission)
 	}
 	return grpcbind.FromAuth(c.authenticator())
 }

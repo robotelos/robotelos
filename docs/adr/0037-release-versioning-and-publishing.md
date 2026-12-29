@@ -8,6 +8,19 @@
 - **Evidence:** the code and build files named in "Context" were read on 2026-12-02, not run. The statements about GoReleaser v2, cosign and GitHub come from the owner's research pass of 2026-12-02; the ones that were not confirmed are listed under "Not verified". Update 2026-12-03: R1 and R2 are done, R3 is done (R3.1 to R3.6, R3.8, R3.9 verified by `make release-snapshot` on Windows; R3.7 ran in CI on a pull request: its job succeeded, while other jobs of the same run failed in voice packages this branch does not touch; archive SBOMs proven in CI, image SBOMs not; arm64 images built on a runner without QEMU and inspected, not run), and the spikes R8.1, R8.4 and R8.5 were run (results in the plan, R8 table); the two Dockerfiles of decisions 16 and 17 were built on linux/amd64 and linux/arm64 and checked by hand with `--version` and the image contents.
 - **Plan and tasks:** [architecture/release-and-publishing-plan.md](../architecture/release-and-publishing-plan.md).
 
+## In short
+
+**Problem.** Six release binaries were built without version information, and images, charts and versions had no single scheme.
+
+**Options.**
+
+- A VERSION file in the repository
+- Version variables in each main package
+- Only Go build info
+- Version from the git tag, one version package
+
+**Decision.** The git tag is the only source of the version, injected into one `internal/version` package. Images and charts are published under `ghcr.io/robotelos`.
+
 ## Decided by the owner (2026-12-02)
 
 1. **Registry.** GitHub Container Registry only. No Docker Hub, no Homebrew tap, no Scoop bucket for now.

@@ -9,6 +9,18 @@
 
 > **Update 2026-11-18 (architecture review R8, experiment E5):** decisions 9 and 10 changed in their carrier. The WebSocket and HTTP+SSE fallbacks (`fleetlink` envelope, `fleetsync/http.go`) were replaced by the grpc-gateway mapping of `FleetSync` and `FleetWatch` on HTTP/1.1 (`fleetsync/gateway.go`, `fleetlink/gateway.go`), which gave the same answers in the same contract test, kept the certificate rule under TLS passthrough, and carries `Watch` as a stream of JSON lines. `Observe` has no HTTP/1.1 mapping; over HTTP the agent uses the unary reports, which carry an epoch and a sequence (`ReportStatusRequest.epoch`, `.seq`) so that they have the stream's order, removal and liveness, and which end in the same writer. Transitions of what a fleet reports are kept as `fleet_events`, apart from the audit trail (90 days). `WaitRevision` remains for now. The text below describes the original design.
 
+## In short
+
+**Problem.** The fleet agent polled the coordinator every 200 ms per fleet and re-received every compiled release at each revision. The cost grew with the number of fleets, not with the number of changes.
+
+**Options.**
+
+- Event-sourced desired state with deltas
+- Keep polling with whole snapshots
+- Level-based desired state with notifications, a manifest and observation streams
+
+**Decision.** Desired state stays level-based and PostgreSQL stays authoritative. A notification stream only tells a fleet sooner, so a lost or duplicated notification can't make it wrong. A manifest lets a fleet fetch only what changed, and observations show whether a fleet is synced.
+
 ## Context
 
 A fleet agent dials the coordinator, long-polls `WaitRevision`, fetches a whole `Snapshot` when the revision changes, and reports release status and pool status. This works and is tested (outage, restart, stale and corrupt snapshots, mutual TLS), and it has four limits:

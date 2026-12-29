@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"html"
 	"maps"
 	"os"
 	"path/filepath"
@@ -395,9 +394,13 @@ func acquireDraftWriterLock(root string) (func(), error) {
 	return func() { _ = os.Remove(lockPath) }, nil
 }
 
+// headingEntities escapes what Markdown would read as HTML. Quotes stay: their
+// numeric entity contains a "#", which markdownHeading escapes.
+var headingEntities = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 func markdownHeading(title string) string {
 	var result strings.Builder
-	for _, r := range html.EscapeString(title) {
+	for _, r := range headingEntities.Replace(title) {
 		switch r {
 		case '\\', '`', '*', '_', '[', ']', '(', ')', '#', '|', '~', '!':
 			result.WriteByte('\\')

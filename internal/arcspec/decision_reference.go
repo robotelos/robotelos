@@ -20,10 +20,13 @@ type adrReference struct {
 	file   string
 	number string
 	status string
+	page   string // the text of the decision page, taken from the ADR
 }
 
-// UseCanonicalADRReferences links documented mirrors to the authoritative
-// repository ADRs. Unmapped decisions remain stable IDs in rendered views.
+// UseCanonicalADRReferences takes the title, the status and the text of each
+// decision from its ADR in the repository. An ADR is public, so its entry gets a
+// page even if it never was on the former site. Unmapped decisions remain stable
+// IDs in rendered views.
 func (model *Model) UseCanonicalADRReferences(directory string) error {
 	if err := rejectSymlinkAncestors(directory); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect canonical ADR directory: %w", err)
@@ -36,6 +39,8 @@ func (model *Model) UseCanonicalADRReferences(directory string) error {
 		defer func() { _ = root.Close() }()
 	}
 	references := make(map[string]adrReference)
+	documents := make(map[string]adrDocument)
+	routes := make(map[string]string)
 	for _, entity := range sortedEntities(model, "decision-record") {
 		provenance := canonicalADRProvenance.FindAllStringSubmatch(entity.Body, 2)
 		if len(provenance) != 1 {
@@ -62,6 +67,22 @@ func (model *Model) UseCanonicalADRReferences(directory string) error {
 			return fmt.Errorf("read canonical ADR %s: %w", file, err)
 		}
 		references[entity.ID] = adrReference{file: file, number: number, status: readADRStatus(string(data))}
+		document := parseADR(string(data))
+		documents[entity.ID] = document
+		if document.title != "" {
+			entity.Title = document.title
+		}
+		if entity.LocalAuthoring && entity.publicRouteReviewed {
+			entity.LocalAuthoring = false
+			entity.legacyPublicRoute = "/page/decisions/" + urlPath(slug(entity)) + "/"
+			model.legacyPublicRoutes[entity.legacyPublicRoute] = true
+		}
+		routes[file] = entityURL(entity)
+	}
+	for id, document := range documents {
+		reference := references[id]
+		reference.page = document.page(routes)
+		references[id] = reference
 	}
 	model.adrReferences = references
 	return nil

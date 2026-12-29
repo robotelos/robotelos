@@ -44,7 +44,7 @@ const (
 	KeyEventType   = attribute.Key("robotelos.event.type")
 	KeyDirection   = attribute.Key("robotelos.direction")
 	KeyReason      = attribute.Key("robotelos.reason")
-	KeyProvider    = attribute.Key("robotelos.auth.provider") // static, jwt
+	KeyProvider    = attribute.Key("robotelos.auth.provider") // static, jwt, end_user, admission
 	KeyAnswer      = attribute.Key("robotelos.answer")        // approve, reject, expired, stale
 	KeyMembership  = attribute.Key("robotelos.membership")    // invite, join, leave
 	KeyKind        = attribute.Key("robotelos.kind")

@@ -7,6 +7,18 @@
 - **Evidence:** `docs/adr/0005-aws-secrets-and-credential-encryption.md` (decisions 1, 2, 3, 6, 8, 11 and "Not chosen"); `docs/adr/0004-retention-erasure-and-gdpr.md` (crypto-shredding); `docs/adr/0007-web-architecture-and-identity.md` (decision 7: API keys and service accounts are issued by Robotelos); `docs/architecture/deployment-units.md` (only `engine` holds effect credentials); `deploy/gateway/k8s/gateway.yaml` (removed in issue 306; secrets are Kubernetes `Secret` objects today); `AGENTS.md` (dependency licences, interfaces only where they are a real seam). From the branch `claude/robotelos-go-prd-plan-review-c5ae6c` (not merged, read 2026-11-17): `docs/architecture/hybrid-control-plane-prd.md` (§12 to §15, §16 criterion 7), `docs/adr/0013-separate-control-plane-and-data-plane-databases.md` (decisions 4 to 6), `docs/adr/0015-fleet-sync-watch-manifest-and-observation-streams.md` (decision 6), the review of the hybrid control plane PRD (secrets and effects; not published). OpenBao facts come from [openbao.org](https://openbao.org) (storage and Kubernetes documentation) and are marked *verify* where not tried.
 - **Limits of this draft:** Nothing here was run against a live OpenBao. The **reason** for adding OpenBao is not recorded; it is assumed to be portability (on-premises or several clouds), which is the condition ADR 0005 named for revisiting it. DT's own secrets and KMS policy was **not checked** (the Telecontext server was unreachable when this was written). No Broker or key-provider code exists yet, so this ADR adds no code.
 
+## In short
+
+**Problem.** [ADR 0005](0005-aws-secrets-and-credential-encryption.md) chose AWS, which doesn't fit on-premises or multi-cloud installations.
+
+**Options.**
+
+- AWS only
+- HashiCorp Vault
+- OpenBao as an additional backend
+
+**Decision.** OpenBao is an additional key backend, chosen by configuration at start-up, and AWS stays correct for AWS deployments. Tenant credentials keep the same structure: ciphertext in PostgreSQL and wrapped data keys, with OpenBao's Transit engine as the key authority.
+
 ## Context
 
 ADR 0005 chose AWS (KMS envelope encryption, Secrets Manager, External Secrets Operator) and listed OpenBao under "Not chosen: revisit if the platform must run on-premises or on several clouds". OpenBao is a community fork of Vault 1.14 under MPL-2.0, hosted by the Linux Foundation's OpenSSF, with a largely Vault-compatible HTTP API. It provides encrypted key/value storage with versions, a Transit engine (encrypt, decrypt and generate data keys without handing the key to the caller), policies, audit devices, Kubernetes and OIDC authentication, and dynamic credentials.

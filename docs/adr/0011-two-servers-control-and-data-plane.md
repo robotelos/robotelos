@@ -9,6 +9,17 @@
   `deploy/gateway/Dockerfile` (removed in issue 306, see ADR 0037 decision 16), `.github/workflows/ci.yml`, `protocol/cmd/robotelos-protocol-server`, and the
   rule in `internal/architecture` that `protocol` must not import `runtime`.
 
+## In short
+
+**Problem.** Five server-like programs existed, with overlapping roles and unclear deployment units.
+
+**Options.**
+
+- Four deployment units from an earlier proposal
+- Two servers: a control plane and a data plane
+
+**Decision.** There are two servers. The control plane holds definitions, versions, deployments, policy, admission and identity. The data plane advances work and serves connections, hosting the conversation gateway and the engine. One data plane binary runs several roles.
+
 ## Context
 
 Five server-like programs exist today: `runtime/controlplane/cmd/controlplane` (the command and query API for

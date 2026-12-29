@@ -24,6 +24,12 @@
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
 
+## In short
+
+**Problem.** The digest of a release covers the agent, not the connections that an environment binds to its MCP servers. A new URL reached a fleet under the same digest, and nothing named the pair of release and connections.
+
+**Decision.** The effective revision is a digest over the release and the exact connections served with it. The control plane sends it, and the fleet recomputes it before loading. If it does not match, the fleet loads nothing, keeps serving the earlier release and reports itself as degraded.
+
 ## Context
 
 A release digest covers the compiled artifact, not the connections an environment binds to its MCP servers. A rebind

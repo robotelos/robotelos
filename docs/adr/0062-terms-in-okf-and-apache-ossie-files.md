@@ -11,6 +11,19 @@
   - [ADR 0059](0059-a-graph-of-the-things-capabilities-return.md) (types of things and their relations).
 - **Evidence:** the code on `main` at e16f410, and the pages linked under "Evidence limits". The scenarios TB1 to TB7 run with a scripted model. What was measured with a model is under "Measurements".
 
+## In short
+
+**Problem.** A person says "a taxi to the dinner", and stored is a thing of the type `reservation`. What a type means was written in prompts, which grow with each type. An organization also has words that no model can know.
+
+**Options.**
+
+- Meanings stay in the prompts, or a model writes them
+- Reviewed files for the terms of the platform, read into memory (chosen)
+- A graph database, or RDF with OWL or SHACL
+- For the words of an organization: a glossary resource with a block of its own in the prompt, or text in the instructions of the agent (chosen)
+
+**Decision.** The terms of the platform are files in the Open Knowledge Format, their relations an Apache Ossie ontology. Both are read into memory, because they are few and change only with a release. A prompt uses them only after a measurement showed that they help. The words of an organization are text in the instructions of its agent: a block of its own brought no better answers. Concrete things of a person are not terms; they are in PostgreSQL ([ADR 0059](0059-a-graph-of-the-things-capabilities-return.md)).
+
 ## Context
 
 A person says "a taxi to the dinner on Friday". What is stored is a thing of the type `reservation`. That a reservation is a dinner is known from one sentence in the prompts `refer` and `ending`: "A table reserved at a restaurant is a dinner, a lunch, a meal or an evening out; a ride is a taxi or the way somewhere."

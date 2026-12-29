@@ -13,6 +13,18 @@
   - ADR 0052 (successors, budgets).
 - **Evidence:** the code on `main` on 2026-12-22.
 
+## In short
+
+**Problem.** Most offers people compare are on web pages, not behind an interface, and nothing could read such a page.
+
+**Options.**
+
+- An own sandbox with a computer-use model
+- A hosted browser-agent provider behind the offers source contract (chosen after the amendment)
+- No page reading; structured sources only
+
+**Decision.** The browser agent is a source of `offers.compare`, not a capability, so the engine, planner and ranking do not change. Code builds the task from the query and an operator's site manifest, and keeps only values written on the returned page text. Slow reads answer with Retry-After, and jobs count against the research budget. The amendment of the same day puts hosted providers first.
+
 ## Context
 
 ### What exists

@@ -30,11 +30,18 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := len(model.Entities), 442; got != want {
-		t.Fatalf("indexed %d wiki and source entities, want %d", got, want)
+	// Pages written here come and go, so only the imported ones are counted.
+	imported := make(map[string]*Entity)
+	for id, entity := range model.Entities {
+		if !entity.LocalAuthoring {
+			imported[id] = entity
+		}
+	}
+	if got, want := len(imported), 437; got != want {
+		t.Fatalf("indexed %d imported wiki and source entities, want %d", got, want)
 	}
 	frCount, nullDeliveryCount, nullDeliveryCheckedCount := 0, 0, 0
-	for _, entity := range model.Entities {
+	for _, entity := range imported {
 		if entity.Type != "functional-requirement" {
 			continue
 		}
@@ -46,7 +53,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 			nullDeliveryCheckedCount++
 		}
 	}
-	if frCount != 152 || nullDeliveryCount != frCount || nullDeliveryCheckedCount != frCount {
+	if frCount != 150 || nullDeliveryCount != frCount || nullDeliveryCheckedCount != frCount {
 		t.Fatalf("delivery field coverage: FR=%d, null delivery=%d, null delivery-checked=%d", frCount, nullDeliveryCount, nullDeliveryCheckedCount)
 	}
 	if err := model.Validate(); err != nil {
@@ -69,7 +76,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	}
 	var typedEdgeCount int
 	var strategyDriver, sourceIngestedPage bool
-	for _, entity := range model.Entities {
+	for _, entity := range imported {
 		typedEdgeCount += len(entity.TypedEdges)
 		for _, edge := range entity.TypedEdges {
 			if entity.ID == "SOL-013" && edge.Relation == "drivers" && edge.TargetID == "FR-107" {
@@ -80,8 +87,8 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 			}
 		}
 	}
-	if typedEdgeCount != 1509 || !strategyDriver || !sourceIngestedPage {
-		t.Fatalf("whole relation graph coverage: typed edges=%d want 1509, strategy driver=%t, source reverse edge=%t", typedEdgeCount, strategyDriver, sourceIngestedPage)
+	if typedEdgeCount != 1496 || !strategyDriver || !sourceIngestedPage {
+		t.Fatalf("whole relation graph coverage: typed edges=%d want 1496, strategy driver=%t, source reverse edge=%t", typedEdgeCount, strategyDriver, sourceIngestedPage)
 	}
 	inventory, err := os.ReadFile(filepath.Join(root, "..", "legacy-public-inventory.tsv"))
 	if err != nil {

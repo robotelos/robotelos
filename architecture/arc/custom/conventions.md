@@ -13,24 +13,39 @@ is a derived view of them.
 - When two robotelos documents disagree with each other, ask the human, and
   propose a docs fix in robotelos. Accepted ADRs outrank the PRD where the PRD
   carries an older wording.
-- A decision record here mirrors a robotelos ADR and names it; this wiki does
-  not take architecture decisions of its own.
+- This wiki does not take architecture decisions of its own, and it holds no
+  copy of one. The text of a decision exists only in its ADR in `docs/adr/`.
+
+## Each ADR has one entry in `wiki/decisions/`
+
+An entry holds what the ADR cannot: the stable ID (`DR-NNN`) and the links to
+requirements and other pages. Below its title it has one line, which names the
+ADR. The site generates the page of the decision from the ADR.
+
+- Create the entry in the same pull request as the ADR:
+  `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`. Add links
+  with `--link drivers=FR-001`.
+- An ADR has the section `## In short` before all others. It states the
+  problem, the options and the decision in plain words, so that a reader needs
+  neither the code nor another ADR. The page of the decision starts with it.
+- `robotelos-arc lint` fails for an ADR without an entry or without that
+  section, for an entry without its ADR, and for an entry with more text.
+- An entry names its ADR by the file name, never by the number alone: the
+  numbers 0019, 0020, 0033 and 0034 exist twice.
+- `_system/index.md` does not list the decisions. The site does.
 
 Origin: closing round of [[raw/sources/SRC-001-robotelos-prd-2026-12-02]], Q4 (2026-12-08).
 
 ## Every mirror names the robotelos commit it derives from
 
-`custom/mirror-sources.json` records, for each mirror page and each source
-record copied from robotelos files, the origin file, the full robotelos commit
-SHA it was copied from, that commit's date, and how the copy was verified.
+`custom/mirror-sources.json` records, for each source record copied from
+robotelos files, the origin file, the full robotelos commit SHA it was copied
+from, that commit's date, and how the copy was verified.
 
 - Every capture or resync from robotelos adds or updates its entries in the
   same commit: the last commit on robotelos main that touched the origin file
   at the time of the copy, checked against the copy in `raw/ingested/`. A
   record with only a file name and a date fails the check.
-- A decision page is matched to its ADR only by the file name in its
-  "Mirrors robotelos" line, never by the ADR number: robotelos has duplicate
-  numbers (0019, 0020, 0033, 0034).
 - Every file in `raw/sources/` is classified in exactly one list:
   `sources` (a copy of robotelos files, with commits), `untracked_sources`
   (derived from robotelos files, but no commit can be verified) or
@@ -38,16 +53,9 @@ SHA it was copied from, that commit's date, and how the copy was verified.
   SRC-008 and SRC-009), each untracked or no-origin entry with its reason. A
   source that is in no list or in two, or a list entry whose file does not
   exist, fails the check.
-- Every page in `wiki/decisions/` mirrors an ADR (see above): every one, not
-  only those that already carry the line, must have a "Mirrors robotelos"
-  line and a `pages` entry for the same file. A decision page without the
-  line fails the check.
-- A pull request that adds a file in `raw/sources/` or `wiki/decisions/`
-  classifies or registers it in the same pull request. The pull-request job
-  does not watch those folders, so an unclassified file shows up only in the
+- A pull request that adds a file in `raw/sources/` classifies it in the same
+  pull request. The pull-request job does not watch that folder, so an unclassified file shows up only in the
   next weekly run, as drift.
-- An ADR without a mirror page goes into `known_gaps` until its page is
-  written. The check prints every known gap on each run.
 - The check only reports. It changes no page or record.
 
 Run it locally against a full (not shallow) robotelos clone:
