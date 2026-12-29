@@ -39,7 +39,8 @@ const maxModelAttempts = 3
 // DefaultReleaseTimeout bounds giving a claim back when Config.ReleaseTimeout is zero.
 const DefaultReleaseTimeout = 5 * time.Second
 
-// MaxReportAttempts is how often a message of the system (a report, a status line) is tried before it is given up. A model that cannot write it
+// MaxReportAttempts is how often a message of the system (a report, a status line) is tried before it is given up. The last try of a report
+// that a goal was reached posts a fixed sentence when no model can write it (goalagent.Reporter), so it fails only when nothing can be posted. A model that cannot write it
 // after this many tries will not on the next one; trying for ever kept the model busy and starved every other run.
 const MaxReportAttempts = 5
 
@@ -223,6 +224,8 @@ type op struct {
 	UpdatedAt time.Time
 	// CreatedAt is when the Operation was stored, which is before it was sent.
 	CreatedAt time.Time
+	// Age is how long ago the Operation last changed and SinceMade how long ago it was stored, by the clock of the database when it was read.
+	Age, SinceMade time.Duration
 }
 
 // The closed set of outcome codes of an Operation (migration 20261210120000).
@@ -318,7 +321,8 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		st.Plan = &p
 	}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at
+		SELECT op_key, kind, capability, input, requested_digest, idempotency_key, state, attempt, dispatch_epoch, result, result_digest, error, coalesce(outcome_code, ''), updated_at, created_at,
+		       extract(epoch FROM now() - updated_at)::float8, extract(epoch FROM now() - created_at)::float8
 		FROM robotelos_engine_operations WHERE run_id = $1`, runID)
 	if err != nil {
 		return st, fmt.Errorf("engine: load operations of %s: %w", runID, err)
@@ -328,10 +332,12 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 		var o op
 		var input, result []byte
 		var resultDigest sql.NullString
-		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt); err != nil {
+		var age, made float64
+		if err := rows.Scan(&o.Key, &o.Kind, &o.Capability, &input, &o.Digest, &o.IdemKey, &o.State, &o.Attempt, &o.DispatchEpoch, &result, &resultDigest, &o.Error, &o.OutcomeCode, &o.UpdatedAt, &o.CreatedAt, &age, &made); err != nil {
 			return st, fmt.Errorf("engine: scan operation: %w", err)
 		}
 		o.Input, o.Result, o.ResultDigest = input, result, resultDigest.String
+		o.Age, o.SinceMade = time.Duration(age*float64(time.Second)), time.Duration(made*float64(time.Second))
 		st.Ops[o.Key] = o
 	}
 	if err := rows.Err(); err != nil {
@@ -413,6 +419,7 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 			progressed, err = e.stop(ctx, &st, "budget_spent", fmt.Sprintf("the run used up its %d model calls", e.cfg.MaxModelCalls), stopBudgetSpent)
 		}
 		var retry *modelRetry
+		var later *tryLater
 		switch {
 		case errors.Is(err, errFenced):
 			return nil
@@ -424,6 +431,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 			// Before the shutdown case: the failure is recorded, and a restarted engine keeps the pause.
 			e.release(ctx, runID, epoch, seen, true, modelRetryPauses[retry.attempt-1])
 			return nil
+		case errors.As(err, &later) && ctx.Err() == nil:
+			e.giveBack(ctx, runID, epoch, seen, true, later.after, false)
+			return later.err
 		case ctx.Err() != nil:
 			// Shutting down: the claim is given back, so that a restarted engine need not wait for the lease.
 			e.release(ctx, runID, epoch, seen, true, 0)
@@ -446,6 +456,12 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 // call is UNKNOWN (see RunOnce).
 // It also runs when ctx has ended, within Config.ReleaseTimeout.
 func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq int64, again bool, pause time.Duration) {
+	e.giveBack(ctx, runID, epoch, seenFactSeq, again, pause, true)
+}
+
+// giveBack is release. survived says that the pass did something and the engine lived through it, which ends the count of deaths in a row
+// (quarantine.go); a pass that only found that it is too early to try again says nothing about what the try does to an engine.
+func (e *Engine) giveBack(ctx context.Context, runID string, epoch, seenFactSeq int64, again bool, pause time.Duration, survived bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.ReleaseTimeout)
 	defer cancel()
 	delay := pause.Seconds()
@@ -454,7 +470,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 	}
 	_, err := e.cfg.DB.ExecContext(ctx, `
 		UPDATE robotelos_engine_runs
-		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = 0,
+		SET owner = '', lease_until = NULL, updated_at = now(), crash_streak = CASE WHEN $6 THEN 0 ELSE crash_streak END,
 		    wake_at = CASE WHEN status = 'PAUSED' AND $4 AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                        WHERE c.run_id = robotelos_engine_runs.run_id AND c.status = 'PENDING'
 		                          AND (c.kind = 'ABANDON' OR (robotelos_engine_runs.revisable AND c.kind IN ('REPLAN', 'FACT_CHANGED'))))
@@ -464,7 +480,7 @@ func (e *Engine) release(ctx context.Context, runID string, epoch, seenFactSeq i
 		                   WHEN fact_seq <> $3 OR $4 THEN now() + make_interval(secs => $5)
 		                   ELSE (SELECT min(w.expires_at) FROM robotelos_engine_waits w
 		                          WHERE w.run_id = robotelos_engine_runs.run_id AND w.kind IN ('APPROVAL', 'INPUT', 'TIMER') AND w.status = 'OPEN') END
-		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay)
+		WHERE run_id = $1 AND epoch = $2`, runID, epoch, seenFactSeq, again, delay, survived)
 	if err != nil {
 		e.log.Error("engine: release failed; the lease will expire", "run", runID, "error", err)
 	}
@@ -1005,7 +1021,8 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 	}
 	// The report succeeded (other states were handled before). What a round told is kept with its end, so a crash keeps both or neither.
 	var recorded map[string]json.RawMessage
-	if e.hasNews(st.Plan) {
+	// Fixed words said only that the round is done: its news were not told, so they are kept as new for the next round.
+	if e.hasNews(st.Plan) && !fixedReport(st.Ops[key]) {
 		var err error
 		if recorded, err = e.goalFacts(ctx, st.Account, goal.ID); err != nil {
 			return false, err
@@ -1666,7 +1683,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		result, found, err = p.Lookup(ctx, callFor(st, o, o.Attempt))
 	}
 	if err != nil {
-		return fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		return e.lookupFailed(ctx, st, o, err)
 	}
 	if found {
 		facts, ferr := factsFor(st.Plan, o, result)
@@ -1689,6 +1706,12 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {
 			return e.setState(ctx, st, o, steps.StateFailed, fmt.Sprintf("given up after %d tries: %s", o.Attempt, o.Error))
+		}
+		if pause := resendPause(o); pause > 0 {
+			if told, err := e.tellUnclear(ctx, st, o); told || err != nil {
+				return err
+			}
+			return &tryLater{after: pause}
 		}
 		return e.setState(ctx, st, o, steps.StateAuthorized, "")
 	}

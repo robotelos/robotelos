@@ -528,6 +528,30 @@ func Fallback(f Fact) (text string, ok bool) {
 	return "May I go ahead? " + what + " Please answer yes or no.", true
 }
 
+// maxFallbackObjective bounds what a fixed sentence repeats of a goal's words.
+const maxFallbackObjective = 200
+
+// ReachedFallback is the fixed sentence for a goal that was reached, for when no model could write the message on any try. It is not part
+// of Fallback: the model's message says what was found, so it is worth a few tries. The sentence says that the details are missing.
+func ReachedFallback(f Fact) (text string, ok bool) {
+	if f.Kind != KindGoalAchieved {
+		return "", false
+	}
+	text = "This is done"
+	if again, _ := f.Data["again"].(bool); again {
+		text = "What you asked for earlier was undone, and I did it again"
+	}
+	objective, _ := f.Data["objective"].(string)
+	if objective = Clean(objective); objective != "" && utf8.RuneCountInString(objective) <= maxFallbackObjective && len(Guard(objective)) == 0 {
+		text += ": " + strings.TrimRight(objective, ".")
+	}
+	text += "."
+	if listed(f.Data["overlaps"]) > 0 {
+		text += " Some of its times are at the same time as something else."
+	}
+	return text + " I could not write down the details; ask me if you need them.", true
+}
+
 // cancelCost says in fixed words what the cancel in the details of a question costs; a fee nobody stated is never called free.
 func cancelCost(details map[string]any) string {
 	terms, ok := details["cancel"].(map[string]any)

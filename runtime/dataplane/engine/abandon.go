@@ -315,7 +315,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 	attempt := max(o.Attempt, 1)
 	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
 	if err != nil {
-		return fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		return e.lookupFailed(ctx, st, o, err)
 	}
 	if !found {
 		return e.pause(ctx, st, "unknown_outcome", fmt.Sprintf("the run was abandoned while the outcome of %s is unknown: a person has to decide", o.Key))
@@ -325,7 +325,8 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 
 // lookUpEffect asks the provider once whether an Operation that may have taken effect did, for a
 // run that was paused when it was stopped. Evidence is recorded as a late result without facts;
-// without evidence the Operation stays UNKNOWN and found is false.
+// without evidence the Operation stays UNKNOWN and found is false, also when the provider could not be asked and the outcome has been
+// unknown for longer than unclearAfter.
 func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, error) {
 	p, ok := e.cfg.Providers[o.Capability]
 	if !ok {
@@ -334,7 +335,10 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 	attempt := max(o.Attempt, 1)
 	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
 	if err != nil {
-		return false, fmt.Errorf("engine: look up %s: %w", o.Key, err)
+		if o.Age >= unclearAfter {
+			return false, nil // the person who stopped it is not kept waiting for a provider that is away: the report says it may have happened
+		}
+		return false, lookLater(o, err)
 	}
 	if !found {
 		return false, nil

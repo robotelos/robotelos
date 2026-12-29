@@ -298,25 +298,14 @@ func (e *Engine) tellRequested(ctx context.Context, st *runState, objective stri
 		if _, _, read := lastCycleOp(st.Ops, opKey+suffix); read || st.current(opKey) != opKey {
 			continue
 		}
-		key := "r/requested/" + opKey
+		key := requestedRoot + opKey
 		if early {
-			key = "r/requested/early/" + opKey
+			key = requestedRoot + "early/" + opKey
 		}
 		rep, made := st.Ops[key]
 		switch {
 		case !made:
-			data := map[string]any{"objective": objective}
-			if _, ends := e.ends(st.Ops[opKey].Capability); ends {
-				data["cancel"] = true // what was asked for is that something is cancelled
-			}
-			if early {
-				data["early"] = true // refused for now: it is sent again once the booking is confirmed
-			}
-			in, err := e.reportInput(st, key, st.Request.Text, "work.requested", data)
-			if err != nil {
-				return false, err
-			}
-			return true, e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
+			return true, e.reportRequested(ctx, st, key, st.Ops[opKey], objective, early)
 		case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 			return true, e.advanceOp(ctx, st, rep)
 		}
