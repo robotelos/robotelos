@@ -462,16 +462,27 @@ func TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn(t *testing.T) {
 	if r.log.Count() != 2 || !strings.Contains(r.log.Latest(), "Answer as version two.") {
 		t.Fatalf("after the fix the assistant was asked %d times with %q, want the new instructions", r.log.Count(), r.log.Latest())
 	}
-	again := r.open(t, u, agentID) // the person's other device: the same conversation, on the same release
+	again := r.open(t, u, agentID) // the person's other device: the same conversation
 	if again.conv != assistant.conv {
 		t.Fatalf("a second create opened %s, want the assistant's conversation %s", again.conv, assistant.conv)
 	}
-	r.activate(t, account, agentID, 3, v1)
+	rollback := r.activate(t, account, agentID, 3, v1)
 	assistant.say(t, "And after the rollback?", protocol.TypeMessage)
 	if r.log.Count() != 3 || !strings.Contains(r.log.Latest(), "Answer as version one.") {
 		t.Fatalf("after the rollback the assistant was asked %d times with %q", r.log.Count(), r.log.Latest())
 	}
 	if p := r.pinOf(t, ctx(t), assistant.conv); p.release != item1.ReleaseID {
 		t.Fatalf("pin = %+v, want the first release, written once", p)
+	}
+	// With no release eligible the assistant does not fall back to the one it started on.
+	if err := r.writer.Unload(ctx(t), rollback.Key()); err != nil {
+		t.Fatal(err)
+	}
+	before := r.log.Count()
+	if got := refusal(t, assistant.say(t, "Still there?", protocol.TypeOutcome)); got != "This agent is not deployed here." {
+		t.Fatalf("refusal = %q", got)
+	}
+	if r.log.Count() != before {
+		t.Fatalf("the model was asked %d times with no release eligible", r.log.Count()-before)
 	}
 }

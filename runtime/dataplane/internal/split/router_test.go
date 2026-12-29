@@ -202,3 +202,44 @@ func TestAConversationThatFollowsGetsTheEligibleReleaseAtEveryCall(t *testing.T)
 		t.Fatalf("an ordinary conversation = %+v, %v; want its first pin", ordinary, err)
 	}
 }
+
+// When another node pins the conversation first, the pin that won says whether it follows: a node that asked to follow
+// gets an ordinary pin back when the other node wrote one, and the other way round.
+func TestTheFirstPinDecidesWhetherAConversationFollows(t *testing.T) {
+	for _, tc := range []struct{ asked, won bool }{{true, false}, {false, true}} {
+		pointer := &fixedPointer{active: active(-1, "")}
+		pins := &memPins{}
+		r := router(t, pointer, pins, nil)
+		pins.before = func() {
+			pins.before = nil
+			if _, err := r.Route(context.Background(), acct, agent, "dev", split.Conversation{ID: "c", Attributes: split.Attributes{Follows: tc.won}}); err != nil {
+				t.Error(err)
+			}
+		}
+		got, err := r.Route(context.Background(), acct, agent, "dev", split.Conversation{ID: "c", Attributes: split.Attributes{Follows: tc.asked}})
+		if err != nil || got.Follows != tc.won {
+			t.Fatalf("asked to follow %v, the other node %v: got %+v, %v", tc.asked, tc.won, got, err)
+		}
+	}
+}
+
+// Follow chooses the eligible release without reading or writing a pin, and refuses what Route refuses.
+func TestFollowChoosesWithoutAPin(t *testing.T) {
+	pointer := &fixedPointer{active: active(100, "")}
+	pins := &memPins{}
+	r := router(t, pointer, pins, nil)
+	got, err := r.Follow(context.Background(), acct, agent, "dev", conv("assistant"))
+	if err != nil || got.Release.ReleaseID != "cand" || !got.Follows || pins.puts != 0 {
+		t.Fatalf("Follow = %+v, %v, puts %d", got, err, pins.puts)
+	}
+	if _, err := r.Follow(context.Background(), acct, agent, "dev", split.Conversation{}); !errors.Is(err, split.ErrInvalidConversation) {
+		t.Fatalf("an empty conversation: %v", err)
+	}
+	if _, err := r.Follow(context.Background(), acct, "not-a-uuid", "dev", conv("assistant")); err == nil {
+		t.Fatal("a bad agent id was routed")
+	}
+	pointer.err = releasestore.ErrNotActive
+	if _, err := r.Follow(context.Background(), acct, agent, "dev", conv("assistant")); !errors.Is(err, releasestore.ErrNotActive) {
+		t.Fatalf("with no eligible release: %v", err)
+	}
+}

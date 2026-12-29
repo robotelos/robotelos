@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(17);
+SELECT plan(18);
 
 SELECT has_table('conversation_releases');
 
@@ -57,7 +57,7 @@ SELECT lives_ok(
      VALUES ('00000000-0000-0000-0000-00000000aaa1', 'conv-5', '00000000-0000-0000-0000-0000000000c1', 'dev',
              '00000000-0000-0000-0000-0000000000a1', 'sha256:ec88b90cb2d13c6438a3a1e19883bdcb940fe65d3a3122a84302d690f919d89c', 1, 'stable', true) $$,
   'the data plane pins a conversation that follows the eligible release (ADR 0063)');
-SELECT throws_ok($$ UPDATE conversation_releases SET follows = false $$, '42501', NULL, 'whether a conversation follows never changes');
+SELECT throws_ok($$ UPDATE conversation_releases SET follows = false $$, '42501', NULL, 'the data plane cannot change whether a conversation follows');
 SELECT throws_ok($$ UPDATE conversation_releases SET variant = 'candidate' $$, '42501', NULL, 'the data plane has no right to update a pin');
 SELECT throws_ok($$ DELETE FROM conversation_releases $$, '42501', NULL, 'the data plane has no right to delete a pin');
 
@@ -74,6 +74,8 @@ SET LOCAL ROLE robotelos_engine;
 SELECT is((SELECT count(*)::int FROM conversation_releases), 2, 'the engine reads pins across accounts');
 SELECT throws_ok($$ DELETE FROM conversation_releases $$, '42501', NULL, 'the engine cannot delete a pin');
 RESET ROLE;
+
+SELECT throws_ok($$ UPDATE conversation_releases SET follows = false $$, '55000', NULL, 'whether a conversation follows never changes, not even for the owner');
 
 SELECT * FROM finish();
 ROLLBACK;

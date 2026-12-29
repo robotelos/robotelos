@@ -111,28 +111,52 @@ type countingRouter struct {
 	err     error
 	// last is the conversation of the latest route.
 	last atomic.Pointer[split.Conversation]
+	// follows counts the calls of Follow; ordinary makes Route return an ordinary pin whatever the call asks.
+	follows  atomic.Int64
+	ordinary bool
 }
 
 func (c *countingRouter) Route(_ context.Context, _, _, _ string, conv split.Conversation) (split.Choice, error) {
 	c.calls.Add(1)
 	c.last.Store(&conv)
-	return split.Choice{Release: c.release, Variant: split.Stable, Follows: conv.Attributes.Follows}, c.err
+	follows := conv.Attributes.Follows && !c.ordinary
+	return split.Choice{Release: c.release, Variant: split.Stable, Follows: follows}, c.err
 }
 
-// A conversation that follows the eligible release (ADR 0063) is routed at every admission: the provider keeps no pin of it.
-func TestTheProviderRoutesAConversationThatFollowsAtEveryAdmission(t *testing.T) {
+func (c *countingRouter) Follow(_ context.Context, _, _, _ string, conv split.Conversation) (split.Choice, error) {
+	c.follows.Add(1)
+	c.last.Store(&conv)
+	return split.Choice{Release: c.release, Variant: split.Stable, Follows: true}, c.err
+}
+
+// A conversation that follows the eligible release (ADR 0063) is chosen again at every admission; its pin is read once.
+// A conversation the router answers with an ordinary pin is kept, even when the call asked to follow (decision 5).
+func TestTheProviderChoosesAgainForAConversationThatFollows(t *testing.T) {
 	router := &countingRouter{release: release(artifactJSON)}
 	p, err := configprovider.New(router, configprovider.Sizes{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	follows := split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}}
 	for range 3 {
-		if _, err := p.Admit(context.Background(), "acct", "agent", "dev", split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}}); err != nil {
+		adm, err := p.Admit(context.Background(), "acct", "agent", "dev", follows)
+		if err != nil || !adm.Choice.Follows {
+			t.Fatalf("Admit = %+v, %v", adm, err)
+		}
+	}
+	if router.calls.Load() != 1 || router.follows.Load() != 2 || p.CachedConfigs() != 1 {
+		t.Fatalf("routed %d times and followed %d times, %d configs cached: want one route, then a choice at every admission",
+			router.calls.Load(), router.follows.Load(), p.CachedConfigs())
+	}
+	ordinary := &countingRouter{release: release(artifactJSON), ordinary: true}
+	q, _ := configprovider.New(ordinary, configprovider.Sizes{})
+	for range 3 {
+		if _, err := q.Admit(context.Background(), "acct", "agent", "dev", follows); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if router.calls.Load() != 3 || p.CachedConfigs() != 1 {
-		t.Fatalf("routed %d times, %d configs cached: want every admission routed and one config", router.calls.Load(), p.CachedConfigs())
+	if ordinary.calls.Load() != 1 || ordinary.follows.Load() != 0 {
+		t.Fatalf("an ordinary pin was routed %d times and followed %d times, want it kept", ordinary.calls.Load(), ordinary.follows.Load())
 	}
 }
 

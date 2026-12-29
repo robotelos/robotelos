@@ -300,3 +300,33 @@ func TestAConversationThatFollowsMovesWithThePointer(t *testing.T) {
 		t.Fatalf("on a stopped agent: %v, want ErrNotActive", err)
 	}
 }
+
+// Many nodes starting a conversation that follows at once write one pin that follows, and all of them get the same choice.
+func TestStartingAConversationThatFollowsOnManyNodesAtOnceGivesOneChoice(t *testing.T) {
+	r := newRig(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 50, "")); err != nil {
+		t.Fatal(err)
+	}
+	const nodes = 20
+	got := make([]split.Choice, nodes)
+	var wg sync.WaitGroup
+	for i := range nodes {
+		wg.Go(func() {
+			c, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{ID: "contended", Attributes: split.Attributes{Follows: true}})
+			if err != nil {
+				t.Errorf("node %d: %v", i, err)
+			}
+			got[i] = c
+		})
+	}
+	wg.Wait()
+	for i, c := range got {
+		if c.Release.ReleaseID != got[0].Release.ReleaseID || c.Variant != got[0].Variant || !c.Follows {
+			t.Fatalf("node %d chose %+v, node 0 chose %+v", i, c, got[0])
+		}
+	}
+	var follows int
+	if err := r.db.Admin.QueryRow(ctx, `SELECT count(*) FILTER (WHERE follows) FROM conversation_releases WHERE account_id = $1`, r.acct).Scan(&follows); err != nil || follows != 1 || r.pins(t) != 1 {
+		t.Fatalf("%d pins, %d of them follow (%v); want one that follows", r.pins(t), follows, err)
+	}
+}

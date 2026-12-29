@@ -66,19 +66,9 @@ func NewRouterWithPins(reader Admitter, pins Pins) (*Router, error) {
 // active is releasestore.ErrNotActive. A conversation whose pin follows (ADR 0063 decision 1) is
 // chosen by Select at every call, and is releasestore.ErrNotActive while no release is eligible.
 func (r *Router) Route(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, error) {
-	if err := c.validate(); err != nil {
+	acct, agent, err := parseRoute(accountID, agentID, environment, c)
+	if err != nil {
 		return Choice{}, err
-	}
-	acct, err := uuid.Parse(accountID)
-	if err != nil {
-		return Choice{}, fmt.Errorf("account id: %w", err)
-	}
-	agent, err := uuid.Parse(agentID)
-	if err != nil {
-		return Choice{}, fmt.Errorf("agent id: %w", err)
-	}
-	if environment == "" {
-		return Choice{}, errors.New("environment is required")
 	}
 	pinned, ok, err := r.pins.Get(ctx, acct, agent, environment, c.ID)
 	if err != nil {
@@ -105,6 +95,38 @@ func (r *Router) Route(ctx context.Context, accountID, agentID, environment stri
 		return choice, nil
 	}
 	return r.pins.Put(ctx, acct, agent, environment, c.ID, choice, generation)
+}
+
+// Follow returns the release that is eligible now for a conversation known to follow (ADR 0063 decision 1): a caller that has
+// seen its pin say so, which never changes, need not read the pin again. It writes nothing.
+func (r *Router) Follow(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, error) {
+	if _, _, err := parseRoute(accountID, agentID, environment, c); err != nil {
+		return Choice{}, err
+	}
+	c.Attributes.Follows = true
+	choice, _, err := r.choose(ctx, accountID, agentID, environment, c)
+	if err != nil {
+		return Choice{}, err
+	}
+	choice.Follows = true
+	return choice, nil
+}
+
+// parseRoute checks the arguments of a route and parses its ids.
+func parseRoute(accountID, agentID, environment string, c Conversation) (acct, agent uuid.UUID, err error) {
+	if err := c.validate(); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, err
+	}
+	if acct, err = uuid.Parse(accountID); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, fmt.Errorf("account id: %w", err)
+	}
+	if agent, err = uuid.Parse(agentID); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, fmt.Errorf("agent id: %w", err)
+	}
+	if environment == "" {
+		return uuid.UUID{}, uuid.UUID{}, errors.New("environment is required")
+	}
+	return acct, agent, nil
 }
 
 // choose is the release the rollout makes eligible for the conversation now, and the generation of the pointer.

@@ -1807,16 +1807,24 @@ released while the person talks to their assistant reaches the next turn of the 
 
 - **The safe point of a chat is between turns.** Every turn of a released agent is admitted on its own. For a conversation that
   follows, admission chooses the eligible release again (the stable release, or the candidate when the conversation falls into the
-  canary) instead of reading its pin. A turn that has started finishes on the release it was admitted to.
+  canary) instead of reading its pin. A turn runs on the release of the admission that answered it: a turn that is put back
+  because the model could not be reached is admitted again, and may then get a newer release; nothing runs twice.
 - **The pin stays a record.** The first admission writes the pin as before, with `follows = true`, and it never changes: it is the
   release the conversation started on. Whether a conversation follows is the pin's, not the caller's: a later call that does not say so
   still follows, and an ordinary conversation never starts to follow (decision 5: conversations that exist when an agent becomes
-  personal stay on their pin). The configuration provider keeps no cached pin of a conversation that follows.
+  personal stay on their pin). When several nodes start the conversation at once, the pin that wins decides. The configuration
+  provider remembers that a conversation follows, so only its first turn on a node reads the pin; every turn reads the release
+  pointer, so a conversation that follows needs the data database at every turn (a turn it cannot admit is put back, not lost).
 - **No eligible release is no release.** When the agent is stopped or revoked, a conversation that follows is refused at its next
   turn; it does not fall back to the release it started on.
-- **Opt-in per agent**, with the same list as 3.64 (`ROBOTELOS_GATEWAY_PERSONAL_AGENTS`).
+- **Opt-in per agent**, with the same list as 3.64 (`ROBOTELOS_GATEWAY_PERSONAL_AGENTS`). The list is read per gateway and the first
+  admission writes it into the pin for good: give every gateway the same list before the agent's first conversation, because a
+  gateway without it would pin that conversation as ordinary. Taking an agent off the list later does not stop its conversations
+  from following.
 - **Not in this slice**: goals of released agents. The goal engine admits no release in production yet (the concierge goal agent has
-  none), so moving a running goal between two steps waits until it does; the engine's admission already goes through the same router.
+  none), so moving a running goal between two steps waits until it does. When it is wired, its admission still has to say that a
+  personal agent's conversation follows (it does not yet), define the safe point between two steps (today it admits again at every
+  pass), and pause rather than retry when no release is eligible.
   Also later: the canary bucket over the instance id, the release on the Operation row, and pausing a goal when no release is eligible.
 
 **Evals.** No spec: the spec format starts no release and cannot move one, so this slice is checked by the tests below. It was not run
@@ -1824,7 +1832,8 @@ against a real model.
 
 Tests: the gateway test `TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn` talks to a released personal agent through a real
 gateway and data database, releases a fix and a rollback between turns, and checks that the model gets the instructions of the new
-release each time, that a second device opens the same conversation and that the pin still names the first release. The router tests
-(unit and on a real data database) check that a conversation that follows moves with the pointer and the canary, that an ordinary one
-started at the same time keeps its pin, and that a stopped agent leaves it with no release; the provider test checks that it is routed
-at every admission; pgTAP checks the column and that it cannot be changed.
+release each time, that a second device opens the same conversation, that the pin still names the first release, and that a stopped
+agent is refused without asking the model. The router tests (unit and on a real data database) check that a conversation that follows
+moves with the pointer and the canary, that an ordinary one started at the same time keeps its pin, that a stopped agent leaves it with
+no release, and that nodes racing to start it write one pin and the winner decides; the provider test checks that it chooses again at
+every admission and reads the pin once; pgTAP checks the column and that not even the owner can change it.
