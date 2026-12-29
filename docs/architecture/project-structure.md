@@ -98,6 +98,7 @@ The release tests inspect transitive dependencies for Kubernetes clients and per
 | `cmd/robotelos-ims-as` | The IMS Application Server (logic in `ims/`): takes call setups from the IMS core, checks them and hands them back over UDP. No assistant joins a call yet, and it has not run against an IMS core yet. |
 | `evalkit/cmd/robotelos-e2e` | Drives scenario specs against a deployed Robotelos over a network transport. |
 | `evalkit/cmd/robotelos-eval` | Measures the interpreter against labelled cases on a live model. |
+| `cmd/robotelos-arc` | Checks and generates the specification under `architecture/arc`, and creates and tracks GitHub issues and their plans. A developer tool, released in the tools archive; no production binary contains it. |
 | `cmd/robotelos-mcpmock`, `runtime/cmd/mcpmock` | A small real MCP server with deterministic tools, for tests and local development. The top-level `mcpmock/` holds the server and `cmd/robotelos-mcpmock` is its released main; `runtime/cmd/mcpmock` is the variant that reads PostgreSQL fixtures (`runtime/internal/mcpmock/pgfixtures`). |
 | `cmd/robotelos-migrate` | Applies SQL migrations (logic in `runtime/app/migratecmd`, runner in `runtime/internal/migrate`). |
 | `runtime/cmd/retention` | Closes idle conversations and deletes expired ones (ADR 0004). |

@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/robotelos/robotelos/internal/arcspec"
+	"github.com/robotelos/robotelos/internal/clikit"
+	"github.com/robotelos/robotelos/internal/version"
 )
 
 func newRootCommand() *cobra.Command {
@@ -25,6 +27,7 @@ func newRootCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	clikit.SetVersion(root, version.Get().String("robotelos-arc"))
 	rootDir := "."
 	manifestPath := "architecture/arc-import-manifest.tsv"
 	root.PersistentFlags().StringVar(&rootDir, "root", rootDir, "repository root")

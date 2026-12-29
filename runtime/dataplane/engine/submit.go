@@ -58,6 +58,14 @@ type Request struct {
 	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
 	// a model, and needs no text.
 	Press *PressRef `json:"press,omitempty"`
+	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
+	Cancel *CancelRef `json:"cancel,omitempty"`
+}
+
+// CancelRef names the kept thing that a run offers to cancel.
+type CancelRef struct {
+	ThingID string `json:"thing_id"`
+	Type    string `json:"type"`
 }
 
 // unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.

@@ -4,6 +4,7 @@
 package capabilities
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,5 +52,25 @@ func TestACapabilityThatTheTermsDoNotCoverIsFound(t *testing.T) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// What a capability takes from an earlier thing (taskplanner.Take) is a value that each capability making such a thing keeps with it.
+func TestWhatIsTakenFromAThingIsKeptWithIt(t *testing.T) {
+	all := RegistryWithTest().List()
+	for _, d := range all {
+		if d.Refers == nil {
+			continue
+		}
+		for _, take := range d.Refers.Takes {
+			for _, m := range all {
+				if m.Makes == nil || m.Makes.Type != take.Type {
+					continue
+				}
+				if take.Starts && len(m.Makes.Starts) == 0 || !take.Starts && !slices.Contains(m.Makes.Keeps, take.Value) {
+					t.Errorf("%s takes %q from a %s, which %s does not keep", d.ID, take.Input, take.Type, m.ID)
+				}
+			}
+		}
 	}
 }
