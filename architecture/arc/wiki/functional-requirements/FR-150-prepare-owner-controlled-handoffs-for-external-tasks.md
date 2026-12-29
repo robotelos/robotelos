@@ -4,8 +4,8 @@ type: functional-requirement
 title: "Prepare owner-controlled handoffs for external tasks"
 status: draft
 created: 2026-12-19
-updated: 2026-12-27
-sources: ["[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]"]
+updated: 2026-12-29
+sources: ["[[raw/sources/SRC-017-personal-assistant-product-epic-and-daily-life-journeys]]","[[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]]","[[raw/sources/SRC-019-terms-things-and-their-relations-design-review-2026-12-29]]"]
 related: ["[[FR-128-manage-independent-activities-while-conversing]]","[[FR-129-receive-durable-agent-initiated-messages]]","[[FR-135-continue-personal-work-across-modalities-and-channels]]","[[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]"]
 tags: [functional-requirement]
 stereotype: agile
@@ -35,6 +35,7 @@ Tracker: [robotelos#783](https://github.com/robotelos/robotelos/issues/783).
 - Given a draft or proposed appointment exists without confirmation, then the assistant does not report the external action as completed. After the scheduling gate, authorized follow-up reminders go only to the owner.
 - Given a separately permitted structured service action, then its authority and approval are enforced independently of the messaging restriction.
 - An appointment is entered into the owner's calendar only at a time a recorded answer offered and only after the owner's yes; offered times that collide with the owner's busy times are named before the question. (added from [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]]; see [[raw/sources/SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12#Decisions while grilling]])
+- Given a contact address comes from a document, then the person confirms it before a draft uses it. (added from [[DR-051-a-graph-of-the-things-that-capabilities-return]]; see [[raw/sources/SRC-019-terms-things-and-their-relations-design-review-2026-12-29]])
 
 ## Hierarchy
 

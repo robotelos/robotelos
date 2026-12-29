@@ -248,6 +248,8 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-148-research-current-information-with-verifiable-sources]] Research current information with verifiable sources
 - [[FR-149-compare-eligible-offers-and-their-total-costs]] Compare eligible offers and their total costs
 - [[FR-150-prepare-owner-controlled-handoffs-for-external-tasks]] Prepare owner-controlled handoffs for external tasks
+- [[FR-151-explain-the-words-of-an-organization-to-its-agent]] Explain the words of an organization to its agent
+- [[FR-152-learn-what-a-cancellation-affects-and-decide-what-to-undo]] Learn what a cancellation affects and decide what to undo
 
 ## Quality requirements
 
@@ -304,6 +306,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[QR-051-multimedia-meets-profile-quality-and-capacity-budgets]] multimedia meets profile quality and capacity budgets
 - [[QR-052-communication-profiles-are-portable-and-independently-qualified]] communication profiles are portable and independently qualified
 - [[QR-053-research-results-support-accurate-and-reproducible-comparisons]] Research results support accurate and reproducible comparisons
+- [[QR-054-what-rests-on-a-changed-thing-is-found-completely-and-never]] What rests on a changed thing is found completely and never undone unasked
 
 ## Constraints
 
@@ -466,6 +469,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[DR-049-dates-read-from-documents-the-owner-shares]] Dates read from documents the owner shares
 - [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]] A repair arranged from voice, text and a photo
 - [[DR-051-a-graph-of-the-things-that-capabilities-return]] A graph of the things that capabilities return
+- [[DR-052-what-the-types-of-things-mean-is-kept-in-reviewed-term-files]] What the types of things mean is kept in reviewed term files
 
 ## Issues
 - [[ISS-001-align-agent-delivery-adrs-with-owner-direction]] Align agent delivery ADRs with owner direction
@@ -492,3 +496,4 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[SRC-016-carrier-multimedia-communications]] Carrier multimedia communications and numberless access
 - [[SRC-017-personal-assistant-product-epic-and-daily-life-journeys]] Personal assistant product epic and daily life acceptance journeys
 - [[SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]] Robotelos personal assistant ADRs and scenario plan (2026-12-26)
+- [[SRC-019-terms-things-and-their-relations-design-review-2026-12-29]] Terms, things and their relations: design review 2026-12-29
