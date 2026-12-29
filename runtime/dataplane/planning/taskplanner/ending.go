@@ -141,8 +141,8 @@ func (p Plan) WithEndings(cat Catalog, before *Plan, kept []string, change strin
 		}
 		out.Steps[i].Instead, out.Steps[i].Confirm = true, s.Confirm || !s.Approval
 	}
-	var err error
-	if out.Digest, err = digest(out); err != nil {
+	out, err := sealed(out)
+	if err != nil {
 		return Plan{}, fmt.Errorf("taskplanner: digest of the plan with what it ends: %w", err)
 	}
 	return out, nil
@@ -180,8 +180,8 @@ func (p Plan) WithBeside(cat Catalog, kept, sent []string) (Plan, error) {
 	if !changed {
 		return p, nil
 	}
-	var err error
-	if out.Digest, err = digest(out); err != nil {
+	out, err := sealed(out)
+	if err != nil {
 		return Plan{}, fmt.Errorf("taskplanner: digest of the plan with what stays beside its steps: %w", err)
 	}
 	return out, nil

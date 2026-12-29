@@ -576,6 +576,7 @@ func TestDownStopsBothChildrenGracefullyControlPlaneFirst(t *testing.T) {
 	o := testOptions(t, dir)
 	r := startUp(t, o)
 	dp, cp := waitStack(t, record)
+	waitPidFile(t, o, dp, cp)
 	done := make(chan error, 1)
 	go func() { done <- StopProcesses(context.WithoutCancel(t.Context()), o, io.Discard) }()
 	if err := <-done; err != nil {
@@ -614,6 +615,7 @@ func TestStatusListsBothProcessesAndTheControlPlaneAddresses(t *testing.T) {
 	o := testOptions(t, dir)
 	r := startUp(t, o)
 	dp, cp := waitStack(t, record)
+	waitPidFile(t, o, dp, cp)
 	var out bytes.Buffer
 	if err := Status(t.Context(), o, &out); err != nil {
 		t.Fatal(err)
