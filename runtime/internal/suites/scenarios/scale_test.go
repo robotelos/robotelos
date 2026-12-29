@@ -31,6 +31,12 @@ import (
 // connections and its own bus and presence; nothing is shared with the other gateways but the database.
 func (w *world) gateway() *server.Server {
 	w.t.Helper()
+	return w.gatewayWith(nil)
+}
+
+// gatewayWith is gateway with a change to the configuration of its protocol server.
+func (w *world) gatewayWith(change func(*server.Config)) *server.Server {
+	w.t.Helper()
 	agent, _, err := compose.Agent(compose.AgentConfig{
 		Conversations: w.conv, DB: pgtest.OpenDB(w.t, w.sch.App, 4), AgentID: "concierge", Models: w.modelSet(),
 		Capabilities: []string{"restaurant.reserve"},
@@ -41,10 +47,14 @@ func (w *world) gateway() *server.Server {
 	channel := "robotelos_eph_" + strings.ReplaceAll(w.sch.Name, "-", "_")
 	bus := postgres.NewBus(pgtest.OpenDB(w.t, w.sch.App, 4), w.sch.App, postgres.WithBusChannel(channel))
 	w.t.Cleanup(func() { _ = bus.Close() })
-	srv, err := server.New(server.Config{
+	cfg := server.Config{
 		Store: w.conv, Workers: 2, TurnPoll: 20 * time.Millisecond, Presence: postgres.NewPresence(pgtest.OpenDB(w.t, w.sch.App, 6)), Bus: bus, PresenceLease: 4 * time.Second,
 		Agents: []server.AgentSpec{{ID: "concierge", Version: "1", Display: "Concierge", Agent: agent}},
-	})
+	}
+	if change != nil {
+		change(&cfg)
+	}
+	srv, err := server.New(cfg)
 	if err != nil {
 		w.t.Fatal(err)
 	}

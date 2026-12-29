@@ -1749,8 +1749,91 @@ only where the terms come in. The switch is off, and nothing changes for the per
 without terms when more than one case fewer is right every time, or when it names more wrong things (`evalkit/refer_terms.go`, set before the
 first run). No model was measured yet.
 
+**Whether a model understands more with the terms** is a question of its own, which these 74 requests hardly ask. `robotelos-eval terms` asks 90
+questions in German, English and French about three small worlds (`evalkit/testdata/terms`): invented words, words of this platform with their
+usual meaning, and known words with a meaning of the house ("A customer"). Of each half of the dataset 24 of 45 questions need two relations, for
+example who has to agree before an A customer gets what they are entitled to; six have the right answer "unclear". Every variant asks with the
+same prompt and about the same terms, so only what is said about them differs. Two bars were set before the first run, for the held half with
+k=3: the meanings help when `excerpt` is at least 10 points better than `names`, and the relations help when `related` is at least 10 points
+better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
 machine and its cleaning are there by name; **TB5**, an engine that takes over without terms asks the question of the first; **TB6**, cancelling
 the dinner carries none; **TB7**, a term that nobody confirmed is not shown, and the taxi is booked all the same.
+
+### 3.64 Every device of a person is in the one conversation with their assistant (robotelos/robotelos#593, ADR 0063)
+
+> (on the phone) Book a table for two at 19:00. … (later, on the laptop) Thank you very much!
+
+A personal agent has one conversation with each person. The phone, the laptop and a browser that was cleared all start "a conversation
+with the assistant", and all of them are in that one: the request from the phone and its result are there on the laptop.
+
+- **No new kind of conversation and no protocol change.** `create_conversation` of a direct conversation with a personal agent
+  (`AgentSpec.Personal`) answers with the person's conversation. The first call creates it. Every later call, from any device and with
+  any command id, gets the same id, or its latest segment once it rolled over (ADR 0004), and its receipt is stored like any other. The
+  title of a later call is ignored.
+- **The assistant is the instance of ADR 0063**: account, environment, agent and verified principal. Another person of the account, and
+  the same person in staging, have assistants of their own. The store keeps one row per instance (`robotelos_assistant_instances`); two
+  first calls at once create one conversation (an advisory lock per instance). A connection through a gateway credential that acts for
+  its end users is refused: all of them would share one conversation.
+- **When the conversation no longer serves the person.** A conversation the agent is no longer in is replaced by a new one at the next
+  start. When retention removes a segment, the assistant moves on to its successor, or is forgotten when there is none, and the next
+  start creates a new conversation. A successor that is gone ends the walk at the last segment that exists.
+- **Opt-in per agent.** The gateway names its personal agents by id in `ROBOTELOS_GATEWAY_PERSONAL_AGENTS` (none by default), for its
+  goal agent and for released agents alike; it needs `ROBOTELOS_GATEWAY_ENVIRONMENT`. Conversations that exist when an agent is added
+  stay ordinary conversations. A store without the instance table refuses such a create.
+- **Not in this slice**: moving running goals to a new release at the next safe point, the canary per assistant, the release on the
+  Operation row and revocation (the later slices of ADR 0063); goals shown as activities (#594); memory the person sees and edits (#596).
+
+**Evals.** The spec `assistant-on-two-devices` books on the first device and thanks on a second one (`"personal": true`, and `"device"`
+on what is said there). It holds when there is one conversation, one run and one reservation. It was not run against a real model.
+
+Scenarios (`assistant_test.go`, with the gateway replicas of `scale_test.go`): **AS1**, Alice books on her phone through one replica,
+and her laptop, through another, starts a conversation with the assistant and is in the same one, with the request and the result in its
+history; **AS2**, Bob of the same account and Alice in staging have conversations of their own, Bob cannot open Alice's, and a concierge
+that is not personal still starts a new conversation each time. The store's conformance suite (`storetest`) checks a race of thirty
+first calls, one conversation per part of the instance, that a failed create leaves no assistant, and that a stale one is replaced
+once. Server tests cover the receipt of a later create, a gateway credential, an agent that left, a missing successor and two
+environments on one store; the retention test moves an assistant to the successor of a purged segment.
+
+### 3.65 The assistant moves to the eligible release at the next turn (robotelos/robotelos#593, ADR 0063 decision 1)
+
+> Hello? … (a fix is released) … And now?
+
+A conversation with a personal agent is not bound to the release it started on. A bug fix, a security fix or a new feature that is
+released while the person talks to their assistant reaches the next turn of the same conversation; a rollback does too.
+
+- **The safe point of a chat is between turns.** Every turn of a released agent is admitted on its own. For a conversation that
+  follows, admission chooses the eligible release again (the stable release, or the candidate when the conversation falls into the
+  canary) instead of reading its pin. A turn runs on the release of the admission that answered it: a turn that is put back
+  because the model could not be reached is admitted again, and may then get a newer release; nothing runs twice.
+- **The pin stays a record.** The first admission writes the pin as before, with `follows = true`, and it never changes: it is the
+  release the conversation started on. Whether a conversation follows is the pin's, not the caller's: a later call that does not say so
+  still follows, and an ordinary conversation never starts to follow (decision 5: conversations that exist when an agent becomes
+  personal stay on their pin). When several nodes start the conversation at once, the pin that wins decides. The configuration
+  provider remembers that a conversation follows, so only its first turn on a node reads the pin; every turn reads the release
+  pointer, so a conversation that follows needs the data database at every turn (a turn it cannot admit is put back, not lost).
+- **No eligible release is no release.** When the agent is stopped or revoked, a conversation that follows is refused at its next
+  turn; it does not fall back to the release it started on.
+- **Opt-in per agent**, with the same list as 3.64 (`ROBOTELOS_GATEWAY_PERSONAL_AGENTS`). The list is read per gateway and the first
+  admission writes it into the pin for good: give every gateway the same list before the agent's first conversation, because a
+  gateway without it would pin that conversation as ordinary. Taking an agent off the list later does not stop its conversations
+  from following.
+- **Not in this slice**: goals of released agents. The goal engine admits no release in production yet (the concierge goal agent has
+  none), so moving a running goal between two steps waits until it does. When it is wired, its admission still has to say that a
+  personal agent's conversation follows (it does not yet), define the safe point between two steps (today it admits again at every
+  pass), and pause rather than retry when no release is eligible.
+  Also later: the canary bucket over the instance id, the release on the Operation row, and pausing a goal when no release is eligible.
+
+**Evals.** No spec: the spec format starts no release and cannot move one, so this slice is checked by the tests below. It was not run
+against a real model.
+
+Tests: the gateway test `TestAPersonalAssistantMovesToTheNewReleaseAtTheNextTurn` talks to a released personal agent through a real
+gateway and data database, releases a fix and a rollback between turns, and checks that the model gets the instructions of the new
+release each time, that a second device opens the same conversation, that the pin still names the first release, and that a stopped
+agent is refused without asking the model. The router tests (unit and on a real data database) check that a conversation that follows
+moves with the pointer and the canary, that an ordinary one started at the same time keeps its pin, that a stopped agent leaves it with
+no release, and that nodes racing to start it write one pin and the winner decides; the provider test checks that it chooses again at
+every admission and reads the pin once; pgTAP checks the column and that not even the owner can change it.

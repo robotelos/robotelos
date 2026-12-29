@@ -35,7 +35,7 @@ func (r pgPins) bound(ctx context.Context, acct uuid.UUID, fn func(pgx.Tx) error
 }
 
 const readPin = `
-	SELECT p.variant, p.release_id::text, p.digest, p.generation, r.schema_version, r.artifact, coalesce(p.effective_revision, '')
+	SELECT p.variant, p.release_id::text, p.digest, p.generation, r.schema_version, r.artifact, coalesce(p.effective_revision, ''), p.follows
 	  FROM conversation_releases p
 	  JOIN compiled_releases r ON r.account_id = p.account_id AND r.release_id = p.release_id AND r.digest = p.digest
 	 WHERE p.account_id = $1 AND p.conversation_id = $2 AND p.agent_id = $3 AND p.environment = $4`
@@ -46,7 +46,7 @@ func (r pgPins) Get(ctx context.Context, acct, agent uuid.UUID, env, conversatio
 	err := r.bound(ctx, acct, func(tx pgx.Tx) error {
 		var variant string
 		err := tx.QueryRow(ctx, readPin, acct, conversation, agent, env).
-			Scan(&variant, &out.Release.ReleaseID, &out.Release.Digest, &out.Release.Generation, &out.Release.SchemaVersion, &out.Release.Artifact, &out.Release.EffectiveRevision)
+			Scan(&variant, &out.Release.ReleaseID, &out.Release.Digest, &out.Release.Generation, &out.Release.SchemaVersion, &out.Release.Artifact, &out.Release.EffectiveRevision, &out.Follows)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -73,10 +73,10 @@ func (r pgPins) Put(ctx context.Context, acct, agent uuid.UUID, env, conversatio
 	inserted := false
 	err := r.bound(ctx, acct, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO conversation_releases (account_id, conversation_id, agent_id, environment, release_id, digest, generation, variant, effective_revision)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''))
+			INSERT INTO conversation_releases (account_id, conversation_id, agent_id, environment, release_id, digest, generation, variant, effective_revision, follows)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10)
 			ON CONFLICT (account_id, conversation_id, agent_id, environment) DO NOTHING`,
-			acct, conversation, agent, env, c.Release.ReleaseID, c.Release.Digest, generation, string(c.Variant), c.Release.EffectiveRevision)
+			acct, conversation, agent, env, c.Release.ReleaseID, c.Release.Digest, generation, string(c.Variant), c.Release.EffectiveRevision, c.Follows)
 		if err != nil {
 			return fmt.Errorf("pin the release: %w", err)
 		}

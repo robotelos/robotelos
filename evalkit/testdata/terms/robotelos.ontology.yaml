@@ -1,0 +1,155 @@
+# Relations of the terms that `robotelos-eval terms` measures with, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). They belong to the dataset terms.json and not to the product.
+version: 0.3.0.dev0
+name: robotelos_eval_terms
+concepts:
+  - name: krell
+    type: EntityType
+    relationships:
+      - name: stands_in
+        roles: [{ concept: drenna }]
+        verbalizes: ["{krell} stands in {drenna}"]
+  - name: brusk
+    type: EntityType
+    relationships:
+      - name: stands_in
+        roles: [{ concept: olvar }]
+        verbalizes: ["{brusk} stands in {olvar}"]
+  - name: drenna
+    type: EntityType
+  - name: olvar
+    type: EntityType
+  - name: vosk
+    type: EntityType
+    relationships:
+      - name: runs
+        roles: [{ concept: brusk }]
+        verbalizes: ["{vosk} runs {brusk}"]
+  - name: jorrit
+    type: EntityType
+    relationships:
+      - name: runs
+        roles: [{ concept: krell }]
+        verbalizes: ["{jorrit} runs {krell}"]
+  - name: belko
+    type: EntityType
+    relationships:
+      - name: made_on
+        roles: [{ concept: brusk }]
+        verbalizes: ["{belko} is made on {brusk}"]
+  - name: tessel
+    type: EntityType
+    relationships:
+      - name: made_on
+        roles: [{ concept: krell }]
+        verbalizes: ["{tessel} is made on {krell}"]
+  - name: sarnet
+    type: EntityType
+    relationships:
+      - name: closed_by
+        roles: [{ concept: vosk }]
+        verbalizes: ["{sarnet} is closed by {vosk}"]
+  - name: tamrin
+    type: EntityType
+    relationships:
+      - name: checks
+        roles: [{ concept: krell }]
+        verbalizes: ["{tamrin} has to be passed before work starts on {krell}"]
+  - name: agent
+    type: EntityType
+    relationships:
+      - name: uses
+        roles: [{ concept: model }]
+        verbalizes: ["{agent} writes its answers with {model}"]
+      - name: calls
+        roles: [{ concept: tool }]
+        verbalizes: ["{agent} can call {tool}"]
+  - name: model
+    type: EntityType
+    relationships:
+      - name: served_by
+        roles: [{ concept: provider }]
+        verbalizes: ["{model} is run by {provider}"]
+  - name: provider
+    type: EntityType
+  - name: channel
+    type: EntityType
+    relationships:
+      - name: leads_to
+        roles: [{ concept: agent }]
+        verbalizes: ["{channel} leads to {agent}"]
+  - name: tool
+    type: EntityType
+    relationships:
+      - name: needs
+        roles: [{ concept: secret }]
+        verbalizes: ["{tool} needs {secret}"]
+  - name: secret
+    type: EntityType
+    relationships:
+      - name: belongs_to
+        roles: [{ concept: workspace }]
+        verbalizes: ["{secret} belongs to {workspace}"]
+  - name: schedule
+    type: EntityType
+    relationships:
+      - name: starts
+        roles: [{ concept: agent }]
+        verbalizes: ["{schedule} starts {agent}"]
+  - name: release
+    type: EntityType
+    relationships:
+      - name: contains
+        roles: [{ concept: agent }]
+        verbalizes: ["{release} contains {agent}"]
+  - name: workspace
+    type: EntityType
+  - name: a_customer
+    type: EntityType
+    relationships:
+      - name: gets
+        roles: [{ concept: house_credit }]
+        verbalizes: ["{a_customer} gets {house_credit}"]
+  - name: guardian
+    type: EntityType
+    relationships:
+      - name: looks_after
+        roles: [{ concept: a_customer }]
+        verbalizes: ["{guardian} looks after {a_customer}"]
+  - name: house_credit
+    type: EntityType
+    relationships:
+      - name: approved_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{house_credit} has to be approved by {partner}"]
+  - name: partner
+    type: EntityType
+  - name: express_order
+    type: EntityType
+    relationships:
+      - name: placed_by
+        roles: [{ concept: a_customer }]
+        verbalizes: ["{express_order} can only be placed by {a_customer}"]
+      - name: gets
+        roles: [{ concept: green_ticket }]
+        verbalizes: ["{express_order} gets {green_ticket}"]
+  - name: green_ticket
+    type: EntityType
+  - name: depot
+    type: EntityType
+    relationships:
+      - name: run_by
+        roles: [{ concept: guardian }]
+        verbalizes: ["{depot} is run by {guardian}"]
+  - name: blue_list
+    type: EntityType
+    relationships:
+      - name: kept_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{blue_list} is kept by {partner}"]
+  - name: quiet_day
+    type: EntityType
+    relationships:
+      - name: set_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{quiet_day} is set by {partner}"]

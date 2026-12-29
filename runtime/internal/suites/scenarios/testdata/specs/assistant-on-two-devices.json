@@ -1,0 +1,20 @@
+{
+  "id": "assistant-on-two-devices",
+  "version": 1,
+  "use_case": "a person goes on with their assistant on another device",
+  "goal": "the booking made on the phone is in the one conversation the laptop starts, and the thank-you there starts nothing new",
+  "persona": {"name": "Erin", "traits": ["busy", "switches devices"]},
+  "personal": true,
+  "start": {"say": "Book a table for two at 19:00", "intent": "work"},
+  "branches": [
+    {"id": "laptop", "when": {"agent_said_contains": "Done:"}, "then": {"say": "Thank you very much!", "intent": "chat", "device": "laptop"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
+    {"kind": "agent_messages_at_least", "n": 3},
+    {"kind": "state_equals", "key": "conversations", "value": "1"},
+    {"kind": "state_equals", "key": "runs", "value": "1"},
+    {"kind": "state_equals", "key": "reservations", "value": "1"}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 40}
+}

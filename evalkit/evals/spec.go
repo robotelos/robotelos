@@ -147,6 +147,9 @@ type Spec struct {
 	User *UserBlock `json:"user,omitempty"`
 	// Call makes the scenario a phone call between two people that the assistant joins.
 	Call *SharedCall `json:"call,omitempty"`
+	// Personal makes the agent personal (ADR 0063): each person has one conversation with it, and every device of the person that
+	// starts a conversation with it is in that one. An utterance's Device needs it.
+	Personal bool `json:"personal,omitempty"`
 	// Invariants are declared so that a spec naming one is refused with a reason: none is built.
 	Invariants []map[string]any `json:"invariants,omitempty"`
 }
@@ -355,6 +358,10 @@ type Utterance struct {
 	NoiseMS  int        `json:"noise_ms,omitempty"`
 	Language string     `json:"language,omitempty"` // of this utterance when it differs from the persona's
 	Intent   string     `json:"intent,omitempty"`
+	// Device names the person's device this is said on; empty is the device the run started on. A device not used before starts
+	// the conversation with the agent anew, as a person's laptop does after their phone: with a personal agent (Spec.Personal) it
+	// is the same conversation. A runner that has one client says it on that one, which for a personal agent is the same.
+	Device string `json:"device,omitempty"`
 	// Entities are the names, numbers, times and dates in what is said that must arrive right
 	// on a call; the criterion entities_heard judges them, and a failed run is attributed by them.
 	Entities []string `json:"entities,omitempty"`
@@ -583,6 +590,16 @@ func (s Spec) Validate() error {
 				return bad("%s: a line by the other person or not for the agent is not said over the agent", where)
 			}
 		}
+		if u.Device != "" {
+			switch {
+			case !s.Personal:
+				return bad("%s: device needs personal: only a personal agent is in one conversation on every device", where)
+			case kind != ActSay:
+				return bad("%s: device belongs to something said (say)", where)
+			case strings.TrimSpace(u.Device) != u.Device:
+				return bad("%s: a device name has no spaces around it", where)
+			}
+		}
 		if u.Over != nil && ((kind != ActSay && kind != ActType && kind != ActNoise) || u.Over.AfterMS < 0) {
 			return bad("%s: over belongs to something said, typed or a noise, with an after_ms that is not negative", where)
 		}
@@ -633,6 +650,9 @@ func (s Spec) Validate() error {
 	}
 	if s.Start.Unaddressed {
 		return bad("start: unaddressed belongs to a branch: the start is what the agent is first asked")
+	}
+	if s.Start.Device != "" {
+		return bad("start: device belongs to a branch: the run starts on the first device")
 	}
 	seen := map[string]bool{}
 	for _, b := range s.Branches {

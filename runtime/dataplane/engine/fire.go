@@ -65,7 +65,7 @@ func lacksYes(st *runState, o op, def taskplanner.CapabilityDef) bool {
 // asked for a yes, or that lost the mark on the way, sends nothing (robotelos/robotelos#874).
 func approvedToSend(st *runState, o op) bool {
 	for _, a := range st.Approvals {
-		if a.state() == taskplanner.ApprovalApproved && a.authorizedOpKey() == baseKey(o.Key) {
+		if a.state() == taskplanner.ApprovalApproved && a.authorizedOpKey() == strings.TrimSuffix(baseKey(o.Key), againSuffix) { // a cancel sent again is under its yes (again.go)
 			return true
 		}
 	}
@@ -106,7 +106,7 @@ func (e *Engine) lastGate(st *runState, o op) func(tx *sql.Tx) (string, error) {
 
 // nodeOfOp is the node of the plan that an Operation belongs to, empty when it belongs to none.
 func nodeOfOp(st *runState, o op) string {
-	base := baseKey(o.Key)
+	base := strings.TrimSuffix(baseKey(o.Key), againSuffix)
 	for _, s := range st.Plan.Steps {
 		if opKeyFor(st.Plan, "cap:"+s.Key) == base {
 			return "cap:" + s.Key

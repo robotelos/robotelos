@@ -53,6 +53,9 @@ type Config struct {
 	Conversations store.Store
 	Environment   string
 	AgentID       string
+	// Personal says that the agent is personal (ADR 0063): a conversation first admitted to it follows the eligible
+	// release instead of keeping its first pin.
+	Personal bool
 }
 
 // Messages a person reads when a turn is refused. They name no internals.
@@ -111,7 +114,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	adm, err := a.cfg.Admitter.Admit(ctx, conv.HomeAccount, a.cfg.AgentID, a.cfg.Environment, split.Conversation{
 		ID: last.ConversationID,
 		Attributes: split.Attributes{
-			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender,
+			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender, Follows: a.cfg.Personal,
 		},
 	})
 	if err != nil {

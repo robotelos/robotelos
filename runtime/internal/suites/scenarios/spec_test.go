@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
@@ -89,24 +90,41 @@ func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 	ctx, cancel := context.WithTimeout(w.ctx, specLimit(spec))
 	defer cancel()
 
-	conv, err := w.client.Start(ctx, "concierge", spec.UseCase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// One reader owns the conversation stream, so no message is lost to a timeout.
+	// One reader owns the stream of the device in use, so no message is lost to a timeout. A spec of a personal agent may go on
+	// on another device of the person (ADR 0063): the reader of the device put down stops, and the new device starts the
+	// conversation with the agent anew, through a gateway of its own.
 	agentMsgs := make(chan string, 64)
-	go func() {
-		for {
-			m, err := conv.Next(ctx)
-			if err != nil {
-				close(agentMsgs)
-				return
-			}
-			if !m.Mine {
-				agentMsgs <- m.Text
-			}
+	var conv *robotelos.Conversation
+	stopReading := func() {}
+	use := func(c *robotelos.Client) {
+		stopReading()
+		var err error
+		if conv, err = c.Start(ctx, "concierge", spec.UseCase); err != nil {
+			t.Fatal(err)
 		}
-	}()
+		reading, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		stopReading = func() { stop(); <-done }
+		go func(conv *robotelos.Conversation) {
+			defer close(done)
+			for {
+				m, err := conv.Next(reading)
+				if err != nil {
+					return
+				}
+				if !m.Mine {
+					agentMsgs <- m.Text
+				}
+			}
+		}(conv)
+	}
+	defer func() { stopReading() }() //nolint:gocritic // stopReading is the one of the device in use at the end, not at this line
+	device := ""
+	if spec.Personal {
+		use(w.connect(w.personalGateway("prod"), alice))
+	} else {
+		use(w.client)
+	}
 
 	started := time.Now()
 	user := evals.NewScriptedUser(spec)
@@ -117,10 +135,7 @@ func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 	drain := func(idle time.Duration) {
 		for {
 			select {
-			case m, ok := <-agentMsgs:
-				if !ok {
-					return
-				}
+			case m := <-agentMsgs:
 				add("agent", m, "", "")
 			case <-time.After(idle):
 				return
@@ -134,6 +149,11 @@ func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 		utt, branch, ok := user.Next(tr)
 		if !ok {
 			break
+		}
+		if utt.Device != device {
+			device = utt.Device
+			use(w.connect(w.personalGateway("prod"), alice))
+			add("event", "the person went on on "+device, "", branch)
 		}
 		w.interp.On(utt.Say, interpretationFor(utt))
 		if err := conv.Send(ctx, utt.Say); err != nil {
@@ -195,6 +215,8 @@ func (w *world) state() map[string]string {
 		"goals":        n("robotelos_goals"),
 		"operations":   n("robotelos_engine_operations"),
 		"reservations": strconv.Itoa(reservations),
+		// conversations is how many there are: one for a person on several devices with a personal agent.
+		"conversations": n("robotelos_conversations"),
 	}
 }
 

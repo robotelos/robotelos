@@ -82,7 +82,7 @@ func (e *Engine) tellUnclear(ctx context.Context, st *runState, o op) (bool, err
 	key := requestedRoot + o.Key
 	rep, made := st.Ops[key]
 	if !made {
-		return true, e.reportRequested(ctx, st, o, e.objectiveOf(ctx, st))
+		return true, e.reportRequested(ctx, st, key, o, e.objectiveOf(ctx, st), false)
 	}
 	switch rep.State {
 	case steps.StateAuthorized, steps.StateDispatching, steps.StateUnknown:
@@ -91,12 +91,15 @@ func (e *Engine) tellUnclear(ctx context.Context, st *runState, o op) (bool, err
 	return false, nil
 }
 
-// reportRequested makes the report that what o asked for is not confirmed yet.
-func (e *Engine) reportRequested(ctx context.Context, st *runState, o op, objective string) error {
-	key := requestedRoot + o.Key
+// reportRequested makes the report key that what o asked for is not confirmed yet. early says that a cancel was refused for now and is
+// sent again once the booking is confirmed (again.go).
+func (e *Engine) reportRequested(ctx context.Context, st *runState, key string, o op, objective string, early bool) error {
 	data := map[string]any{"objective": objective}
 	if _, ends := e.ends(o.Capability); ends {
 		data["cancel"] = true // what was asked for is that something is cancelled
+	}
+	if early {
+		data["early"] = true
 	}
 	in, err := e.reportInput(st, key, st.Request.Text, "work.requested", data)
 	if err != nil {

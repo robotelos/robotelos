@@ -84,13 +84,16 @@ func observations(st *runState) map[string]observation {
 			out[node] = observe(st, node, s.Watch, opKeyFor(st.Plan, node))
 			continue
 		}
-		key := opKeyFor(st.Plan, node)
-		p, ok := st.Unanswered[key]
-		if !ok {
+		// The watches that the engine derives: for a cancel refused too early (again.go), and for a request (later.go).
+		key := st.current(opKeyFor(st.Plan, node))
+		var ob observation
+		if a, ok := st.Early[key]; ok {
+			ob = observe(st, node, &a.watch, key+earlySuffix)
+		} else if p, ok := st.Unanswered[key]; ok {
+			ob = observe(st, node, &p.watch, key+readSuffix)
+		} else {
 			continue
 		}
-		// The watch that the engine derives for a request (later.go).
-		ob := observe(st, node, &p.watch, key+readSuffix)
 		if ob.End == watchExpired {
 			ob.End = watchUnanswered
 		}
