@@ -23,7 +23,8 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
-// DefaultApprovalTTL is how long an approval waits for the person's answer before it lapses.
+// DefaultApprovalTTL is how long an approval waits for the person's answer before it lapses, where nothing says how long the answer is of
+// use (questionLife).
 const DefaultApprovalTTL = 30 * time.Minute
 
 // ErrNothingToApprove is returned when the conversation has no approval that is open and has
@@ -493,10 +494,6 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	if step == nil {
 		return e.pause(ctx, st, "plan_unreadable", "the plan has no step for "+aw.NodeKey)
 	}
-	ttl := e.cfg.ApprovalTTL
-	if ttl <= 0 {
-		ttl = DefaultApprovalTTL
-	}
 	what := step.Capability
 	if def, ok := e.capDef(step.Capability); ok && def.Description != "" {
 		what = def.Description
@@ -511,6 +508,10 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			return e.pause(ctx, st, "binding_unresolved", err.Error())
 		}
 		input = bound
+	}
+	ttl, err := e.questionLife(ctx, st, *step, input, e.cfg.ApprovalTTL, DefaultApprovalTTL)
+	if err != nil {
+		return err
 	}
 	var details any = map[string]any{}
 	_ = json.Unmarshal(e.shownInput(step.Capability, input), &details)
@@ -549,7 +550,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		a.thing, concerns = nil, &a
 		st.Affected = nil // the question names one set of things
 	}
-	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
 		if len(found.list) > 0 {
 			data["overlaps"] = found.list

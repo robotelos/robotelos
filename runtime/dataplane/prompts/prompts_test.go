@@ -475,6 +475,17 @@ func TestTheNarratorPromptTellsASearchThatFoundNothing(t *testing.T) {
 	}
 }
 
+// A long question is asked once more before it lapses (robotelos/robotelos#1052), and the prompt version moved with it.
+func TestTheNarratorPromptTellsAReminderOfAQuestion(t *testing.T) {
+	p := Narrator()
+	if n := strings.Count(p.Text, "you asked this before and there is no answer yet"); n != 2 {
+		t.Errorf("the narrator prompt tells a reminder %d times, want for an approval and for a missing value", n)
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 61 {
+		t.Errorf("the narrator prompt version is %q, want 61 or later", p.Version)
+	}
+}
+
 // A question about a second thing says that the first one stays (robotelos/robotelos#1010), and the prompt version moved with it.
 func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 	p := Narrator()
@@ -483,7 +494,7 @@ func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 61 {
-		t.Errorf("the narrator prompt version is %q, want 61 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 62 {
+		t.Errorf("the narrator prompt version is %q, want 62 or later", p.Version)
 	}
 }
