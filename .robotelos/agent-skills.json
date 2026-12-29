@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "bundleVersion": "1.2.1",
+  "bundleVersion": "1.2.2",
   "profiles": [
     "claude-code",
     "codex",
@@ -9,13 +9,13 @@
   "files": [
     {
       "path": ".agents/skills/robotelos-issue-workflow/SKILL.md",
-      "sha256": "28e144808793b858a471dd0e7fc22fe8c1a788a4bf782f98a822f62e9898d1b3",
+      "sha256": "e1b701e72870c7718f7b34dccc7aa30a6e61c92d4cb826ea7ac2faba874066ee",
       "kind": "skill",
       "created": true
     },
     {
       "path": ".claude/skills/robotelos-issue-workflow/SKILL.md",
-      "sha256": "28e144808793b858a471dd0e7fc22fe8c1a788a4bf782f98a822f62e9898d1b3",
+      "sha256": "e1b701e72870c7718f7b34dccc7aa30a6e61c92d4cb826ea7ac2faba874066ee",
       "kind": "skill",
       "created": true
     },
@@ -27,7 +27,7 @@
     },
     {
       "path": ".github/skills/robotelos-issue-workflow/SKILL.md",
-      "sha256": "28e144808793b858a471dd0e7fc22fe8c1a788a4bf782f98a822f62e9898d1b3",
+      "sha256": "e1b701e72870c7718f7b34dccc7aa30a6e61c92d4cb826ea7ac2faba874066ee",
       "kind": "skill",
       "created": true
     },

@@ -194,7 +194,7 @@ func Validate(payload Payload) error {
 	criteria := make(map[string]Criterion, len(payload.Acceptance))
 	for _, criterion := range payload.Acceptance {
 		if !criterionPattern.MatchString(criterion.ID) {
-			return fmt.Errorf("invalid acceptance criterion ID %q", criterion.ID)
+			return fmt.Errorf("invalid acceptance criterion ID %q: use the form AC-001", criterion.ID)
 		}
 		if _, exists := criteria[criterion.ID]; exists {
 			return fmt.Errorf("duplicate acceptance criterion %s", criterion.ID)
@@ -232,7 +232,7 @@ func Validate(payload Payload) error {
 	tasks := make(map[string]Task, len(payload.Tasks))
 	for _, task := range payload.Tasks {
 		if !identifierPattern.MatchString(task.ID) || strings.HasPrefix(task.ID, "AC-") {
-			return fmt.Errorf("invalid task ID %q", task.ID)
+			return fmt.Errorf("invalid task ID %q: use the form T-001", task.ID)
 		}
 		if _, exists := tasks[task.ID]; exists {
 			return fmt.Errorf("duplicate task ID %s", task.ID)
@@ -398,7 +398,7 @@ func Validate(payload Payload) error {
 	}
 	if payload.Checkpoint.Branch != "" || payload.Checkpoint.Commit != "" || payload.Checkpoint.PullRequest != "" {
 		if _, err := time.Parse(time.RFC3339, payload.Checkpoint.ObservedAt); err != nil {
-			return errors.New("code checkpoint has invalid observedAt timestamp")
+			return errors.New("code checkpoint has a missing or invalid observedAt timestamp: with a branch, commit or pull request it needs one such as 2026-12-29T12:00:00Z")
 		}
 	}
 	return validateTaskDependencies(tasks)

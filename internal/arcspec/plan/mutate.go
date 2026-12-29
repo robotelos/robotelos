@@ -87,7 +87,7 @@ func UpdateCanonicalForComment(ctx context.Context, store Store, repository stri
 		return MutationResult{}, err
 	}
 	if comment == nil {
-		return MutationResult{}, errors.New("no canonical managed plan comment found")
+		return MutationResult{}, ErrNoPlan
 	}
 	if expectedCommentID > 0 && comment.ID != expectedCommentID {
 		return MutationResult{}, errors.New("canonical plan comment identity changed since caller read it")
@@ -243,6 +243,9 @@ func applyMutation(payload *Payload, mutation Mutation) error {
 				continue
 			}
 			if !validTaskState(mutation.State) || !validTaskTransition(task.State, mutation.State) {
+				if task.State == TaskPending && mutation.State == TaskDone {
+					return fmt.Errorf("task %s is still pending: start it first with `robotelos-arc plan task start`", task.ID)
+				}
 				return fmt.Errorf("invalid task state transition %s -> %s", task.State, mutation.State)
 			}
 			if mutation.State == TaskInProgress {
