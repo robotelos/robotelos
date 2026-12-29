@@ -35,6 +35,19 @@
   input), `runtime/dataplane/engine/bindings.go` and `taskplanner.ApprovalFingerprint` (a yes holds only for the capability version
   and values it was given), `ui/app/workspace/[account]/chat/_lib/threads.ts` (the list of a person's threads is kept in the browser).
 
+## In short
+
+**Problem.** A conversation kept the release it started on for its whole life. A personal assistant has one conversation for months, so it would never get a fix. A person also had no fixed address for their assistant, so a new device started from nothing.
+
+**Options.**
+
+- Keep each conversation on its first release for ever
+- Move at once, also in the middle of a run
+- Let each release say what happens
+- Move the assistant to the current release at a safe point (chosen)
+
+**Decision.** An assistant and all its goals move to the release that is current for them before the next step, never in the middle of one. If a move changes something the person agreed to, they are asked again. The environment is part of the assistant's identity, so test and production assistants are separate. A trial release takes an assistant as a whole, with its chat and its goals.
+
 ## Context
 
 A conversation is pinned to the release it was first admitted to, for its whole life (ADR 0018). That suits a session that ends. A

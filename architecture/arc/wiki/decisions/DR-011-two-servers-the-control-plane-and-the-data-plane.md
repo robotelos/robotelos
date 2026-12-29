@@ -21,28 +21,4 @@ superseded-by: []
 
 # Two servers, the control plane and the data plane
 
-> follows [[MADR]]. Mirrors robotelos [ADR 0011](https://github.com/robotelos/robotelos/blob/main/docs/adr/0011-two-servers-control-and-data-plane.md); the ADR is the authority (`custom/conventions.md`).
-
-## Context and Problem Statement
-
-Five server-like programs existed, with overlapping roles and unclear deployment units.
-
-Details: [ADR 0011](https://github.com/robotelos/robotelos/blob/main/docs/adr/0011-two-servers-control-and-data-plane.md), section "Context".
-
-## Considered Options
-
-- Four deployment units from an earlier proposal
-- Two servers: a control plane and a data plane
-
-The reasons for and against each are in [ADR 0011](https://github.com/robotelos/robotelos/blob/main/docs/adr/0011-two-servers-control-and-data-plane.md).
-
-## Decision Outcome
-
-There are two servers. The control plane holds definitions, versions, deployments, policy, admission and identity. The data plane advances work and serves connections, hosting the conversation gateway and the engine. One data plane binary runs several roles.
-
-- **robotelos status:** Accepted
-- **Implemented:** yes
-
-## More Information
-
-Status line of the ADR: Accepted (decided with the product owner on 2026-11-16)
+> follows [[MADR]]. Mirrors robotelos [ADR 0011](https://github.com/robotelos/robotelos/blob/main/docs/adr/0011-two-servers-control-and-data-plane.md); the ADR is the authority, and this page is generated from it.

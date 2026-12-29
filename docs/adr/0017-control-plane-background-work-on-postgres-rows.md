@@ -7,6 +7,20 @@
 - **Depends on:** ADR 0002, 0013, 0015, 0018. `docs/architecture/queues-and-schedulers.md`.
 - **Evidence:** shallow-clone source reads of riverqueue/river `1f19003` (v0.51.2) and dbos-inc/dbos-transact-golang `de9ba0c` (v1.9.0), client-go `71f6edb` and controller-runtime `aa5ca99`, with file and line references in the review document. Repository code: `runtime/controlplane/internal/reconcile/reconcile.go`, `deploy/advance.go`, `deploy/deploy.go`, `deploy/promotion.go`.
 
+## In short
+
+**Problem.** The PRD left open how the control plane runs background work such as rollouts and promotions. It already had an outbox, level-based reconcilers and locks.
+
+**Options.**
+
+- River for jobs
+- DBOS for jobs and workflows
+- River plus DBOS
+- A workflow per rollout
+- Rows in the control database advanced by reconcilers
+
+**Decision.** Background work is rows in the control database, advanced by level-based reconcilers that are safe to repeat and to run in several replicas. Long-lived workflows are explicit state rows. No job framework is added.
+
 ## Context
 
 The PRD (§13, §18) leaves "River vs a small outbox-driven worker" open. The product owner's initial preference was DBOS for finite jobs and workflows, plus the Kubernetes workqueue for continuous local reconciliation, provided the source review showed this to be simpler.

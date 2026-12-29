@@ -14,6 +14,19 @@
   - ADR 0055 (values grounded in the text a source returns), ADR 0056 (documents the owner shares).
 - **Evidence:** the code on `main` on 2026-12-23.
 
+## In short
+
+**Problem.** A household repair starts by voice and needs a photo of the type label, a comparison of services, an inquiry, the answers and an appointment, while the assistant contacts nobody but its owner.
+
+**Options.**
+
+- The image goes to the interpreter model
+- A photo is a message part read by a capability (chosen)
+- A separate safety-advice capability
+- Booking through a provider interface
+
+**Decision.** A photo is a referenced part of the owner's message, read by `photos.read`, which keeps facts written on it apart from guesses. Safety steps come first, from a narrator rule. Services are compared with `offers.compare`, the inquiry is a draft the owner sends, answers come back as the owner's handoff (`quotes.record`), offered times are checked against busy times of the calendar, and an appointment is entered only after the owner's yes.
+
 ## Context
 
 ### What exists

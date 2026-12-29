@@ -8,6 +8,19 @@
 - **Depends on:** ADR 0013, 0014, 0015 and `api/proto/robotelos/controlplane/v1/platform.proto`.
 - **Evidence:** the current `Deployments` and `Promotions` services and the `robotelos deploy`, `promote` and `deployment ...` commands; `robotelos agent apply -f`, which already treats an agent as a file; the Argo Rollouts documentation (Rollout spec, AnalysisTemplate and AnalysisRun, traffic management, the kubectl plugin), and the Kargo source (`akuity/kargo`, Apache-2.0, commit a307dec of 2026-11-16: `api/v1alpha1` types and the core-concept, freight, verification and promotion-window guides), all read on 2026-11-18. Ideas only; no Kargo code is copied.
 
+## In short
+
+**Problem.** Users changed what runs through commands (deploy, promote, rollback), each with its own flags. Upcoming needs (canary share, pauses, gates) would each add flags, and nothing was declarative or watchable.
+
+**Options.**
+
+- Keep commands and add flags
+- A file format for the command arguments
+- Two kinds of resource, AgentRollout and Promotion
+- One desired-state resource applied with `robotelos apply`
+
+**Decision.** Putting a version into an environment is a resource with a spec (what we want) and a status (what is true), applied with `robotelos apply -f`. The old deploy and promote commands go away once the resources exist.
+
 ## Context
 
 Today a user changes what runs by calling a command: `deploy <agent> <version> --env dev`, `promote <agent> <version> --from dev --to prod`, `deployment rollback`, `deployment revoke`. Each command takes its own flags (`--expected-generation`, `--expected-target-generation`, `--comment`) and the server records the call as a *deployment* or *promotion* row.

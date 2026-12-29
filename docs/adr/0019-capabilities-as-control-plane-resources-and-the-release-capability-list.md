@@ -8,6 +8,19 @@
 - **Supersedes:** ADR-MA-004 ("Release-scoped typed capability catalog in PostgreSQL") and ADR-X2 of the study. It keeps their direction and drops two things: the "typed graph stored under PostgreSQL authority", and the provider and policy shared with ReAct.
 - **Evidence:** read on 2026-11-25, nothing executed: `runtime/dataplane/capabilities/registry.go`, `runtime/dataplane/capabilities/platform/catalog.go`, `runtime/dataplane/engine_role.go` (`catalogAndProviders`, `allowAll`), `runtime/dataplane/engine/types.go` (`Config.Catalog`, `Config.Policy`, `Config.Providers`), `runtime/dataplane/planning/taskplanner/plan.go` (`CapabilityDef`, `PortType`, `Pins`), `runtime/controlplane/releases/compile.go`, `db/control/migrations/`; study sections 1.2 (F1, F8), 4.2 and 7; report D cards D2 and N1. The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The capability catalog was Go code, one per engine process, and every account could use every capability. That blocks scoping capabilities per release and customer-published capabilities.
+
+**Options.**
+
+- Keep the catalog in code
+- Discover capabilities at run time
+- A capability graph in PostgreSQL
+- Capabilities as control-plane resources, listed in the release
+
+**Decision.** Capabilities belong to the `goal_task` strategy only. A release of such an agent lists the capability ids it may use, and the engine checks against that list before planning. In the next stage, capabilities become versioned control-plane resources that customers can publish.
+
 ## Context
 
 The capability catalog is Go code (VERIFIED): `capabilities.Registry()` builds it from three literals, the platform capabilities come from `platform/catalog.go`, and `catalogAndProviders` wires the providers from environment variables. There is one catalog per engine process. `engine.Config.Providers` is a map "by capability id". The policy is `allowAll{}`: every account may use every capability. No table in `db/control/migrations` describes a capability, no proto defines one, and the compiled release (`schemaVersion` 4) has the keys `agent`, `model`, `instructions`, `skills`, `tools`, `subAgents` and `settings`; the only `capabilities` key in it is the feature list of the model.

@@ -8,6 +8,17 @@
 - **Depends on:** ADR 0002 (one Operation ledger, fenced decisions), ADR 0004 (retention and erasure; **Proposed**, not accepted), ADR 0013 (data database), ADR 0020 (two strategies on one ledger).
 - **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261113130000_goals_and_engine.sql`, `20261118120000_engine_waits.sql`, `20261118130000_engine_commands.sql`, `20261118140000_app_reads_goals.sql`, `20261119120000_engine_replan.sql`, `20261119140000_inspect_operations.sql`, `20261113120900_retention_purge.sql`; `runtime/dataplane/engine/{engine.go,types.go,provider_outcome.go,workitems.go}`; `runtime/dataplane/inspect/inspect.go`; `runtime/internal/retention/retention.go`; `runtime/internal/{tasks,effects}/doc.go` (removed 2026-11-27); `docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md` (verified fact 6). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The PRD names Task and Effect as identities with their own lifecycles, while [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md) says one Operation ledger replaces all effect records. The two were never mapped onto each other.
+
+**Options.**
+
+- Own tables for tasks and effects
+- Derive both from the plan and the ledger
+
+**Decision.** Task and Effect get no tables. A task is a step of an admitted plan, with its state derived from the plan and the run's Operations. An effect is a capability Operation and its outcome. The identities stay distinct by key, not by table.
+
 ## Context
 
 `docs/PRD.md` 3.1 says that a Goal, Task, AgentExecution, AgentOperation, external Effect, Conversation and customer-visible TaskResult "are distinct identities and lifecycles". ADR 0002 decision 3 says "One Operation ledger replaces the TypeScript Effect, AgentOperation, harness journal and tool-pipeline ledger". The two sentences were never mapped onto each other, and two empty packages (`runtime/internal/tasks`, `runtime/internal/effects`, a `doc.go` each) still announce owners for a Task lifecycle and an effect store that nothing implements.

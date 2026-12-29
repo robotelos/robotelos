@@ -5,6 +5,17 @@
 - **Date:** 2026-11-13
 - **Scope:** The rule that `protocol`, `protocol/server` and `protocol/client` use only the standard library.
 
+## In short
+
+**Problem.** The core packages were standard-library only, but logs, metrics and traces must follow the call stack through core code.
+
+**Options.**
+
+- Keep the core free of dependencies and wrap telemetry behind own interfaces
+- Allow the OpenTelemetry API, but not the SDK, in the core
+
+**Decision.** Core packages may import the small, stable OpenTelemetry API, which does nothing until a process installs an SDK. Only the server processes install the SDK and exporters.
+
 ## Context
 
 Until now the core packages were standard-library-only, and third-party code lived in the transport bindings. Robotelos emits logs, metrics and traces through OpenTelemetry (`docs/architecture/observability.md`). Spans must follow the call stack through the server, and metrics are recorded inside the command, turn and stream code, which is core code.

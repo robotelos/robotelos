@@ -229,6 +229,18 @@ func newLintCommand(rootDir *string) *cobra.Command {
 			if err := model.Validate(); err != nil {
 				return err
 			}
+			decisions, err := arcspec.CheckDecisionEntries(model, filepath.Join(*rootDir, "docs", "adr"))
+			if err != nil {
+				return err
+			}
+			for _, finding := range decisions {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), finding); err != nil {
+					return err
+				}
+			}
+			if len(decisions) > 0 {
+				return fmt.Errorf("decision check reported %d findings", len(decisions))
+			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "validated %d architecture wiki and source entities\n", len(model.Entities))
 			return err
 		},

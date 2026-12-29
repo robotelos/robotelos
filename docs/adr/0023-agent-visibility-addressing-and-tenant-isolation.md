@@ -8,6 +8,18 @@
 - **Depends on:** ADR 0011 (two servers), ADR 0013 (release store, admission reads local data), ADR 0015 (fleet sync), ADR 0018 (rollouts, canary, the per-conversation pin).
 - **Evidence:** read on 2026-11-25, nothing executed: `db/control/migrations/20261117100001_control_plane_resources.sql` (`agents.visibility`, `agent_versions.visibility`), `fleet/types.go` (`Item.AllowedSubject`), `releasestore/releasestore.go`, `db/data/migrations/20261118090000_release_store.sql` and `20261119180000_serving_allowed_subject.sql`, `runtime/dataplane/internal/configprovider/provider.go`, `runtime/dataplane/gateway/agents.go`, `runtime/dataplane/gateway/config.go`, `protocol/server/server.go` (`Config.Agents`, the `agents` map). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The gateway served one fixed agent chosen by an environment variable, and an agent deployed through the control plane never reached it. Visibility and tenant isolation of agents on the data plane were undefined.
+
+**Options.**
+
+- Register every active agent in the gateway at start
+- Keep the default visibility `internal`
+- Read everything per agent at run time from the release store
+
+**Decision.** A rollout never needs a redeployment of the gateway or the engine (requirement R-DYN): everything that varies per agent is read at run time from the data plane's release store. An agent of another account is reported as unknown, never as forbidden.
+
 ## Context
 
 The gateway serves a fixed agent (VERIFIED): `gateway.agents` returns one `server.AgentSpec`, either the goal agent under the id `concierge` or the mock, chosen by `ROBOTELOS_GATEWAY_AGENT`; `protocol/server` keeps the specs in a map built at start. An agent deployed through the control plane reaches the fleet's release store, and nothing in the gateway reads it: `configprovider` and the split router have no production caller.

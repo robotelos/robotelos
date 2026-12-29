@@ -6,6 +6,17 @@
 - **Supersedes:** ADR 0007's embedded React/Vite UI decision. Its identity and
   account-ownership principles remain in force unless this ADR changes them.
 
+## In short
+
+**Problem.** The web application needed a backend that is open source, depends on no hosted backend service, and keeps product rules out of the UI.
+
+**Options.**
+
+- Keep a backend-as-a-service
+- Next.js with Go Control APIs on PostgreSQL
+
+**Decision.** Next.js stays the web application and owns routing and presentation. Product rules, tenant authorization and transactions live in Go Control APIs, which are protobuf-first and UI-agnostic, on PostgreSQL with Robotelos-owned row-level security. No paid starter-kit code is in the repository.
+
 ## Context
 
 The web application is React + Next.js. Its data and domain backend is Go

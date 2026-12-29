@@ -7,6 +7,18 @@
 - **Depends on:** ADR 0011 (two servers), ADR 0012, ADR 0002, 0003, 0004 and 0005.
 - **Evidence:** `db/README.md`, `db/migrations/*` on `main` and on `feat/goal-manager`, ADR 0011 (database roles per process role), ADR 0003 (colocation by `conversation_id`), and the earlier version's documents `runtime-control-plane-isolation-plan.md` and ADR-0060. Behaviour of Citus or RDS is not verified here.
 
+## In short
+
+**Problem.** Both servers used one database and one migration chain, although their workloads differ: the control plane has rare writes and strong consistency needs, the data plane has a high write rate and must scale out.
+
+**Options.**
+
+- One database, separated only by roles
+- Control tables as reference tables in a Citus cluster
+- Two logical databases
+
+**Decision.** There are two logical databases, a control database and a data database, and no query or foreign key crosses between them. They may share one PostgreSQL instance in small installations. A publish compiles an agent into a flat, immutable release, which the fleet agent pulls into the data plane.
+
 ## Context
 
 Today both servers use one database and one migration chain. ADR 0011 separates them by process and by PostgreSQL role (`robotelos_web` for the control plane `accounts` role; `robotelos_app`, `robotelos_worker`, `robotelos_engine` for the data plane). The control plane is about to gain agent definitions, immutable releases, environments, deployments and runtime-pool intents (see the hybrid control plane PRD).
