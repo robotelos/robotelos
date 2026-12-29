@@ -108,7 +108,8 @@ every imported wiki/raw source ID to be registered, reject duplicates across
 both trees, and prevent reuse of any entry later recorded as retired. New
 locally authored pages may be outside the origin index only while they carry
 `local-authoring: true` and the first status of their type (`draft`, or `open` for an issue); promotion requires a reviewed
-history entry. Reviewed renames and retirements must update the index
+history entry. `verify-import` accepts files outside the import manifest under the
+same mark, and only below `wiki/` and `raw/sources/`. Reviewed renames and retirements must update the index
 explicitly. The source Git graph remains available as the authority for
 creation and retirement commits.
 Regenerate the index from the pinned source checkout with
