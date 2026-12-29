@@ -474,9 +474,12 @@ Standards for a later policy decision interface: [AuthZEN Authorization API 1.0]
 ## 12. Open questions for the owner
 
 1. **Decided 2026-11-30:** OpenFGA is not introduced for now. The rest of ADR 0035 is not agreed.
-2. Live user check for consequential data-plane effects (amends ADR 0013's "control plane down" promise), or a replicated
-   snapshot with a staleness bound, and which bound?
-3. May the engine's policy seam change (ADR 0020 decision 10) for that check?
+2. **Decided 2026-12-29:** no live user check. The data plane does not ask the control plane at run time; rights are
+   delivered or carried and checked locally (ADR 0035 decision 6 as revised). What sections 6.2, 6.3 and 6.6, section 8 (T6, T12),
+   section 10 (slice 4) and section 11 (AZ06, AZ12) say about a live check for data-plane effects is superseded by it and
+   is rewritten with the first slice. **Still open:** the bound for delivered revocations and how long a
+   task grant lives without the person (question 9).
+3. May the policy question gain the person and the class (ADR 0020 decision 10; ADR 0035 decision 10)?
 4. Which effects count as consequential: `ACTION` and not-read-only only?
 5. May another conversation member answer or cancel a person's open question (G6)? Related: an observer who is named as a
    responder may answer an obligation, although observers may not otherwise speak.
