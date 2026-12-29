@@ -1169,8 +1169,9 @@ func TestRequirementsLandingPreservesReviewedSectionAnchorsCountsAndLinks(t *tes
 			t.Errorf("requirements landing page omitted %q: %s", want, page)
 		}
 	}
-	if strings.Contains(page, "open issue") || strings.Contains(page, "issues/?section=") {
-		t.Fatalf("requirements landing page revived unverified issue-state badges: %s", page)
+	// Only the open issues of the specification count, and only where they link to a page of the section.
+	if strings.Count(page, "[1 open issue](/issues/)") != 2 || strings.Count(page, "open issue") != 2 || strings.Contains(page, "issues/?section=") {
+		t.Fatalf("requirements landing page does not count the open issues of its sections: %s", page)
 	}
 	for name, content := range first {
 		if !bytes.Equal(content, second[name]) {

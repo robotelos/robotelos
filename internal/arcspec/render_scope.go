@@ -89,6 +89,9 @@ func renderCommonsIndex(files map[string][]byte, model *Model) {
 			fmt.Fprintf(&body, "## %s: [%s](%s) {#tile-%s}\n\n", section.id, section.title, section.route, strings.ToLower(section.id))
 			if index, found := viewSectionBy(func(view viewSection) bool { return view.route == section.route }); found {
 				body.WriteString(recordCount(publicEntitiesOfType(model, index.entityType), "pages") + "\n\n")
+				if index.entityType != "issue" {
+					writeIssueFlag(&body, sectionEntities(index.entityType, model), model)
+				}
 			}
 			body.WriteString(section.summary + "\n\n")
 			continue

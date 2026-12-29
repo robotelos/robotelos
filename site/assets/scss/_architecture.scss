@@ -38,13 +38,25 @@
   border-bottom: 2px solid var(--arc-area);
   background: rgba(17, 23, 43, .6);
 
+  &__bar { display: flex; align-items: center; max-width: 1180px; margin: 0 auto; }
+
+  @media (max-width: 991.98px) { &__bar { display: block; } }
+
   &__inner {
     display: flex;
+    flex: 1;
     gap: .25rem;
-    max-width: 1180px;
-    margin: 0 auto;
+    min-width: 0;
     padding: .5rem 1.25rem;
     overflow-x: auto;
+  }
+
+  &__search {
+    flex: none;
+    width: 13rem;
+    margin-right: 1.25rem;
+
+    @media (max-width: 991.98px) { width: 100%; margin: 0; padding: 0 1.25rem .5rem; }
   }
 
   a {
@@ -167,6 +179,25 @@
     ul { margin: .75rem 0 0; padding: 0; list-style: none; }
     li { padding: .2rem 0; }
   }
+}
+
+.arc--hub .arc-section a[href$="/issues/"]:not(h2 a, li a) {
+  padding: .1rem .6rem;
+  border: 1px solid #a16207;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, .1);
+  color: #fbbf24;
+  font-size: .82rem;
+  text-decoration: none;
+}
+
+.arc-cards {
+  display: grid;
+  gap: .75rem;
+  padding: 0;
+  list-style: none;
+
+  li { padding: .9rem 1.2rem; border: 1px solid var(--arc-line); border-radius: 10px; background: var(--arc-card); }
 }
 
 .arc-count {

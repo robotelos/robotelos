@@ -38,6 +38,7 @@ func renderRequirementsIndex(files map[string][]byte, model *Model) {
 
 		entities := publicEntitiesOfType(model, section.entityType)
 		body.WriteString(recordCount(entities, section.countLabel) + "\n\n")
+		writeIssueFlag(&body, entities, model)
 		if len(files[section.file]) == 0 || !model.legacyPublicRoutes[section.route] {
 			body.WriteString("No reviewed public projection is available for this section.\n\n")
 		} else if len(entities) == 0 {

@@ -5,6 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 {{- $area := .Params.arc.area -}}
 {{- $here := .RelPermalink -}}
 <nav class="arc-nav" aria-label="Architecture and requirements">
+  <div class="arc-nav__bar">
   <div class="arc-nav__inner">
     {{- range (slice
       (dict "name" "Overview" "url" "/architecture/")
@@ -21,5 +22,9 @@ SPDX-License-Identifier: Apache-2.0
     <a href="{{ $url }}"{{ if eq $url $here }} class="is-active" aria-current="page"{{ else if and .area (eq .area $area) }} class="is-active"{{ end }}>{{ .name }}</a>
     {{- end }}
     {{- end }}
+  </div>
+  {{- if site.Params.offlineSearch }}
+  <div class="arc-nav__search">{{ partial "search-input.html" . }}</div>
+  {{- end }}
   </div>
 </nav>
