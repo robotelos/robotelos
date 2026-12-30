@@ -143,6 +143,8 @@ path = [
   "architecture/arc/_system/wiki.yaml",
   "architecture/arc/_system/workflows/**",
   "architecture/arc/_system/writing-style.md",
+  "architecture/arc/_system/NOTICE.md",
+  "architecture/arc/_system/LICENSE-CC-BY-SA-4.0.txt",
   "architecture/arc/docs/**",
   "architecture/arc/.agents/skills/**",
   "architecture/arc/AGENTS.md",
