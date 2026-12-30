@@ -17,7 +17,7 @@ import (
 
 type answeringAgent struct{ fuzzAgent }
 
-var testPrincipal = Principal{ID: "par_t", Account: "acct_t", Display: "T"}
+var testPrincipal = Principal{ID: "par_t", Account: "acct_t", Display: "T", Via: ViaDirect}
 
 // A turn that was claimed too often is not run again: it ends as a failed
 // outcome, so a poisonous turn cannot loop for ever.

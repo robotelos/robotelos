@@ -90,6 +90,9 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	if st.Request.Cancel != nil {
 		return e.cancelPlan(ctx, st)
 	}
+	if st.Request.Redo != nil {
+		return e.redo(ctx, st)
+	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
 		allowed, err := e.allowedCatalog(ctx, st)

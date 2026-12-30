@@ -55,7 +55,7 @@ func TestOpenWorkFromBeforeTheOwnerGetsItsOwnerAndTheEngineGivesItsEnvironment(t
 		}
 	}
 	// The migration runs again over them; it only fills rows that have no owner, so running it twice is the same as once.
-	migration, err := os.ReadFile(filepath.Join(pgtest.MigrationsDir(t), "20270120110000_goal_owner.sql"))
+	migration, err := os.ReadFile(filepath.Join(pgtest.MigrationsDir(t), "20270121110000_goal_owner.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

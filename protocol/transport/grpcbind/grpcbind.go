@@ -45,7 +45,7 @@ func BearerTokens(tokens map[string]server.Principal) Authenticator {
 		for _, v := range md.Get("authorization") {
 			if t, ok := strings.CutPrefix(v, "Bearer "); ok {
 				if p, ok := tokens[t]; ok {
-					return p, true
+					return auth.Direct(p), true
 				}
 			}
 		}
@@ -62,8 +62,7 @@ func FromAuth(a auth.Authenticator) Authenticator {
 				p, err := a.Authenticate(ctx, token)
 				cancel()
 				if err == nil {
-					p.Channel, p.CallerClass = "", "" // the server's to say, never the credential's
-					return p, true
+					return auth.Direct(p), true
 				}
 			}
 		}

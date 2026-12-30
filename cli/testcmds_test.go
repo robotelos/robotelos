@@ -36,7 +36,7 @@ func startTarget(t *testing.T) string {
 		if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != "secret-token" {
 			return server.Principal{}, false
 		}
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}
 	// The target states what it is, as robotelos test run requires: local, with sandboxed effects.
 	mux := http.NewServeMux()

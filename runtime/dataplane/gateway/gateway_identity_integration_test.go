@@ -21,8 +21,11 @@ import (
 	grpcstatus "google.golang.org/grpc/status"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/client"
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/protocol/transport"
 	"github.com/robotelos/robotelos/protocol/transport/grpcbind"
+	"github.com/robotelos/robotelos/protocol/transport/httpsse"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
@@ -253,5 +256,133 @@ func TestTheA2ARouteAppliesTheSameRules(t *testing.T) {
 		if got := httpStatus(t, http.MethodGet, card, c.credential, c.identity); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
+	}
+}
+
+type identityTransport string
+
+func (id identityTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Auth-Identity", "Bearer "+string(id))
+	return http.DefaultTransport.RoundTrip(r) //nolint:wrapcheck // a pass-through
+}
+
+func connectVia(t *testing.T, g *Gateway, credential, identity string) *robotelos.Client {
+	t.Helper()
+	hc := http.DefaultClient
+	if identity != "" {
+		hc = &http.Client{Transport: identityTransport(identity)}
+	}
+	conn, err := httpsse.Dial(ctx(t), g.SSEURL, credential, hc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := robotelos.FromConn(ctx(t), conn, "identity-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// Two people behind one gateway are two people: each owns what they start, and neither can open, read, write to or
+// inspect what belongs to the other.
+func TestTwoEndUsersBehindOneGatewayAreKeptApart(t *testing.T) {
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	g, k := startWithGateway(t, sd)
+	unaToken := k.endUser(t, "acct_1", "par_gw-shop", nil)
+	benToken := k.endUser(t, "acct_1", "par_gw-shop", map[string]any{"sub": "par_xben"})
+	una, ben := connectVia(t, g, shopToken, unaToken), connectVia(t, g, shopToken, benToken)
+
+	conv, err := una.Start(ctx(t), "mock", "una's")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conv.Ask(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ben.Open(ctx(t), conv.ID()); err == nil {
+		t.Error("the other end user opened the conversation")
+	}
+	if _, err := ben.Join(ctx(t), conv.ID()); err == nil {
+		t.Error("the other end user joined the conversation")
+	}
+	path := g.SSEURL + "/v1/inspect/conversations/" + conv.ID()
+	if got := httpStatus(t, http.MethodGet, path, shopToken, unaToken); got != http.StatusOK {
+		t.Errorf("una inspects her conversation: %d", got)
+	}
+	if got := httpStatus(t, http.MethodGet, path, shopToken, benToken); got != http.StatusNotFound {
+		t.Errorf("ben inspects una's conversation: %d, want %d", got, http.StatusNotFound)
+	}
+
+	db := pgtest.OpenDB(t, sd.Admin, 2)
+	count := func(where string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM robotelos_conversation_events WHERE conversation_id = $1 AND `+where, append([]any{conv.ID()}, args...)...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const via = "gateway:par_gw-shop"
+	for what, c := range map[string]struct{ got, want int }{
+		"una as owner":                  {count(`event->>'state_key' = 'par_xuna' AND event->'content'->>'role' = 'owner'`), 1},
+		"messages of una by her path":   {count(`event->>'type' = 'robotelos.message' AND event->>'sender' = 'par_xuna' AND event->>'via' = $2`, via), 1},
+		"agents with the path of una":   {count(`event->'content'->>'owner' = 'par_xuna' AND event->'content'->>'owner_via' = $2`, via), 1},
+		"events of una by another path": {count(`event->>'sender' = 'par_xuna' AND event->>'via' IS DISTINCT FROM $2`, via), 0},
+		"events of ben":                 {count(`event->>'sender' = 'par_xben'`), 0},
+		"events of the credential":      {count(`event->>'sender' = 'par_gw-shop'`), 0},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %d, want %d", what, c.got, c.want)
+		}
+	}
+}
+
+// The id of a command belongs to the person who sent it, so two end users may use the same one.
+func TestReceiptsAreKeptPerEndUser(t *testing.T) {
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	g, k := startWithGateway(t, sd)
+	ids := map[string]bool{}
+	for _, sub := range []string{"par_xuna", "par_xben", "par_xuna"} {
+		conn, err := httpsse.Dial(ctx(t), g.SSEURL, shopToken, &http.Client{Transport: identityTransport(k.endUser(t, "acct_1", "par_gw-shop", map[string]any{"sub": sub}))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := client.New(conn)
+		if _, err := c.Initialize(ctx(t), protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+			t.Fatal(err)
+		}
+		rcp, err := c.CreateGroup(ctx(t), "same-command", "group")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[rcp.ConversationID] = true
+		_ = c.Close()
+	}
+	if len(ids) != 2 {
+		t.Fatalf("two people who sent the same command id, one of them twice, got %d conversations, want 2", len(ids))
+	}
+}
+
+func TestADirectLoginIsStoredAsDirect(t *testing.T) {
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	g, _ := startWithGateway(t, sd)
+	conv, err := connectVia(t, g, "alice-secret-token", "").Start(ctx(t), "mock", "alice's")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conv.Ask(ctx(t), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	var other, agents int
+	if err := pgtest.OpenDB(t, sd.Admin, 2).QueryRowContext(t.Context(), `SELECT
+		count(*) FILTER (WHERE event->>'sender' = 'par_alice' AND event->>'via' IS DISTINCT FROM 'direct'),
+		count(*) FILTER (WHERE event->'content'->>'owner_via' = 'direct')
+		FROM robotelos_conversation_events WHERE conversation_id = $1`, conv.ID()).Scan(&other, &agents); err != nil {
+		t.Fatal(err)
+	}
+	if other != 0 || agents != 1 {
+		t.Fatalf("%d events not stored as direct, %d agents added by direct login; want 0 and 1", other, agents)
 	}
 }

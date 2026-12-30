@@ -69,7 +69,7 @@ const tokenEnv = "ROBOTELOS_LOAD_TOKEN"
 // server listens on loopback and holds no data.
 const loopbackToken = "robotelos-load-loopback"
 
-var loadPrincipal = server.Principal{ID: "par_load", Account: "acct_load", Display: "Load"}
+var loadPrincipal = server.Principal{ID: "par_load", Account: "acct_load", Display: "Load", Via: server.ViaDirect}
 
 // newServer builds a server on the memstore with no worker and an agent that never answers, "mock". It
 // measures the delivery path without a database. extra are agents beside the mock, for a test.

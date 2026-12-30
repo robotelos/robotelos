@@ -60,7 +60,8 @@ const (
 	// objectives of the open work, in order]}.
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
-	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
+	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone. Then
+	// "still_stands" is what else that goal did and what is not affected.
 	// This fact, and the first fact of any other kind in a run that follows an undone effect, may carry what was made for the thing it is
 	// about (engine/affected.go): "undone_thing", "made_for_it", "made_for_it_more" and "made_for_it_private".
 	KindApprovalRequested = "approval.requested"
@@ -534,7 +535,7 @@ func Fallback(f Fact) (text string, ok bool) {
 	if reported, _ := f.Data["reported_undone"].(bool); reported {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
-	what = madeForIt(f.Data) + what
+	what = madeForIt(f.Data) + what + stillStands(f.Data)
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -562,17 +563,31 @@ func Fallback(f Fact) (text string, ok bool) {
 // staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
 // never given without knowing that there will be two.
 func staysBeside(data map[string]any) string {
+	if said := namedSteps(data["stays"]); said != "" {
+		return " What was made before stays and is not cancelled: " + said + "."
+	}
+	return ""
+}
+
+// stillStands says in fixed words what else was done at that time and is not affected by what was undone, so that nobody takes a question
+// about one booking for a question about all of them.
+func stillStands(data map[string]any) string {
+	if said := namedSteps(data["still_stands"]); said != "" {
+		return " This still stands: " + said + "."
+	}
+	return ""
+}
+
+// namedSteps are the steps of a list, each by the values it was carried out with, or without them by what it does.
+func namedSteps(list any) string {
 	var entries []any
-	switch l := data["stays"].(type) {
+	switch l := list.(type) {
 	case []any:
 		entries = l
 	case []map[string]any:
 		for _, m := range l {
 			entries = append(entries, m)
 		}
-	}
-	if len(entries) == 0 {
-		return ""
 	}
 	said := make([]string, 0, len(entries))
 	for _, x := range entries {
@@ -587,7 +602,7 @@ func staysBeside(data map[string]any) string {
 		}
 		said = append(said, strings.Join(values, ", "))
 	}
-	return " What was made before stays and is not cancelled: " + strings.Join(said, "; ") + "."
+	return strings.Join(said, "; ")
 }
 
 // maxFallbackObjective bounds what a fixed sentence repeats of a goal's words.
@@ -604,6 +619,9 @@ func ReachedFallback(f Fact) (text string, ok bool) {
 		text = "What you asked for earlier was undone, and I did it again"
 	}
 	objective, _ := f.Data["objective"].(string)
+	if listed(f.Data["still_stands"]) > 0 { // the objective names more than was done again
+		text, objective = "Part of what you asked for earlier was undone, and I did that part again. The rest still stands", ""
+	}
 	if objective = Clean(objective); objective != "" && utf8.RuneCountInString(objective) <= maxFallbackObjective && len(Guard(objective)) == 0 {
 		text += ": " + strings.TrimRight(objective, ".")
 	}

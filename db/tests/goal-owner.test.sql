@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: every run, goal and standing goal records its owner (migration 20270120110000, ADR 0065).
+-- pgTAP: every run, goal and standing goal records its owner (migration 20270121110000, ADR 0065).
 
 BEGIN;
 

@@ -126,7 +126,7 @@ func controlsTarget(ctx context.Context) (target e2e.Target, stop func(), err er
 		if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != token {
 			return server.Principal{}, false
 		}
-		return server.Principal{ID: "par_controls", Account: "acct_controls", Display: "Controls"}, true
+		return server.Principal{ID: "par_controls", Account: "acct_controls", Display: "Controls", Via: server.ViaDirect}, true
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/v1/ws", websocket.Handler(srv, auth))

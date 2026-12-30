@@ -313,6 +313,10 @@
             "null",
             "object"
           ]
+        },
+        "via": {
+          "description": "stored by the server only, never sent to a client",
+          "type": "string"
         }
       },
       "required": [
@@ -438,6 +442,10 @@
                 "null",
                 "object"
               ]
+            },
+            "via": {
+              "description": "stored by the server only, never sent to a client",
+              "type": "string"
             }
           },
           "required": [
@@ -552,6 +560,10 @@
                       "null",
                       "object"
                     ]
+                  },
+                  "via": {
+                    "description": "stored by the server only, never sent to a client",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -1150,6 +1162,10 @@
         "owner": {
           "type": "string"
         },
+        "owner_via": {
+          "description": "stored by the server only, never sent to a client",
+          "type": "string"
+        },
         "role": {
           "type": "string"
         },
@@ -1327,6 +1343,10 @@
                       "null",
                       "object"
                     ]
+                  },
+                  "via": {
+                    "description": "stored by the server only, never sent to a client",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -1677,6 +1697,10 @@
                   "null",
                   "object"
                 ]
+              },
+              "via": {
+                "description": "stored by the server only, never sent to a client",
+                "type": "string"
               }
             },
             "required": [
@@ -1758,6 +1782,10 @@
                       "null",
                       "object"
                     ]
+                  },
+                  "via": {
+                    "description": "stored by the server only, never sent to a client",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -2025,6 +2053,10 @@
                       "null",
                       "object"
                     ]
+                  },
+                  "via": {
+                    "description": "stored by the server only, never sent to a client",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -2106,6 +2138,10 @@
                           "null",
                           "object"
                         ]
+                      },
+                      "via": {
+                        "description": "stored by the server only, never sent to a client",
+                        "type": "string"
                       }
                     },
                     "required": [

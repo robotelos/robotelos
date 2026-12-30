@@ -45,8 +45,8 @@ func (s *Server) markRead(_ context.Context, tx store.Tx, p Principal, cmd proto
 			return receiptFor(cmd.ConversationID, cmd, nil), nil
 		}
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeRead, sender: p.ID, stateKey: new(p.ID), content: protocol.ReadContent{EventID: target.EventID, Seq: ev.Seq},
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{{
+		typ: protocol.TypeRead, stateKey: new(p.ID), content: protocol.ReadContent{EventID: target.EventID, Seq: ev.Seq},
 	}})
 	if err != nil {
 		return protocol.Receipt{}, err

@@ -48,14 +48,14 @@ func (c *admissionTestConn) AdmitRequest(string) bool           { return c.activ
 func TestCanceledSSESubscribeDoesNotStartSubscription(t *testing.T) {
 	blocked := &gatedViewStore{Store: memstore.New(), entered: make(chan struct{}), release: make(chan struct{})}
 	rig := newFeedRig(t, func(c *Config) { c.Store = blocked })
-	owner := rig.dial(Principal{ID: "par_owner", Account: "acct"})
+	owner := rig.dial(Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	created, err := owner.CreateGroup(context.Background(), "create-subscribe-admission", "admission", "mock")
 	if err != nil || created.Disposition != protocol.Accepted {
 		t.Fatalf("create group: %+v, %v", created, err)
 	}
 	conn := &admissionTestConn{}
 	conn.active.Store(true)
-	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct"}, ctx: rig.srv.ctx, subs: map[string]*subscriptionGeneration{}}
+	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct", Via: ViaDirect}, ctx: rig.srv.ctx, subs: map[string]*subscriptionGeneration{}}
 	body, err := json.Marshal(protocol.SubscribeRequest{ConversationID: created.ConversationID})
 	if err != nil {
 		t.Fatal(err)

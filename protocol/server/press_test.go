@@ -135,7 +135,7 @@ func TestAPressWakesTheAgentThatMadeTheSurface(t *testing.T) {
 	wantAccepted(t, rc)
 	ev := r.event(rc.Events[0]).Event
 	var pc protocol.SurfacePressContent
-	if err := json.Unmarshal(ev.Content, &pc); err != nil || ev.Type != protocol.TypeSurfacePress || ev.Sender != testPrincipal.ID || ev.StateKey == nil ||
+	if err := json.Unmarshal(ev.Content, &pc); err != nil || ev.Type != protocol.TypeSurfacePress || ev.Sender != testPrincipal.ID || ev.Via != testPrincipal.Via || ev.StateKey == nil ||
 		*ev.StateKey != "srf_list:things.list@1/pause-r0" ||
 		pc != (protocol.SurfacePressContent{SurfaceID: "srf_list:things.list", Revision: 1, ActionID: "pause-r0", AnchorEventID: r.agentMsg.EventID}) {
 		t.Fatalf("the press event: %+v %+v", ev, pc)
@@ -199,11 +199,11 @@ func TestAPressOfAnOldOrUnknownButtonIsRefused(t *testing.T) {
 		t.Errorf("a press of an obligation's surface: %+v", rc)
 	}
 	r.addMember("par_bot", "agent", "member", "join")
-	if rc := r.press(r.dial(Principal{ID: "par_bot", Account: "acct_t"}), "p-bot", "srf_list:things.list", 2, "resume-r0"); rc.Disposition != protocol.Rejected {
+	if rc := r.press(r.dial(Principal{ID: "par_bot", Account: "acct_t", Via: ViaDirect}), "p-bot", "srf_list:things.list", 2, "resume-r0"); rc.Disposition != protocol.Rejected {
 		t.Errorf("an agent pressed: %+v", rc)
 	}
 	r.addMember("par_left", "member", "member", "leave")
-	if rc := r.press(r.dial(Principal{ID: "par_left", Account: "acct_t"}), "p-left", "srf_list:things.list", 2, "resume-r0"); rc.Disposition == protocol.Accepted {
+	if rc := r.press(r.dial(Principal{ID: "par_left", Account: "acct_t", Via: ViaDirect}), "p-left", "srf_list:things.list", 2, "resume-r0"); rc.Disposition == protocol.Accepted {
 		t.Errorf("a member who left pressed: %+v", rc)
 	}
 	time.Sleep(50 * time.Millisecond)

@@ -82,6 +82,7 @@ defer l.Close()
 
 The smallest agent is a function: `server.TextAgent(func(ctx, text) (string, error))`. See the runnable example in `server/serve`. To plug in a fuller agent (approvals), implement `server.Agent` (`Reply` and `Resume`). For a custom transport, implement `transport.Conn` and call
 `srv.Serve(ctx, conn, principal)`; the end-to-end suite in `e2e` shows how to run it against the shared scenarios.
+The principal needs `Via: server.ViaDirect` (or the principal `auth.Direct` returns): without a known sign-in path no agent is added to a conversation. If the transport offers `refresh_auth`, wrap the authenticator with `auth.Reauthenticate`.
 
 The SDKs are internal to the repository for now: no version is promised, and the `Agent` port and the wire types may still change.
 
