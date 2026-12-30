@@ -2360,7 +2360,8 @@ through it.
   in. Only rows the owner owns are told. A member who joins such a conversation later reads its history, these events included, as
   they read its messages.
 - **Segments.** When a conversation goes on in a new segment (ADR 0004), the link from the old one marks its people, and the
-  publisher follows the chain to its latest segment and tells the goals there under the same handles.
+  publisher follows the chain to its latest segment and tells the goals there under the same handles. Two limits: a schedule that ended more than an hour ago is not
+  carried over, and without a primary conversation a first segment that retention has purged cuts the chain.
 - **A watch** takes readings: that it is taking one, and when it takes the next, are not told, or every look would append an event.
   A request that is answered later counts as still to come between its readings too, also in the answer to "how is it going?".
 - **Not built yet:** publishing again after a person leaves a conversation or an unanswered question
