@@ -442,7 +442,7 @@ TARGET, slices 1 to 3 built ([ADR 0059][adr59], accepted 2026-12-25): things and
 - A change leads to a question, never to an action without a yes.
 - Little is copied. The source stays the authority, and a value that may have changed is read again before use, where a capability can read it.
 - At first a thing is visible only to its owner and the agent that made it.
-- Limits: nothing read from mail, documents or the web before robotelos/robotelos#773 is decided, and only simulated data before retention and erasure are decided. The Operation ledger stays the authority for what happened (section 6).
+- Limits: nothing read from mail, documents or the web before robotelos/robotelos#773 is decided, and things are kept outside `local` and `dev` only with a retention period (ADR 0066). The Operation ledger stays the authority for what happened (section 6).
 
 The slices, their tests and the rule for when to stop are in the ADR.
 

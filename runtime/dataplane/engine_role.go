@@ -83,9 +83,12 @@ const (
 	envEngineDelegationKeyID = "ROBOTELOS_ENGINE_DELEGATION_KEY_ID"
 	// envEngineTestCapabilities adds the capabilities that exist for tests to the catalog (test.hold).
 	envEngineTestCapabilities = "ROBOTELOS_ENGINE_TEST_CAPABILITIES"
-	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). How long things are kept and how they are
-	// erased is not decided, so it is for simulated data, in local and dev only.
+	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). Outside local and dev it needs
+	// envThingsRetention (ADR 0066 decision 6).
 	envEngineKeepThings = "ROBOTELOS_ENGINE_KEEP_THINGS"
+	// envThingsRetention is how long a thing is kept after it is over. The retention command reads the same variable and deletes by
+	// it; the engine only refuses to keep things outside local and dev without it.
+	envThingsRetention = "ROBOTELOS_THINGS_RETENTION"
 	// envEngineTrustReferences stores the earlier thing that the model picks for a new one without asking the person. It is off until the
 	// model has met the bar of the measurement (robotelos-eval refer).
 	envEngineTrustReferences = "ROBOTELOS_ENGINE_TRUST_REFERENCES"
@@ -159,7 +162,8 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
-	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); local and dev only.
+	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); outside local and dev only with
+	// a retention period for things.
 	KeepThings bool
 	// TrustReferences stores the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
 	TrustReferences bool
@@ -253,7 +257,10 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineKeepThings+" must be true or false")
 		}
 		if b && cfg.Environment != "local" && cfg.Environment != "dev" {
-			problems = append(problems, envEngineKeepThings+" is for simulated data until retention and erasure of things are decided (ADR 0059): it needs "+envEngineEnvironment+" local or dev")
+			if d, err := time.ParseDuration(strings.TrimSpace(getenv(envThingsRetention))); err != nil || d <= 0 {
+				problems = append(problems, envEngineKeepThings+" outside "+envEngineEnvironment+" local or dev needs "+envThingsRetention+
+					", a positive duration such as 2160h, and the retention command run with it (ADR 0066)")
+			}
 		}
 		cfg.KeepThings = b
 	}
