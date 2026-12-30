@@ -12,15 +12,15 @@ hero:
 
 quickstart:
   kicker: "Quickstart"
-  title: "A running instance in about five minutes"
-  lead: "You need Go and Docker. <code>robotelos dev up</code> starts PostgreSQL, applies the migrations and runs a gateway with a deterministic mock agent that shows approvals in action."
+  title: "Run an instance locally and chat with an agent"
+  lead: "You need Docker. <code>robotelos dev up</code> starts PostgreSQL, applies the migrations and runs a gateway with a deterministic mock agent that shows approvals in action."
   steps_label: "From laptop to production"
   steps:
     - { key: install, verb: "Start locally", short: "robotelos dev up runs PostgreSQL, a gateway and a mock agent." }
     - { key: chat, verb: "Connect your app", short: "Follow the conversation over SSE, WebSocket or gRPC." }
     - { key: define, verb: "Define your agent", short: "Describe it in YAML and apply it to a control plane." }
     - { key: release, verb: "Deploy", short: "Roll out new versions declaratively." }
-  note: "Steps one and two run on your laptop. Defining and shipping an agent needs a Robotelos control plane; {link} shows how."
+  note: "Steps one and two run on your laptop. <code>robotelos dev up</code> also starts a control plane there, for sign-in. {link} shows how to define and ship an agent."
   note_link: { label: "Ship an agent", url: "docs/operate/ship-an-agent/" }
   primary: { label: "Follow the Quickstart", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Troubleshooting", url: "docs/troubleshooting/common-problems/" }

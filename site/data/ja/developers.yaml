@@ -12,15 +12,15 @@ hero:
 
 quickstart:
   kicker: "クイックスタート"
-  title: "約5分で動くインスタンスを用意"
-  lead: "必要なのは Go と Docker だけです。<code>robotelos dev up</code> が PostgreSQL を起動し、マイグレーションを適用して、承認の動きを確かめられる決定論的なモックエージェント付きのゲートウェイを動かします。"
+  title: "ローカルでインスタンスを起動し、エージェントと会話"
+  lead: "必要なのは Docker だけです。<code>robotelos dev up</code> が PostgreSQL を起動し、マイグレーションを適用して、承認の動きを確かめられる決定論的なモックエージェント付きのゲートウェイを動かします。"
   steps_label: "ノートPCから本番まで"
   steps:
     - { key: install, verb: "ローカルで始める", short: "robotelos dev up が PostgreSQL、ゲートウェイ、モックエージェントを起動します。" }
     - { key: chat, verb: "アプリをつなぐ", short: "SSE、WebSocket、gRPC で会話を追いかけます。" }
     - { key: define, verb: "エージェントを定義する", short: "YAML で記述し、コントロールプレーンに適用します。" }
     - { key: release, verb: "デプロイする", short: "新しいバージョンを宣言的にロールアウトします。" }
-  note: "ステップ1と2はノートPCで完結します。エージェントの定義と公開には Robotelos のコントロールプレーンが必要です。手順は{link}をご覧ください。"
+  note: "ステップ1と2はノートPCで完結します。<code>robotelos dev up</code> はそこでサインイン用のコントロールプレーンも起動します。エージェントの定義と公開の手順は{link}をご覧ください。"
   note_link: { label: "エージェントを届ける", url: "docs/operate/ship-an-agent/" }
   primary: { label: "クイックスタートに進む", url: "docs/getting-started/quickstart/" }
   secondary: { label: "トラブルシューティング", url: "docs/troubleshooting/common-problems/" }

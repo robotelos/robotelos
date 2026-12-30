@@ -57,6 +57,6 @@ architecture:
 next:
   label: "运行快速入门"
   url: "docs/getting-started/quickstart/"
-  text: "启动一个本地实例，大约五分钟就能看到审批的实际运作。"
+  text: "启动一个本地实例，看看审批实际是怎么运作的。"
 related: [customer-service, agentic-automation]
 ---

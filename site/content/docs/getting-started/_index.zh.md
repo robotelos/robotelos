@@ -7,7 +7,7 @@ aliases:
 no_list: true
 ---
 
-初次接触 Robotelos？请按这四步进行。每一步只需几分钟，且后一步建立在前一步之上。
+初次接触 Robotelos？请按这四步进行。后一步建立在前一步之上。
 
 ## 1. 了解 Robotelos 是什么
 
@@ -15,7 +15,7 @@ no_list: true
 
 ## 2. 用 `robotelos` 工具运行它
 
-[快速入门](/docs/getting-started/quickstart/)会带你使用命令行工具：检查机器，用一条命令启动完整的本地实例，并在第二个终端里与智能体对话。如果已安装 Docker，大约需要五分钟。
+[快速入门](/docs/getting-started/quickstart/)会带你使用命令行工具：检查机器，用一条命令启动完整的本地实例，并在第二个终端里与智能体对话。需要已安装 Docker。
 
 最常用的命令：
 
