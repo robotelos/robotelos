@@ -38,6 +38,9 @@ func DueGoalMark(ctx context.Context, db *sql.DB, environment string) (*GoalMark
 	err := db.QueryRowContext(ctx, `
 		SELECT account_id, environment, agent_id, principal, version FROM robotelos_goal_marks
 		 WHERE published < version AND (retry_at IS NULL OR retry_at <= now()) AND ($1 = '' OR environment = $1)
+		   -- A change that has just been made may be half of one step (a reading's result, then the timer of the next): it is told once
+		   -- nothing more follows, or at the latest after two seconds of changes.
+		   AND (touched_at <= clock_timestamp() - interval '100 milliseconds' OR changed_at <= now() - interval '2 seconds')
 		 ORDER BY changed_at LIMIT 1`, environment).Scan(&m.Account, &m.Owner.Environment, &m.Owner.Agent, &m.Owner.Principal, &m.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

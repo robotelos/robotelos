@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS robotelos_goal_marks (
     principal   text        NOT NULL,
     version     bigint      NOT NULL DEFAULT 1,
     published   bigint      NOT NULL DEFAULT 0,
-    changed_at  timestamptz NOT NULL DEFAULT now(),
+    changed_at  timestamptz NOT NULL DEFAULT now(), -- since when there is something to tell
+    touched_at  timestamptz NOT NULL DEFAULT clock_timestamp(), -- the latest change
     retry_at    timestamptz,
     CONSTRAINT robotelos_goal_marks_pkey PRIMARY KEY (account_id, environment, agent_id, principal)
 );
@@ -91,7 +92,7 @@ BEGIN
     END IF;
     INSERT INTO robotelos_goal_marks AS m (account_id, environment, agent_id, principal) VALUES (a, e, g, p)
     ON CONFLICT (account_id, environment, agent_id, principal) DO UPDATE
-        SET version = m.version + 1, retry_at = NULL,
+        SET version = m.version + 1, retry_at = NULL, touched_at = clock_timestamp(),
             changed_at = CASE WHEN m.published < m.version THEN m.changed_at ELSE now() END;
     RETURN NULL;
 END

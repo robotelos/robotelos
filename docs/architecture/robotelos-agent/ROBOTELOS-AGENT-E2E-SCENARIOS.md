@@ -2301,7 +2301,8 @@ through it.
   "how is it going?", and appends an event when what a client sees differs from the latest one. The event id is a digest of the handle,
   the previous event and the content. A conversation that fails is tried again later and holds up no other, and an owner that fails
   goes to the end of the line. A goal that was told as open and is no longer listed (another goal replaced it) is told as `GONE`;
-  a run that ended within the last hour is listed however many ended since, so it is told how it ended.
+  a run or a schedule that ended within the last hour is listed however many ended since, so it is told how it ended. A change is
+  told once it has settled for a tenth of a second, at the latest after two seconds.
 - **Where.** The primary conversation of a personal assistant, else the conversations the owner's goals started in; only those in which
   the owner is the one person, that are direct (never a group, also while the owner is alone in it) and where nobody else is asked
   in. Only rows the owner owns are told. A member who joins such a conversation later reads its history, these events included, as

@@ -141,7 +141,7 @@ func goalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	schedules, err := listStanding(ctx, tx, account, conversation, "", owner, maxEndedStanding)
+	schedules, err := listStanding(ctx, tx, account, conversation, "", owner, maxEndedStanding, endedWithin)
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +514,7 @@ func (r *goalRun) steps(v *GoalView) {
 		}))
 		// A request that waits for its answer has a timer and is not done (later.go).
 		// Between two readings of it no timer is open, so the readings in the ledger say so too.
-		waiting := s.Watch == nil && (r.timed(s.Key) || !passed && r.goal != "ACHIEVED" && !begunAfter(s.Key) && r.read(opKeyFor(r.plan, "cap:"+s.Key)))
+		waiting := s.Watch == nil && (r.timed(s.Key) || !passed && r.goal != "ACHIEVED" && !begunAfter(s.Key) && r.reading(opKeyFor(r.plan, "cap:"+s.Key)))
 		switch {
 		case waiting:
 			v.Left = append(v.Left, s.Key)
@@ -529,10 +529,11 @@ func (r *goalRun) steps(v *GoalView) {
 	}
 }
 
-// read says whether a request that was taken has been read since: the step is answered later (later.go).
-func (r *goalRun) read(opKey string) bool {
-	for key := range r.ops {
-		if key != opKey && baseKey(key) == opKey+readSuffix {
+// reading says whether a reading of a request that was taken is under way: the step is answered later (later.go). Once a reading has its
+// result, the step is done, or a timer of the next reading is open.
+func (r *goalRun) reading(opKey string) bool {
+	for key, state := range r.ops {
+		if key != opKey && baseKey(key) == opKey+readSuffix && state != steps.StateSucceeded && state != steps.StateFailed && state != steps.StateCancelled {
 			return true
 		}
 	}

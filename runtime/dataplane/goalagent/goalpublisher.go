@@ -112,7 +112,7 @@ func (p GoalPublisher) publishInto(ctx context.Context, mark engine.GoalMark, co
 				delete(told, c.handle)
 				now := c.content
 				now.Revision = t.content.Revision
-				if t.content.Revision >= c.content.Revision || reflect.DeepEqual(t.content, now) || reading(t.content, now) {
+				if t.content.Revision >= c.content.Revision || reading(t.content, now) {
 					continue // another publisher was further, or nothing a client sees changed
 				}
 				previous = t.event
@@ -168,11 +168,20 @@ func toldGoals(tx store.Tx) (map[string]toldGoal, error) {
 	return out, nil
 }
 
-// reading says that the only change is that a watch takes a reading: it is watched all the same, and telling both the reading and the
-// wait after it would append an event with every look.
+// reading says that the only change is that a watch, the goal's or that of its latest round, takes a reading: it is watched all the
+// same, and telling both the reading and the wait after it would append an event with every look. now has the revision of was.
 func reading(was, now protocol.GoalContent) bool {
-	return was.State == string(engine.GoalWatching) && now.State == string(engine.GoalWorking) &&
-		was.Done == now.Done && was.Left == now.Left && was.Uncertain == now.Uncertain
+	watched := func(before, after string) bool {
+		return before == string(engine.GoalWatching) && after == string(engine.GoalWorking)
+	}
+	if watched(was.State, now.State) {
+		now.State, now.Until = was.State, was.Until
+	}
+	if was.Round != nil && now.Round != nil && watched(was.Round.State, now.Round.State) {
+		round := *now.Round
+		round.State, now.Round = was.Round.State, &round
+	}
+	return reflect.DeepEqual(was, now)
 }
 
 type goalContent struct {
