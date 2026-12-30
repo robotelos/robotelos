@@ -23,6 +23,8 @@ import (
 type Router struct {
 	reader Admitter
 	pins   Pins
+	// react, when set, admits a react release that runs on that process model; nil refuses every react release.
+	react *ReactProcess
 	// Logger receives a candidate whose match cannot be read; nil discards it.
 	Logger *slog.Logger
 }
@@ -34,11 +36,11 @@ type Admitter interface {
 }
 
 // NewRouter returns a Router.
-func NewRouter(reader Admitter, pool *pgxpool.Pool) (*Router, error) {
+func NewRouter(reader Admitter, pool *pgxpool.Pool, opts ...RouterOption) (*Router, error) {
 	if reader == nil || pool == nil {
 		return nil, errors.New("a release reader and a data database pool are required")
 	}
-	return &Router{reader: reader, pins: pgPins{pool: pool}}, nil
+	return newRouter(&Router{reader: reader, pins: pgPins{pool: pool}}, opts)
 }
 
 // Pins stores the choice made for each conversation. A pin is written once and never changes, which is what
@@ -52,11 +54,11 @@ type Pins interface {
 }
 
 // NewRouterWithPins returns a Router over any pin store.
-func NewRouterWithPins(reader Admitter, pins Pins) (*Router, error) {
+func NewRouterWithPins(reader Admitter, pins Pins, opts ...RouterOption) (*Router, error) {
 	if reader == nil || pins == nil {
 		return nil, errors.New("a release reader and a pin store are required")
 	}
-	return &Router{reader: reader, pins: pins}, nil
+	return newRouter(&Router{reader: reader, pins: pins}, opts)
 }
 
 // Route returns the release the conversation runs. A conversation already pinned gets its pinned
@@ -75,7 +77,7 @@ func (r *Router) Route(ctx context.Context, accountID, agentID, environment stri
 		return Choice{}, err
 	}
 	if ok && !pinned.Follows {
-		if err := validateRunnableRelease(environment, pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
+		if err := r.validateRunnable(environment, pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
 			return Choice{}, fmt.Errorf("the pinned release cannot run: %w", err)
 		}
 		return pinned, nil
@@ -135,11 +137,11 @@ func (r *Router) choose(ctx context.Context, accountID, agentID, environment str
 	if err != nil {
 		return Choice{}, 0, fmt.Errorf("admit: %w", err)
 	}
-	if err := validateRunnableRelease(environment, active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
+	if err := r.validateRunnable(environment, active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
 		return Choice{}, 0, fmt.Errorf("the stable release cannot run: %w", err)
 	}
 	if active.Candidate != nil && active.CandidateError == nil {
-		if err := validateRunnableRelease(environment, active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
+		if err := r.validateRunnable(environment, active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
 			active.CandidateError = err
 			active.Candidate = nil
 		}
@@ -164,9 +166,13 @@ func (r *Router) choose(ctx context.Context, accountID, agentID, environment str
 	return choice, active.Stable.Generation, nil
 }
 
-func validateRunnableRelease(environment string, schemaVersion int, artifact []byte) error {
+func (r *Router) validateRunnable(environment string, schemaVersion int, artifact []byte) error {
 	strategy, err := fleet.ReleaseStrategyIn(environment, schemaVersion, artifact)
 	if err != nil {
+		return err
+	}
+	if strategy == releaseadmit.StrategyReact && r.react != nil {
+		_, _, err := AdmitReact(artifact, *r.react)
 		return err
 	}
 	return CheckRunnable(strategy, artifact)
@@ -198,8 +204,9 @@ func refusal(cause error) error {
 // fleet.ErrUnsupportedStrategy. A react release is first read with the rules of its run (releaseadmit.Read and
 // CheckReact, not the publish-only rules) and refused for good when it carries skills, a model secretRef, a server
 // that forwards the user's token or a model server address, when a field cannot be read, or when CheckReact refuses
-// it; those errors also match ErrReactRefused. A clean react release is still refused as not wired for execution:
-// the strategy gate is closed until the engine runs it (#470). The check reads the whole artifact, so a caller on a
+// it; those errors also match ErrReactRefused. A clean react release is still refused as not wired for execution
+// here: CheckRunnable is the closed gate, and only a Router or a Provider built with the react option (AdmitReact)
+// admits one (#470). The check reads the whole artifact, so a caller on a
 // hot path must not repeat it for a release it has accepted.
 func CheckRunnable(strategy string, artifact []byte) error {
 	if strategy == releaseadmit.StrategyReact {
@@ -214,25 +221,33 @@ func CheckRunnable(strategy string, artifact []byte) error {
 }
 
 func checkReact(artifact []byte) error {
+	_, _, err := readReact(artifact)
+	return err
+}
+
+// readReact reads a react artifact with the rules of its run and returns what it read and what releaseadmit.CheckReact
+// made of it. Every error it returns is a refusal.
+func readReact(artifact []byte) (releaseadmit.Config, releaseadmit.React, error) {
 	cfg, err := releaseadmit.Read(artifact, releaseadmit.StrategyReact)
 	if err != nil {
-		return refusal(err)
+		return releaseadmit.Config{}, releaseadmit.React{}, refusal(err)
 	}
 	switch {
 	case len(cfg.Skills) > 0:
-		return refusal(ErrReactSkills)
+		return releaseadmit.Config{}, releaseadmit.React{}, refusal(ErrReactSkills)
 	case cfg.Model.SecretRef != "":
-		return refusal(ErrReactSecretRef)
+		return releaseadmit.Config{}, releaseadmit.React{}, refusal(ErrReactSecretRef)
 	case cfg.Model.BaseURL != "":
-		return refusal(ErrReactModelAddress)
+		return releaseadmit.Config{}, releaseadmit.React{}, refusal(ErrReactModelAddress)
 	}
 	for _, t := range cfg.Tools {
 		if t.Server != nil && t.Server.ForwardUserToken {
-			return refusal(ErrReactForwardUserToken)
+			return releaseadmit.Config{}, releaseadmit.React{}, refusal(ErrReactForwardUserToken)
 		}
 	}
-	if _, err := releaseadmit.CheckReact(cfg); err != nil {
-		return refusal(err)
+	checked, err := releaseadmit.CheckReact(cfg)
+	if err != nil {
+		return releaseadmit.Config{}, releaseadmit.React{}, refusal(err)
 	}
-	return nil
+	return cfg, checked, nil
 }

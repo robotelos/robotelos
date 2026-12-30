@@ -252,7 +252,7 @@ SP4 (optional; its box is under "Spikes") runs here, after 9.
 
 Rule for 12a and 12b (ADR 0020 decision 6): **a gate is lifted only when the process behind it can run a `react` release end to end.**
 
-- [ ] **12a. Admit `react` in the data plane.** Files: `ri/dataplane/split/router.go` (`:122`), `ri/dataplane/configprovider/{config,provider,engine}.go` (`provider.go:84, :94`) and their tests. Needs: 5, 9, 11. Owner gate: none.
+- [ ] **12a. Admit `react` in the data plane.** (#470 slice 1, 2026-12-22: the engine side is built behind `WithReact` on `split` and `configprovider`, off by default, not wired in `engine_role` yet (slice 2); the fleet gate stays closed; skills, secretRef, model address, approvals and BYOK remain refused or open; see ADR 0020 update.) Files: `ri/dataplane/split/router.go` (`:122`), `ri/dataplane/configprovider/{config,provider,engine}.go` (`provider.go:84, :94`) and their tests. Needs: 5, 9, 11. Owner gate: none.
   - [ ] red (first failing test) `TestAReactReleaseIsAdmittedForTheEngineWithItsTools`; replace `TestAdmissionRefusesReActUntilItsRuntimeIsWired` by `TestRunTurnStillRefusesReact`; router tests that a `react` release routes
   - [ ] telemetry: none new
   - [ ] green; `fleet/agent.go` is unchanged and still reports `react` as `Blocked`; `go test ./runtime/dataplane/... -count=1`; boundaries, gate, headers, review, commit
