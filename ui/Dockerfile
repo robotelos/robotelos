@@ -6,10 +6,12 @@
 #     --build-arg CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) -t robotelos-ui:dev .
 # VERSION, REVISION and CREATED are required; the build fails when one is empty.
 # The API address and the public origin are read at start (ROBOTELOS_WEB_API_URL, ROBOTELOS_WEB_ORIGIN).
-# Both stages run on the target platform (no build-platform stage): the traced node_modules must match the platform
-# that runs them.
+# The build stage runs once, on the platform of the builder ($BUILDPLATFORM), also for an image of several platforms: its
+# output is JavaScript and data, the same for each. check-native-files.mjs proves that and fails the build on a native
+# file (*.node, *.so, ELF). The runtime stage is the one of the target platform and runs no command at build time, so an
+# arm64 image needs no emulation.
 
-FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 # Node 25 and later ship no corepack; a pinned corepack provides pnpm at the version and sha512 of the packageManager
 # field of ui/package.json and sdk/control-api-ts/package.json. The corepack tarball is fetched, checked against the
 # sha512 of corepack@0.37.0 on the npm registry, and installed from the checked file.
@@ -40,9 +42,14 @@ ARG NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=""
 ENV NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS}
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
-# The licence texts of the production packages (sdk/control-api-ts's included); fails on a package without one.
+RUN node scripts/check-native-files.mjs .next/standalone
+# Every production package of ui/ and sdk/control-api-ts/ is under an allowed licence (ADR 0008, decision 4).
 RUN pnpm licenses list --prod --json > /tmp/licenses.json \
-    && node scripts/collect-licenses.mjs /tmp/licenses.json /out/licenses/npm \
+    && node scripts/check-licenses.mjs /tmp/licenses.json \
+    && (cd ../sdk/control-api-ts && pnpm licenses list --prod --json) > /tmp/licenses-sdk.json \
+    && node scripts/check-licenses.mjs /tmp/licenses-sdk.json
+# The licence texts of the production packages (sdk/control-api-ts's included); fails on a package without one.
+RUN node scripts/collect-licenses.mjs /tmp/licenses.json /out/licenses/npm \
     && mkdir -p /out/cache
 # The project's own licence, next to the package licences (the runtime stage copies nothing from the build context).
 COPY LICENSE /out/licenses/LICENSE
