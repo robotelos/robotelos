@@ -89,7 +89,8 @@ func (w *world) offers() int {
 func (w *world) asksToCancel(starts string, questions int) {
 	w.t.Helper()
 	w.eventually("the question about what went with it", func() bool {
-		return w.offers() == 1 && w.approvalStatus() == "OPEN/" && w.questionsTold() == questions
+		asked := w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`) > 0 // the first question may not exist yet
+		return asked && w.offers() == 1 && w.approvalStatus() == "OPEN/" && w.questionsTold() == questions
 	})
 	var last map[string]any
 	for _, r := range w.narr.Requests() {
