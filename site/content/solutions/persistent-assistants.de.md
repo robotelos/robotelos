@@ -57,6 +57,6 @@ architecture:
 next:
   label: "Den Quickstart ausführen"
   url: "docs/getting-started/quickstart/"
-  text: "Starten Sie eine lokale Instanz und erleben Sie in etwa fünf Minuten eine Freigabe in Aktion."
+  text: "Starten Sie eine lokale Instanz und erleben Sie eine Freigabe in Aktion."
 related: [customer-service, agentic-automation]
 ---

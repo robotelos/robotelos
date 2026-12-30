@@ -7,7 +7,7 @@ aliases:
 no_list: true
 ---
 
-Neu bei Robotelos? Folgen Sie diesen vier Schritten. Jeder dauert ein paar Minuten und baut auf dem vorherigen auf.
+Neu bei Robotelos? Folgen Sie diesen vier Schritten. Jeder baut auf dem vorherigen auf.
 
 ## 1. Verstehen, was Robotelos ist
 
@@ -15,7 +15,7 @@ Lesen Sie [Was ist Robotelos?](/docs/overview/what-is-robotelos/) für die Kurzf
 
 ## 2. Mit dem Tool `robotelos` betreiben
 
-Der [Quickstart](/docs/getting-started/quickstart/) führt Sie durch das Kommandozeilentool. Sie prüfen Ihren Rechner, starten mit einem Befehl eine vollständige lokale Instanz und chatten in einem zweiten Terminal mit einem Agent. Mit Docker dauert das etwa fünf Minuten.
+Der [Quickstart](/docs/getting-started/quickstart/) führt Sie durch das Kommandozeilentool. Sie prüfen Ihren Rechner, starten mit einem Befehl eine vollständige lokale Instanz und chatten in einem zweiten Terminal mit einem Agent. Sie brauchen dafür Docker.
 
 Die Befehle, die Sie am häufigsten verwenden:
 
