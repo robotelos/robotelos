@@ -92,3 +92,19 @@ Up to five goals of one conversation are open at once (`MaxOpenGoals`), so runs 
 - Two runs of one conversation that overlap: a cancel dispatched after a rebooking was sent can leave the rebooking on the old key. It needs a re-check at dispatch time (`markDispatching`, `engine.go:864`). Not built.
 - A rebooking that was already sent before the cancel was decided still returns the old booking, which the cancel then cancels, and the person is told "booked". A re-check at `markDispatching` covers only a cancel that commits between the rebooking's insert and its dispatch. A full fix needs the re-check under the same lock (re-key only `AUTHORIZED` steps with attempt 0, otherwise stop) and either open goals that touch a supersede pair running one after another, or a check after a successful cancel that marks a sibling rebooking on the old key `UNKNOWN`. This gates any `Supersedes` declaration in the product catalog. Today `restaurant.cancel` is offered only in the test registry.
 - A refused (`FAILED`) cancel holds back every identical rebooking, and resuming meets the same block. No tool lets a person clear it. A cancel that is only `AUTHORIZED` in an overlapping run also pauses the rebooking as uncertain.
+
+## 9. The same wish again (robotelos/robotelos#56, built 2026-12-30)
+
+The key of section 1 holds only while the planner writes the same step key, and since robotelos/robotelos#874 every booking waits for a yes. Two things went wrong when a person asked for the same table twice and said yes twice: with the same step key the provider answered the second request with the first booking, and the person was told that it was done; with another step key there were two bookings and no question had said so.
+
+The rule (`runtime/dataplane/engine/donebefore.go`): when a question for a yes is opened, the engine reads whether another run of the conversation's lineage, started by the same person, did the same: the same capability with the same input (without the ids that earlier steps of a run made and the person is not shown), succeeded with its promise kept, and neither ended by a later step nor undone by the world. Then the question carries `done_before`, and the narrator says that it was done already (rules 13, 20 and 25, prompt version 66; its fixed sentence says it too).
+
+- **Yes**: the step is sent under the key of section 3 with the id of the question at its end, so each such yes is one new request, and a retry of it is not.
+- **Somebody else in the conversation has it**: the person is not told, since it is not theirs to know, but a yes is a new request too, so that nobody is given the booking of another.
+- **No**: nothing is sent, and what is there stays.
+- **A step that asks nothing** (a reminder, a pause of a schedule, a step an allowance covers) is as it was: no question is added for it, and the same step keeps its key.
+
+Not covered:
+
+- An earlier same step whose outcome is not known, that is only requested, or that still waits for its own yes when the question is opened. The question then says nothing about it, and the key is the one of section 3: with the same step key there is one booking although both requests are told as done, with another step key there are two.
+- An earlier booking whose cancel was refused or is unclear: with the same step key, a yes to booking once more stops as section 7.1 says.
