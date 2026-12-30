@@ -90,6 +90,12 @@ foreach ($command in $commands) {
             $before = $env:GOOS, $env:CGO_ENABLED
             $env:GOOS, $env:CGO_ENABLED = 'linux', '0'
             try { & $Go vet -tags imslab ./ims/lab/... } finally { $env:GOOS, $env:CGO_ENABLED = $before }
+            # The opt-in journey test of dev up has the tag devupjourney; it is compiled here and never run.
+            # A failure of the vet above must not be overwritten by this one.
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host '== go vet -tags devupjourney ./cli/journey/... =='
+                & $Go vet -tags devupjourney ./cli/journey/...
+            }
         }
     }
     if ($LASTEXITCODE -ne 0) {

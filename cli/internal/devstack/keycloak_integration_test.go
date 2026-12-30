@@ -52,7 +52,7 @@ func TestTheBuiltInKeycloakWithRealDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := startKeycloak(t.Context(), o, &st, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if _, _, err := prepareResources(t.Context(), o, &st, slog.New(slog.DiscardHandler)); err != nil { // both databases are external: Keycloak alone
 		t.Fatal(err)
 	}
 	if err := waitKeycloak(t.Context(), o); err != nil {
@@ -110,8 +110,8 @@ func TestTheBuiltInKeycloakWithRealDocker(t *testing.T) {
 	if err := Down(t.Context(), o, false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := containerStatus(t.Context(), o.KeycloakContainerName); err != nil || s != "" {
-		t.Fatalf("down must remove the Keycloak container: %q %v", s, err)
+	if c, err := inspectContainer(t.Context(), o.KeycloakContainerName); err != nil || c != nil {
+		t.Fatalf("down must remove the Keycloak container: %+v %v", c, err)
 	}
 }
 

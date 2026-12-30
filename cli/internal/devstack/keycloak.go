@@ -105,38 +105,30 @@ func realmTar(doc []byte) ([]byte, error) {
 
 // keycloakCreateArgs builds the command that creates the container. No secret is in it: the realm comes by docker cp, and no
 // bootstrap administrator is set.
-func keycloakCreateArgs(o Options) []string {
+func keycloakCreateArgs(o Options, installation string) []string {
 	return []string{
 		"create", "--name", o.KeycloakContainerName,
+		"--label", installationLabel + "=" + installation,
 		"--env-file", o.keycloakEnvFile(),
 		"-p", fmt.Sprintf("127.0.0.1:%d:8080", o.KeycloakPort),
 		o.KeycloakImage, "start-dev", "--import-realm",
 	}
 }
 
-// startKeycloak records the container in the state before it creates it, refuses a container of that name that the state does not
-// record, and never reuses one: a recorded container is removed and created again from the current inputs.
-func startKeycloak(ctx context.Context, o Options, st *State, logger *slog.Logger) error {
+// startKeycloak never reuses a container: it removes the checked ones that found holds, by id, and creates a new one from the current
+// inputs. The record of the old container stays until that container is gone, and the new one is recorded before it is created.
+func startKeycloak(ctx context.Context, o Options, st *State, found keycloakResources, logger *slog.Logger) error {
 	name := o.KeycloakContainerName
-	if st.KeycloakContainer != name {
-		if old := st.KeycloakContainer; old != "" {
-			if _, err := removeIfExists(ctx, old); err != nil {
-				return err
-			}
+	for _, c := range []*containerInfo{found.old, found.current} {
+		if c == nil {
+			continue
 		}
-		status, err := containerStatus(ctx, name)
-		if err != nil {
+		if _, err := docker(ctx, "rm", "-f", c.ID); err != nil {
 			return err
 		}
-		if status != "" {
-			return fmt.Errorf("a container named %s exists that this stack did not create; remove or rename it, or give an identity provider with --issuer-url", name)
-		}
-		st.KeycloakContainer = name
-	} else if _, err := removeIfExists(ctx, name); err != nil {
-		return err
 	}
 	// The record and the port it publishes are saved before the container exists, also when only the port changed.
-	st.KeycloakPort = o.KeycloakPort
+	st.KeycloakContainer, st.KeycloakFrom, st.KeycloakContainerID, st.KeycloakPort = name, provenanceCreated, "", o.KeycloakPort
 	if err := saveState(o.StateDir, *st); err != nil {
 		return err
 	}
@@ -151,32 +143,21 @@ func startKeycloak(ctx context.Context, o Options, st *State, logger *slog.Logge
 	if err != nil {
 		return err
 	}
-	if _, err := docker(ctx, keycloakCreateArgs(o)...); err != nil {
+	id, err := docker(ctx, keycloakCreateArgs(o, st.InstallationID)...)
+	if err != nil {
 		return err
 	}
-	if _, err := dockerInput(ctx, archive, "cp", "-a", "-", name+":"+keycloakDataDir); err != nil {
+	if id == "" {
+		return fmt.Errorf("docker create gave no id for the container %s", name)
+	}
+	if _, err := dockerInput(ctx, archive, "cp", "-a", "-", id+":"+keycloakDataDir); err != nil {
 		return err
 	}
-	if _, err := docker(ctx, "start", name); err != nil {
+	if _, err := docker(ctx, "start", id); err != nil {
 		return err
 	}
 	logger.Info("Keycloak container started", "container", name, "issuer", o.keycloakIssuer())
 	return nil
-}
-
-// removeIfExists removes the container if there is one and reports whether it removed it.
-func removeIfExists(ctx context.Context, name string) (bool, error) {
-	status, err := containerStatus(ctx, name)
-	if err != nil {
-		return false, err
-	}
-	if status == "" {
-		return false, nil
-	}
-	if _, err := docker(ctx, "rm", "-f", name); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // waitKeycloak polls the discovery document until it answers, ctx ends or the bound passes.

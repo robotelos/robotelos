@@ -49,6 +49,8 @@ than the conversation.
 5. **Erasure of one owner's things** is a subcommand of the same command, given the account and the owner. It deletes what decision 3
    names, without waiting for the period; open work of that owner is ended first, as ADR 0065 says. It records counts, never content.
    The subject index of ADR 0004 replaces the account and owner input when it is built.
+   *Note (2026-12-29):* the command asks the engine to stop each open run and succeeds once none is left, so it is run again until
+   it does. It does not end a standing goal: while one of the owner is not ended, nothing is erased.
 6. **Keeping things outside `local` and `dev`** is allowed once decisions 1 to 5 are built, with a period set. ADR 0059, decision 11, is
    then replaced by this rule.
 

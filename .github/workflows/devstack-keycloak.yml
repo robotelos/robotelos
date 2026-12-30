@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The built-in Keycloak of robotelos dev up against real Docker on Linux, where Keycloak sees a request through the published port
-# from the Docker bridge address, not from loopback. Outside the merge gate (ci.yml), like the IMS core lab.
+# from the Docker bridge address, not from loopback, and the database containers with their ownership rules. Outside the merge gate (ci.yml), like the IMS core lab.
 name: Dev stack Keycloak
 
 on:
@@ -41,7 +41,7 @@ jobs:
   keycloak:
     name: Built-in Keycloak with real Docker
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,3 +59,12 @@ jobs:
           set -euo pipefail
           go test -v -count=1 -tags=integration,devtools -run '^TestTheBuiltInKeycloakWithRealDocker$' ./cli/internal/devstack/ | tee "$RUNNER_TEMP/devstack-keycloak.txt"
           grep -q '^--- PASS: TestTheBuiltInKeycloakWithRealDocker ' "$RUNNER_TEMP/devstack-keycloak.txt"
+      # The same for the database containers: labels, ids and mounts as Docker reports them, a foreign volume and an adopted one.
+      - name: Run the real-Docker database container test
+        timeout-minutes: 10
+        env:
+          ROBOTELOS_DEVSTACK_DOCKER: '1'
+        run: |
+          set -euo pipefail
+          go test -v -count=1 -tags=integration,devtools -run '^TestTheDefaultContainerPathWithRealDocker$' ./cli/internal/devstack/ | tee "$RUNNER_TEMP/devstack-databases.txt"
+          grep -q '^--- PASS: TestTheDefaultContainerPathWithRealDocker ' "$RUNNER_TEMP/devstack-databases.txt"

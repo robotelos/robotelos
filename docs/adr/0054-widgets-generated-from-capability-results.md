@@ -1,5 +1,7 @@
 # ADR 0054: Widgets generated from capability results, and buttons that act through the conversation
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: one new protocol message will carry the address of the page on which a person connects an account (decision 12). Its form is still to be designed.
+
 - **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
 - **Implemented:** slices 1 to 3 (robotelos/robotelos#597): surfaces with the report (PR robotelos/robotelos#868, plan 3.34), the widget catalog and generator (PR robotelos/robotelos#869, plan 3.34), and actions (PR robotelos/robotelos#871, plan 3.35). Not built: the `facts` widget of slice 2.
 - **Date:** 2026-12-22

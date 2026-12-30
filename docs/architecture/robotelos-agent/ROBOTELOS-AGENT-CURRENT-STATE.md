@@ -38,7 +38,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 
 | Component | What is built | Where |
 |---|---|---|
-| Capability contract | `taskplanner.CapabilityDef`: id, version, description, input schema, outputs, outcome, kind, `RetrySafe`, `Approval`, `Serves`, typed ports | `runtime/dataplane/planning/taskplanner/plan.go` |
+| Capability contract | `taskplanner.CapabilityDef`: id, version, description, input schema, outputs, outcome, kind, `RetrySafe`, `Approval`, `Serves`, typed ports, declared in the groups `Input`, `Result`, `Rules`, `Effect` and `Repetition` | `runtime/dataplane/planning/taskplanner/plan.go` |
 | Catalog | Go literals compiled into the engine: `reminder.create`, `restaurant.reserve`, `taxi.book`, `schedule.list`, `schedule.pause`, `schedule.resume`, `schedule.end`, and the reads `web.search`, `offers.compare` (robotelos/robotelos#779) and `restaurant.search` (robotelos/robotelos#781) when a source is configured; test capabilities behind a flag. A capability without a provider is left out. One catalog per engine process. | `runtime/dataplane/capabilities/registry.go`, `runtime/dataplane/engine_role.go` (`catalogAndProviders`) |
 | Platform capabilities | 21 reads and 7 fenced writes of the Control API as capabilities, and `agent.create_draft`, offered when the engine has a Control API address and a delegation key; they act for the person of the run | `runtime/dataplane/capabilities/platform`, `runtime/dataplane/capabilities/agentauthoring`; ledger rows E15 to E17 |
 | Native provider | Reminders in the engine's database | `runtime/dataplane/capabilities/reminders.go` |

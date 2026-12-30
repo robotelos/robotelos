@@ -106,7 +106,7 @@ Start-Sleep 8   # let PostgreSQL finish starting before dev up
 
 These files hold passwords. Keep them private.
 
-`dev up` can also create PostgreSQL itself when you give no database options. That path was not tested. It reuses the Docker volume `robotelos-dev-pgdata`, so if you already ran `robotelos dev` before, it starts on that data. `robotelos dev down --volumes` deletes the volume.
+`dev up` can also create PostgreSQL itself when you give no database options. That path was not tested. It creates the Docker volume `robotelos-dev-pgdata`. If a volume or container of that name exists that this installation did not create, `dev up` stops and changes nothing. If it is your own database from an earlier version, take it over once with `robotelos dev up --adopt-database`. `robotelos dev down --volumes` deletes only volumes that this installation created.
 
 ### Start the stack
 
