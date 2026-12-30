@@ -38,8 +38,9 @@ func newDialOptions(opts []DialOption) dialOptions {
 //
 // A ping that falls due while one Send blocks for more than 5 s (a large message on a slow line), or for longer than the
 // pong timeout if that is shorter, fails and ends the connection. A longer pong timeout does not change the 5 s; a longer
-// interval makes it rarer; turning the ping off avoids it. The interrupted Send has an unknown outcome: Follow does not
-// send it again, Reliable does, with the same command id.
+// interval makes it rarer; turning the ping off avoids it on this side only, because the answer to a ping of the server has
+// the same 5 s. The interrupted Send has an unknown outcome: Follow does not send it again, Reliable does, with the same
+// command id.
 func WithClientKeepAlive(interval, pongTimeout time.Duration) DialOption {
 	return func(o *dialOptions) { o.pingInterval, o.pongTimeout = interval, pongTimeout }
 }
