@@ -18,7 +18,7 @@ import (
 // conversation that two members share, what the other member says is their own: it does not answer the question, does not put it
 // aside, and their own question does not replace it. The person who was asked can still answer it, and the work runs as them.
 
-var bob = server.Principal{ID: "par_bob", Account: alice.Account, Display: "Bob"}
+var bob = server.Principal{ID: "par_bob", Account: alice.Account, Display: "Bob", Via: server.ViaDirect}
 
 type sharedTalk struct {
 	w     *world

@@ -73,7 +73,7 @@ func awaitWaiting(t *testing.T, srv *Server, conv string, n int) {
 func TestConcurrentSubscribesWaitForOneSnapshotFlight(t *testing.T) {
 	srv, g := gatedServer(t)
 	ctx := t.Context()
-	alice := Principal{ID: "par_a", Account: "acct"}
+	alice := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 	owner, _ := dial(t, srv, alice)
 	rc, err := owner.CreateConversation(ctx, "c", "mock", "t")
 	if err != nil {
@@ -124,7 +124,7 @@ func TestConcurrentSubscribesWaitForOneSnapshotFlight(t *testing.T) {
 func TestSubscribeAfterJoinGetsAFreshSnapshot(t *testing.T) {
 	srv, g := gatedServer(t)
 	ctx := t.Context()
-	alice, bob := Principal{ID: "par_a", Account: "acct"}, Principal{ID: "par_b", Account: "acct"}
+	alice, bob := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, Principal{ID: "par_b", Account: "acct", Via: ViaDirect}
 	owner, _ := dial(t, srv, alice)
 	rc, err := owner.CreateGroup(ctx, "g1", "group", "mock")
 	if err != nil {
@@ -167,8 +167,8 @@ func TestSubscribeAfterRemovalCannotUseAnEarlierSharedSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(peer.Close)
-		alice, _ := dial(t, peer, Principal{ID: "par_a", Account: "acct"})
-		bob, _ := dial(t, srv, Principal{ID: "par_b", Account: "acct"})
+		alice, _ := dial(t, peer, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
+		bob, _ := dial(t, srv, Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
 		rc, err := alice.CreateGroup(ctx, "g1", "group", "mock")
 		if err != nil {
 			t.Fatal(err)
@@ -181,7 +181,7 @@ func TestSubscribeAfterRemovalCannotUseAnEarlierSharedSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		leaderClient, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		leaderClient, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		g.hold.Store(true)
 		leader := make(chan error, 1)
 		go func() { _, err := leaderClient.Subscribe(ctx, conv, nil); leader <- err }()

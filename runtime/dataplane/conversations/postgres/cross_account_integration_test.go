@@ -28,8 +28,8 @@ func TestSameParticipantIDInAnotherAccountIsRefused(t *testing.T) {
 	st := sd.newStore(t)
 	srv := newServer(t, st)
 	t.Cleanup(srv.Close)
-	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared"}
-	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared"}
+	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared", Via: server.ViaDirect}
+	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared", Via: server.ViaDirect}
 	a := connectAs(t, srv, principalA)
 	b := connectAs(t, srv, principalB)
 
@@ -181,8 +181,8 @@ func TestSameParticipantIDInAnotherAccountGetsNoEphemeralFrameAndNoPresence(t *t
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared"}
-	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared"}
+	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared", Via: server.ViaDirect}
+	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared", Via: server.ViaDirect}
 	connectE := func(p server.Principal) *client.Client {
 		x, y := transport.Pipe()
 		go func() { _ = srv.Serve(context.Background(), y, p) }()

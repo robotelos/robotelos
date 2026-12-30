@@ -48,7 +48,7 @@ func FuzzSessionMessages(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Cleanup(srv.Close)
-	p := Principal{ID: "par_fuzz", Account: "acct_fuzz", Display: "Fuzz"}
+	p := Principal{ID: "par_fuzz", Account: "acct_fuzz", Display: "Fuzz", Via: ViaDirect}
 
 	for _, seed := range []string{
 		``, `{}`, `[]`, `null`, `"x"`, `0`, `{"id":"1"}`, `{"id":"1","op":"command"}`,

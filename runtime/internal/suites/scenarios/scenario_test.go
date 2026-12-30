@@ -29,7 +29,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
+var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
 
 // world is the real composition with fake edges.
 type world struct {

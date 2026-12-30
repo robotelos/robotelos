@@ -31,7 +31,8 @@ type AdmissionConfig struct {
 //
 //   - a gateway credential is accepted only with a verified identity token that was issued to it, in its account;
 //   - any other credential is accepted only without an identity token. Ignoring the token would hide a gateway that
-//     nobody marked, whose end users would then all be one participant.
+//     nobody marked, whose end users would then all be one participant. Where gateways are named, it may not have the id
+//     of an end user either: conversations belong to an id, and an issuer of credentials could otherwise take one over.
 type Admission struct {
 	credentials Authenticator
 	gateways    map[CredentialID]bool
@@ -80,10 +81,13 @@ func (a *Admission) admit(ctx context.Context, authorization, identity []string)
 	if err != nil {
 		return server.Principal{}, fmt.Errorf("credential: %w", err)
 	}
-	p.Channel, p.CallerClass = "", "" // the server's to say, never the credential's
+	p = Direct(p)
 	if !a.isGateway(p) {
 		if len(identity) > 0 {
 			return server.Principal{}, fmt.Errorf("%w: an identity token came with a credential that is not a gateway", ErrUnauthenticated)
+		}
+		if len(a.gateways) > 0 && isEndUserID(p.ID) {
+			return server.Principal{}, fmt.Errorf("%w: a credential with the id of a gateway's end user", ErrUnauthenticated)
 		}
 		return p, nil
 	}
@@ -93,8 +97,8 @@ func (a *Admission) admit(ctx context.Context, authorization, identity []string)
 	return a.actFor(ctx, p, credential, Bearer(identity[0]))
 }
 
-// actFor returns the gateway's principal acting for the end user the identity token names. It lasts as long as the token
-// that ends first.
+// actFor returns the end user the identity token names, as the person who acts through this gateway. It lasts as long as
+// the token that ends first.
 func (a *Admission) actFor(ctx context.Context, gateway server.Principal, credential, identity string) (server.Principal, error) {
 	deny := func(why string) (server.Principal, error) {
 		return server.Principal{}, fmt.Errorf("%w: identity token: %s", ErrUnauthenticated, why)
@@ -116,12 +120,12 @@ func (a *Admission) actFor(ctx context.Context, gateway server.Principal, creden
 	case a.reserved[user.Principal.ID]:
 		return deny("names a configured credential")
 	}
-	gateway.Claims = user.Principal.Claims
-	gateway.CallerClass = CallerGateway
-	if gateway.ExpiresAt.IsZero() || user.Principal.ExpiresAt.Before(gateway.ExpiresAt) {
-		gateway.ExpiresAt = user.Principal.ExpiresAt
+	p := user.Principal
+	p.Channel, p.CallerClass, p.Via = "", CallerGateway, server.ViaGateway(gateway.ID)
+	if !gateway.ExpiresAt.IsZero() && gateway.ExpiresAt.Before(p.ExpiresAt) {
+		p.ExpiresAt = gateway.ExpiresAt
 	}
-	return gateway, nil
+	return p, nil
 }
 
 func (a *Admission) isGateway(p server.Principal) bool {

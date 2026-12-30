@@ -19,6 +19,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"strings"
@@ -140,7 +141,25 @@ func HTTP(a Authenticator) func(r *http.Request) (server.Principal, bool) {
 			return server.Principal{}, false
 		}
 		p, err := a.Authenticate(r.Context(), token)
-		p.Channel, p.CallerClass = "", "" // the server's to say, never the credential's
-		return p, err == nil
+		return Direct(p), err == nil
+	}
+}
+
+// Direct returns the principal of a person who presented their own credential. What an authenticator put into the
+// fields that are the server's to say is dropped.
+func Direct(p server.Principal) server.Principal {
+	p.Channel, p.CallerClass, p.Via = "", "", server.ViaDirect
+	return p
+}
+
+// Reauthenticate adapts an Authenticator to server.Config.Reauthenticate, for a server whose connections are
+// authenticated with HTTP or grpcbind.FromAuth.
+func Reauthenticate(a Authenticator) func(ctx context.Context, token string) (server.Principal, error) {
+	return func(ctx context.Context, token string) (server.Principal, error) {
+		p, err := a.Authenticate(ctx, token)
+		if err != nil {
+			return server.Principal{}, fmt.Errorf("refresh: %w", err)
+		}
+		return Direct(p), nil
 	}
 }

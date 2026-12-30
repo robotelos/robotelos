@@ -50,11 +50,11 @@ import (
 
 // Principals the suite connects as. The first two share an account.
 var Principals = []server.Principal{
-	{ID: "par_user1", Account: "acct_1", Display: "User One"},
-	{ID: "par_user2", Account: "acct_1", Display: "User Two"},
-	{ID: "par_user3", Account: "acct_2", Display: "User Three"},
-	{ID: "par_user4", Account: "acct_3", Display: "User Four"},
-	{ID: "par_user5", Account: "acct_1", Display: "User Five"},
+	{ID: "par_user1", Account: "acct_1", Display: "User One", Via: server.ViaDirect},
+	{ID: "par_user2", Account: "acct_1", Display: "User Two", Via: server.ViaDirect},
+	{ID: "par_user3", Account: "acct_2", Display: "User Three", Via: server.ViaDirect},
+	{ID: "par_user4", Account: "acct_3", Display: "User Four", Via: server.ViaDirect},
+	{ID: "par_user5", Account: "acct_1", Display: "User Five", Via: server.ViaDirect},
 }
 
 // Target is the server under test, seen from a client.

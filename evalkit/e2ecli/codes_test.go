@@ -94,7 +94,7 @@ func cancelOnConnect(t *testing.T, cancel context.CancelFunc) string {
 	t.Cleanup(srv.Close)
 	auth := func(*http.Request) (server.Principal, bool) {
 		cancel()
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}
 	ts := httptest.NewServer(websocket.Handler(srv, auth))
 	t.Cleanup(ts.Close)
