@@ -225,6 +225,8 @@ type approvalRow struct {
 	ExpiresAt                                    time.Time
 	// Asked is how many approvals the run has had for this node; this row is the newest of them.
 	Asked int
+	// DoneBefore says that the question told the person that an earlier run did the same (donebefore.go).
+	DoneBefore bool
 }
 
 // resolutionPlanChanged is what a question says that was closed because a change of the work took its step away.
@@ -264,7 +266,7 @@ func (a approvalRow) state() string {
 func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	st.Approvals = map[string]approvalRow{}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at
+		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at, COALESCE(payload::jsonb -> '`+doneBeforeKey+`' = 'true', false)
 		  FROM robotelos_engine_waits WHERE run_id = $1 AND kind = 'APPROVAL' ORDER BY created_at, wait_id`, st.ID)
 	if err != nil {
 		return fmt.Errorf("engine: load approvals of %s: %w", st.ID, err)
@@ -273,7 +275,7 @@ func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	byID, asked := map[string]approvalRow{}, map[string]int{}
 	for rows.Next() {
 		var a approvalRow
-		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt, &a.DoneBefore); err != nil {
 			return fmt.Errorf("engine: scan approval: %w", err)
 		}
 		byID[a.ID] = a
@@ -581,6 +583,13 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 		if stays := e.staysBeside(st, *step); len(stays) > 0 {
 			// The step would make a second thing beside one that took effect and that nothing ends: the person is told what stays.
 			data["stays"] = stays
+		}
+		done, err := e.doneBefore(ctx, tx, st, step.Capability, input)
+		if err != nil {
+			return err
+		}
+		if done {
+			data[doneBeforeKey] = true
 		}
 		data = concerns.addTo(data)
 		stored := map[string]any{}

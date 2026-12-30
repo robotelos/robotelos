@@ -2254,3 +2254,18 @@ of the agent's setting, of the installation's setting, of the control plane refu
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
 person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
 the agent's rate ignored, and the goal agent not passing it on.
+
+### 3.76 The same wish again says that it was done before (robotelos/robotelos#56)
+
+> Book a table for two at 19:00 … yes … I would like a table for two at 19:00, please … (I already booked that for you. Once more?)
+
+The question for the yes says when the person already got exactly this in the conversation and still has it. A yes does it once more,
+whatever step key the planner wrote; a no leaves the one that is there. The rule and what it leaves out are in
+[section 9 of the superseding design](../design-superseding-capabilities.md).
+
+**Evals.** Not measured with a real model: that the narrator says `done_before` in the person's language is checked only by the prompt's
+words and by the fixed sentence.
+
+Tests: integration `TestDB1` (three yeses are three tables, with the same and with another step key), `TestDB2` (a no), `TestDB3` (another
+input, a first question answered no and another conversation are not said to be done before), `TestDB4` (a table cancelled since is not),
+`TestDB5` (a crash after the second booking was sent does not make a third); unit tests of the fixed sentence and of the prompt.

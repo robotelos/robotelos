@@ -290,6 +290,19 @@ func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
 	}
 }
 
+// A person who already got what they ask for hears it before they say yes, in the fixed words too (robotelos/robotelos#56).
+func TestTheFallbackSaysThatItWasDoneBefore(t *testing.T) {
+	data := map[string]any{"what": "Reserves a table."}
+	const said = "A yes does it a second time."
+	if text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: data}); !ok || strings.Contains(text, said) {
+		t.Errorf("a first question says that it was done before: %q", text)
+	}
+	data[DataDoneBefore] = true
+	if text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: data}); !ok || !strings.Contains(text, said) {
+		t.Errorf("the question does not say that it was done before: %q", text)
+	}
+}
+
 // A question about doing one thing again names what else still stands, so that nobody takes it for a question about all of it.
 func TestTheFallbackNamesWhatStillStands(t *testing.T) {
 	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
