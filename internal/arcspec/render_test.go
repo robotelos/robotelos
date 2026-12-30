@@ -54,7 +54,7 @@ func TestRenderViewsCreatesLegacyGoalAndRequirementRoutes(t *testing.T) {
 	}
 }
 
-func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
+func TestOldPagesNeedAReviewedRouteAndNewPagesAreAlwaysPublished(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/goals/GOAL-001-public.md", "---\nid: GOAL-001\ntype: goal\ntitle: Public goal\nstatus: draft\nparent: []\n---\nReferences [[FR-002-hidden|a hidden requirement]].\n")
 	writeModelFixture(t, root, "wiki/goals/GOAL-002-hidden.md", "---\nid: GOAL-002\ntype: goal\ntitle: Hidden parent secret title\nstatus: accepted\nparent: []\n---\n")
@@ -67,7 +67,7 @@ func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory := "public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/\treq42/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-001-public/\tpage/goals/GOAL-001-public/index.html\n/page/goals/GOAL-003-local/\tpage/goals/GOAL-003-local/index.html\n/page/goals/GOAL-004-child/\tpage/goals/GOAL-004-child/index.html\n/functional-requirements/FR-001-public/\tfunctional-requirements/FR-001-public/index.html\n/functional-requirements/FR-003-local/\tfunctional-requirements/FR-003-local/index.html\n"
+	inventory := "public_route_custom_domain\tartifact_path\n/goals/\tgoals/index.html\n/req42/\treq42/index.html\n/req42/functional-requirements/\treq42/functional-requirements/index.html\n/page/goals/GOAL-001-public/\tpage/goals/GOAL-001-public/index.html\n/page/goals/GOAL-004-child/\tpage/goals/GOAL-004-child/index.html\n/functional-requirements/FR-001-public/\tfunctional-requirements/FR-001-public/index.html\n"
 	if err := model.UseLegacyPublicRoutes(strings.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
@@ -75,19 +75,19 @@ func TestGoalAndRequirementPublicationRequiresReviewedRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range []string{"page/goals/GOAL-001-public.md", "page/goals/GOAL-004-child.md", "functional-requirements/FR-001-public.md"} {
+	for _, route := range []string{"page/goals/GOAL-001-public.md", "page/goals/GOAL-004-child.md", "functional-requirements/FR-001-public.md", "page/goals/GOAL-003-local.md", "functional-requirements/FR-003-local.md"} {
 		if _, ok := views[route]; !ok {
 			t.Errorf("reviewed public route was not rendered: %s", route)
 		}
 	}
-	for _, route := range []string{"page/goals/GOAL-002-hidden.md", "page/goals/GOAL-003-local.md", "functional-requirements/FR-002-hidden.md", "functional-requirements/FR-003-local.md"} {
+	for _, route := range []string{"page/goals/GOAL-002-hidden.md", "functional-requirements/FR-002-hidden.md"} {
 		if _, ok := views[route]; ok {
-			t.Errorf("unreviewed or local route was rendered: %s", route)
+			t.Errorf("unreviewed route was rendered: %s", route)
 		}
 	}
 	for name, view := range views {
 		text := string(view)
-		for _, forbidden := range []string{"GOAL-002", "GOAL-003", "FR-002", "FR-003", "Hidden parent secret title", "Local goal secret title", "Hidden requirement secret title", "Local requirement secret title"} {
+		for _, forbidden := range []string{"GOAL-002", "FR-002", "Hidden parent secret title", "Hidden requirement secret title"} {
 			if strings.Contains(text, forbidden) {
 				t.Errorf("%s exposed unpublished record marker %q: %s", name, forbidden, text)
 			}
@@ -357,7 +357,7 @@ func TestRenderedQualityRequirementsMatchLegacyPublicRoutes(t *testing.T) {
 		}
 	}
 	for name := range files {
-		if strings.HasPrefix(name, "page/quality-requirements/") && !expected[name] {
+		if strings.HasPrefix(name, "page/quality-requirements/") && !expected[name] && !writtenHere(t, name) {
 			t.Errorf("unreviewed quality route: %s", name)
 		}
 	}
@@ -373,7 +373,7 @@ func TestRenderedQualityRequirementsMatchLegacyPublicRoutes(t *testing.T) {
 	}
 }
 
-func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
+func TestNewQualityPageIsPublishedAndAnUnreviewedOldOneIsNot(t *testing.T) {
 	root := t.TempDir()
 	writeModelFixture(t, root, "wiki/quality-requirements/QR-999-local.md", "---\nid: QR-999\nlocal-authoring: true\ntype: quality-requirement\ntitle: Local draft\nstatus: draft\n---\n")
 	writeModelFixture(t, root, "wiki/quality-requirements/QR-998-unreviewed.md", "---\nid: QR-998\ntype: quality-requirement\ntitle: Unreviewed draft\nstatus: draft\n---\n")
@@ -381,7 +381,7 @@ func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory := "public_route_custom_domain\tartifact_path\n/page/quality-requirements/QR-999-local/\tpage/quality-requirements/QR-999-local/index.html\n"
+	inventory := "public_route_custom_domain\tartifact_path\n/req42/quality/\treq42/quality/index.html\n"
 	if err := model.UseLegacyPublicRoutes(strings.NewReader(inventory)); err != nil {
 		t.Fatal(err)
 	}
@@ -389,10 +389,11 @@ func TestLocalOrUnreviewedQualityDraftIsNotPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"page/quality-requirements/QR-999-local.md", "page/quality-requirements/QR-998-unreviewed.md"} {
-		if _, exists := files[name]; exists {
-			t.Fatalf("unpublished draft was added to the public site: %s", name)
-		}
+	if _, exists := files["page/quality-requirements/QR-999-local.md"]; !exists {
+		t.Fatal("a page written here was not published")
+	}
+	if _, exists := files["page/quality-requirements/QR-998-unreviewed.md"]; exists {
+		t.Fatal("an unreviewed page of the former site was published")
 	}
 }
 
@@ -945,8 +946,8 @@ func TestBacklogRankingUsesImplementableRequirementLevels(t *testing.T) {
 	}
 	ranking := string(files["req42/backlog-ranking/_index.md"])
 	if !strings.Contains(ranking, "## Unplanned") || !strings.Contains(ranking, "https://github.com/robotelos/robotelos/issues") ||
-		strings.Count(ranking, "](/functional-requirements/FR-") != 115 {
-		t.Fatalf("ranking did not preserve the 115 implementable story links")
+		strings.Count(ranking, "](/functional-requirements/FR-") != 117 {
+		t.Fatalf("ranking did not preserve the 117 implementable story links")
 	}
 	firstMust := strings.Index(ranking, `{{< arc-chip "Must" >}}`)
 	firstShould := strings.Index(ranking, `{{< arc-chip "Should" >}}`)
@@ -1160,7 +1161,7 @@ func TestRequirementsLandingPreservesReviewedSectionAnchorsCountsAndLinks(t *tes
 	for _, want := range []string{
 		"url: /req42/",
 		"## R1: [Vision & Goals](/goals/) {#tile-r1}\n\n{{< arc-count 25 \"goals\"",
-		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n{{< arc-count 150 \"requirements\"",
+		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n{{< arc-count 152 \"requirements\"",
 		"## R3: [Supporting Models](/req42/models/) {#tile-r3}\n\n{{< arc-count 0 \"model pages\"",
 		"## R4: [Resources & Team(s)](/section/R4/) {#tile-r4}\n\n{{< arc-count 0 \"pages\"",
 		"## R5: [Roadmap](/section/R5/) {#tile-r5}\n\n{{< arc-count 6 \"roadmap entries\"",
@@ -1231,4 +1232,15 @@ func TestRenderViewsPreservesDeliveryTimestampScalarTag(t *testing.T) {
 	if !strings.Contains(page, "delivery: implemented") || !strings.Contains(page, "delivery-checked: 2026-12-19T10:00:00Z") {
 		t.Fatalf("render changed delivery scalar semantics: %s", page)
 	}
+}
+
+// writtenHere reports whether a rendered file belongs to a page that was written after the former site.
+func writtenHere(t *testing.T, name string) bool {
+	t.Helper()
+	page := filepath.Join("..", "..", "architecture", "arc", "wiki", strings.TrimPrefix(name, "page/"))
+	data, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Contains(string(data), "\nlocal-authoring: true\n")
 }
