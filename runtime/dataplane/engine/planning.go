@@ -95,7 +95,7 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
-		allowed, err := e.allowedCatalog(ctx, st)
+		allowed, err := e.plannableCatalog(ctx, st)
 		if err != nil {
 			return false, err
 		}
@@ -263,14 +263,21 @@ func (e *Engine) planningInputFor(ctx context.Context, st *runState, allowed []t
 
 // planningCall is what the model is asked, before it is frozen into an Operation.
 func (e *Engine) planningCall(ctx context.Context, st *runState) (planCall, error) {
-	allowed, err := e.allowedCatalog(ctx, st)
+	allowed, err := e.plannableCatalog(ctx, st)
 	if err != nil {
 		return planCall{}, err
 	}
 	return e.planningCallFor(ctx, st, allowed)
 }
 
-// allowedCatalog is the capabilities the account may use: the model cannot propose what it is not shown.
+// plannableCatalog is what the planner's model is shown: what the account may use, without what only the engine plans
+// (taskplanner.CapabilityDef.EngineOnly). The model cannot propose what it is not shown.
+func (e *Engine) plannableCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
+	allowed, err := e.allowedCatalog(ctx, st)
+	return slices.DeleteFunc(allowed, func(d taskplanner.CapabilityDef) bool { return d.EngineOnly }), err
+}
+
+// allowedCatalog is the capabilities the account may use.
 func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
 	var allowed []taskplanner.CapabilityDef
 	for _, d := range e.cfg.Catalog.List() {
@@ -472,6 +479,13 @@ func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error)
 				return false, err
 			}
 		}
+		var offers []Request
+		if key == reportUnsupported { // what was undone cannot be done again (redo)
+			var err error
+			if offers, err = e.wentWith(ctx, st); err != nil {
+				return false, err
+			}
+		}
 		err := e.decide(ctx, st, func(tx *sql.Tx) error {
 			// A question stays open: the run is done, and the answer is a new run.
 			if key == reportNeedsInput {
@@ -483,7 +497,7 @@ func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error)
 			if err != nil {
 				return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
 			}
-			return nil
+			return askLater(ctx, tx, offers)
 		})
 		if err == nil {
 			e.runEnded(ctx, st, "completed")

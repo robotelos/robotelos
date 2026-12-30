@@ -143,3 +143,29 @@ func TestTheSandboxCancelsATableItBookedAndRefusesAnUnknownOne(t *testing.T) {
 		t.Errorf("a refused cancel left an effect: %d, want %d", got, before)
 	}
 }
+
+// A taxi can be cancelled by its id, and only by the service that booked it.
+func TestTheSandboxCancelsATaxiItBooked(t *testing.T) {
+	srv := httptest.NewServer(sandbox.NewServer())
+	defer srv.Close()
+	booked := func(capability, key, input string) string {
+		code, body := post(t, srv, capability, key, input)
+		var effect struct {
+			Result struct {
+				ReservationID string `json:"reservation_id"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(body, &effect); code != http.StatusCreated || err != nil || effect.Result.ReservationID == "" {
+			t.Fatalf("%s: %d %s (%v)", capability, code, body, err)
+		}
+		return effect.Result.ReservationID
+	}
+	taxi := booked(capabilities.TaxiBook, "t1", `{"date":"2030-06-15","time":"18:15"}`)
+	table := booked(capabilities.RestaurantReserve, "r1", `{"date":"2030-06-15","time":"19:00","party_size":2}`)
+	if code, body := post(t, srv, capabilities.TaxiCancel, "c1", `{"reservation_id":"`+table+`"}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("a table cancelled as a taxi: %d %s, want 422", code, body)
+	}
+	if code, body := post(t, srv, capabilities.TaxiCancel, "c2", `{"reservation_id":"`+taxi+`"}`); code != http.StatusCreated {
+		t.Errorf("the cancel: %d %s", code, body)
+	}
+}

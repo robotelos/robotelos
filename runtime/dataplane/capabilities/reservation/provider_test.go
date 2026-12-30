@@ -237,7 +237,7 @@ func TestTheSourceIsTheAddressWithoutItsLogin(t *testing.T) {
 		"http://bistro.example/%ff":            "bistro.example/%ff",
 		"http://user:secret@bistro.example:81": "bistro.example:81",
 	} {
-		for _, capability := range []string{capabilities.RestaurantReserve, capabilities.RestaurantCancel} {
+		for _, capability := range []string{capabilities.RestaurantReserve, capabilities.RestaurantCancel, capabilities.TaxiCancel} {
 			p, err := NewFor(capability, endpoint, nil)
 			if err != nil {
 				t.Fatal(err)

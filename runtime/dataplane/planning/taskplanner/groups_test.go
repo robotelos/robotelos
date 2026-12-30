@@ -19,7 +19,7 @@ import (
 const storedCapability = `{
 	"id":"room.book","version":"1","description":"Books a room.","inputSchema":{"type":"object"},"outputs":["status","room_id","slot"],
 	"optionalOutputs":["slot"],"outcome":{"field":"status","op":"exists"},"internal":["room_id"],"ownWords":["status"],"internalInputs":["ref"],
-	"kind":"ACTION","retrySafe":true,"noWatch":true,"watchable":{},"sharedAnswer":true,"approval":"always","wrongDateIsCheap":true,
+	"kind":"ACTION","retrySafe":true,"noWatch":true,"watchable":{},"sharedAnswer":true,"approval":"always","engineOnly":true,"wrongDateIsCheap":true,
 	"serves":["meeting"],"inputTypes":{"on":{"type":"day"}},"outputTypes":{"room_id":{"type":"room"}},"ends":{"type":"room","input":"id"},
 	"answeredLater":{},"lasting":{},"makes":{"type":"room"},"refers":{},"handoff":{},"askable":["size"],"quoted":["words"],
 	"spans":{"slot":{"start":"from"}},"telling":"t","news":{},"private":{},"presents":{"widget":"list"}}`
