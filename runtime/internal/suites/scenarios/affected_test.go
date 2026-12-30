@@ -151,7 +151,12 @@ func TestTC1_OneMessageNamesWhatWasMadeForTheTable(t *testing.T) {
 			w.eventually("the successor to end", func() bool {
 				return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE request->>'follows' IS NOT NULL AND status <> 'RUNNING'`) == 1
 			})
-			w.wantConcerned(eveningGone)
+			want := []string{eveningGone}
+			if answer == "REJECT" { // the person does not want the evening: they are asked about the ride, which names its reminder (wentwith_test.go)
+				want = append(want, "reminder 2030-06-15T17:00")
+				w.asksToCancel("2030-06-15T18:00", 2)
+			}
+			w.wantConcerned(want...)
 			if n := w.saidTimes(nil, "Made for it: reminder at 2030-06-15T17:00, ride at 2030-06-15T18:00"); n != 1 {
 				t.Errorf("the person was told %d times, want once", n)
 			}
@@ -242,7 +247,8 @@ func TestTC3_AMessageThatIsNoQuestionNamesThemToo(t *testing.T) {
 		t.Fatalf("the report: %+v", got)
 	}
 	w.eventually("the person to be told", func() bool { return w.saidTimes(nil, "The other side cancelled") == 1 })
-	w.wantConcerned(eveningGone)
+	w.asksToCancel("2030-06-15T18:00", 1) // the table cannot be had again, so the ride is asked about, and that names its reminder
+	w.wantConcerned(eveningGone, "reminder 2030-06-15T17:00")
 }
 
 // Two goals hold the same table, so two successors start. What was made for it is brought up by one of them.
