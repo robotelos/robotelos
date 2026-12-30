@@ -226,6 +226,10 @@ func TestWithoutTheirOwnConnectionNothingIsSent(t *testing.T) {
 	if _, err := r.db.Admin.Exec(r.ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED' WHERE run_id = $1`, over); err != nil {
 		t.Fatal(err)
 	}
+	ownerless := r.submit(r.request(ben)) // a run from before owners were recorded; new work without a principal is refused
+	if _, err := r.db.Admin.Exec(r.ctx, `UPDATE robotelos_engine_runs SET owner_environment = NULL, owner_agent = NULL, owner_principal = NULL, owner_via = NULL WHERE run_id = $1`, ownerless); err != nil {
+		t.Fatal(err)
+	}
 	with := func(change func(*engine.Request)) string {
 		req := r.request(ben)
 		change(&req)
@@ -242,7 +246,7 @@ func TestWithoutTheirOwnConnectionNothingIsSent(t *testing.T) {
 		"an account that is no uuid":  {with(func(q *engine.Request) { q.AccountID = "acct_1" }), agenda, ErrNotConnected},
 		"through a gateway":           {with(func(q *engine.Request) { q.Origin.Via = server.ViaGateway("portal") }), agenda, ErrNotDirect},
 		"a path that is not recorded": {with(func(q *engine.Request) { q.Origin.Via = "" }), agenda, ErrNotDirect},
-		"no person":                   {with(func(q *engine.Request) { q.Origin.Subject = "" }), agenda, ErrNoPrincipal},
+		"no person":                   {ownerless, agenda, ErrNoPrincipal},
 		"a capability without a kind": {r.submit(r.request(ben)), "weather.read", ErrNotPersonal},
 		"a run that is over":          {over, agenda, ErrNoRun},
 		"no such run":                 {"run_unknown", agenda, ErrNoRun},
