@@ -135,10 +135,11 @@ func startGoals(t *testing.T, goals []goalOf, more ...string) *severalGoals {
 
 func (s *severalGoals) ask(goals []goalOf) {
 	s.t.Helper()
+	before := s.count(`SELECT count(*) FROM robotelos_goals`) // goals asked earlier, in this conversation or another one
 	for i, g := range goals {
 		s.c.say(g.say, g.until)
 		s.eventually("the goal to stand: "+g.objective, func() bool {
-			return s.count(`SELECT count(*) FROM robotelos_goals`) == i+1 && s.count(`SELECT count(*) FROM robotelos_goals g WHERE g.status = 'ACTIVE'
+			return s.count(`SELECT count(*) FROM robotelos_goals`) == before+i+1 && s.count(`SELECT count(*) FROM robotelos_goals g WHERE g.status = 'ACTIVE'
 				AND NOT EXISTS (SELECT 1 FROM robotelos_engine_runs r JOIN robotelos_engine_waits w USING (run_id) WHERE r.goal_id = g.goal_id AND w.status = 'OPEN')`) == 0
 		})
 		s.runs = append(s.runs, s.str(`SELECT run_id FROM robotelos_engine_runs ORDER BY created_at DESC LIMIT 1`))
@@ -381,13 +382,13 @@ func TestGS4_OneGoalIsPausedResumedAndStoppedWhileTheOthersGoOn(t *testing.T) {
 	}
 }
 
-// GS5: a question about a goal is answered when the conversation has as many open goals as it may, and with none at all it is no question
-// about a goal.
-func TestGS5_AQuestionIsAnsweredAtTheLimitOfOpenGoals(t *testing.T) {
+// GS5: a question about a goal is answered with more goals open than the limit of five there was (ADR 0065 decision 6: there is none), and
+// with none at all it is no question about a goal.
+func TestGS5_AQuestionIsAnsweredWithManyOpenGoals(t *testing.T) {
 	for _, set := range goalSets() {
 		t.Run(set.name, func(t *testing.T) {
 			goals := []goalOf{set.watching}
-			for _, more := range []string{" too", " as well", " also", " please"} {
+			for _, more := range []string{" too", " as well", " also", " please", " again", " once more"} {
 				g := set.watching
 				g.say += more
 				goals = append(goals, g)
@@ -395,21 +396,19 @@ func TestGS5_AQuestionIsAnsweredAtTheLimitOfOpenGoals(t *testing.T) {
 			s := startGoals(t, goals)
 			s.start(s.engine("engine-1", engine.Hooks{}))
 			s.ask(goals)
-			if len(goals) != engine.MaxOpenGoals {
-				t.Fatalf("%d goals are not the limit", len(goals))
-			}
-			if got := s.how("What is going on?", "", "All I have: "); strings.Count(got, ": WATCHING") != engine.MaxOpenGoals {
+			if got := s.how("What is going on?", "", "All I have: "); strings.Count(got, ": WATCHING") != len(goals) {
 				t.Errorf("not every goal is named: %q", got)
 			}
-			if n := s.count(`SELECT count(*) FROM robotelos_engine_runs`); n != engine.MaxOpenGoals {
+			if n := s.count(`SELECT count(*) FROM robotelos_engine_runs`); n != len(goals) {
 				t.Errorf("%d runs after the question", n)
 			}
 		})
 	}
 }
 
-// GS6: only the goals of the conversation are told: not those of another conversation of the person, and none of another account.
-func TestGS6_GoalsOfAnotherConversationOrAccountAreNotTold(t *testing.T) {
+// GS6: goals belong to the person, not to the conversation (ADR 0065): the goals the person set in another conversation with the same
+// agent are told too, and none of another account.
+func TestGS6_GoalsOfAnotherConversationAreToldAndNoneOfAnotherAccount(t *testing.T) {
 	for _, set := range goalSets() {
 		t.Run(set.name, func(t *testing.T) {
 			goals := []goalOf{set.watching}
@@ -421,14 +420,12 @@ func TestGS6_GoalsOfAnotherConversationOrAccountAreNotTold(t *testing.T) {
 			s.c = s.converse()
 			s.interp.On(set.ended.say, InterpretWork)
 			s.c.say(set.ended.say, "Done:")
-			if got := s.how("What is going on?", "", set.ended.objective+": ACHIEVED"); strings.Contains(got, set.watching.objective) {
-				t.Errorf("a goal of another conversation is told: %q", got)
-			}
-			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here, alice.ID)
+			s.how("What is going on?", "", set.watching.objective+": WATCHING; "+set.ended.objective+": ACHIEVED")
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, here, alice.ID, engine.Owner{})
 			if err != nil || len(views) != 1 || views[0].State != engine.GoalWatching || views[0].Until.IsZero() || views[0].Next.IsZero() {
-				t.Fatalf("the views of the first conversation: %+v %v", views, err)
+				t.Fatalf("the views of the first conversation alone: %+v %v", views, err)
 			}
-			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here, alice.ID); err != nil || len(views) != 0 {
+			if views, err := engine.GoalViews(s.ctx, s.appDB(), "acct_of_somebody_else", here, alice.ID, engine.Owner{Environment: "test", Agent: "concierge", Principal: alice.ID}); err != nil || len(views) != 0 {
 				t.Errorf("another account sees %+v %v", views, err)
 			}
 		})
@@ -662,7 +659,7 @@ func TestGS13_OfTheSchedulesThatAreOverTheLastAreTold(t *testing.T) {
 				t.Errorf("%q tells what ended long ago", got)
 			}
 			// What is left out does not change the ref of the others, and is not read at all.
-			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, conv, alice.ID)
+			views, err := engine.GoalViews(s.ctx, s.appDB(), alice.Account, conv, alice.ID, engine.Owner{})
 			var refs []string
 			for _, v := range views {
 				refs = append(refs, v.Ref)

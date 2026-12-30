@@ -55,8 +55,8 @@ func (s *Server) markHeard(_ context.Context, tx store.Tx, p Principal, cmd prot
 	case !validSpoke(in.SpokeBeforeEnd):
 		return reject(cmd, protocol.CodeInvalidCommand, `spoke_before_end must be "yes", "no" or "unknown", or left out`), nil
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeHeard, sender: p.ID, content: in,
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{{
+		typ: protocol.TypeHeard, content: in,
 		relations: []protocol.Relation{{EventID: target.EventID, RelType: protocol.RelAnnotation}},
 	}})
 	if err != nil {

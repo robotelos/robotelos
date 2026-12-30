@@ -169,7 +169,7 @@ func TestRD1_OnlyTheCancelledTableIsBookedAgain(t *testing.T) {
 			if w.model.Calls() != calls {
 				t.Errorf("a planner was asked %d times, want never", w.model.Calls()-calls)
 			}
-			views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID)
+			views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID, engine.Owner{})
 			if err != nil || len(views) != 1 {
 				t.Fatalf("the goals to ask about: %+v %v, want one", views, err)
 			}

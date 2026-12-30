@@ -168,6 +168,9 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
   `robotelos.annotation`, `robotelos.reference`, `robotelos.child_of`. `robotelos.annotation` becomes first-party with
   `robotelos.heard` (built in the memory and PostgreSQL stores, A1a; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)).
 - **`unsigned`** holds per-reader additions that are never part of identity: the sender's own `command_id` echo.
+- **`via`** is kept in the stored event only, never sent to a client: the path by which the sender's connection came, `direct` or
+  `gateway:<credential id>`, set by the server's authentication. Absent means unknown, never direct. An event of an agent has none.
+  ([design](design-gateway-end-user-identity.md) section 3; built.)
 
 ### 6.2 Timeline events and state events
 
@@ -181,7 +184,7 @@ All timestamps are RFC 3339 UTC with millisecond precision. Digests use RFC 8785
 | Type | Class | `state_key` | Content |
 |---|---|---|---|
 | `robotelos.conversation` | state | `""` | `kind`, `conversation_version`, `title?`, `home_account` (opaque reference), `bridges?` (`[{gateway, external_conversation_id, kind}]`) |
-| `robotelos.participant` | state | participant id | `kind`, `role`, `membership` (`invite`, `join`, `leave`), `display?`, `owner?` (participant id, for agents), `agent?` (`{agent_id, version}`), `channel?` (kind only), `verification` |
+| `robotelos.participant` | state | participant id | `kind`, `role`, `membership` (`invite`, `join`, `leave`), `display?`, `owner?` (participant id, for agents), `agent?` (`{agent_id, version}`), `channel?` (kind only), `verification`, `owner_via?` (agents, stored only and never sent: the `via` of the owner who added the agent) |
 | `robotelos.message` | timeline | | `parts`, `mentions?`, `agent?` (set by the server for agent-authored messages: `{agent_id, version}`), `asks_approval?` (`true` on an agent message that asks for an approval; a flag only, no approval id; set by the writer of the agent message, never by `submit_message`; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md) M14, built), `asks_confirmation?` (keys of the guessed values an agent message asks the person to confirm, one per guess, a digest that shows no value; set by the writer of the agent message only when the message asks for them, never by `submit_message`; issue #522, built) |
 | `robotelos.obligation` | state | obligation id | `kind` (`approval`, `input`, `decision`), `version`, `status` (`open`, `answered`, `expired`, `cancelled`, `superseded`), `raised_by` (participant id), `responders` (participant ids), `prompt` (parts), `target?` (`{operation_ref, effective_digest, summary}`), `response_schema?` (JSON Schema 2020-12), `required_assurance?`, `expires_at?`, `answer?` (`{kind, value?, edited_arguments?, source}`), `question_event_id?` (a choice: the agent message that asks it; built, [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md); an approval has none) |
 | `robotelos.heard` | timeline | | Built in the memory and PostgreSQL stores (A1a; [ADR 0038](../adr/0038-voice-heard-state-and-turn-detection.md)): `interrupted`, `played_ms`, `total_ms`, `heard_text`, `method` (`estimate`; `aligned` reserved), `spoke_before_end?` (`yes`, `no`, `unknown`: whether the listener spoke before the playout ended; M14, built; any other value is refused; which marker counts: see `robotelos.mark_heard` below). Related to the agent message by `robotelos.annotation`; the sender is the listener |

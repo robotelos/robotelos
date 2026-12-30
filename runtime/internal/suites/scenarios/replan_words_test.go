@@ -17,7 +17,7 @@ import (
 
 func (w *world) objective() string {
 	w.t.Helper()
-	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID)
+	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID, engine.Owner{})
 	if err != nil || len(views) != 1 {
 		w.t.Fatalf("one goal is shown: %v, %+v", err, views)
 	}

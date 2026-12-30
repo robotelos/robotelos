@@ -44,6 +44,8 @@ type Config struct {
 	ToolCallTimeout time.Duration
 	// QuestionLimit is how long a question to the person stays open at most; zero when the release names none.
 	QuestionLimit time.Duration
+	// AdmissionsPerMinute is how many new goals one person may start with the agent within a minute; zero when the release names none.
+	AdmissionsPerMinute int
 	// Capabilities are the capabilities of the product catalog that tools of the release carry out (ADR 0058), as the
 	// release froze them. Only a release of fleet.CapabilitySchemaVersion has any.
 	Capabilities []Capability
@@ -156,6 +158,7 @@ func ParseIn(environment string, r releasestore.Release) (Config, error) {
 	cfg.MaxSteps = read.maxSteps(a.Settings)
 	cfg.ToolCallTimeout = read.toolCallTimeout(a.Settings)
 	cfg.QuestionLimit = read.questionLimit(a.Settings)
+	cfg.AdmissionsPerMinute = read.admissionRate(a.Settings)
 	cfg.Unreadable = read.unreadable
 	if cfg.Capabilities, err = capabilitiesOf(a.SchemaVersion, strategy, a.Capabilities, cfg.Tools); err != nil {
 		return Config{}, fmt.Errorf("read release %s: %w", r.ReleaseID, err)
@@ -330,6 +333,16 @@ func (r *reader) questionLimit(settings map[string]any) time.Duration {
 		r.note(releaseadmit.QuestionLimitPath)
 	}
 	return limit
+}
+
+// admissionRate reads runtimeBehavior.goals.admissionsPerMinute by the rule the control plane refused other values by.
+func (r *reader) admissionRate(settings map[string]any) int {
+	behavior, _ := settings["runtimeBehavior"].(map[string]any)
+	n, err := releaseadmit.AdmissionRate(behavior)
+	if err != nil {
+		r.note(releaseadmit.AdmissionRatePath)
+	}
+	return n
 }
 
 func validateRelease(environment string, r releasestore.Release) (string, error) {

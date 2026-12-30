@@ -131,6 +131,7 @@ func TestSoak_ManyWatchesAndRandomDeathsKeepTheirPromises(t *testing.T) {
 		plans[i] = watchThenReserve(inSeconds(120))
 	}
 	w := newWorld(t, plans...)
+	w.crowd()
 	w.catalog = watchCatalog(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)

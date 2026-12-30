@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -311,5 +312,25 @@ func verifyFixtureIssueTrace(t *testing.T, outputRoot string, issue plan.GitHubI
 	var result issueTraceResult
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil || !result.Complete || result.Stale || len(result.Edges) != 1 || result.Edges[0].SpecID != "GOAL-001" {
 		t.Fatalf("fresh agent trace result = %+v, error=%v", result, err)
+	}
+}
+
+func TestDoctorAsksGitHubInsteadOfTheStoredLogin(t *testing.T) {
+	gh := filepath.Join(t.TempDir(), "gh")
+	// Like a cloud session: "auth status" fails although the token works.
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\n[ \"$1 $2\" = \"api rate_limit\" ]\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for gh is a shell script")
+	}
+	if !githubReachable(t.Context(), gh) {
+		t.Fatal("a working token was reported as not authenticated")
+	}
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if githubReachable(t.Context(), gh) {
+		t.Fatal("a refused token was reported as authenticated")
 	}
 }

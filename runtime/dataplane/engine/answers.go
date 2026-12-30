@@ -62,6 +62,13 @@ type ObligationAnswerReceipt struct {
 // engine claims no other run, so an answer to the question of a paused run would never be applied. It connects as the application role,
 // bound to the account by row level security.
 func OpenObligations(ctx context.Context, db *sql.DB, account, conversation string) ([]Obligation, error) {
+	return OpenObligationsOf(ctx, db, account, conversation, Owner{})
+}
+
+// OpenObligationsOf is OpenObligations, with each question's run numbered as openWorkItems numbers the work of the conversation and of
+// the owner (ADR 0065), so that a ref names the same run in the questions and in the work of one turn. The questions stay those of the
+// conversation.
+func OpenObligationsOf(ctx context.Context, db *sql.DB, account, conversation string, owner Owner) ([]Obligation, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("engine: begin the read of the open obligations: %w", err)
@@ -98,24 +105,25 @@ func OpenObligations(ctx context.Context, db *sql.DB, account, conversation stri
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("engine: close the read of the open obligations: %w", err)
 	}
-	if err := labelObligations(ctx, tx, conversation, out); err != nil {
+	if err := labelObligations(ctx, tx, scope{account, conversation, owner}, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 // labelObligations says which run asked each question, and the ref of that run.
-func labelObligations(ctx context.Context, tx *sql.Tx, conversation string, obligations []Obligation) error {
+func labelObligations(ctx context.Context, tx *sql.Tx, s scope, obligations []Obligation) error {
 	if len(obligations) == 0 {
 		return nil
 	}
+	in, args := s.runs("r", 1)
 	rows, err := tx.QueryContext(ctx, `
 		SELECT w.wait_id, w.run_id, n.rank
 		  FROM robotelos_engine_waits w
-		  JOIN (SELECT run_id, row_number() OVER (ORDER BY created_at, run_id) AS rank FROM robotelos_engine_runs WHERE conversation_id = $1) n USING (run_id)
-		 WHERE w.conversation_id = $1 AND w.kind = 'INPUT' AND w.task_key <> '' AND w.status = 'OPEN'`, conversation)
+		  JOIN (SELECT run_id, row_number() OVER (ORDER BY created_at, run_id) AS rank FROM robotelos_engine_runs r WHERE `+in+`) n USING (run_id)
+		 WHERE w.conversation_id = $1 AND w.kind = 'INPUT' AND w.task_key <> '' AND w.status = 'OPEN'`, args...)
 	if err != nil {
-		return fmt.Errorf("engine: read the runs of the open obligations of %s: %w", conversation, err)
+		return fmt.Errorf("engine: read the runs of the open obligations of %s: %w", s.conversation, err)
 	}
 	defer func() { _ = rows.Close() }()
 	byWait := map[string][2]string{}

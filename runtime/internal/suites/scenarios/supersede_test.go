@@ -467,8 +467,8 @@ func (w *world) land(ctx context.Context, reportKey, capability, input, result s
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root)
-		SELECT $1, r.account_id, r.conversation_id, r.request, 'CANCELLED', 1, r.lineage_root
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root, owner_environment, owner_agent, owner_principal)
+		SELECT $1, r.account_id, r.conversation_id, r.request, 'CANCELLED', 1, r.lineage_root, r.owner_environment, r.owner_agent, r.owner_principal
 		FROM robotelos_engine_runs r JOIN robotelos_engine_operations o ON o.run_id = r.run_id
 		WHERE o.op_key = $2`, landedRun, reportKey); err != nil {
 		return fmt.Errorf("land: insert the run: %w", err)

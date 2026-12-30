@@ -66,7 +66,7 @@ func TestEveryChangeOfAStandingGoalInEveryState(t *testing.T) {
 func TestTheFirstRuleThatHoldsDecidesASlot(t *testing.T) {
 	spent := Standing{Status: StandingActive, MaxRounds: 2, Rounds: 2, Limit: 1}
 	left := Standing{Status: StandingActive, MaxRounds: 3, Rounds: 2, Limit: 1}
-	all := SlotFacts{Failed: true, Late: true, Recent: 1, Working: true, Full: true}
+	all := SlotFacts{Failed: true, Late: true, Recent: 1, Working: true}
 	without := func(change func(*SlotFacts)) SlotFacts { f := all; change(&f); return f }
 	for _, c := range []struct {
 		name   string
@@ -81,8 +81,7 @@ func TestTheFirstRuleThatHoldsDecidesASlot(t *testing.T) {
 		{"late", spent, without(func(f *SlotFacts) { f.Failed = false }), SlotSkippedLate, StandingActive, "", 2},
 		{"budget", spent, without(func(f *SlotFacts) { f.Failed, f.Late = false, false }), SlotSkippedBudget, StandingPaused, ByBudget, 2},
 		{"limit", left, without(func(f *SlotFacts) { f.Failed, f.Late = false, false }), SlotSkippedLimit, StandingActive, "", 2},
-		{"overlap", left, SlotFacts{Working: true, Full: true}, SlotSkippedOverlap, StandingActive, "", 2},
-		{"full", left, SlotFacts{Full: true}, SlotSkippedFull, StandingActive, "", 2},
+		{"overlap", left, SlotFacts{Working: true}, SlotSkippedOverlap, StandingActive, "", 2},
 		{"made", left, SlotFacts{}, SlotSpawned, StandingActive, "", 3},
 		{"made over a round that works", Standing{Status: StandingActive, Overlapping: true}, SlotFacts{Recent: 9, Working: true}, SlotSpawned, StandingActive, "", 1},
 	} {

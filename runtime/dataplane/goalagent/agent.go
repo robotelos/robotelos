@@ -40,6 +40,12 @@ type Agent struct {
 	Conversations store.Store // to read the conversation's home account
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
+	// AdmissionsPerMinute is how many new goals one owner may start with this agent within a minute (ADR 0065 decision 6); zero selects
+	// engine.DefaultAdmissionsPerMinute.
+	AdmissionsPerMinute int
+	// Environment is the environment the agent serves (ADR 0063). It goes into every request, so that the work has an owner
+	// (ADR 0065: account, environment, agent and the verified principal). Empty where the installation states none.
+	Environment string
 	// Interpreter classifies turns the router cannot rule out. It is required: without
 	// one the agent would have to guess whether a turn is work, so it fails closed.
 	Interpreter *interaction.Interpreter
@@ -96,6 +102,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 	// The run acts for the principal that sent the message that triggered it.
 	origin.Subject = last.Sender
+	ctx = withOwner(ctx, a.turnOwner(ctx, account, last.ConversationID, last.Sender))
 	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for an open question: %w", err)
@@ -115,7 +122,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 
 	// 0c2. So does a step of a plan that waits for values the person did not give: the interpreter is told which, by name.
-	obligations, err := engine.OpenObligations(ctx, a.DB, account, last.ConversationID)
+	obligations, err := engine.OpenObligationsOf(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for open obligations: %w", err)
 	}
@@ -128,7 +135,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	}
 
 	// 0d. Work that waits because the person said so: "go on" is about it.
-	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID)
+	paused, err := engine.PausedWork(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for paused work: %w", err)
 	}
@@ -136,7 +143,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 0e. What is being worked on decides whether "forget the taxi, I will walk" is a change of it or a request of its own. Work that
 	// stopped by itself (a refusal, an outcome that is not known) the person can only drop, and the interpreter is told about it so that
 	// "cancel the reservation" can be about it.
-	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}
@@ -171,7 +178,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			wait.Paused = pausedOf(items)
 		}
 		wait.Stopped = stopped
-		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender)
+		goals, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender, ownerOf(ctx))
 		if err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: look for the goals: %w", err)
 		}
@@ -221,7 +228,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 4. Only a request for work creates anything durable. The planner is given the
 	// user's own words, never the interpreter's restatement.
 	req := engine.Request{
-		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Text: requestText(text, said), Origin: origin,
+		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Environment: a.Environment, AdmissionsPerMinute: a.AdmissionsPerMinute, Text: requestText(text, said), Origin: origin,
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
@@ -421,7 +428,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		if amendRun == "" {
 			out.Work = true
 		} else if _, err := engine.RequestReplan(ctx, a.DB, engine.ReplanRequest{
-			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun,
+			AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, Words: text, By: last.Sender, RunID: amendRun, Owner: ownerOf(ctx),
 		}); err == nil {
 			facts = append(facts, workAccepted("w2"))
 		} else if errors.Is(err, engine.ErrNothingToChange) || errors.Is(err, engine.ErrNotYourWork) {
@@ -502,9 +509,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			}
 		}
 		switch _, _, err := engine.Submit(ctx, a.DB, req); {
-		case errors.Is(err, engine.ErrTooManyGoals):
-			// The conversation holds as much as it can: nothing was started, and the person is told so.
-			facts = append(facts, narrator.Fact{ID: "w1", Kind: narrator.KindWorkLimit, Data: map[string]any{"limit": engine.MaxOpenGoals}})
+		case errors.Is(err, engine.ErrAdmissionRate):
+			// The person started as many goals as the rate allows within a minute: nothing was started, and the person is told so.
+			facts = append(facts, workLimit("w1"))
 		case err != nil:
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the run: %w", err)
 		default:
@@ -803,7 +810,7 @@ var _ server.Acknowledger = (*Agent)(nil)
 // pause records the wish to let the work wait, or to go on with it. The engine tells the person when it has applied it; when there is
 // nothing to wait or to go on (or the work is another person's) the person is told that nothing is running.
 func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runID string) ([]narrator.Fact, error) {
-	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID}
+	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx)}
 	var err error
 	if resume {
 		_, err = engine.RequestResume(ctx, a.DB, pr)
@@ -822,7 +829,7 @@ func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runI
 
 func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wait, runID string) ([]narrator.Fact, error) {
 	_, err := engine.RequestAbandon(ctx, a.DB, engine.AbandonRequest{
-		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID,
+		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx),
 	})
 	stopped := err == nil
 	// Work that another person started is not this person's to stop: for them nothing is running.
@@ -859,7 +866,7 @@ func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wai
 // always did and no run is named. With several, a small second question picks one (interaction.Chooser); an answer of "none", or no
 // chooser at all, asks the person which, and nothing is recorded. It returns either a run id or a fact for the narrator.
 func (a *Agent) resolveWork(ctx context.Context, account, conversation, text string, prior []protocol.Event, act string, only map[string]bool) (string, *narrator.Fact, error) {
-	items, err := engine.OpenWorkItems(ctx, a.DB, account, conversation)
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, conversation, ownerOf(ctx))
 	if err != nil {
 		return "", nil, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}

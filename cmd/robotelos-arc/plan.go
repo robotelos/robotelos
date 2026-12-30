@@ -32,8 +32,25 @@ func newPlanCommand(rootDir *string) *cobra.Command {
 	command.AddCommand(newPlanSnapshotCommand(rootDir))
 	command.AddCommand(newPlanOfflineCommand(rootDir))
 	command.AddCommand(newPlanReconcileCommand(rootDir))
+	acceptIssueArgument(command, rootDir, map[string]bool{"show": true, "validate": true, "next": true, "snapshot": true})
 	return command
 }
+
+// planDraftExample is a minimal valid draft; a test builds a plan from it.
+const planDraftExample = `{
+  "objective": "What is true when the issue is done.",
+  "acceptanceCriteria": [
+    {"id": "AC-001", "text": "The criterion.", "issueText": "Exact text that occurs once in the issue body.", "state": "not_verified", "taskIds": ["T-001"], "checks": ["name-of-check"]}
+  ],
+  "tasks": [
+    {"id": "T-001", "title": "First step", "state": "pending", "acceptanceIds": ["AC-001"]}
+  ],
+  "checkpoint": {"commitRemotelyAccessible": false}
+}`
+
+const planInitHelp = "Preview or initialize the canonical managed issue-plan comment.\n\n" +
+	"The draft is one JSON object. taskIds and acceptanceIds must agree in both directions, " +
+	"and dependsOn of a task can name earlier tasks:\n\n" + planDraftExample
 
 func newPlanInitCommand(rootDir *string) *cobra.Command {
 	return newPlanInitCommandWithStore(rootDir, func() plan.Store { return plan.NewGHStore() }, time.Now)
@@ -46,6 +63,7 @@ func newPlanInitCommandWithStore(rootDir *string, newStore func() plan.Store, cl
 	command := &cobra.Command{
 		Use:   "init",
 		Short: "Preview or initialize the canonical managed issue-plan comment",
+		Long:  planInitHelp,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || issueNumber < 1 {
@@ -90,6 +108,16 @@ func newPlanInitCommandWithStore(rootDir *string, newStore func() plan.Store, cl
 	return command
 }
 
+// planReadReport is the --json output of plan show and plan validate.
+type planReadReport struct {
+	Valid         bool          `json:"valid"`
+	CommentURL    string        `json:"commentUrl"`
+	Revision      int           `json:"revision"`
+	PayloadDigest string        `json:"payloadDigest"`
+	ReceiptEpoch  int           `json:"receiptEpoch"`
+	Plan          *plan.Payload `json:"plan,omitempty"`
+}
+
 func newPlanShowCommand(validateOnly bool) *cobra.Command {
 	return newPlanShowCommandWithStore(validateOnly, func() plan.Store { return plan.NewGHStore() })
 }
@@ -101,6 +129,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 	}
 	var repository string
 	var issueNumber int
+	var asJSON bool
 	command := &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -123,7 +152,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 				return err
 			}
 			if comment == nil {
-				return errors.New("no canonical managed plan comment found")
+				return plan.ErrNoPlan
 			}
 			payload, err := plan.ParseComment(comment.Body)
 			if err != nil {
@@ -150,16 +179,22 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 				if err != nil {
 					return err
 				}
+				if asJSON {
+					return writeJSON(cmd.OutOrStdout(), planReadReport{Valid: true, CommentURL: comment.URL, Revision: payload.Revision, PayloadDigest: digest, ReceiptEpoch: payload.ReceiptEpoch})
+				}
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "valid canonical plan revision %d for %s#%d at %s\nPayload digest: %s\n", payload.Revision, repository, issueNumber, comment.URL, digest)
 				return err
-			}
-			encoded, err := json.MarshalIndent(payload, "", "  ")
-			if err != nil {
-				return fmt.Errorf("encode plan output: %w", err)
 			}
 			digest, err := plan.PayloadDigest(payload)
 			if err != nil {
 				return err
+			}
+			if asJSON {
+				return writeJSON(cmd.OutOrStdout(), planReadReport{Valid: plan.ValidateCoverage(payload) == nil, CommentURL: comment.URL, Revision: payload.Revision, PayloadDigest: digest, ReceiptEpoch: payload.ReceiptEpoch, Plan: &payload})
+			}
+			encoded, err := json.MarshalIndent(payload, "", "  ")
+			if err != nil {
+				return fmt.Errorf("encode plan output: %w", err)
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Canonical comment: %s\nRevision digest: %s\nCurrent receipt epoch: %d\n%s\n", comment.URL, digest, payload.ReceiptEpoch, encoded)
 			return err
@@ -167,6 +202,7 @@ func newPlanShowCommandWithStore(validateOnly bool, newStore func() plan.Store) 
 	}
 	command.Flags().StringVar(&repository, "repo", "", "explicit GitHub repository in owner/name form")
 	command.Flags().IntVar(&issueNumber, "issue", 0, "issue number")
+	command.Flags().BoolVar(&asJSON, "json", false, "emit machine-readable JSON")
 	return command
 }
 
@@ -259,7 +295,10 @@ func readPlanDraft(path string, stdin io.Reader) (draft plan.Draft, retErr error
 	decoder := json.NewDecoder(io.LimitReader(input, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&draft); err != nil {
-		return plan.Draft{}, fmt.Errorf("decode plan draft JSON: %w", err)
+		if errors.Is(err, io.EOF) {
+			return plan.Draft{}, errors.New("the plan draft is empty: pass it with --input <file> or on stdin; plan init --help shows the format")
+		}
+		return plan.Draft{}, fmt.Errorf("decode plan draft JSON (plan init --help shows the format): %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {

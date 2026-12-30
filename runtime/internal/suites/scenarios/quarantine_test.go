@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // R3 (epic #592, M7): a run whose next step kills the engine that carries it out is quarantined after DefaultMaxCrashes engines in a row
@@ -56,6 +57,12 @@ func (w *world) fleet(hooks engine.Hooks) *fleet {
 	}()
 	w.t.Cleanup(func() { close(f.stop) })
 	return f
+}
+
+// crowd lets the one test person start goals as fast as a crowd of people does: the scenarios that stand for many people asking at once
+// send every request as that person, and the rate of new goals per person (ADR 0065 decision 6) is not what they are about.
+func (w *world) crowd() {
+	w.agent.AdmissionsPerMinute = releaseadmit.MaxAdmissionsPerMinute
 }
 
 func (w *world) request(title, text string) {

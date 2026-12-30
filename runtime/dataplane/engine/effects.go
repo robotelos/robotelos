@@ -147,12 +147,17 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		}
 	}
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, `SELECT request FROM robotelos_engine_runs WHERE run_id = $1`, l.runID).Scan(&raw); err != nil {
+	var ownerEnv string
+	if err := tx.QueryRowContext(ctx, `SELECT request, COALESCE(owner_environment, '') FROM robotelos_engine_runs WHERE run_id = $1`, l.runID).
+		Scan(&raw, &ownerEnv); err != nil {
 		return "", fmt.Errorf("engine: read the request of %s: %w", l.runID, err)
 	}
 	var first Request
 	if err := json.Unmarshal(raw, &first); err != nil {
 		return "", fmt.Errorf("engine: decode the request of %s: %w", l.runID, err)
+	}
+	if first.Environment == "" {
+		first.Environment = ownerEnv // a run asked before requests carried the environment (ADR 0065), as load does
 	}
 	news, err := firstUndone(ctx, tx, o.AccountID, l.thing)
 	if err != nil {
@@ -170,7 +175,7 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		// same report), each without a model, and nothing of the waits of the first run. What the person said and answered goes with it, for the
 		// language of the messages and for a change they may ask for. For a goal that was not achieved, a run that only tells the person.
 		r := Request{
-			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: first.Text,
+			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment, Text: first.Text,
 			Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History, Press: first.Press,
 			TriggerEventID: trigger,
 			Class:          ClassBackground,
@@ -189,7 +194,7 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		}
 		if !achieved {
 			r = Request{
-				AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: goal.Objective,
+				AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment, Text: goal.Objective,
 				Origin: first.Origin, TriggerEventID: trigger, Class: ClassBackground, Notice: &Notice{Reason: stopUndoneWork},
 			}
 		}

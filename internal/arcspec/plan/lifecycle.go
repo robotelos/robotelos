@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// ErrNoPlan reports an issue without a managed plan comment and names the first step.
+var ErrNoPlan = errors.New("no canonical managed plan comment found: this issue has no plan yet; preview one with `robotelos-arc plan init --repo <owner/name> --issue <number> --input draft.json --dry-run` (`plan init --help` shows the draft format)")
+
 // Draft contains the reviewed plan mapping before it becomes persistent state.
 // IssueText must be an exact, unique fragment of the current issue body.
 type Draft struct {

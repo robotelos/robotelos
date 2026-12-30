@@ -135,7 +135,7 @@ func Narrate(user string) string {
 		{"work.none", "NOTHING_TO_CANCEL", "There is nothing to stop."},
 		{"work.paused", "WORK_PAUSED", "Paused: I wait until you say go on."},
 		{"work.resumed", "WORK_RESUMED", "Going on."},
-		{"work.limit", "WORK_LIMIT", "There is too much open at once. Finish or drop something first."},
+		{"work.limit", "WORK_LIMIT", "You started a lot just now. Ask me again in a moment."},
 		{"work.which", "WHICH_WORK", "Which one do you mean?"},
 		{"progress.step_done", "PROGRESS", "One step is done."},
 		{"progress.plan_ready", "PROGRESS", "I have a plan and I am starting."},

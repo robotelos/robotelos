@@ -80,10 +80,10 @@ Models differ: pick the OpenAI models that match "cheap worker, stronger checker
 
 ## Known limits
 
-- Adapted from the predecessor to robotelos (GitHub, `gh`, `make check`). Not yet
-  tested in a Robotelos session: the write check, plan check, stop check and acceptance check
-  must be tried here before relying on them. The panel's layout was adjusted from one screenshot
-  in the original repo.
+- Adapted from the predecessor to robotelos (GitHub, `gh`, `make check`). The owner uses it
+  locally and reports that it works well (2026-12-29). The write check, stop check and
+  acceptance check have no recorded test of their own. The panel's layout was adjusted from one
+  screenshot in the original repo.
 - The write check recognises the `advisor` sub-agent, not the built-in `/advisor` tool.
 - Installing through the root marketplace entry (`.claude-plugin/marketplace.json`) is not
   verified; `--plugin-dir` is.

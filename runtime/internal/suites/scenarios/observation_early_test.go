@@ -54,7 +54,7 @@ func TestACancelBetweenTheBookingAndTheEndOfTheGoalIsNotLost(t *testing.T) {
 	if effects, _ := data["effects"].([]any); data["reason"] != narrator.StopUndone || len(effects) != 0 {
 		t.Errorf("the report of the stop: %v, want the reason and no table listed as done", data)
 	}
-	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID)
+	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs LIMIT 1`), alice.ID, engine.Owner{})
 	if err != nil || len(views) != 1 || views[0].State != engine.GoalEnded || views[0].Reason != narrator.StopUndone {
 		t.Errorf("a person who asks is told why it ended, not that they stopped it: %+v %v", views, err)
 	}

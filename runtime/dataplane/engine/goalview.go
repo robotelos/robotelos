@@ -95,9 +95,12 @@ const (
 // standing ones. A round of a standing goal is part of that goal and is not listed by itself, and a goal that was undone and done again
 // is listed once, as the one that did it again. A request that ended without a goal (it could not be done, or was stopped before there
 // was a plan) is over like a goal. by is the principal who asks (GoalView.Others). It connects as the application role, bound to the account by row level security.
-func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string) ([]GoalView, error) {
+//
+// The goals are those of the conversation and, for an owner, the owner's goals in every other conversation (ADR 0065): a goal set on
+// the phone is told in the app.
+func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner) ([]GoalView, error) {
 	// What the person is asked is read as the turn that answers it reads it, so both speak of the same questions.
-	obligations, err := OpenObligations(ctx, db, account, conversation)
+	obligations, err := OpenObligationsOf(ctx, db, account, conversation, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -125,11 +128,11 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	schedules, err := listStanding(ctx, tx, account, conversation, "", maxEndedStanding)
+	schedules, err := listStanding(ctx, tx, account, conversation, "", owner, maxEndedStanding)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := goalRuns(ctx, tx, conversation, schedules)
+	runs, err := goalRuns(ctx, tx, scope{account, conversation, owner}, schedules)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +189,8 @@ type goalRun struct {
 // question is open, and the last ones that ended. A request whose question was answered goes on in the run of the answer, and one that set
 // up a schedule goes on as the schedule: neither is read. Of the rounds of each of the schedules it reads the latest that is open and the
 // latest that ended. Every run is numbered as openWorkItems numbers it, so a ref names the same work in both.
-func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []StandingView) ([]*goalRun, error) {
+func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView) ([]*goalRun, error) {
+	in, args := s.runs("r", 1)
 	ids := make([]string, len(schedules))
 	for i, s := range schedules {
 		ids[i] = s.id
@@ -199,7 +203,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 		WITH n AS (
 			SELECT run_id, coalesce(goal_id, '') AS goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at, `+leftBehind("r")+` AS left_behind,
 			       row_number() OVER (ORDER BY created_at, run_id) AS rank
-			  FROM robotelos_engine_runs r WHERE conversation_id = $1
+			  FROM robotelos_engine_runs r WHERE `+in+`
 		), known AS (
 			SELECT n.*, coalesce(g.objective, '') AS objective, coalesce(g.status, '') AS goal,
 			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question,
@@ -208,13 +212,13 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 			  LEFT JOIN robotelos_engine_waits w ON w.run_id = n.run_id AND w.kind = 'INPUT' AND w.task_key = '' AND w.status = 'OPEN' AND w.expires_at > now()
 			 WHERE coalesce(n.request->'notice', 'null') = 'null' AND coalesce(n.request->>'strategy', '') = ''
-			   AND (n.request->'slot'->>'standing' IS NULL OR n.request->'slot'->>'standing' IN (SELECT jsonb_array_elements_text($3::jsonb)))
+			   AND (n.request->'slot'->>'standing' IS NULL OR n.request->'slot'->>'standing' IN (SELECT jsonb_array_elements_text($7::jsonb)))
 			   AND NOT EXISTS (SELECT 1 FROM robotelos_goals f WHERE f.follows_goal_id = n.goal_id)
 		), ranked AS (
 			SELECT known.*, row_number() OVER (PARTITION BY open, standing ORDER BY rank DESC) AS latest FROM known
 			 WHERE open OR goal <> ''
 			    OR NOT EXISTS (SELECT 1 FROM robotelos_engine_waits a WHERE a.run_id = known.run_id AND a.kind = 'INPUT' AND a.task_key = '' AND a.status = 'RESOLVED')
-			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $4)
+			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $8)
 		)
 		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.request->'origin'->>'Subject', ''), coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
 		       coalesce(r.question::text, ''), r.goal_id, coalesce(r.request->'redo', 'null') <> 'null',
@@ -224,10 +228,10 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 		       coalesce((SELECT jsonb_object_agg(t.wait_id, to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
-		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $2 END
-		 ORDER BY r.rank`, conversation, maxEndedGoals, string(standing), reportStanding)
+		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $6 END
+		 ORDER BY r.rank`, append(args, maxEndedGoals, string(standing), reportStanding)...)
 	if err != nil {
-		return nil, fmt.Errorf("engine: read the goals of %s: %w", conversation, err)
+		return nil, fmt.Errorf("engine: read the goals of %s: %w", s.conversation, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []*goalRun

@@ -1,0 +1,19 @@
+{
+  "id": "goal-asked-about-in-another-conversation",
+  "version": 1,
+  "use_case": "a person asks on another device about what they asked for on the phone",
+  "goal": "the booking made in the phone's conversation is told in the laptop's own conversation with the same agent, and asking starts nothing new",
+  "persona": {"name": "Femi", "traits": ["busy", "switches devices"]},
+  "start": {"say": "Book a table for two at 19:00", "intent": "work"},
+  "branches": [
+    {"id": "laptop", "when": {"agent_said_contains": "Done:"}, "then": {"say": "Did the table work out?", "intent": "status", "device": "laptop"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "Done:", "profile": "scripted"},
+    {"kind": "agent_said", "value": "ACHIEVED", "profile": "scripted"},
+    {"kind": "state_equals", "key": "conversations", "value": "2"},
+    {"kind": "state_equals", "key": "runs", "value": "1"},
+    {"kind": "state_equals", "key": "reservations", "value": "1"}
+  ],
+  "stop_conditions": {"max_turns": 5, "max_seconds": 40}
+}

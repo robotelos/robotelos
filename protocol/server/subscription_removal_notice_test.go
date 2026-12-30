@@ -23,7 +23,7 @@ func startLiveIdle(t *testing.T, ctx context.Context) (*subscription, transport.
 	r := newFeedRig(t, nil)
 	peer, conn := transport.Pipe()
 	t.Cleanup(func() { _ = peer.Close() })
-	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, conn: conn, ctx: context.Background(), transport: "test"}
+	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, conn: conn, ctx: context.Background(), transport: "test"}
 	sub := newSubscription(se, "conv_x", 0, true)
 	sub.live, sub.atHead = true, true
 	done := make(chan struct{})

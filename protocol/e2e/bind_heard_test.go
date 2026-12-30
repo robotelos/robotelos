@@ -178,8 +178,8 @@ func TestAMarkerOfAnotherParticipantDoesNotLetASpokenAnswerBind(t *testing.T) {
 		p    server.Principal
 		role string
 	}{
-		{"member", server.Principal{ID: "par_carol", Account: alice.Account, Display: "Carol"}, "member"},
-		{"observer", server.Principal{ID: "par_watch", Account: alice.Account, Display: "Watch"}, "observer"},
+		{"member", server.Principal{ID: "par_carol", Account: alice.Account, Display: "Carol", Via: server.ViaDirect}, "member"},
+		{"observer", server.Principal{ID: "par_watch", Account: alice.Account, Display: "Watch", Via: server.ViaDirect}, "observer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newHeardBindRig(t)
