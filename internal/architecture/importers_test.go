@@ -24,11 +24,13 @@ import (
 // always import itself.
 var importerAllow = map[string]map[string]string{
 	// The envelope store of fleet secrets: the intake role of the data plane (intake_role.go and its integration test), the
-	// intake handler, and the end-to-end tests of the control plane, which open the fleet's store to show that a revoked
+	// intake handler, the credentials of personal connections (their tables have the same envelope, robotelos/robotelos#946), and the end-to-end tests of the control plane, which open the fleet's store to show that a revoked
 	// version no longer opens (see fleetSecretTestException in secret_controlplane_test.go).
 	modulePath + "runtime/dataplane/fleetsecrets": {
 		"runtime/dataplane":                 anyKind,
 		"runtime/dataplane/internal/intake": anyKind,
+		"runtime/dataplane/personalconn":    anyKind,
+		"runtime/internal/suites/scenarios": testKind,
 		"runtime/controlplane/internal/e2e": testKind,
 	},
 	// The outbound rules of MCP calls: the engine role of the data plane, and the tests of the MCP client, which check the

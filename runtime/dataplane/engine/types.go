@@ -80,6 +80,9 @@ type Origin struct {
 	// Subject is the principal that sent the message which triggered the run. The admission of an agent that only
 	// its owner may run checks it; empty when no principal sent it.
 	Subject string
+	// Via is the path by which that principal came in, as the server recorded it on the message (protocol.Event.Via). It is stored
+	// beside the owner of the run (owner_via); empty when it was not recorded, which nothing may read as a direct sign-in.
+	Via string
 }
 
 // AgentAdmitter admits a conversation to the release of an agent. origin says how the conversation arrived (see
