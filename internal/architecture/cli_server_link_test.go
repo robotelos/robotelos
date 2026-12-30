@@ -27,6 +27,7 @@ var cliServerPackages = []string{
 	"dataplane/prompts",
 	"dataplane/react",
 	"dataplane/steps",
+	"dataplane/terms",   // the planner's question for an earlier thing can carry them (ADR 0062); it leaves the CLI with the planner
 	"dataplane/widgets", // the engine renders a capability's widget with it (ADR 0054); it leaves the CLI with the engine
 }
 

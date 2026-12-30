@@ -194,6 +194,19 @@ func (e *Engine) hasNews(plan *taskplanner.Plan) bool {
 	return false
 }
 
+// ReportFixed is the field of a report's result that says that the message was the fixed sentence and not a model's.
+const ReportFixed = "fixed"
+
+// fixedReport says whether the person was told in the fixed sentence, which leaves out what was found.
+func fixedReport(report op) bool {
+	var result map[string]any
+	fixed := false
+	if json.Unmarshal(report.Result, &result) == nil {
+		fixed, _ = result[ReportFixed].(bool)
+	}
+	return fixed
+}
+
 // keepTold writes what the round told, in the transaction that completes it: the hashes of every entry of its news and of every overlap,
 // from the facts it recorded, as the report was made from them. A hash that is there already stays as it was.
 func (e *Engine) keepTold(ctx context.Context, tx *sql.Tx, st *runState, recorded map[string]json.RawMessage) error {

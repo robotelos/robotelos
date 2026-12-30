@@ -5,6 +5,17 @@
 - **Date:** 2026-11-10
 - **Scope:** Robotelos Go architecture and first durable Substrate slice
 
+## In short
+
+**Problem.** Robotelos has to keep customer work, the mechanics of one agent run, durable replay and physical hosting apart, so that hosts and languages can change without moving the authority over work. The question was which part owns what, and which part is deployed where.
+
+**Options.**
+
+- One process that admits work and runs agents
+- A runtime that admits and coordinates work, and a separate harness that runs one agent run on an execution host
+
+**Decision.** The runtime (admission, policy, registry, coordination) and the harness (one run on a host) are separate responsibilities and deployables. The durability part of this record was later replaced by [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md).
+
 ## Context
 
 The Robotelos target separates customer work, one-run execution mechanics, durable

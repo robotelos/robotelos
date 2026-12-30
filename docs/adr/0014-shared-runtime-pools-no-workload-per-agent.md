@@ -6,6 +6,17 @@
 - **Scope:** Whether Robotelos creates a Kubernetes workload (and a ConfigMap) per agent, or runs agents on shared runtime pools. Not the choice between Kubernetes and Agent Substrate as the pool backend (open; "PRD section 18" here means `docs/architecture/hybrid-control-plane-prd.md`, not `docs/PRD.md`).
 - **Depends on:** ADR 0001, 0002, 0013 and `docs/PRD.md` section 5.3.
 
+## In short
+
+**Problem.** One option was a binary or Kubernetes workload per agent, reconciled like Argo CD applications. Agents delegate to sub-agents, and the harness is a stateless step.
+
+**Options.**
+
+- A workload per agent, configured through ConfigMaps
+- Shared runtime pools
+
+**Decision.** Agents run on shared runtime pools, defined by a runtime profile (image, capacity, placement) rather than by agent. Configuration is the compiled release in the data database, so a publish writes no Kubernetes object. Delegation is an engine operation.
+
 ## Context
 
 One alternative is a binary per agent, configured through ConfigMaps, with Robotelos creating and reconciling a Kubernetes resource per agent as Argo CD does for applications. Robotelos agents can delegate to sub-agents: a delegation is a child execution with its own pinned release, an attenuated grant, a budget and a deadline. Progress is owned by the engine, and the harness is a stateless bounded step (ADR 0002).

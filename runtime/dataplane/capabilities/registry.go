@@ -23,6 +23,10 @@ const RestaurantReserve = "restaurant.reserve"
 // not offer it until a design with the person's approval exists.
 const RestaurantCancel = "restaurant.cancel"
 
+// RestaurantStatus is the id of the capability that reads how one booking stands, for a restaurant that answers a request later (ADR 0061,
+// robotelos/robotelos#1033). The product catalog does not offer it until the wait for that answer is built (robotelos/robotelos#1034).
+const RestaurantStatus = "restaurant.status"
+
 // RestaurantSearch is the id of the capability that finds restaurants with a free table (robotelos/robotelos#781).
 const RestaurantSearch = "restaurant.search"
 
@@ -63,18 +67,17 @@ func restaurantReserve() taskplanner.CapabilityDef {
 		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
 		Approval: taskplanner.AskAlways, // a booking commits the person
 		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-		// The restaurant can cancel the table until the time of the booking, and reports it under the booking's key.
-		Lasting: cancelledBefore("booking/{reservation_id}"),
+		// The restaurant can cancel the table until the time of the booking, and reports it under the name "booking".
+		Lasting: cancellable("booking/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
 	}
 }
 
-// cancelledBefore is the lasting effect of a booking at a day and a time that its provider can cancel before then, reporting
-// {"status":"cancelled"} under the key (ADR 0052 decisions 4 and 5).
-func cancelledBefore(key string) *taskplanner.Lasting {
+// cancellable is the lasting effect of a thing that its provider can cancel until the thing takes place, reporting {"status":"cancelled"}
+// under the key (ADR 0052 decisions 4 and 5). An empty key is the type and the identifier of the thing.
+func cancellable(key string) *taskplanner.Lasting {
 	return &taskplanner.Lasting{
-		Key: key, Until: []string{"date", "time"},
-		Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		Key: key, Undone: taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
 	}
 }
 
@@ -106,10 +109,19 @@ func taxiBook() taskplanner.CapabilityDef {
 		Approval: taskplanner.AskAlways, // a booking commits the person
 		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
 		Serves:   []string{"transport"},
-		// The taxi company can drop the ride until its time, and reports it under the ride's key.
-		Lasting: cancelledBefore("taxi/{reservation_id}"),
+		// The taxi company can drop the ride until its time, and reports it under the name "taxi".
+		Lasting: cancellable("taxi/{reservation_id}"),
 		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
-		Refers:  &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation}},
+		// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
+		// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
+		Refers: &taskplanner.Reference{
+			Relation: taskplanner.RelationFor, Types: []string{ThingReservation},
+			Takes: []taskplanner.Take{
+				{Type: ThingReservation, Input: "date", Starts: true},
+				{Type: ThingReservation, Input: "destination", Value: "restaurant_name"},
+				{Type: ThingReservation, Input: "time", Starts: true, Suggest: true},
+			},
+		},
 	}
 }
 
@@ -148,7 +160,7 @@ func reminderCreate() taskplanner.CapabilityDef {
 		// A reminder at a wrong time is put right by saying so. No other capability says this.
 		WrongDateIsCheap: true,
 		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
-		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}},
+		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}, Tells: true},
 		Refers:           &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation, ThingRide}},
 	}
 }

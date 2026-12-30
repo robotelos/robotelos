@@ -104,8 +104,8 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   [ "${args[i]}" = -C ] && dest="${args[i + 1]}"
 done
 [ -d "$dest" ] || { echo "fake tar: no -C directory" >&2; exit 1; }
-if [[ "$*" == *robotelos-tools_* ]]; then # the tools archive: both tools, except FAKE_MISSING_TOOL
-  for t in robotelos-chat robotelos-mcpmock; do
+if [[ "$*" == *robotelos-tools_* ]]; then # the tools archive: the tools, except FAKE_MISSING_TOOL
+  for t in robotelos-arc robotelos-chat robotelos-mcpmock; do
     [ "$t" != "${FAKE_MISSING_TOOL:-none}" ] || continue
     out="$t $FAKE_VERSION (commit $FAKE_COMMIT7, built 2026-12-03T00:00:00Z, go1.26.0)"
     [ "$t" != "${FAKE_DIRTY_TOOL:-none}" ] || out="$t $FAKE_VERSION (commit $FAKE_COMMIT7, dirty, built 2026-12-03T00:00:00Z, go1.26.0)"
@@ -259,7 +259,7 @@ grep -E '^gh attestation verify [^o].*robotelos_1\.2\.3_linux_amd64\.tar\.gz --r
 grep -E '^gh attestation verify [^o].*robotelos-tools_1\.2\.3_linux_amd64\.tar\.gz --repo' "$FAKE_LOG" >/dev/null && pass "happy: attestation of the linux_amd64 tools archive" || bad "calls: $(grep attestation "$FAKE_LOG")"
 has 'tar -xzf' && pass "happy: archive extracted" || bad "calls: $(cat "$FAKE_LOG")"
 grep -E '^tar -xzf .*robotelos-tools_1\.2\.3_linux_amd64\.tar\.gz' "$FAKE_LOG" >/dev/null && pass "happy: the linux_amd64 tools archive extracted" || bad "calls: $(grep '^tar' "$FAKE_LOG")"
-for t in robotelos-chat robotelos-mcpmock; do
+for t in robotelos-arc robotelos-chat robotelos-mcpmock; do
   has "tool $t --version" && pass "happy: $t --version from the tools archive" || bad "calls: $(cat "$FAKE_LOG")"
 done
 mock_ref="$(grep "/robotelos-mcpmock@" <<<"$good_digests")"
@@ -371,7 +371,7 @@ check "wrong version in the images fails" 1 "$code" "$out" "release-smoke: FAIL"
 # --- The tools archive: a missing or wrong tool fails the release ---
 reset_fakes
 release 1.2.3 true
-for t in robotelos-chat robotelos-mcpmock; do
+for t in robotelos-arc robotelos-chat robotelos-mcpmock; do
   FAKE_MISSING_TOOL="$t" run robotelos/robotelos 1.2.3 "$commit"
   check "tools archive without $t: fails" 1 "$code" "$out" "$t"
   FAKE_DIRTY_TOOL="$t" run robotelos/robotelos 1.2.3 "$commit"

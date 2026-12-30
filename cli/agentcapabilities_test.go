@@ -22,7 +22,7 @@ func TestGetThenApplyKeepsTheCapabilitiesOfAnAgent(t *testing.T) {
 		McpServers: []*controlplanev1.McpServerPin{{ServerId: agentServerID, ServerVersionId: agentServerVer, Tools: []string{"freebusy"}}},
 		Capabilities: []*controlplanev1.AgentCapability{{
 			Capability: "calendar.busy", ServerId: agentServerID, Tool: "freebusy", Access: "read",
-			Input: map[string]string{"on": "date"}, Output: map[string]string{"busy": "events", "busy.start": "events.begin"},
+			Input: map[string]string{"from": "start", "to": "end"}, Output: map[string]string{"busy": "events", "busy.start": "events.begin"},
 		}},
 	}
 	out := getOut(t, e, "agent", "support", "-o", "yaml")

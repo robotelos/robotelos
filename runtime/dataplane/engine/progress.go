@@ -59,7 +59,10 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 	if made >= most {
 		return false, nil
 	}
-	stepOp := func(i int) (op, bool) { o, ok := st.Ops[opKeyFor(st.Plan, "cap:"+planSteps[i].Key)]; return o, ok }
+	stepOp := func(i int) (op, bool) {
+		o, ok := st.Ops[st.current(opKeyFor(st.Plan, "cap:"+planSteps[i].Key))]
+		return o, ok
+	}
 
 	// The current milestone: the plan if no step has started; else the last finished step, if
 	// the next step has not started.
@@ -78,7 +81,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 		// no step is reported as done with a next one. A set that recovered from a refused branch is no failed unit.
 		for i := n - 2; i >= 0; i-- { // the last step is reported by the result, not as progress
 			done, ok := stepOp(i)
-			if !ok || done.State != steps.StateSucceeded {
+			if !ok || done.State != steps.StateSucceeded || st.notDone(done) {
 				continue
 			}
 			if _, nextStarted := stepOp(i + 1); nextStarted {

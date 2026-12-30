@@ -7,6 +7,18 @@
 - **Depends on:** [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md), [ADR 0006](0006-opentelemetry-api-in-core-packages.md), [ADR 0008](0008-license-strategy.md), [ADR 0009](0009-genkit-for-model-access-tools-and-skills.md).
 - **Evidence:** Centrifugo documentation read on 2026-12-05 through a subagent (two long pages only partly); spike tests in a scratch module (see Open questions); a2a-go v2.9.0 (2026-11-17): `go.mod`, `STABILITY.md`, `CHANGELOG.md`, `LICENSE`, GitHub tags and releases, read on 2026-12-05. A scratch module outside the repository built the packages `a2a`, `a2aclient`, `a2asrv` and `a2agrpc/v1` with Go 1.27.4. This repository's `go.mod` (Go 1.27.0, gRPC v1.85.0, protobuf v1.36.12, otel v1.47.0, x/sync v0.25.0, x/net v0.62.0) and `scripts/dependency-licenses.ps1` (allowed list) were read. Not run: `go mod tidy` and the license tool in this repository, `make check`. Genkit Go has no A2A support that I found by search; ADK Go's A2A launcher is tied to its agent loader and session service (quickstart read, its source not).
 
+## In short
+
+**Problem.** Robotelos wants to speak A2A, a protocol for calls between agents. Writing its bindings, cards and streams by hand is work the project avoids, but a library that owns task state would compete with the engine.
+
+**Options.**
+
+- Write the protocol by hand
+- Use a2a-go for the wire only (chosen)
+- Use Genkit or ADK Go for A2A
+
+**Decision.** a2a-go translates the messages, and only one package imports it. A task is a goal and its run, so the engine's ledger stays the record of its state. Streams follow the conversation journal in PostgreSQL, not the queues of the library.
+
 ## Context
 
 Robotelos wants A2A for task-based agents ([plan](../architecture/a2a-migration-plan.md)). A2A 1.0 has three bindings, a card with signatures, streaming, push notifications and a tenant field. Writing that by hand is the work the project decided not to repeat for models (ADR 0009). The engine must stay the owner of progression, fencing and the ledger (ADR 0002); a library that owns task state or the loop would compete with it.

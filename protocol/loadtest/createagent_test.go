@@ -71,7 +71,9 @@ func inProcessAgents(t *testing.T, ids ...string) (Dialer, *wire) {
 	w := &wire{}
 	return func(dctx context.Context) (*client.Client, error) {
 		a, z := transport.Pipe()
-		go func() { _ = srv.Serve(ctx, z, server.Principal{ID: "par_l", Account: "acct_l", Display: "L"}) }()
+		go func() {
+			_ = srv.Serve(ctx, z, server.Principal{ID: "par_l", Account: "acct_l", Display: "L", Via: server.ViaDirect})
+		}()
 		c := client.New(recordingConn{Conn: a, w: w})
 		if _, err := c.Initialize(dctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
 			return nil, err

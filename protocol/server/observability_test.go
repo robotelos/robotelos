@@ -258,7 +258,7 @@ func TestConnectionTraceIsTheParentOfItsRequests(t *testing.T) {
 		t.Helper()
 		a, b := transport.Pipe()
 		go func() {
-			_ = env.Server().Serve(server.WithTrace(context.Background(), upstream, ""), b, server.Principal{ID: "par_u", Account: "a", Display: "U"})
+			_ = env.Server().Serve(server.WithTrace(context.Background(), upstream, ""), b, server.Principal{ID: "par_u", Account: "a", Display: "U", Via: server.ViaDirect})
 		}()
 		c, err := robotelos.FromConn(env.Context(), a, "t")
 		if err != nil {

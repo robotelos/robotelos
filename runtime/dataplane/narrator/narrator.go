@@ -48,6 +48,9 @@ const (
 	// KindWorkRevised says that the plan of work that was started changed, because something outside
 	// changed: data {"objective", "reason"}. The person is told that, and no more.
 	KindWorkRevised = "work.revised"
+	// KindWorkRequested says that the provider took a request and has not answered it (ADR 0061): data {"objective"}. Nothing is booked
+	// yet, and the person hears the answer later.
+	KindWorkRequested = "work.requested"
 	// KindWorkPaused and KindWorkResumed say that the person asked the work to wait, and to go on: data {"objective"}.
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
@@ -57,7 +60,10 @@ const (
 	// objectives of the open work, in order]}.
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
-	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
+	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone. Then
+	// "still_stands" is what else that goal did and what is not affected.
+	// This fact, and the first fact of any other kind in a run that follows an undone effect, may carry what was made for the thing it is
+	// about (engine/affected.go): "undone_thing", "made_for_it", "made_for_it_more" and "made_for_it_private".
 	KindApprovalRequested = "approval.requested"
 	// KindApprovalAskedAgain asks the whole approval question again, because the person's spoken yes did not follow a question they were
 	// shown to have heard in full, so nothing was approved (robotelos/robotelos#522): data {"objective", "what", "details"}, as asked. It has
@@ -82,6 +88,10 @@ const (
 	// "zone", "told", and of one that repeats "when", "made", "rounds" and "round"}], "more"?, "unchanged"?: true when the person asked to
 	// change the goal and it could not be changed}. It is read from the ledger; with no goals there is nothing to tell about.
 	KindGoalStatus = "goal.status"
+	// KindThingDue says that the time of something the person asked to be told about has come, such as a reminder (robotelos/robotelos#943):
+	// data {"type", "values": what the person recognises it by, "at": its local time, "zone", "objective": what the person asked for then,
+	// "late"?: true when the time had passed a while before it could be told}. Nothing was done; it only tells.
+	KindThingDue = "thing.due"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -92,7 +102,19 @@ const (
 	StopNotAllowed = "NOT_ALLOWED"
 	StopInternal   = "INTERNAL" // something went wrong on our side
 	StopDeclined   = "DECLINED" // the person said no to a step that needed their yes
-	StopExpired    = "EXPIRED"  // the person did not answer in time
+	// StopUndone: what the work had arranged was undone by the other side (a booking cancelled) before the goal was reached.
+	StopUndone = "UNDONE"
+	// StopUnanswered: the provider took a request and gave no answer in the time it had. It may still be confirmed.
+	StopUnanswered = "UNANSWERED"
+	// StopDisputed: a cancel was accepted, and the provider now says that the booking is confirmed. It may still stand.
+	StopDisputed = "DISPUTED"
+	// StopCancelledWait: what was waited for was cancelled at the person's wish.
+	StopCancelledWait = "CANCELLED_WAIT"
+	// StopTermsChanged: a cancel was to be sent again, and it now costs something else: data "terms". Nothing was sent.
+	StopTermsChanged = "TERMS_CHANGED"
+	// StopNothingToCancel: a cancel was to be sent again, and the booking was declined: there is nothing to cancel.
+	StopNothingToCancel = "NOTHING_TO_CANCEL"
+	StopExpired         = "EXPIRED" // the person did not answer in time
 	// StopWatchEnded: a watch reached its end without the condition it waited for. Nobody was asked anything; time ran out.
 	StopWatchEnded = "WATCH_ENDED"
 	// StopUnobservable: a watch could not read its source, several times in a row, and stopped. It only read, so nothing was changed.
@@ -133,6 +155,9 @@ const (
 	StopChanged = "CHANGED"
 	// StopUnmet: the steps were carried out, but what the person asked for was not fully reached (robotelos/robotelos#293).
 	StopUnmet = "UNMET"
+	// StopNothingFound: the steps were carried out and a search found nothing that fits (robotelos/robotelos#1053). The fact has the
+	// "outputs" of the steps, which say why.
+	StopNothingFound = "NOTHING_FOUND"
 	// StopBudgetSpent: the work used up what one task may use (its model calls) and was stopped before it was finished
 	// (robotelos/robotelos#771). Only the system sets it.
 	StopBudgetSpent = "BUDGET_SPENT"
@@ -159,12 +184,14 @@ const (
 	AssertCancelled       = "CANCELLED"
 	AssertNothingToCancel = "NOTHING_TO_CANCEL"
 	AssertWorkStopped     = "WORK_STOPPED"
-	AssertAsksApproval    = "ASKS_APPROVAL"
-	AssertWorkRevised     = "WORK_REVISED"
-	AssertWorkPaused      = "WORK_PAUSED"
-	AssertWorkResumed     = "WORK_RESUMED"
-	AssertWorkLimit       = "WORK_LIMIT"
-	AssertWhichWork       = "WHICH_WORK"
+	// AssertWorkRequested: the message says that something was only requested.
+	AssertWorkRequested = "WORK_REQUESTED"
+	AssertAsksApproval  = "ASKS_APPROVAL"
+	AssertWorkRevised   = "WORK_REVISED"
+	AssertWorkPaused    = "WORK_PAUSED"
+	AssertWorkResumed   = "WORK_RESUMED"
+	AssertWorkLimit     = "WORK_LIMIT"
+	AssertWhichWork     = "WHICH_WORK"
 	// AssertAsksApprovalAgain: the message says that nothing was approved yet and asks the whole approval question again.
 	AssertAsksApprovalAgain = "ASKS_APPROVAL_AGAIN"
 	// AssertSpokenYesGaveUp: the message says plainly that nothing was approved.
@@ -175,6 +202,8 @@ const (
 	AssertStandingCreated = "STANDING_CREATED"
 	// AssertGoalStatus: the message says how what the person asked about stands.
 	AssertGoalStatus = "GOAL_STATUS"
+	// AssertThingDue: the message tells the person what they asked to be told about now.
+	AssertThingDue = "THING_DUE"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -270,6 +299,7 @@ var needs = map[string][]string{
 	AssertWorkStopped:     {KindWorkStopped},
 	AssertAsksApproval:    {KindApprovalRequested},
 	AssertWorkRevised:     {KindWorkRevised},
+	AssertWorkRequested:   {KindWorkRequested},
 	AssertWorkPaused:      {KindWorkPaused},
 	AssertWorkResumed:     {KindWorkResumed},
 	AssertWorkLimit:       {KindWorkLimit},
@@ -281,6 +311,22 @@ var needs = map[string][]string{
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
 	AssertStandingCreated:   {KindStandingCreated},
 	AssertGoalStatus:        {KindGoalStatus},
+	AssertThingDue:          {KindThingDue},
+}
+
+// mustAssert are the fact kinds whose message has to make one assertion and no other will do: a message that only replies to something
+// would pass for the telling and tell nothing.
+var mustAssert = map[string]string{KindThingDue: AssertThingDue}
+
+// Required are the assertion kinds a message from these facts must make (Input.Require), in the order of the facts.
+func Required(facts []Fact) []string {
+	var out []string
+	for _, f := range facts {
+		if kind, ok := mustAssert[f.Kind]; ok && !slices.Contains(out, kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -289,7 +335,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested, AssertThingDue,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -349,9 +395,27 @@ func StoppedFallback(f Fact) (text string, ok bool) {
 	case StopUnmet:
 		// Not a refusal and not a fault of ours: what was done is said, and that it is not undone.
 		return "I did what was planned, but it did not reach what you asked for, so I stopped here." + done, true
+	case StopNothingFound:
+		return "I looked, but I did not find what you asked for." + done, true
 	case StopBudgetSpent:
 		// Not a refusal and not a fault of the person: the work is not finished, and what was done is said.
 		return "I stopped before it was finished, because this task used up the work it is allowed." + done, true
+	case StopUnanswered:
+		offer := ""
+		if can, _ := f.Data["canCancel"].(bool); can {
+			offer = " I can cancel it if you want."
+		}
+		return "I asked for it and got no answer in time, so it is not confirmed." + done + offer, true
+	case StopDisputed:
+		return "The cancel was accepted, but I am now told that the booking is confirmed, so it may still stand." + done, true
+	case StopCancelledWait:
+		return "It was cancelled as you asked, so I stopped waiting for it." + done, true
+	case StopTermsChanged:
+		return "Cancelling costs something else now than when you said yes, so I did not send it again." + cancelCost(map[string]any{"cancel": f.Data["terms"]}) + done, true
+	case StopNothingToCancel:
+		return "The booking was declined, so there is nothing to cancel." + done, true
+	case StopUndone:
+		return "The other side cancelled what I had arranged, so I stopped here." + done, true
 	case StopDeclined:
 		return "I did not do it, as you said no." + done, true
 	case StopExpired:
@@ -405,6 +469,15 @@ func Fallback(f Fact) (text string, ok bool) {
 	if text, ok := StoppedFallback(f); ok {
 		return text, true
 	}
+	if f.Kind == KindWorkRequested {
+		if early, _ := f.Data["early"].(bool); early {
+			return "It could not be cancelled yet, as the booking is not confirmed. I will send the cancel again once it is.", true
+		}
+		if cancel, _ := f.Data["cancel"].(bool); cancel {
+			return "I asked for it to be cancelled, but that is not accepted yet, so the booking may still stand.", true
+		}
+		return "I asked for it, but it is not confirmed yet.", true
+	}
 	if f.Kind == KindWorkRevised {
 		return "Something changed, so I am planning the rest again.", true
 	}
@@ -416,6 +489,10 @@ func Fallback(f Fact) (text string, ok bool) {
 	}
 	if f.Kind == KindWorkLimit {
 		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+	}
+	if f.Kind == KindThingDue {
+		// No words of any language: the time and what the person wrote for it.
+		return dueWords(f)
 	}
 	if f.Kind == KindStandingCreated {
 		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
@@ -458,6 +535,7 @@ func Fallback(f Fact) (text string, ok bool) {
 	if reported, _ := f.Data["reported_undone"].(bool); reported {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
+	what = madeForIt(f.Data) + what + stillStands(f.Data)
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -466,6 +544,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		values := make([]string, 0, len(facts))
 		for _, k := range slices.Sorted(maps.Keys(facts)) {
+			if k == "cancel" { // what the cancel costs is said on its own
+				continue
+			}
 			if more, ok := facts[k].(map[string]any); ok { // what is known of the thing (taskplanner.ListedThing.Values)
 				for _, name := range slices.Sorted(maps.Keys(more)) {
 					values = append(values, fmt.Sprint(more[name]))
@@ -474,9 +555,124 @@ func Fallback(f Fact) (text string, ok bool) {
 			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
-		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + ". Please answer yes or no.", true
+		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
-	return "May I go ahead? " + what + " Please answer yes or no.", true
+	return "May I go ahead? " + what + staysBeside(f.Data) + " Please answer yes or no.", true
+}
+
+// staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
+// never given without knowing that there will be two.
+func staysBeside(data map[string]any) string {
+	if said := namedSteps(data["stays"]); said != "" {
+		return " What was made before stays and is not cancelled: " + said + "."
+	}
+	return ""
+}
+
+// stillStands says in fixed words what else was done at that time and is not affected by what was undone, so that nobody takes a question
+// about one booking for a question about all of them.
+func stillStands(data map[string]any) string {
+	if said := namedSteps(data["still_stands"]); said != "" {
+		return " This still stands: " + said + "."
+	}
+	return ""
+}
+
+// namedSteps are the steps of a list, each by the values it was carried out with, or without them by what it does.
+func namedSteps(list any) string {
+	var entries []any
+	switch l := list.(type) {
+	case []any:
+		entries = l
+	case []map[string]any:
+		for _, m := range l {
+			entries = append(entries, m)
+		}
+	}
+	said := make([]string, 0, len(entries))
+	for _, x := range entries {
+		m, _ := x.(map[string]any)
+		details, _ := m["details"].(map[string]any)
+		values := make([]string, 0, len(details))
+		for _, k := range slices.Sorted(maps.Keys(details)) {
+			values = append(values, fmt.Sprint(details[k]))
+		}
+		if len(values) == 0 { // without its values, what it was made by still tells it apart
+			values = append(values, strings.TrimRight(fmt.Sprint(m["what"]), "."))
+		}
+		said = append(said, strings.Join(values, ", "))
+	}
+	return strings.Join(said, "; ")
+}
+
+// maxFallbackObjective bounds what a fixed sentence repeats of a goal's words.
+const maxFallbackObjective = 200
+
+// ReachedFallback is the fixed sentence for a goal that was reached, for when no model could write the message on any try. It is not part
+// of Fallback: the model's message says what was found, so it is worth a few tries. The sentence says that the details are missing.
+func ReachedFallback(f Fact) (text string, ok bool) {
+	if f.Kind != KindGoalAchieved {
+		return "", false
+	}
+	text = "This is done"
+	if again, _ := f.Data["again"].(bool); again {
+		text = "What you asked for earlier was undone, and I did it again"
+	}
+	objective, _ := f.Data["objective"].(string)
+	if listed(f.Data["still_stands"]) > 0 { // the objective names more than was done again
+		text, objective = "Part of what you asked for earlier was undone, and I did that part again. The rest still stands", ""
+	}
+	if objective = Clean(objective); objective != "" && utf8.RuneCountInString(objective) <= maxFallbackObjective && len(Guard(objective)) == 0 {
+		text += ": " + strings.TrimRight(objective, ".")
+	}
+	text += "."
+	if listed(f.Data["overlaps"]) > 0 {
+		text += " Some of its times are at the same time as something else."
+	}
+	return text + " I could not write down the details; ask me if you need them.", true
+}
+
+// cancelCost says in fixed words what the cancel in the details of a question costs; a fee nobody stated is never called free.
+func cancelCost(details map[string]any) string {
+	terms, ok := details["cancel"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	if terms["fee"] == "unknown" {
+		return " What cancelling costs is not known."
+	}
+	cost := fmt.Sprintf(" Cancelling costs %v.", terms["fee"])
+	if until, ok := terms["freeUntil"]; ok {
+		cost = fmt.Sprintf(" Cancelling is free until %v, after that it costs %v.", until, terms["fee"])
+	}
+	return cost
+}
+
+// madeForIt says in fixed words what was made for the thing that a question is about, so that a yes is never given without it.
+func madeForIt(data map[string]any) string {
+	list, _ := data["made_for_it"].([]any)
+	var things []string
+	for _, x := range list {
+		if m, ok := x.(map[string]any); ok {
+			thing := fmt.Sprint(m["type"])
+			if starts, ok := m["starts"].(string); ok {
+				thing += " " + starts
+			}
+			things = append(things, thing)
+		}
+	}
+	private, _ := data["made_for_it_private"].(float64)
+	more, _ := data["made_for_it_more"].(bool)
+	if private > 0 {
+		things = append(things, fmt.Sprintf("%v that I do not name here", private))
+	}
+	if more {
+		things = append(things, "more")
+	}
+	if len(things) == 0 {
+		return ""
+	}
+	return "Made for it earlier, and not changed: " + strings.Join(things, ", ") + ". "
 }
 
 // listed is the length of a list in the data of a fact, as the engine writes it or as it travels as JSON; nothing is an empty list.
@@ -815,4 +1011,31 @@ func truncate(s string, limit int) string {
 		return s
 	}
 	return string(r[:limit])
+}
+
+// dueWords is a thing.due fact without a sentence: its time and the values the person recognises the thing by, in the order of their
+// names. A fact without values has none, for a bare time tells nobody anything.
+func dueWords(f Fact) (string, bool) {
+	var parts []string
+	if values, ok := f.Data["values"].(map[string]any); ok {
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			switch v := values[k].(type) {
+			case string:
+				parts = append(parts, v)
+			case json.RawMessage:
+				var text string
+				if json.Unmarshal(v, &text) == nil {
+					parts = append(parts, text)
+				}
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	text := strings.Join(parts, "; ")
+	if at, _ := f.Data["at"].(string); at != "" {
+		text = at + ": " + text
+	}
+	return text, true
 }

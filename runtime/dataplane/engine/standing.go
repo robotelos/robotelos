@@ -32,10 +32,12 @@ type SlotRef struct {
 	Slot     int64  `json:"slot"`
 }
 
-// Notice is a run that tells the person something about their standing goal and does nothing else. It has no plan: the engine posts
+// Notice is a run that tells the person something, about their standing goal or about a thing that starts, and does nothing else. It has no plan: the engine posts
 // the report and ends the run. Reason is a stop reason of the narrator, and the words are written from it.
 type Notice struct {
 	Reason string `json:"reason"`
+	// Telling says that the notice tells the person that a thing starts (tellings.go), and which.
+	Telling *TellingRef `json:"telling,omitempty"`
 }
 
 // The policies of a standing goal.
@@ -604,7 +606,7 @@ func conversationFull(ctx context.Context, tx *sql.Tx, conversation string) (boo
 	if err := tx.QueryRowContext(ctx, `
 		SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
 		 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, conversation).Scan(&open); err != nil {
+		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')) AND NOT `+foundNothing("r"), conversation).Scan(&open); err != nil {
 		return false, fmt.Errorf("engine: count the open work of %s: %w", conversation, err)
 	}
 	return open >= MaxOpenGoals, nil

@@ -107,7 +107,7 @@ func newTestHandler(t *testing.T) *Handler {
 	}
 	t.Cleanup(srv.Close)
 	h := NewHandler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_s", Account: "acct_s", Display: "S"}, true
+		return server.Principal{ID: "par_s", Account: "acct_s", Display: "S", Via: server.ViaDirect}, true
 	})
 	h.SetKeepAlive(30*time.Millisecond, 100*time.Millisecond)
 	return h
@@ -145,7 +145,7 @@ func TestSetKeepAliveDefaults(t *testing.T) {
 
 func TestRPCBindsStreamToAuthenticatedAccountAndSubject(t *testing.T) {
 	h := newTestHandler(t)
-	owner := server.Principal{ID: "subject", Account: "acct_a"}
+	owner := server.Principal{ID: "subject", Account: "acct_a", Via: server.ViaDirect}
 	h.conns["test-stream"] = newServerConn(owner)
 	h.auth = BearerTokens(map[string]server.Principal{
 		"renewed":       {ID: owner.ID, Account: owner.Account, Display: "Updated", ExpiresAt: time.Now().Add(time.Hour)},
@@ -301,7 +301,7 @@ func TestRPCReachesStreamOwnerThroughAnotherGateway(t *testing.T) {
 }
 
 func TestCanceledPOSTResponseIsNotSentToSSEStream(t *testing.T) {
-	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect})
 	// The POST handler retains the ID reservation, but clears the waiter after
 	// the caller disconnects so a retry cannot receive this stale response.
 	c.pending["req_1"] = &pendingRPC{}
@@ -318,7 +318,7 @@ func TestCanceledPOSTResponseIsNotSentToSSEStream(t *testing.T) {
 }
 
 func TestResponseWithoutIDIsNotSentToSSEStream(t *testing.T) {
-	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect})
 	if err := c.Send(t.Context(), []byte(`{"ok":false}`)); err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
@@ -329,7 +329,7 @@ func TestResponseWithoutIDIsNotSentToSSEStream(t *testing.T) {
 
 func TestRPCRejectsTraceInjectionOverMessageLimit(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	h.conns["cn_s"] = c
 	maxMessageBytes := h.srv.Limits().MaxMessageBytes
@@ -368,7 +368,7 @@ func TestRPCRejectsTraceInjectionOverMessageLimit(t *testing.T) {
 
 func TestRPCRejectsReservedRequestID(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	c.pending["req_1"] = &pendingRPC{} // canceled POST, response not observed yet
 	h.conns["cn_s"] = c
@@ -404,7 +404,7 @@ func TestRPCRejectsReservedRequestID(t *testing.T) {
 
 func TestRPCRejectsTooManyInFlightRequests(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	for i := range maxPendingRPCs {
 		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
@@ -426,7 +426,7 @@ func TestRPCRejectsTooManyInFlightRequests(t *testing.T) {
 
 func TestRPCRejectsAtPendingCapBeforeReadingBody(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	for i := range maxPendingRPCs {
 		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
@@ -462,7 +462,7 @@ func TestRPCRejectsAtPendingCapBeforeReadingBody(t *testing.T) {
 
 func TestRPCResponseWriteUsesConfiguredDeadline(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	h.conns["cn_s"] = c
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", strings.NewReader(`{"id":"req_1","op":"test"}`))
@@ -501,7 +501,7 @@ func TestRPCResponseWriteUsesConfiguredDeadline(t *testing.T) {
 func TestRPCSlotRemainsReservedDuringResponseWrite(t *testing.T) {
 	h := newTestHandler(t)
 	h.SetKeepAlive(30*time.Millisecond, time.Second)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	for i := range maxPendingRPCs - 1 {
 		c.pending[fmt.Sprintf("req_%d", i)] = &pendingRPC{}
@@ -561,7 +561,7 @@ func TestRPCSlotRemainsReservedDuringResponseWrite(t *testing.T) {
 
 func TestCanceledPOSTKeepsRequestIDReservedUntilResponse(t *testing.T) {
 	h := newTestHandler(t)
-	p := server.Principal{ID: "par_s", Account: "acct_s"}
+	p := server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect}
 	c := newServerConn(p)
 	h.conns["cn_s"] = c
 	ctx, cancel := context.WithCancel(t.Context())
@@ -600,7 +600,7 @@ func TestCanceledPOSTKeepsRequestIDReservedUntilResponse(t *testing.T) {
 }
 
 func TestAdmitRequestObservesPOSTContextCancellation(t *testing.T) {
-	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s"})
+	c := newServerConn(server.Principal{ID: "par_s", Account: "acct_s", Via: server.ViaDirect})
 	ctx, cancel := context.WithCancel(t.Context())
 	c.pending["req_1"] = &pendingRPC{waiter: make(chan []byte, 1), ctx: ctx}
 	if !c.AdmitRequest("req_1") {

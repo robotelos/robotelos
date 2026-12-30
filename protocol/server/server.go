@@ -8,6 +8,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,9 @@ type AgentSpec struct {
 	// TurnTimeout limits each call into the agent during a turn. Zero selects the
 	// server's Config.TurnTimeout; a negative value sets no limit.
 	TurnTimeout time.Duration
+	// Personal says that each verified principal has one assistant of this agent with one conversation (ADR 0063): every direct
+	// conversation a principal starts with it is that one.
+	Personal bool
 }
 
 // Principal is the authenticated identity of a connection. ID becomes the
@@ -59,6 +63,9 @@ type Principal struct {
 	// overwritten. They are recorded on the conversations the connection starts.
 	Channel     string
 	CallerClass string
+	// Via is the path the person came by: ViaDirect, or ViaGateway of the credential that acts for them. Only the
+	// server's authentication sets it, never a token. Empty means unknown and is never treated as direct.
+	Via string
 	// Claims are the string claims of a verified token that the authenticator was told to keep
 	// (JWTConfig.LabelClaims). They are never read from an unverified token. Nil when none.
 	Claims map[string]string
@@ -68,9 +75,16 @@ type Principal struct {
 	ExpiresAt time.Time
 }
 
-// SameIdentity reports whether both credentials represent the same account and subject.
+// ViaDirect is the path of a person who presents their own credential.
+const ViaDirect = "direct"
+
+// ViaGateway is the path of an end user for whom a gateway credential acts. The prefix keeps a credential whose id is
+// "direct" apart from a direct login.
+func ViaGateway(credentialID string) string { return "gateway:" + credentialID }
+
+// SameIdentity reports whether both credentials represent the same account and subject, by the same path.
 func (p Principal) SameIdentity(other Principal) bool {
-	return p.ID == other.ID && p.Account == other.Account
+	return p.ID == other.ID && p.Account == other.Account && p.Via == other.Via
 }
 
 // Config configures a Server.
@@ -82,9 +96,11 @@ type Config struct {
 	// account, because two of those places run inside a store transaction and the caller's
 	// account must never decide which agent an id names. Nil means only Agents exist.
 	Resolve func(agentID string) (AgentSpec, bool)
-	Limits  protocol.Limits // zero value selects protocol.DefaultLimits
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// Environment is the environment this server serves; it is part of an assistant's identity (ADR 0063 decision 2).
+	Environment string
+	Limits      protocol.Limits // zero value selects protocol.DefaultLimits
+	Now         func() time.Time
+	Logger      *slog.Logger
 	// StrictCapabilities follows the proposal to the letter (section 9.2, rule 1): what a client
 	// does not report it cannot do, so a client that says nothing about widgets is sent the plain
 	// text only. The default is the older behaviour: such a client is sent everything.
@@ -173,7 +189,8 @@ type Config struct {
 	// Zero selects 60 seconds.
 	PresenceLease time.Duration
 
-	// Reauthenticate checks the token of a refresh_auth request. It must return the
+	// Reauthenticate checks the token of a refresh_auth request, with auth.Reauthenticate or
+	// auth.Admission.Reauthenticate. It must return the
 	// same principal ID as the connection's; a different one is refused. Nil means
 	// connections cannot be refreshed and end when their token expires.
 	Reauthenticate func(ctx context.Context, token string) (Principal, error)
@@ -192,6 +209,8 @@ type Server struct {
 	log     *slog.Logger
 	ttl     time.Duration
 	store   store.Store
+	// environment is Config.Environment.
+	environment string
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
@@ -247,7 +266,8 @@ func New(cfg Config) (*Server, error) {
 		ttl:     cfg.ObligationTTL,
 		store:   cfg.Store,
 
-		strictCaps: cfg.StrictCapabilities,
+		environment: cfg.Environment,
+		strictCaps:  cfg.StrictCapabilities,
 	}
 	if s.store == nil {
 		s.store = memstore.New()
@@ -448,9 +468,19 @@ func (s *Server) Limits() protocol.Limits { return s.limits }
 type draft struct {
 	typ       string
 	sender    string
+	via       string // set by appendAs; empty for an event of an agent
 	stateKey  *string
 	content   any
 	relations []protocol.Relation
+}
+
+// appendAs appends the events that the command of the person p causes: p is the sender of each of them, and each says by
+// which path p came.
+func (s *Server) appendAs(tx store.Tx, convID string, p Principal, commandID string, drafts []draft) ([]store.StoredEvent, error) {
+	for i := range drafts {
+		drafts[i].sender, drafts[i].via = p.ID, p.Via
+	}
+	return s.appendDrafts(tx, convID, p.ID, commandID, drafts)
 }
 
 // appendDrafts turns drafts into events (ids, time, size limit) and appends
@@ -474,6 +504,7 @@ func (s *Server) appendDrafts(tx store.Tx, convID, origin, commandID string, dra
 			Content:        raw,
 			StateKey:       d.stateKey,
 			Relations:      d.relations,
+			Via:            d.via,
 		})
 	}
 	stored, err := tx.Append(origin, commandID, events)
@@ -516,11 +547,28 @@ func asText(ev protocol.Event) protocol.Event {
 }
 
 // eventFor returns the event as one reader sees it: the sender of the
-// command that produced it gets the command_id echo in unsigned.
+// command that produced it gets the command_id echo in unsigned, and nobody
+// gets the paths, which name the operator's gateway credentials.
 func eventFor(st store.StoredEvent, reader string) protocol.Event {
-	ev := st.Event
+	ev := withoutPaths(st.Event)
 	if st.CommandID != "" && st.Origin == reader {
 		ev.Unsigned = &protocol.Unsigned{CommandID: st.CommandID}
+	}
+	return ev
+}
+
+func withoutPaths(ev protocol.Event) protocol.Event {
+	ev.Via = ""
+	if ev.Type != protocol.TypeParticipant || !bytes.Contains(ev.Content, []byte(`"owner_via"`)) {
+		return ev
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(ev.Content, &fields) != nil {
+		return ev // not an object: it holds no such field
+	}
+	delete(fields, "owner_via")
+	if b, err := json.Marshal(fields); err == nil {
+		ev.Content = b
 	}
 	return ev
 }

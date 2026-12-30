@@ -66,7 +66,7 @@ func targetOfAgent(t *testing.T, agent server.Agent) e2e.Target {
 	}
 	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(websocket.Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}))
 	t.Cleanup(ts.Close)
 	return e2e.Target{Transport: dial.WebSocket, URL: "ws" + strings.TrimPrefix(ts.URL, "http"), Token: "tok", Agent: "mock", InspectURL: idle(t)}

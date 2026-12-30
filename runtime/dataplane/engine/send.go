@@ -27,6 +27,23 @@ type notSent struct{ err error }
 // never sends it again; any other error of a call is UNKNOWN.
 var ErrNotSent = errors.New("engine: the call was not sent")
 
+// ErrUnreadable is what a provider wraps into its error to say that the call was sent and answered, and that the answer is
+// not one the contract of the capability can use (ADR 0058 decision 6). The Operation is recorded UNKNOWN with
+// codeResultUnreadable: it is neither looked up nor sent again, and nothing is guessed from the answer.
+var ErrUnreadable = errors.New("engine: the answer cannot be read")
+
+// ToolCarried is a Provider of a capability that a pinned tool of a release carries out (ADR 0058). Such a provider decides by
+// position whether a call was sent, so the engine believes its ErrNotSent, and the lost answers of its reads are bounded
+// (decision 7): after maxReadAttempts the Operation fails, because a read did nothing.
+type ToolCarried interface {
+	CarriedByTool()
+}
+
+func (e *Engine) toolCarried(capability string) bool {
+	_, ok := e.cfg.Providers[capability].(ToolCarried)
+	return ok
+}
+
 func (n *notSent) Error() string { return n.err.Error() }
 func (n *notSent) Unwrap() error { return n.err }
 
@@ -51,6 +68,11 @@ func (e *Engine) sendMarked(ctx context.Context, st *runState, o op, attempt int
 	if o.Capability == steps.ToolKindMCP && errors.Is(err, ErrNotSent) {
 		endSpan("failed", err)
 		return e.settleUnsent(ctx, st, o, steps.StateDispatching, attempt, steps.ReasonNotSent)
+	}
+	if o.Kind == "capability" && errors.Is(err, ErrNotSent) && e.toolCarried(o.Capability) {
+		// A capability carried out by a tool that was never sent: nothing was done, and it is no refusal by a provider.
+		endSpan("failed", err)
+		return e.recordOutcome(ctx, st, o, attempt, nil, err, true, false)
 	}
 	refused = refused || (err != nil && errors.Is(err, ErrRefused))
 	switch {

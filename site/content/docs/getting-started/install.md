@@ -45,7 +45,7 @@ The three archives are about 150 MB together, so this takes a few minutes.
 
 - `robotelos` holds the CLI.
 - `robotelos-server` holds the control plane, data plane, fleet agent, MCP server and migrate programs. `dev up` needs them next to the CLI.
-- `robotelos-tools` holds `robotelos-chat.exe` and `robotelos-mcpmock.exe`.
+- `robotelos-tools` holds the developer tools: `robotelos-arc.exe`, `robotelos-chat.exe` and `robotelos-mcpmock.exe`.
 
 ### Verify the signature and the checksums
 

@@ -91,6 +91,11 @@ components:
   - name: scripts
     paths: [scripts]
     mayImport: [clikit]
+  # Standalone architecture and agent onboarding tools. Production components
+  # have no dependency on this component.
+  - name: arc-tooling
+    paths: [cmd/robotelos-arc, internal/arcspec, internal/agentinit]
+    mayImport: [clikit]
   - name: internal
     paths: [internal]
   # The shared base of the Cobra command-line tools (issue 337). It imports no component, so any component can use it.
@@ -137,10 +142,12 @@ components:
     mayImport: []
   # The record of the assistant in a call (voice) on PostgreSQL (the store of the data plane). Neither side imports the other, and the
   # controller of robotelos/robotelos#532 will import this one.
+  # rt-domain: the controller verifies the grants of the control plane's issuer. rt-domain is a lower layer that imports only
+  # api and rt-shared, so no plane is reached.
   - name: rt-participation
     paths:
       - runtime/participation
-    mayImport: [rt-dataplane, voice]
+    mayImport: [rt-dataplane, rt-domain, voice]
   # The metrics of the sweep and the search. A component of its own, so that only it imports the attribute names of
   # runtime/internal/obs (rt-shared) and the package above knows no metric library.
   - name: rt-participationmetrics
@@ -226,6 +233,10 @@ exceptions:
     to: internal/version
     reason: cmd/robotelos-chat/main.go prints the build stamp for --version (issue 554)
     since: "2026-12-15"
+  - from: arc-tooling
+    to: internal/version
+    reason: cmd/robotelos-arc/main.go prints the build stamp for --version (issue 794)
+    since: "2026-12-29"
   - from: load-main
     to: internal/version
     reason: cmd/robotelos-load/main.go prints the build stamp for --version

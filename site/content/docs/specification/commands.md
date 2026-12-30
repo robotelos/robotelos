@@ -75,6 +75,8 @@ A receipt is stored with the events, so `get_receipt` returns it even after a lo
 
 The creator is the owner.
 
+A direct conversation with a **personal agent** (ADR 0063) is the person's one conversation with it: the first create makes it, and every later create of a direct conversation with that agent, from any device and with any command id, is answered with the same `conversation_id`, or with its latest segment once it has rolled over. The receipt of a later create is stored like any other, so a retry and `get_receipt` return it. The title of a later create is ignored. Each verified principal has their own conversation with the agent in each environment; another person of the account cannot open it. A conversation the agent is no longer in is replaced by a new one at the next create. A connection through a gateway credential that acts for end users is refused with `not_authorized`, and a server whose store keeps no such conversations refuses the create with `invalid_command`.
+
 ### robotelos.submit_message
 
 | Field | Where | Meaning |

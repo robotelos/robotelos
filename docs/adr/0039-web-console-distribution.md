@@ -5,6 +5,18 @@
 - **Scope:** How the web console under `ui/` is built and shipped. Not the Hugo website (`site/`), not the Wails console (`apps/console/`), not the Control API contract.
 - **Relates to:** [ADR 0012](0012-react-web-and-go-backend.md) (Next.js stays under `ui/`), [ADR 0007](0007-web-architecture-and-identity.md) (embedded Vite SPA, hosting part superseded), [ADR 0011](0011-two-servers-control-and-data-plane.md), issues #139 and #140 (no server code in the CLI release).
 
+## In short
+
+**Problem.** An issue asked whether the web console could ship without a Node runtime, as a static export or a single-page app served by Go.
+
+**Options.**
+
+- A. Keep the Next.js server
+- B. Next.js static export
+- C. A single-page app served by Go
+
+**Decision.** Keep the Next.js server for now. A static export isn't feasible without removing server features, and a Go-served app would be a rewrite of the console's data layer. New code is written so that option C stays possible.
+
 ## Context
 
 ADR 0012 already chose Next.js with Go Control APIs. Issue #174 asks whether the console can instead be shipped without a Node runtime, either as a static export or as a Vite SPA served by Go with `embed.FS`. This ADR does not reopen the decision by default; it records what a change would cost, so the roadmap issues #165 to #173 build on a known base.

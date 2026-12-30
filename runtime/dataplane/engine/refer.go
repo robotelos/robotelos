@@ -10,14 +10,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
-	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 )
 
 // What a new thing is for (ADR 0059 decisions 4, 5 and 9, robotelos/robotelos#981). For each step of a new plan whose capability accepts
@@ -43,6 +44,9 @@ type referCall struct {
 	Relation      string                 `json:"relation,omitempty"` // none for a step that ends a thing (resolve.go)
 	ThingIDs      []string               `json:"thingIds"`           // of Input.Things, in its order
 	Trust         bool                   `json:"trust,omitempty"`
+	// Takes say which values of the thing the step can have (taskplanner.Take), as declared when the question was asked. With the list
+	// above they are the record of where such a value came from.
+	Takes []taskplanner.Take `json:"takes,omitempty"`
 	// Later are the fields of the step that had no value yet when the question was asked.
 	Later []string `json:"later,omitempty"`
 	// Settled says that the person was asked about this request already, about another step: they are not asked again.
@@ -104,6 +108,7 @@ func (e *Engine) references(ctx context.Context, st *runState, d taskplanner.Dec
 			if !some {
 				continue
 			}
+			e.addTerms(&call, def)
 			raw, err := json.Marshal(call)
 			if err != nil {
 				return false, nil, fmt.Errorf("engine: encode the question for a thing: %w", err)
@@ -170,7 +175,7 @@ func asksOnlyWhich(payload json.RawMessage) bool {
 func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplanner.ProposedStep, at int, r taskplanner.Reference, asks []taskplanner.Ask, in taskplanner.PlanningInput) (referCall, bool, error) {
 	step := plan[at]
 	call := referCall{
-		Kind: "refer", PromptVersion: prompts.Refer().Ref(), Relation: r.Relation, Trust: e.cfg.TrustReferences,
+		Kind: "refer", Relation: r.Relation, Trust: e.cfg.TrustReferences, Takes: r.Takes,
 		Input: taskplanner.ReferInput{Request: in.Request, Now: in.Now, Zone: in.Zone, Capability: step.Capability},
 	}
 	var fields map[string]json.RawMessage
@@ -231,6 +236,19 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 		}
 	}
 	return call, len(call.Input.Offered) > 0, nil
+}
+
+// addTerms puts into the question what the types of the listed things and of the new one mean, when the engine has terms, and notes the
+// prompt that it is asked with. The terms are frozen with the question: an engine that takes over, of another release too, asks the same.
+func (e *Engine) addTerms(call *referCall, def taskplanner.CapabilityDef) {
+	if e.cfg.Terms != nil {
+		types := call.types()
+		if def.Makes != nil {
+			types = append(types, def.Makes.Type)
+		}
+		call.Input.Terms = e.cfg.Terms.Describe(types, terms.Options{Relations: true})
+	}
+	call.PromptVersion = call.Input.Prompt().Ref()
 }
 
 // addNewest lists the things, the newest of them when they are too many. They are numbered in the order in which they take place, as people say
@@ -388,7 +406,7 @@ func (e *Engine) linkThing(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 		return fmt.Errorf("engine: read the question for a thing of %s: %w", o.Key, err)
 	}
 	ref := call.read(asked.Result)
-	if ref.thing == "" || ref.thing == made.id || call.Input.Capability != o.Capability || !call.sentAsAsked(o.Input) {
+	if ref.thing == "" || ref.thing == made.id || call.Input.Capability != o.Capability || !call.sentAsAsked(o.Input, e.takenValues(call, ref.thing)) {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -413,14 +431,21 @@ func (c referCall) types() []string {
 	return out
 }
 
-// sentAsAsked says whether the input that was sent holds the values the question was asked with, and no others than those that were missing.
-func (c referCall) sentAsAsked(sent json.RawMessage) bool {
+// sentAsAsked says whether the input that was sent holds the values the question was asked with, and no others than those that were missing
+// and those that were taken from the thing.
+func (c referCall) sentAsAsked(sent json.RawMessage, taken map[string]json.RawMessage) bool {
 	var then, now map[string]any
 	if json.Unmarshal(c.Input.Input, &then) != nil || json.Unmarshal(sent, &now) != nil {
 		return false
 	}
 	for _, field := range c.Later {
 		delete(now, field)
+	}
+	for field, value := range taken {
+		var v any
+		if _, before := then[field]; !before && json.Unmarshal(value, &v) == nil && reflect.DeepEqual(now[field], v) {
+			delete(now, field)
+		}
 	}
 	a, errA := json.Marshal(then)
 	b, errB := json.Marshal(now)

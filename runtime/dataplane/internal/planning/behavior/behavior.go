@@ -10,8 +10,8 @@
 // one Capability leaf, and a Fallback for a set of alternatives, which tries its branches in
 // order and goes on to the next only after one was refused. Reactive guards, Await and Decision
 // leaves arrive with the scenarios that need them. The plan, not the tree, is what is stored: the
-// tree is recomputed from it by Lower, whose version is pinned (LoweringVersion), so
-// there is no second artifact to keep consistent.
+// tree is recomputed from it by Lower, so there is no second artifact to keep
+// consistent.
 package behavior
 
 import (
@@ -24,8 +24,10 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 )
 
-// LoweringVersion identifies the lowering rules. A stored plan is lowered with the
-// rules it was admitted under; keep old versions while runs that use them exist.
+// LoweringVersion numbers the lowering rules. It is not stored with a plan: every stored
+// plan is lowered with the rules of the binary that reads it, running ones included. A
+// change that would read a stored plan differently has to store the version first and
+// keep the old rules while runs use them (robotelos/robotelos#1012).
 const LoweringVersion = 1
 
 // Kind is the type of a tree node.

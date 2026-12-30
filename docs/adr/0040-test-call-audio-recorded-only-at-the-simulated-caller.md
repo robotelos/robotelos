@@ -8,6 +8,18 @@
 - **Evidence:** ADR 0004 and the paths named in [design-e2e-audio-recording.md](../architecture/design-e2e-audio-recording.md) were read on 2026-12-06. Nothing was run.
 - **Design:** [design-e2e-audio-recording.md](../architecture/design-e2e-audio-recording.md).
 
+## In short
+
+**Problem.** A failed voice test run leaves a transcript, but nobody can listen to it, and [ADR 0004](0004-retention-erasure-and-gdpr.md) says the product stores no audio.
+
+**Options.**
+
+- Record in the gateway
+- Record in the product and store it
+- Record only at the simulated caller
+
+**Decision.** Only the simulated caller in the test runner records, because it is the only place with both directions on one clock. Recording needs two switches, an environment variable and a request flag, and the product itself never stores audio.
+
 ## Context
 
 A failed voice run in the scenario runner leaves a timeline and a transcript, but nobody can listen to it. ADR 0004, decision 12, says that no audio frames are stored by the product: "Only durable turns, decisions and Operations are stored; no audio frames, partial transcripts or token deltas". Decision 13 says that the telephony recording case "will need" a data protection impact assessment (DPIA). A recording feature must not widen either.

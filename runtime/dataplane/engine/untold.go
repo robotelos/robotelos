@@ -31,6 +31,7 @@ func isAskReport(key string) bool { return strings.HasPrefix(key, askReportRoot)
 //	r/ask/again/<command>/<wait>  askAgain for a refused change (changes.go): the question <wait>
 //	r/ask/handoff/<wait>          handOver: the question <wait>
 //	r/ask/remind/<wait>/<n>       remindHandoff: the question <wait>
+//	r/ask/remind/<wait>/last      remindLapsing: the question or the approval <wait>
 //
 // known is false for any other key. Such a report, and an answer command that cannot be found, fail safe (askScopeWhere): giving up
 // marks every open question of the run's steps untold, and being posted marks none told.

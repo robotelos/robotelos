@@ -8,6 +8,19 @@
 - **Scope:** How the product's web surface (accounts, members, invitations, API keys, agent definitions, the user interface) is built in the open-source repository, and how users are identified. Not the conversation protocol (see the protocol proposal) and not the execution engine (ADR 0002).
 - **Evidence:** a read-only survey of the earlier version (2026-11-13), the project's own `auth` package, and public pages read through a fetch agent: Better Auth and the starter kit's documentation, the Zitadel licence FAQ, the `supabase/auth` and `netlify/gotrue` repositories. Items marked *unverified* come from memory or from material that was not read.
 
+## In short
+
+**Problem.** The old web UI was built on a commercial starter kit and on Supabase, coupled through hundreds of files. That code cannot go into an Apache-2.0 repository, and a paid licence would block contributors and self-hosters.
+
+**Options.**
+
+- Better Auth
+- Zitadel as the only identity provider
+- Keep Supabase
+- A Go control role with a REST API, and an external OIDC identity provider
+
+**Decision.** A Go control role offers a versioned REST API with an OpenAPI description. Identity comes from an external OIDC provider, Keycloak by default, and Robotelos stores no passwords. The web part of this record was later refined by [ADR 0012](0012-react-web-and-go-backend.md).
+
 ## Context
 
 Robotelos is to be open source under Apache-2.0. The current web UI is a Next.js application built on a commercial starter kit and on the Supabase platform. The survey found the coupling to be deep: 859 files import `supabase-js`, 517 files use `auth.uid()` (row level security in SQL), 214 files are Next server actions, 180 call `.rpc(`, 614 migrations exist, and 140 files reference `auth.users` with 279 foreign keys. The kit's code cannot go into an open repository, and a licence that costs money is a barrier for contributors and self-hosters. Everything therefore has to be rebuilt or migrated step by step.

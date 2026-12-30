@@ -55,6 +55,14 @@ type Attributes struct {
 	Labels      map[string]string
 	// Subject is the principal the call comes from. It is not a label: no rollout matches on it.
 	Subject string
+	// Follows is set by the server for a conversation of a personal agent (ADR 0063 decision 1): it runs the release the
+	// rollout makes eligible at each admission, not the one it was first pinned to. It counts only at the first admission,
+	// when the pin is written.
+	Follows bool
+	// Cohort, set by the server only, is what a rollout places in a bucket instead of the conversation id: every conversation
+	// of one cohort runs the same variant. A personal agent's conversations have its instance as their cohort (ADR 0063
+	// decision 3), so one assistant, on every device and in every segment, is on one release. Empty is the conversation.
+	Cohort string
 }
 
 // Conversation is what is known about a conversation when it starts.
@@ -66,6 +74,9 @@ type Conversation struct {
 func (c Conversation) validate() error {
 	if c.ID == "" || len(c.ID) > MaxConversationIDBytes {
 		return fmt.Errorf("%w: the id must be 1 to %d bytes", ErrInvalidConversation, MaxConversationIDBytes)
+	}
+	if len(c.Attributes.Cohort) > MaxConversationIDBytes {
+		return fmt.Errorf("%w: the cohort must be at most %d bytes", ErrInvalidConversation, MaxConversationIDBytes)
 	}
 	for k := range c.Attributes.Labels {
 		if strings.HasPrefix(k, Reserved) {
@@ -95,18 +106,28 @@ func (c Conversation) matchLabels() map[string]string {
 type Choice struct {
 	Release releasestore.Release
 	Variant Variant
+	// Follows says that the conversation follows the eligible release: the choice holds for this admission only.
+	Follows bool
 }
 
-// Bucket places a conversation in 0 to 99 for a candidate. The candidate's release id is the
+// Bucket places a conversation, or a cohort, in 0 to 99 for a candidate. The candidate's release id is the
 // salt, so two candidates do not sample the same conversations, and a rising share only adds
 // conversations (a bucket below 10 is also below 30).
-func Bucket(candidateReleaseID, conversationID string) int {
-	sum := sha256.Sum256([]byte(candidateReleaseID + "\x00" + conversationID))
+func Bucket(candidateReleaseID, key string) int {
+	sum := sha256.Sum256([]byte(candidateReleaseID + "\x00" + key))
 	return int(binary.BigEndian.Uint64(sum[:8]) % 100)
 }
 
+// bucketKey is what the rollout places in a bucket: the cohort when the server set one, else the conversation.
+func (c Conversation) bucketKey() string {
+	if c.Attributes.Cohort != "" {
+		return c.Attributes.Cohort
+	}
+	return c.ID
+}
+
 // Select chooses the release for a new conversation: the candidate when its match holds and the
-// conversation's bucket is below its share, otherwise the stable release. With a match that
+// bucket of the conversation, or of its cohort, is below its share, otherwise the stable release. With a match that
 // cannot be read it returns the stable release together with ErrInvalidMatch, so a caller can
 // serve and log it.
 func Select(a releasestore.Active, c Conversation) (Choice, error) {
@@ -122,7 +143,7 @@ func Select(a releasestore.Active, c Conversation) (Choice, error) {
 	if err != nil {
 		return stable, fmt.Errorf("%w: %w", ErrInvalidMatch, err)
 	}
-	if !sel.Matches(c.matchLabels()) || Bucket(cand.ReleaseID, c.ID) >= cand.Percent {
+	if !sel.Matches(c.matchLabels()) || Bucket(cand.ReleaseID, c.bucketKey()) >= cand.Percent {
 		return stable, nil
 	}
 	return Choice{Release: cand.Release, Variant: Candidate}, nil

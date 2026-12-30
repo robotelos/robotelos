@@ -63,39 +63,83 @@ func NewRouterWithPins(reader Admitter, pins Pins) (*Router, error) {
 // release, whatever the pointer says now (it moved, was rolled back or was revoked). A new one is
 // chosen by Select, pinned, and returned; when several nodes start the same conversation at once
 // the first pin wins and all of them return it. A new conversation on an agent that is not
-// active is releasestore.ErrNotActive.
+// active is releasestore.ErrNotActive. A conversation whose pin follows (ADR 0063 decision 1) is
+// chosen by Select at every call, and is releasestore.ErrNotActive while no release is eligible.
 func (r *Router) Route(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, error) {
-	if err := c.validate(); err != nil {
+	acct, agent, err := parseRoute(accountID, agentID, environment, c)
+	if err != nil {
 		return Choice{}, err
 	}
-	acct, err := uuid.Parse(accountID)
+	pinned, ok, err := r.pins.Get(ctx, acct, agent, environment, c.ID)
 	if err != nil {
-		return Choice{}, fmt.Errorf("account id: %w", err)
-	}
-	agent, err := uuid.Parse(agentID)
-	if err != nil {
-		return Choice{}, fmt.Errorf("agent id: %w", err)
-	}
-	if environment == "" {
-		return Choice{}, errors.New("environment is required")
-	}
-	if pinned, ok, err := r.pins.Get(ctx, acct, agent, environment, c.ID); err != nil {
 		return Choice{}, err
-	} else if ok {
-		if err := validateRunnableRelease(pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
+	}
+	if ok && !pinned.Follows {
+		if err := validateRunnableRelease(environment, pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
 			return Choice{}, fmt.Errorf("the pinned release cannot run: %w", err)
 		}
 		return pinned, nil
 	}
+	// A new conversation, or one that follows the eligible release (ADR 0063 decision 1): the rollout chooses now. A
+	// conversation that follows keeps its pin as the record of its first admission; whether it follows is the pin's, not
+	// the caller's, once the pin exists.
+	if ok {
+		c.Attributes.Follows = true
+	}
+	choice, generation, err := r.choose(ctx, accountID, agentID, environment, c)
+	if err != nil {
+		return Choice{}, err
+	}
+	choice.Follows = c.Attributes.Follows
+	if ok {
+		return choice, nil
+	}
+	return r.pins.Put(ctx, acct, agent, environment, c.ID, choice, generation)
+}
+
+// Follow returns the release that is eligible now for a conversation known to follow (ADR 0063 decision 1): a caller that has
+// seen its pin say so, which never changes, need not read the pin again. It writes nothing.
+func (r *Router) Follow(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, error) {
+	if _, _, err := parseRoute(accountID, agentID, environment, c); err != nil {
+		return Choice{}, err
+	}
+	c.Attributes.Follows = true
+	choice, _, err := r.choose(ctx, accountID, agentID, environment, c)
+	if err != nil {
+		return Choice{}, err
+	}
+	choice.Follows = true
+	return choice, nil
+}
+
+// parseRoute checks the arguments of a route and parses its ids.
+func parseRoute(accountID, agentID, environment string, c Conversation) (acct, agent uuid.UUID, err error) {
+	if err := c.validate(); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, err
+	}
+	if acct, err = uuid.Parse(accountID); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, fmt.Errorf("account id: %w", err)
+	}
+	if agent, err = uuid.Parse(agentID); err != nil {
+		return uuid.UUID{}, uuid.UUID{}, fmt.Errorf("agent id: %w", err)
+	}
+	if environment == "" {
+		return uuid.UUID{}, uuid.UUID{}, errors.New("environment is required")
+	}
+	return acct, agent, nil
+}
+
+// choose is the release the rollout makes eligible for the conversation now, and the generation of the pointer.
+func (r *Router) choose(ctx context.Context, accountID, agentID, environment string, c Conversation) (Choice, int64, error) {
 	active, err := r.reader.AdmitSplit(ctx, accountID, agentID, environment)
 	if err != nil {
-		return Choice{}, fmt.Errorf("admit: %w", err)
+		return Choice{}, 0, fmt.Errorf("admit: %w", err)
 	}
-	if err := validateRunnableRelease(active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
-		return Choice{}, fmt.Errorf("the stable release cannot run: %w", err)
+	if err := validateRunnableRelease(environment, active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
+		return Choice{}, 0, fmt.Errorf("the stable release cannot run: %w", err)
 	}
 	if active.Candidate != nil && active.CandidateError == nil {
-		if err := validateRunnableRelease(active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
+		if err := validateRunnableRelease(environment, active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
 			active.CandidateError = err
 			active.Candidate = nil
 		}
@@ -111,17 +155,17 @@ func (r *Router) Route(ctx context.Context, accountID, agentID, environment stri
 	}
 	choice, err := Select(active, c)
 	if err != nil && !errors.Is(err, ErrInvalidMatch) {
-		return Choice{}, err
+		return Choice{}, 0, err
 	}
 	if err != nil && r.Logger != nil {
 		r.Logger.WarnContext(ctx, "serving the stable release: the candidate's match cannot be read",
 			"account_id", accountID, "agent_id", agentID, "environment", environment, "error", err)
 	}
-	return r.pins.Put(ctx, acct, agent, environment, c.ID, choice, active.Stable.Generation)
+	return choice, active.Stable.Generation, nil
 }
 
-func validateRunnableRelease(schemaVersion int, artifact []byte) error {
-	strategy, err := fleet.ReleaseStrategy(schemaVersion, artifact)
+func validateRunnableRelease(environment string, schemaVersion int, artifact []byte) error {
+	strategy, err := fleet.ReleaseStrategyIn(environment, schemaVersion, artifact)
 	if err != nil {
 		return err
 	}

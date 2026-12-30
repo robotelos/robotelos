@@ -8,7 +8,6 @@ package asterisk
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	prng "math/rand/v2"
@@ -18,11 +17,8 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
 
 	"github.com/robotelos/robotelos/voice"
 	"github.com/robotelos/robotelos/voice/mediatest"
@@ -257,17 +253,18 @@ func startMixerLab(t *testing.T) mixerLab {
 	channels := startStasis(t, ctx, client)
 
 	bridge := "bridge-" + suffix
-	bridgePath := []string{"bridges", bridge}
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		if _, err := client.call(cleanup, http.MethodDelete, bridgePath, nil, nil); err != nil {
+		// DestroyBridge accepts a bridge that is gone, and the lab must notice one that vanished.
+		if _, err := client.call(cleanup, http.MethodGet, []string{"bridges", bridge}, nil, nil); err != nil {
+			t.Errorf("the lab bridge is gone before its removal: %v", err)
+		}
+		if err := client.DestroyBridge(cleanup, bridge); err != nil {
 			t.Errorf("remove lab bridge: %v", err)
 		}
 	})
-	if _, err := client.call(ctx, http.MethodPost, []string{"bridges"}, url.Values{
-		"bridgeId": {bridge}, "type": {"mixing,proxy_media"},
-	}, nil); err != nil {
+	if err := client.CreateBridge(ctx, bridge); err != nil {
 		t.Fatal(err)
 	}
 
@@ -340,31 +337,19 @@ func drain(t *testing.T, endpoints ...markerEndpoint) {
 
 func startStasis(t *testing.T, ctx context.Context, c *Client) <-chan string {
 	t.Helper()
-	uri := c.base.JoinPath("events")
-	uri.Scheme = "ws" + strings.TrimPrefix(uri.Scheme, "http")
-	uri.RawQuery = url.Values{"app": {c.app}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.String(), nil)
+	events, err := c.Events(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.SetBasicAuth(c.user, c.password)
-	ws, _, err := websocket.Dial(ctx, uri.String(), &websocket.DialOptions{HTTPClient: c.http, HTTPHeader: req.Header})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ws.CloseNow() })
+	t.Cleanup(func() { _ = events.Close() })
 	channels := make(chan string, 8)
 	go func() {
 		for {
-			_, body, err := ws.Read(ctx)
+			event, err := events.Next(ctx)
 			if err != nil {
 				return
 			}
-			var event struct {
-				Type    string
-				Channel struct{ ID string }
-			}
-			if json.Unmarshal(body, &event) == nil && event.Type == "StasisStart" && event.Channel.ID != "" {
+			if event.Type == "StasisStart" && event.Channel.ID != "" {
 				select {
 				case channels <- event.Channel.ID:
 				case <-ctx.Done():

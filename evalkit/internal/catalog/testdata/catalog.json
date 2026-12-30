@@ -662,6 +662,22 @@
       ]
     },
     {
+      "id": "X-personal-assistant",
+      "mechanism": "extra",
+      "title": "Every device of a person is in the one conversation with their assistant (ADR 0063)",
+      "status": "built",
+      "tiers": [
+        "full"
+      ],
+      "go_tests": [
+        "TestAS1_EveryDeviceOfAPersonIsInTheOneConversationWithTheAssistant",
+        "TestAS2_AnotherPersonAndAnotherEnvironmentHaveTheirOwnAssistant"
+      ],
+      "specs": [
+        "runtime/internal/suites/scenarios/testdata/specs/assistant-on-two-devices.json"
+      ]
+    },
+    {
       "id": "X-provider-effect",
       "mechanism": "extra",
       "title": "A reservation is verified at the provider, independently of the engine's own record",

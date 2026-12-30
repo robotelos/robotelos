@@ -159,14 +159,6 @@ func TestTheEngineLeaseMustOutlastTheModelTimeout(t *testing.T) {
 	}
 }
 
-// The policy of the engine role until accounts have entitlements allows every capability of the
-// catalog, and says so in one place.
-func TestTheEnginePolicyAllowsTheCatalog(t *testing.T) {
-	if err := (allowAll{}).Authorize(t.Context(), "acct", "reminder.create"); err != nil {
-		t.Errorf("%v", err)
-	}
-}
-
 // The engine is assembled from its parts: the domain capabilities, the platform capabilities of
 // the report and the progress lines, and the models of planning and of the report.
 func TestTheEngineIsAssembledWithTheDomainAndThePlatformCapabilities(t *testing.T) {
@@ -865,6 +857,30 @@ func TestThingsAreKeptOnRequestInLocalAndDevOnly(t *testing.T) {
 	}
 }
 
+// The terms go into a question only when that is asked for, and the question is asked about kept things only.
+func TestTermsAreUsedOnRequestOnly(t *testing.T) {
+	for _, c := range []struct {
+		keep, terms, problem string
+		uses                 bool
+	}{
+		{"true", "", "", false},
+		{"true", "false", "", false},
+		{"true", "true", "", true},
+		{"", "true", "KEEP_THINGS", false},
+		{"true", "perhaps", "ROBOTELOS_ENGINE_TERMS must be true or false", false},
+	} {
+		m := engineEnv()
+		m["ROBOTELOS_ENGINE_ENVIRONMENT"], m["ROBOTELOS_ENGINE_KEEP_THINGS"], m["ROBOTELOS_ENGINE_TERMS"] = "dev", c.keep, c.terms
+		cfg, err := LoadEngineConfig(env(m))
+		if c.problem == "" && (err != nil || cfg.Terms != c.uses) {
+			t.Errorf("%+v: %v %v", c, cfg.Terms, err)
+		}
+		if c.problem != "" && (err == nil || !strings.Contains(err.Error(), c.problem)) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
 // The model's pick of an earlier thing is stored without a question only when that is asked for, and there are no picks without things.
 func TestReferencesAreTrustedOnRequestOnly(t *testing.T) {
 	for _, c := range []struct {
@@ -885,6 +901,26 @@ func TestReferencesAreTrustedOnRequestOnly(t *testing.T) {
 		}
 		if c.problem != "" && (err == nil || !strings.Contains(err.Error(), c.problem)) {
 			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
+
+// How many runs an engine works on side by side (robotelos/robotelos#1054): several with a hosted model, one with a model server that the
+// operator runs, unless the operator says otherwise. A number out of range is named.
+func TestTheNumberOfWorkersIsConfiguredAndChecked(t *testing.T) {
+	const setting = "ROBOTELOS_ENGINE_WORKERS"
+	m := engineEnv()
+	if cfg, err := LoadEngineConfig(env(m)); err != nil || cfg.Workers != 1 {
+		t.Errorf("with a model server of the operator: %d workers, %v, want 1", cfg.Workers, err)
+	}
+	m[setting] = "6"
+	if cfg, err := LoadEngineConfig(env(m)); err != nil || cfg.Workers != 6 {
+		t.Errorf("as configured: %d workers, %v, want 6", cfg.Workers, err)
+	}
+	for _, bad := range []string{"0", "-1", "33", "many"} {
+		m[setting] = bad
+		if _, err := LoadEngineConfig(env(m)); err == nil || !strings.Contains(err.Error(), setting) {
+			t.Errorf("%s: %v, want a refusal that names the setting", bad, err)
 		}
 	}
 }

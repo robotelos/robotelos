@@ -111,12 +111,53 @@ type countingRouter struct {
 	err     error
 	// last is the conversation of the latest route.
 	last atomic.Pointer[split.Conversation]
+	// follows counts the calls of Follow; ordinary makes Route return an ordinary pin whatever the call asks.
+	follows  atomic.Int64
+	ordinary bool
 }
 
 func (c *countingRouter) Route(_ context.Context, _, _, _ string, conv split.Conversation) (split.Choice, error) {
 	c.calls.Add(1)
 	c.last.Store(&conv)
-	return split.Choice{Release: c.release, Variant: split.Stable}, c.err
+	follows := conv.Attributes.Follows && !c.ordinary
+	return split.Choice{Release: c.release, Variant: split.Stable, Follows: follows}, c.err
+}
+
+func (c *countingRouter) Follow(_ context.Context, _, _, _ string, conv split.Conversation) (split.Choice, error) {
+	c.follows.Add(1)
+	c.last.Store(&conv)
+	return split.Choice{Release: c.release, Variant: split.Stable, Follows: true}, c.err
+}
+
+// A conversation that follows the eligible release (ADR 0063) is chosen again at every admission; its pin is read once.
+// A conversation the router answers with an ordinary pin is kept, even when the call asked to follow (decision 5).
+func TestTheProviderChoosesAgainForAConversationThatFollows(t *testing.T) {
+	router := &countingRouter{release: release(artifactJSON)}
+	p, err := configprovider.New(router, configprovider.Sizes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	follows := split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}}
+	for range 3 {
+		adm, err := p.Admit(context.Background(), "acct", "agent", "dev", follows)
+		if err != nil || !adm.Choice.Follows {
+			t.Fatalf("Admit = %+v, %v", adm, err)
+		}
+	}
+	if router.calls.Load() != 1 || router.follows.Load() != 2 || p.CachedConfigs() != 1 {
+		t.Fatalf("routed %d times and followed %d times, %d configs cached: want one route, then a choice at every admission",
+			router.calls.Load(), router.follows.Load(), p.CachedConfigs())
+	}
+	ordinary := &countingRouter{release: release(artifactJSON), ordinary: true}
+	q, _ := configprovider.New(ordinary, configprovider.Sizes{})
+	for range 3 {
+		if _, err := q.Admit(context.Background(), "acct", "agent", "dev", follows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ordinary.calls.Load() != 1 || ordinary.follows.Load() != 0 {
+		t.Fatalf("an ordinary pin was routed %d times and followed %d times, want it kept", ordinary.calls.Load(), ordinary.follows.Load())
+	}
 }
 
 func TestTheProviderRoutesAConversationOnceAndParsesAReleaseOnce(t *testing.T) {
@@ -279,6 +320,18 @@ func TestThePointerCacheNeverKeepsAFailureAndRefusesNonsense(t *testing.T) {
 	}
 	if src.reads.Load() != 3 {
 		t.Fatalf("a failure was cached: %d reads for 3 calls", src.reads.Load())
+	}
+}
+
+func TestTheEngineLearnsHowLongTheAgentsQuestionsStayOpen(t *testing.T) {
+	limited := strings.Replace(artifactJSON, `"settings":{`, `"settings":{"runtimeBehavior":{"questions":{"maxOpenSeconds":7200}},`, 1)
+	if limited == artifactJSON {
+		t.Fatal("the artifact has no settings to put the limit in")
+	}
+	p, _ := configprovider.New(&countingRouter{release: release(limited)}, configprovider.Sizes{})
+	agent, err := p.ForEngine("dev").Admit(context.Background(), "acct", "agent", "conv", engine.Origin{})
+	if err != nil || agent.QuestionLimit != 2*time.Hour {
+		t.Fatalf("limit = %v, %v", agent.QuestionLimit, err)
 	}
 }
 

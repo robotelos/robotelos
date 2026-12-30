@@ -8,6 +8,18 @@
 - **Carries:** ADR-MA-001, ADR-MA-002, ADR-MA-008. The ids remain valid as aliases.
 - **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261118140000_app_reads_goals.sql` (the application role may only read goals), `db/migrations/20261113130000_goals_and_engine.sql` (`robotelos_goal_events`, append only for the engine role), `db/migrations/20261119120000_engine_replan.sql` (`robotelos_engine_plan_revisions`), `runtime/dataplane/engine/engine.go` (`opKeyFor`), `runtime/dataplane/capabilities/agentauthoring/provider.go` (the assistant's authoring capability calls the Control API with a delegation for the person, ADR 0029), `runtime/dataplane/capabilities/platform/`.
 
+## In short
+
+**Problem.** A platform with a built-in assistant can make it privileged or one agent among others, and a system with a planner can have one or several owners of goals and effects. These early choices had no record.
+
+**Options.**
+
+- A private assistant framework or direct admin tools
+- Agent-local goals or a second planner service
+- The assistant as a platform customer, the engine as the only goal authority
+
+**Decision.** The built-in assistant uses the same APIs, runtime, authorization and ledger as customer agents, with no privileged path. The engine is the only authority over goals, and revising a goal keeps the effects already done.
+
 ## Context
 
 Robotelos ships an assistant that helps people build and run agents. Such an assistant can be built as a privileged part of the platform or as one more agent on it. And a system with a planner can let several components own goals, tasks and effects, or one. These choices were made early and are relied on by every later design; they had no numbered record.

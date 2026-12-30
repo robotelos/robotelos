@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
@@ -94,16 +95,23 @@ type madeThing struct {
 // started, for a result that does not show what the capability promises, or for one without a usable identifier. It reads nothing else, so
 // every Operation that got the same thing gives the same id.
 func (e *Engine) thingOf(st *runState, o op, result json.RawMessage) (madeThing, bool) {
+	if !e.cfg.KeepThings {
+		return madeThing{}, false
+	}
+	return e.madeBy(st, o, result)
+}
+
+// madeBy is thingOf whether or not things are kept: the identity of what the Operation made.
+func (e *Engine) madeBy(st *runState, o op, result json.RawMessage) (madeThing, bool) {
 	owner := st.Request.Origin.Subject
-	if !e.cfg.KeepThings || st.Plan == nil || o.Kind != "capability" || owner == "" {
+	if st.Plan == nil || o.Kind != "capability" || owner == "" {
 		return madeThing{}, false
 	}
 	def, ok := e.cfg.Catalog.Lookup(o.Capability)
 	if !ok || def.Makes == nil {
 		return madeThing{}, false
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields) {
+	if !made(def, result) {
 		return madeThing{}, false
 	}
 	external, ok := def.Makes.Identifier(result)
@@ -185,25 +193,45 @@ func (e *Engine) currentThings(ctx context.Context, q querier, by ThingReader, t
 		   AND COALESCE(t.ends_at, t.starts_at, 'infinity') > $8 AND `+notUndone+` AND `+notEnded(9), args...)
 }
 
-// notEnded says of the thing t that no step that succeeded ended it. Its four arguments, from $first on, are those of endedArgs.
+// notEnded says of the thing t that no step that succeeded ended it. Its six arguments, from $first on, are those of endedArgs.
 func notEnded(first int) string {
 	return fmt.Sprintf(`NOT EXISTS (
 		       SELECT 1 FROM robotelos_engine_operations o
-		         JOIN unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[]) AS d (capability, input, type, source) ON d.capability = o.capability
+		         JOIN unnest($%d::text[], $%d::text[], $%d::text[], $%d::text[], $%d::text[], $%d::text[])
+		              AS d (capability, input, type, source, field, value) ON d.capability = o.capability
 		        WHERE o.account_id = t.account_id AND o.kind = 'capability' AND o.state = 'SUCCEEDED'
-		          AND d.type = t.type AND d.source IN ('', t.source) AND o.input ->> d.input = t.external_id)`, first, first+1, first+2, first+3)
+		          AND d.type = t.type AND d.source IN ('', t.source) AND o.input ->> d.input = t.external_id
+		          AND `+showsPromise+`)`, first, first+1, first+2, first+3, first+4, first+5)
+}
+
+// showsPromise says of a step o that succeeded that it did what d's capability promises (d.field, d.value): its own result shows it, or a
+// reading of it does. A cancel that was only taken has ended nothing (ADR 0061 decision 2).
+const showsPromise = `(d.field = '' OR o.result::jsonb -> d.field = d.value::jsonb OR EXISTS (
+		       SELECT 1 FROM robotelos_engine_operations rd
+		        WHERE rd.run_id = o.run_id AND rd.account_id = o.account_id AND rd.state = 'SUCCEEDED'
+		          AND starts_with(rd.op_key, o.op_key || '~read') AND rd.result::jsonb -> d.field = d.value::jsonb))`
+
+// promiseArgs are the field and the value by which showsPromise knows that the capability did what it promises; none for one that
+// promises nothing a value can be compared with.
+func promiseArgs(d taskplanner.CapabilityDef) (field, value string) {
+	if d.Outcome == nil || d.Outcome.Op != goals.OpEquals {
+		return "", "null"
+	}
+	return d.Outcome.Field, string(d.Outcome.Value)
 }
 
 // endedArgs are the capabilities that end things of the types, each with its input, its type and the source whose things it ended.
 func (e *Engine) endedArgs(types []string) []any {
-	var ids, inputs, ends, from []string
+	var ids, inputs, ends, from, fields, values []string
 	for _, t := range types {
 		for _, d := range taskplanner.Enders(e.known(), t) {
 			ids, inputs = append(ids, d.ID), append(inputs, d.Ends.Input)
 			ends, from = append(ends, t), append(from, e.endedAt(d.ID))
+			field, value := promiseArgs(d)
+			fields, values = append(fields, field), append(values, value)
 		}
 	}
-	return []any{ids, inputs, ends, from}
+	return []any{ids, inputs, ends, from, fields, values}
 }
 
 // known are the capabilities whose earlier steps count for what was ended.

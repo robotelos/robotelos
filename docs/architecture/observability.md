@@ -25,7 +25,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 |---|---|---|---|
 | `robotelos.connections.active` | UpDownCounter `{connection}` | `transport` (ws, grpc, sse) | How many clients are connected, per transport? |
 | `robotelos.connections` | Counter `{connection}` | `transport`, `result` (accepted, unauthenticated, draining) | Are clients being refused, and why? |
-| `robotelos.auth.requests` | Counter `{request}` | `transport`, `provider` (static, jwt), `result` (ok, denied, error) | Is the identity provider down (`error`) or are tokens bad (`denied`)? |
+| `robotelos.auth.requests` | Counter `{request}` | `transport`, `provider` (static, jwt, end_user, admission), `result` (ok, denied, error) | Is the identity provider down (`error`) or are tokens bad (`denied`)? `admission` is the decision about the whole request: `denied` there while `static` or `jwt` says `ok` means a gateway without its end user, or an identity token beside a credential that nobody marked. |
 | `robotelos.subscriptions.active` | UpDownCounter `{subscription}` | none | How many live conversation streams are open? |
 | `robotelos.transport.bytes` | Counter `By` | `transport`, `direction` (in, out) | Traffic volume and cost. |
 
@@ -89,7 +89,7 @@ Instruments are created once per process from a `Meter` named `github.com/robote
 | `robotelos.approvals.bind.refused` | Counter `{answer}` | `reason` (not_heard, no_question) | Spoken answers an agent bound to a choice that the server refused because the speaker has no heard marker of the question (ADR 0038 M8). Counted once after the commit. A rise after a gateway rollout means markers are missing. |
 | `robotelos.approvals.reasked` | Counter `{question}` | `robotelos.outcome` (`reasked`, or `rejected_` and one of not_voice, resume, combined, version, cap, heard, not_raiser, not_responder, closed, expired, newer_question, no_text) | Requests of agents to ask an unheard choice again (ADR 0038 M9, issue #201). Counted once after the commit. Many `rejected_` outcomes point to an agent that asks without reading `UnheardChoices`; `rejected_cap` points to audio that never reaches the person. |
 | `robotelos.approvals.open` | ObservableGauge `{approval}` | none | Waiting humans. |
-| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; the default TTL is 30 minutes (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
+| `robotelos.approval.time_to_answer` | Histogram `s` | `answer`, buckets 1 s … 15 min | Human latency; a question stays open until its matter, at most 24 hours, and 30 minutes where no time is known (`engine.DefaultApprovalTTL`, set per engine with `ApprovalTTL`), so answers after 15 minutes fall into the last bucket. |
 
 ### Groups
 

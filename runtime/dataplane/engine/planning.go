@@ -60,6 +60,13 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		rep, made := st.Ops[reportNotice]
 		switch {
 		case !made:
+			if n.Telling != nil {
+				fact, err := e.tellingFact(ctx, st, *n.Telling)
+				if err != nil {
+					return true, err
+				}
+				return true, e.reportAlone(ctx, st, reportNotice, fact)
+			}
 			data := map[string]any{"objective": st.Request.Text, "reason": n.Reason, "code": n.Reason, "effects": []any{}, "uncertain": []any{}}
 			return true, e.reportPlanless(ctx, st, reportNotice, narratorFact("work.stopped", data))
 		case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
@@ -79,6 +86,12 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 	}
 	if st.Request.Press != nil {
 		return e.pressed(ctx, st)
+	}
+	if st.Request.Cancel != nil {
+		return e.cancelPlan(ctx, st)
+	}
+	if st.Request.Redo != nil {
+		return e.redo(ctx, st)
 	}
 	calls := planningCalls(st)
 	if len(calls) == 0 {
@@ -132,6 +145,10 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if ix := taskplanner.NextInteraction(d.Asks, st.Request.Asked, e.cfg.MaxAsks); ix.Kind == taskplanner.InteractionBlocked || (len(d.Asks) == 0 && st.Request.Asked >= e.maxAsks()) {
 			return true, e.reportPlanless(ctx, st, reportBlocked, narratorFact("plan.blocked", data))
 		}
+		undated := d
+		if d.Undated != nil {
+			d = *d.Undated
+		}
 		if d.FromSlots && len(d.Proposal.Steps) > 0 {
 			// What a step is for is asked before there is a plan, together with the first values that nobody gave. A guess is not asked here:
 			// the answer is planned anew, and a plain yes would leave it a guess. The step waits for it in the next plan.
@@ -141,17 +158,33 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 			}
 			if len(which) > 0 {
 				some := d
-				some.Asks = slices.DeleteFunc(firstRoundAsks(d.Asks), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
+				some.Asks = slices.DeleteFunc(firstRoundAsks(e.unlessTaken(st, d.Asks)), func(a taskplanner.Ask) bool { return a.Reason == taskplanner.AskConfirm })
 				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(needsInput(some, seen), which)))
+			}
+			d, taken, err := e.takeOver(st, d)
+			if err != nil {
+				return false, err
+			}
+			if lacksDay(undated, d) {
+				return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
+			}
+			if len(d.Asks) == 0 {
+				return e.adoptProposal(ctx, st, d.Proposal, taken)
 			}
 			// The plan is good except for values the person has to give: adopt it, and let each step that lacks a
 			// value wait for it, instead of throwing the plan away and asking before there is one.
 			plan, err := e.admit(ctx, st, d.Proposal)
+			if errors.Is(err, errNoRuling) {
+				return false, err
+			}
 			if err != nil {
 				if errors.Is(err, taskplanner.ErrNotAuthorized) {
 					return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
 				}
 				return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopInternal)
+			}
+			if plan, err = confirmTaken(plan, taken); err != nil {
+				return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 			}
 			// The plan says which steps wait and for which values, so that the tree holds them back: what may not be sent is decided in
 			// the plan, not beside it.
@@ -166,11 +199,24 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 					return e.stop(ctx, st, "plan_refused", "the plan could not be marked: "+err.Error(), stopInternal)
 				}
 			}
+			usual, err := e.inputTTL(ctx, st)
+			if err != nil {
+				return false, err
+			}
+			lives := map[string]time.Duration{}
+			for _, s := range plan.Steps {
+				if len(s.Open) == 0 {
+					continue
+				}
+				if lives[s.Key], err = e.questionLife(ctx, st, s, s.Input, e.cfg.InputTTL, DefaultInputTTL); err != nil {
+					return false, err
+				}
+			}
 			return e.adoptWith(ctx, st, plan, func(tx *sql.Tx) error {
 				// The person is told the first round; the steps of the later rounds wait as well, and are told in their turn.
 				first := d
 				first.Asks = firstRoundAsks(d.Asks)
-				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1])
+				return e.openTaskInputs(ctx, tx, st, d.Asks, needsInput(first, seen), when, answers[len(answers)-1], usual, lives)
 			})
 		}
 		return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", data))
@@ -192,14 +238,11 @@ func (e *Engine) planning(ctx context.Context, st *runState) (bool, error) {
 		if len(which) > 0 {
 			return true, e.reportPlanless(ctx, st, reportNeedsInput, narratorFact("plan.needs_input", askingWhich(map[string]any{}, which)))
 		}
-		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
+		d, taken, err := e.takeOver(st, d)
 		if err != nil {
-			if errors.Is(err, taskplanner.ErrNotAuthorized) {
-				return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)
-			}
-			return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopInternal)
+			return false, err
 		}
-		return e.adopt(ctx, st, plan)
+		return e.adoptProposal(ctx, st, d.Proposal, taken)
 	}
 	return e.stop(ctx, st, "planning_stopped", d.Reason, stopInternal)
 }
@@ -231,7 +274,8 @@ func (e *Engine) planningCall(ctx context.Context, st *runState) (planCall, erro
 func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanner.CapabilityDef, error) {
 	var allowed []taskplanner.CapabilityDef
 	for _, d := range e.cfg.Catalog.List() {
-		err := e.cfg.Policy.Authorize(ctx, st.Account, d.ID)
+		// A tool-carried capability is offered only if the release of the run pins it (ADR 0058 decision 1): runPolicy refuses it otherwise.
+		_, err := runPolicy{e: e, st: st}.Authorize(ctx, taskplanner.Question{Account: st.Account, Capability: d.ID, Class: d.Kind})
 		switch {
 		case err == nil:
 			allowed = append(allowed, d)
@@ -247,7 +291,7 @@ func (e *Engine) allowedCatalog(ctx context.Context, st *runState) ([]taskplanne
 // In a run that nobody started each step with an effect waits for the person's yes (taskplanner.Plan.Unattended); an allowance may give
 // it in advance (coverByAllowance).
 func (e *Engine) admit(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
-	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, e.cfg.Policy)
+	plan, err := taskplanner.Admit(ctx, st.Account, p, e.cfg.Catalog, runPolicy{e: e, st: st})
 	if err != nil {
 		return plan, err
 	}
@@ -321,7 +365,7 @@ func (e *Engine) adoptWith(ctx context.Context, st *runState, plan taskplanner.P
 	goalID := "goal_" + strings.TrimPrefix(st.ID, "run_")
 	g, evs, err := goals.Propose(goals.ProposeInput{
 		ID: goalID, AccountID: st.Account, ConversationID: st.Conversation,
-		Objective: plan.Goal.Statement, Criteria: plan.Goal.Criteria, Follows: st.Request.Follows, Now: now,
+		Objective: plan.Goal.Statement, Criteria: criteriaOf(st, plan), Follows: st.Request.Follows, Now: now,
 	})
 	if err != nil {
 		return e.stop(ctx, st, "goal_refused", "the goal was refused: "+err.Error(), stopInternal)
@@ -380,9 +424,27 @@ func (e *Engine) reportPlanless(ctx context.Context, st *runState, key string, f
 	return e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
 }
 
+// reportAlone is reportPlanless without the request as a message of the person: nobody said anything now, so the message is written from
+// the fact alone and cannot pass for a reply to words of long ago.
+func (e *Engine) reportAlone(ctx context.Context, st *runState, key string, fact map[string]any) error {
+	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	in, err := json.Marshal(map[string]any{
+		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
+		"event_id": "evt_" + hex.EncodeToString(sum[:12]), "facts": []map[string]any{fact},
+	})
+	if err != nil {
+		return fmt.Errorf("engine: encode the report: %w", err)
+	}
+	return e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})
+}
+
 // planlessReportInput is the input of the report Operation of key: the request and the fact that says why the person is told.
 func planlessReportInput(st *runState, key string, fact map[string]any) (json.RawMessage, error) {
 	sum := sha256.Sum256([]byte(st.ID + "/" + key))
+	if data, ok := fact["data"].(map[string]any); ok {
+		fact = maps.Clone(fact)
+		fact["data"] = st.Affected.addTo(data)
+	}
 	in, err := json.Marshal(map[string]any{
 		"conversation_id": st.Conversation, "agent_id": st.Request.AgentID,
 		"event_id": "evt_" + hex.EncodeToString(sum[:12]),
@@ -400,28 +462,36 @@ func planlessReportInput(st *runState, key string, fact map[string]any) (json.Ra
 // it could, and the person's next message is a new request.
 func (e *Engine) finishPlanless(ctx context.Context, st *runState) (bool, error) {
 	for key, o := range st.Ops {
-		if strings.HasPrefix(key, planningReportRoot) && o.State == steps.StateSucceeded {
-			err := e.decide(ctx, st, func(tx *sql.Tx) error {
-				// A question stays open: the run is done, and the answer is a new run.
-				if key == reportNeedsInput {
-					if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input)); err != nil {
-						return err
-					}
-				}
-				_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
-				if err != nil {
-					return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
-				}
-				return nil
-			})
-			if err == nil {
-				e.runEnded(ctx, st, "completed")
-				if key == reportNeedsInput {
-					e.tel.wait(ctx, "input", "opened")
+		if !strings.HasPrefix(key, planningReportRoot) || o.State != steps.StateSucceeded {
+			continue
+		}
+		var usual time.Duration
+		if key == reportNeedsInput {
+			var err error
+			if usual, err = e.inputTTL(ctx, st); err != nil {
+				return false, err
+			}
+		}
+		err := e.decide(ctx, st, func(tx *sql.Tx) error {
+			// A question stays open: the run is done, and the answer is a new run.
+			if key == reportNeedsInput {
+				if err := e.openInputWait(ctx, tx, st, askedPayload(o.Input), usual); err != nil {
+					return err
 				}
 			}
-			return true, err
+			_, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, st.ID)
+			if err != nil {
+				return fmt.Errorf("engine: complete run %s: %w", st.ID, err)
+			}
+			return nil
+		})
+		if err == nil {
+			e.runEnded(ctx, st, "completed")
+			if key == reportNeedsInput {
+				e.tel.wait(ctx, "input", "opened")
+			}
 		}
+		return true, err
 	}
 	return false, nil
 }
@@ -473,6 +543,26 @@ func (e *Engine) withoutInternal(plan *taskplanner.Plan, recorded map[string]jso
 					delete(out, fact)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// withoutReplaced removes the facts of steps that a revision took out of the plan: the person is told what the plan they have now found,
+// and a search that was replaced is not part of that.
+func (st *runState) withoutReplaced(recorded map[string]json.RawMessage) map[string]json.RawMessage {
+	if st.Plan == nil || st.PlanRevision < 2 {
+		return recorded
+	}
+	out := make(map[string]json.RawMessage, len(recorded))
+	for _, s := range st.Plan.Steps {
+		for fact := range s.Produces {
+			if v, ok := recorded[fact]; ok {
+				out[fact] = v
+			}
+		}
+		if fact := s.Satisfies + ".satisfied"; s.Satisfies != "" && recorded[fact] != nil {
+			out[fact] = recorded[fact]
 		}
 	}
 	return out

@@ -17,7 +17,8 @@
     {
       "kind": "agent_said_times",
       "value": "Done:",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_never_said",
@@ -41,7 +42,8 @@
     {
       "kind": "state_equals",
       "key": "model_calls",
-      "value": "1"
+      "value": "1",
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",

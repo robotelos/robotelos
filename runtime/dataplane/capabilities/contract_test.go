@@ -30,13 +30,18 @@ func TestContractsMatchTheRegistry(t *testing.T) {
 		}
 		required, _ := def.InputSchema["required"].([]any)
 		properties, _ := def.InputSchema["properties"].(map[string]any)
-		if len(properties) != len(c.Inputs) {
-			t.Errorf("%s: %d inputs, the registry has %d", c.ID, len(c.Inputs), len(properties))
-		}
-		for _, in := range c.Inputs {
-			if _, ok := properties[in.Name]; !ok || slices.Contains(required, any(in.Name)) != in.Required {
-				t.Errorf("%s: input %+v does not match the registry's input schema", c.ID, in)
+		// The planner's inputs are what the registry states; the tool-facing Inputs of the contract are another set.
+		var planner []string
+		for name := range properties {
+			planner = append(planner, name)
+			if !slices.Contains(required, any(name)) {
+				t.Errorf("%s: planner input %q is optional, the contract lists only required ones", c.ID, name)
 			}
+		}
+		slices.Sort(planner)
+		wantPlanner := slices.Sorted(slices.Values(c.PlannerInputs))
+		if !slices.Equal(planner, wantPlanner) {
+			t.Errorf("%s: planner inputs %v, the registry has %v", c.ID, wantPlanner, planner)
 		}
 		var want []string
 		optional := map[string]bool{}

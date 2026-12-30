@@ -38,7 +38,7 @@ type Transport struct {
 
 // New compiles and starts the WASI module given as bytes.
 func New(ctx context.Context, module []byte) (*Transport, error) {
-	rt := wazero.NewRuntime(ctx)
+	rt := wazero.NewRuntimeWithConfig(ctx, newRuntimeConfig())
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("instantiate WASI: %w", err)

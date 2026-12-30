@@ -77,6 +77,7 @@ func TestLinkerStampReachesEveryBinary(t *testing.T) {
 		"robotelos-operator":      "./cmd/robotelos-operator",
 		"robotelos-mcp-server":    "./cmd/robotelos-mcp-server",
 		"robotelos-migrate":       "./cmd/robotelos-migrate",
+		"robotelos-arc":           "./cmd/robotelos-arc",
 		"robotelos-chat":          "./cmd/robotelos-chat",
 		"robotelos-participation": "./cmd/robotelos-participation",
 		"robotelos-ims-as":        "./cmd/robotelos-ims-as",

@@ -72,7 +72,7 @@ func TestMarkReadMovesForwardOnlyAndIsPerMember(t *testing.T) {
 		t.Fatalf("read state %+v, want the later answer", got)
 	}
 	// An observer reads for itself; the owner's read state is not changed by it.
-	wantAccepted(t, r.markRead(r.dial(Principal{ID: "par_obs", Account: "acct_t"}), r.conv, "obs-1", r.agentMsg.EventID, nil))
+	wantAccepted(t, r.markRead(r.dial(Principal{ID: "par_obs", Account: "acct_t", Via: ViaDirect}), r.conv, "obs-1", r.agentMsg.EventID, nil))
 	if o, ok := r.readOf("par_obs"); !ok || o.EventID != r.agentMsg.EventID {
 		t.Fatalf("observer read state %+v %v", o, ok)
 	}
@@ -104,9 +104,9 @@ func TestMarkReadRefusals(t *testing.T) {
 		code    string
 		reason  string
 	}{
-		{"not a member", r.dial(Principal{ID: "par_stranger", Account: "acct_t"}), r.conv, r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
-		{"a member who left", r.dial(Principal{ID: "par_gone", Account: "acct_t"}), r.conv, r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
-		{"an agent participant", r.dial(Principal{ID: r.agentPar, Account: "acct_t"}), r.conv, r.agentMsg.EventID, nil, protocol.CodeNotAuthorized, "member"},
+		{"not a member", r.dial(Principal{ID: "par_stranger", Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
+		{"a member who left", r.dial(Principal{ID: "par_gone", Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
+		{"an agent participant", r.dial(Principal{ID: r.agentPar, Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, nil, protocol.CodeNotAuthorized, "member"},
 		{"unknown conversation", r.owner, "conv_nope", r.agentMsg.EventID, nil, protocol.CodeUnknownConversation, ""},
 		{"unknown event", r.owner, r.conv, "evt_nope", nil, protocol.CodeUnknownTarget, "target"},
 		{"event of another conversation", r.owner, r.conv, other.agentMsg.EventID, nil, protocol.CodeUnknownTarget, "target"},

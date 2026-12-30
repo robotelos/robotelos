@@ -204,6 +204,10 @@ type Event struct {
 	StateKey       *string         `json:"state_key,omitempty"`
 	Relations      []Relation      `json:"relations,omitempty"`
 	Unsigned       *Unsigned       `json:"unsigned,omitempty"`
+	// Via is the path the sender's connection came by, as the server authenticated it (server.Principal.Via). It is
+	// stored with the event and never sent to a client: it names the operator's gateway credential. Empty means that
+	// the path is not known, never that it was direct. An event of an agent has none.
+	Via string `json:"via,omitempty" jsonschema:"stored by the server only, never sent to a client"`
 }
 
 // IsState reports whether the event is a state event.
@@ -357,6 +361,9 @@ type ParticipantContent struct {
 	Owner        string    `json:"owner,omitempty"`
 	Agent        *AgentRef `json:"agent,omitempty"`
 	Verification string    `json:"verification"`
+	// OwnerVia is, for an agent, the path by which its owner added it (Event.Via). It stays when the content is
+	// appended again, and like Event.Via it is never sent to a client. Empty for an agent added before it was recorded.
+	OwnerVia string `json:"owner_via,omitempty" jsonschema:"stored by the server only, never sent to a client"`
 }
 
 // HeardMethodEstimate is the only method of a heard marker today: the listener's own playout counter.

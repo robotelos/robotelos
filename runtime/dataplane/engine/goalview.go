@@ -136,6 +136,9 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if err := goalOperations(ctx, tx, runs); err != nil {
 		return nil, err
 	}
+	if err := standingBefore(ctx, tx, runs); err != nil {
+		return nil, err
+	}
 	var out []GoalView
 	rounds := map[string]*GoalView{}
 	for _, r := range runs {
@@ -174,6 +177,9 @@ type goalRun struct {
 	timers              map[string]time.Time
 	updated             time.Time
 	ops                 map[string]steps.OpState
+	goalID              string
+	redo                bool     // it does again one step of an earlier goal (redo.go)
+	before              []string // the steps of the goals before it that were done and that no later goal did again
 }
 
 // goalRuns reads the runs of the conversation that stand for a goal: those that go on or stopped by themselves, a request whose
@@ -191,13 +197,13 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH n AS (
-			SELECT run_id, goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at,
+			SELECT run_id, coalesce(goal_id, '') AS goal_id, status, request::jsonb AS request, plan::text AS plan, plan_revision, revisable, updated_at, `+leftBehind("r")+` AS left_behind,
 			       row_number() OVER (ORDER BY created_at, run_id) AS rank
-			  FROM robotelos_engine_runs WHERE conversation_id = $1
+			  FROM robotelos_engine_runs r WHERE conversation_id = $1
 		), known AS (
 			SELECT n.*, coalesce(g.objective, '') AS objective, coalesce(g.status, '') AS goal,
 			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question,
-			       n.status IN ('RUNNING', 'PAUSED') AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
+			       n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
 			  FROM n
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
 			  LEFT JOIN robotelos_engine_waits w ON w.run_id = n.run_id AND w.kind = 'INPUT' AND w.task_key = '' AND w.status = 'OPEN' AND w.expires_at > now()
@@ -211,10 +217,10 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $4)
 		)
 		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.request->'origin'->>'Subject', ''), coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
-		       coalesce(r.question::text, ''),
+		       coalesce(r.question::text, ''), r.goal_id, coalesce(r.request->'redo', 'null') <> 'null',
 		       (r.status = 'RUNNING' OR r.revisable) AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                 WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND (r.goal <> 'SUSPENDED' OR c.kind = 'RESUME')),
-		       EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON'),
+		       EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.payload::jsonb ->> 'undone' IS NULL),
 		       coalesce((SELECT jsonb_object_agg(t.wait_id, to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
@@ -229,7 +235,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, conversation string, schedules []
 		r := &goalRun{ops: map[string]steps.OpState{}}
 		var request, plan, question, timers string
 		if err := rows.Scan(&r.id, &r.rank, &r.status, &request, &r.starter, &plan, &r.revision, &r.updated, &r.objective, &r.goal, &r.standing,
-			&question, &r.pending, &r.stopping, &timers); err != nil {
+			&question, &r.goalID, &r.redo, &r.pending, &r.stopping, &timers); err != nil {
 			return nil, fmt.Errorf("engine: scan a goal: %w", err)
 		}
 		if r.objective == "" {
@@ -286,10 +292,87 @@ func goalOperations(ctx context.Context, tx *sql.Tx, runs []*goalRun) error {
 	return rows.Err()
 }
 
+// standingBefore fills, for each run that does one step of an earlier goal again, which steps of the goals before it still stand. Such a goal is
+// listed in place of those before it, so it says what they did as well: a step that was done and that no goal after it took up again.
+func standingBefore(ctx context.Context, tx *sql.Tx, runs []*goalRun) error {
+	var ids []string
+	for _, r := range runs {
+		if r.redo && r.goalID != "" {
+			ids = append(ids, r.goalID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	in, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("engine: encode the goals that follow: %w", err)
+	}
+	// The goals before, and beside each what followed it directly.
+	rows, err := tx.QueryContext(ctx, `
+		WITH RECURSIVE up (goal_id, follows) AS (
+			SELECT goal_id, follows_goal_id FROM robotelos_goals WHERE goal_id IN (SELECT jsonb_array_elements_text($1::jsonb))
+			 UNION
+			SELECT g.goal_id, g.follows_goal_id FROM robotelos_goals g JOIN up ON g.goal_id = up.follows
+		)
+		SELECT g.goal_id, coalesce(g.follows_goal_id, ''), g.status, r.run_id, coalesce(r.plan::text, '')
+		  FROM robotelos_goals g JOIN robotelos_engine_runs r ON r.goal_id = g.goal_id
+		 WHERE g.goal_id IN (SELECT goal_id FROM up) OR g.follows_goal_id IN (SELECT goal_id FROM up)`, string(in))
+	if err != nil {
+		return fmt.Errorf("engine: read the goals before: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	family, follows, again := map[string]*goalRun{}, map[string]string{}, map[string]map[string]bool{}
+	var all []*goalRun
+	for rows.Next() {
+		r := &goalRun{ops: map[string]steps.OpState{}}
+		var before, plan string
+		if err := rows.Scan(&r.goalID, &before, &r.goal, &r.id, &plan); err != nil {
+			return fmt.Errorf("engine: scan a goal before: %w", err)
+		}
+		if plan != "" {
+			r.plan = &taskplanner.Plan{}
+			if err := json.Unmarshal([]byte(plan), r.plan); err != nil {
+				return fmt.Errorf("engine: read the plan of %s: %w", r.id, err)
+			}
+			if again[before] == nil {
+				again[before] = map[string]bool{}
+			}
+			for _, s := range r.plan.Steps {
+				again[before][s.Key] = true
+			}
+		}
+		family[r.goalID], follows[r.goalID] = r, before
+		all = append(all, r)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("engine: read the goals before: %w", err)
+	}
+	if err := goalOperations(ctx, tx, all); err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if !r.redo {
+			continue
+		}
+		for id := follows[r.goalID]; id != "" && family[id] != nil; id = follows[id] {
+			var v GoalView
+			family[id].steps(&v)
+			for _, key := range v.Done {
+				if !again[id][key] && !slices.Contains(r.before, key) {
+					r.before = append(r.before, key)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // view derives the state of the goal of a run. asks are the values and yes the step the person is asked about.
 func (r *goalRun) view(asks, yes []string) GoalView {
 	v := GoalView{Ref: "g" + strconv.Itoa(r.rank), RunID: r.id, Objective: r.objective, Updated: r.updated}
 	r.steps(&v)
+	v.Done = append(v.Done, r.before...)
 	why, stop := r.stopReport()
 	over := r.status != runRunning && r.status != runPaused && r.question == nil
 	switch {
@@ -355,7 +438,11 @@ func (r *goalRun) steps(v *GoalView) {
 			_, begun := state(later)
 			return begun && slices.Contains(later.DependsOn, s.Key)
 		}))
+		// A request that waits for its answer has a timer and is not done (later.go).
+		waiting := s.Watch == nil && r.timed(s.Key)
 		switch {
+		case waiting:
+			v.Left = append(v.Left, s.Key)
 		case o == steps.StateSucceeded, passed:
 			v.Done = append(v.Done, s.Key)
 		case o == steps.StateUnknown:
@@ -365,6 +452,16 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Left = append(v.Left, s.Key)
 		}
 	}
+}
+
+// timed says whether the step has an open timer.
+func (r *goalRun) timed(step string) bool {
+	for id := range r.timers {
+		if baseKey(id) == r.id+"/timer/cap:"+step {
+			return true
+		}
+	}
+	return false
 }
 
 // waits says whether the goal waits for a time or watches a source now: its timer is open. The first such step of the plan speaks for

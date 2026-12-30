@@ -79,6 +79,8 @@ type CapabilityDef struct {
 	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
 	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
 	Ends *Ending `json:"ends,omitempty"`
+	// AnsweredLater says that the provider may take a request and answer it later (later.go).
+	AnsweredLater *AnsweredLater `json:"answeredLater,omitempty"`
 	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
 	// owner of the capability declares it; it is no part of what the model is shown.
 	Lasting *Lasting `json:"lasting,omitempty"`
@@ -209,7 +211,7 @@ type PortType struct {
 // without its key and fact name (the planner derives those).
 type Outcome struct {
 	Field string          `json:"field"` // one of the capability's Outputs
-	Op    string          `json:"op"`    // goals.OpEquals or goals.OpExists
+	Op    string          `json:"op"`    // goals.OpEquals, goals.OpExists or goals.OpAtLeast
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
@@ -226,23 +228,43 @@ type Catalog interface {
 	List() []CapabilityDef
 }
 
-// Policy decides whether an account may use a capability. The first scenario uses
-// an allow-all implementation that records what it was asked; consent, budget and
-// approval rules arrive with the scenarios that need them.
+// Question is what a Policy is asked before a capability is offered, planned or sent (ADR 0035 decision 10). None of it comes from a model.
+type Question struct {
+	Account string
+	// Person is the principal the run acts for, empty when nobody started it.
+	Person     string
+	Capability string
+	// Class is KindQuery or KindAction; empty for the key of the ReAct strategy, which names no single capability.
+	Class string
+	// Server and Tool are the tool that the release pins to carry the capability out (ADR 0058); empty for compiled-in code.
+	Server, Tool string
+}
+
+// Ruling names the rule that answered, for an admission as for a refusal.
+type Ruling struct {
+	Rule string
+	// Version is the version of the account's rules, 0 when it has none.
+	Version int64
+}
+
+// Policy decides whether a person of an account may use a capability. ErrNotAuthorized is a refusal; any other error means that there is
+// no answer, which is no permission.
 type Policy interface {
-	Authorize(ctx context.Context, accountID, capability string) error
+	Authorize(ctx context.Context, q Question) (Ruling, error)
 }
 
 // ErrNotAuthorized is returned by a Policy that refuses.
-var ErrNotAuthorized = errors.New("taskplanner: the account may not use this capability")
+var ErrNotAuthorized = errors.New("taskplanner: the person may not use this capability")
 
 // Plan is the admitted, compiled result: the PlanRevision. It is stored with the
 // run and never changes; a new plan is a new revision.
 type Plan struct {
-	Format string   `json:"format"`
-	Digest string   `json:"digest"`
-	Goal   PlanGoal `json:"goal"`
-	Steps  []Step   `json:"steps"` // in an order that respects the dependencies
+	Format string `json:"format"`
+	Digest string `json:"digest"`
+	// Needs is the lowest PlanFormat an engine must know to run the plan (planformat.go); 0, which is not written, stands for 1.
+	Needs int      `json:"needs,omitempty"`
+	Goal  PlanGoal `json:"goal"`
+	Steps []Step   `json:"steps"` // in an order that respects the dependencies
 	// Alternatives are the sets of steps that stand for each other. The branches of a set are
 	// together in Steps, in the order they are tried.
 	Alternatives []Alternative   `json:"alternatives,omitempty"`
@@ -332,10 +354,10 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		if _, done := pins[s.Capability]; done {
 			continue
 		}
-		if err := pol.Authorize(ctx, accountID, s.Capability); err != nil {
+		def, _ := cat.Lookup(s.Capability) // Validate found it
+		if _, err := pol.Authorize(ctx, Question{Account: accountID, Capability: s.Capability, Class: def.Kind}); err != nil {
 			return Plan{}, fmt.Errorf("admit %s: %w", s.Capability, err)
 		}
-		def, _ := cat.Lookup(s.Capability) // Validate found it
 		pins[s.Capability] = def.Version
 		defs[s.Capability] = def
 	}
@@ -379,8 +401,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		plan.Pins = append(plan.Pins, CapabilityPin{Capability: c, Version: v})
 	}
 	sort.Slice(plan.Pins, func(i, j int) bool { return plan.Pins[i].Capability < plan.Pins[j].Capability })
-	plan.Digest, err = digest(plan)
-	return plan, err
+	return sealed(plan)
 }
 
 // order sorts steps topologically; among the ready ones, the one written first in the proposal comes
@@ -493,7 +514,7 @@ func (p Plan) Verify() error {
 		return err
 	}
 	if want != p.Digest {
-		return fmt.Errorf("taskplanner: plan digest mismatch: stored %s, computed %s", p.Digest, want)
+		return fmt.Errorf("%w: stored %s, computed %s", ErrPlanDigest, p.Digest, want)
 	}
 	return nil
 }

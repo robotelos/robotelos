@@ -117,6 +117,9 @@ func (e *Engine) zone() string {
 // errBookingUnknown, and several that fit are bookingsAmbiguous. The answer decides nothing on its own: the person is shown the thing. So
 // one that is no answer counts as unclear, and the only thing there is is taken for an unclear one.
 func (e *Engine) meant(ctx context.Context, st *runState, step taskplanner.Step, def taskplanner.CapabilityDef) (thing string, waiting bool, err error) {
+	if c := st.Request.Cancel; c != nil {
+		return c.ThingID, false, nil // which thing it is was settled when the run was made
+	}
 	key := endingKey(st.Plan, step.Key)
 	var call referCall
 	o, made := st.Ops[key]
@@ -205,6 +208,11 @@ func (e *Engine) thingFacts(t KeptThing) map[string]any {
 	}
 	var facts map[string]any
 	_ = json.Unmarshal(mustJSON(shown), &facts)
+	values, _ := facts["values"].(map[string]any)
+	facts["cancel"] = cancelTermsOf(values)
+	if values != nil && len(values) == 0 {
+		delete(facts, "values")
+	}
 	return facts
 }
 

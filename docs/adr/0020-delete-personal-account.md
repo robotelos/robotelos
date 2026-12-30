@@ -3,6 +3,17 @@
 - **Status:** Accepted, 2026-11-26
 - **Scope:** Preconditions and ordering when a signed-in user deletes their Robotelos identity via `DeletePersonalAccount`.
 
+## In short
+
+**Problem.** Users must be able to delete their own account, but team ownership and foreign keys can block it, and credentials live in the identity provider.
+
+**Options.**
+
+- Admin-only deletion
+- Self-service deletion with confirmation and blocking rules
+
+**Decision.** A user deletes their account by confirming their email. Deletion is blocked while they own a team account or other blocking resources, which they must transfer or delete first.
+
 ## Context
 
 Robotelos stores users in `robotelos_users` with OIDC linkage in `robotelos_external_identities`. Team workspaces have owners. Some control-plane rows reference `owner_user_id` with `ON DELETE RESTRICT`. Credentials and email live in the IdP (Keycloak). ADR 0007: Robotelos does not store passwords.

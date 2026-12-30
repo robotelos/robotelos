@@ -10,6 +10,20 @@
 - **Carries:** ADR-MA-009. The full original text, the earlier version's evidence and the dated implementation notes stay in the history section of [`ROBOTELOS-AGENT-ADRS.md`](../architecture/robotelos-agent/ROBOTELOS-AGENT-ADRS.md); code and one applied migration cite the id `ADR-MA-009`, which remains valid as an alias of this ADR.
 - **Evidence:** read on 2026-11-25, nothing executed: `runtime/internal/domain/delegation/` (`delegation.go`, `keyfile.go`), `runtime/controlplane/internal/apiaccess/apiaccess.go`, `runtime/internal/controlplane/scopes/scopes.go`, `runtime/controlplane/internal/signingkeys/` (and `openbao/`), `runtime/controlplane/internal/server/native.go` (`ROBOTELOS_API_DELEGATION_PUBLIC_KEY`, `ROBOTELOS_API_DELEGATION_KEYS_FILE`), `runtime/dataplane/engine_role.go` (`ROBOTELOS_ENGINE_CONTROLAPI_ADDR`), `runtime/dataplane/capabilities/agentauthoring/provider.go` (`Connect`, `UserIDOf`), `db/control/migrations/20261122180000_claimed_role.sql`, `api/proto/robotelos/controlplane/v1/accounts.proto` (`IssueApiToken`). The proofs named below are rows of `ROBOTELOS-AGENT-PROGRESS.md`; they were not re-run.
 
+## In short
+
+**Problem.** A run outlives the session that started it. Acting with the user's session token would either stop legitimate work or let work continue with authority the person no longer has.
+
+**Options.**
+
+- Reuse the reconnecting client's token
+- Store the user's token or refresh token
+- An unbounded execution identity
+- The identity provider's impersonation
+- A delegated identity checked again at use
+
+**Decision.** A durable run never treats an earlier session as a permanent grant. The engine calls the Control API with a delegated identity scoped to the actor, account and grant, which the authorization boundary checks again at each use.
+
 ## Context
 
 A run outlives the session that started it. If the engine acted with the starting user's session token, a reconnect, an expiry or a revoked membership would either stop legitimate work or let work continue with authority the person no longer has. The earlier version solved the second case with a privileged service client, so that scoping happened in code and not in the database.

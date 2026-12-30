@@ -83,17 +83,20 @@
     {
       "kind": "agent_said_times",
       "value": "That one: Tell me when shirt is as asked: WATCHING.",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "All I have: Book the appointment at the north office: NEEDS_APPROVAL",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "agent_said_times",
       "value": "That one: Book the appointment at the north office: ACHIEVED",
-      "n": 1
+      "n": 1,
+      "profile": "scripted"
     },
     {
       "kind": "state_equals",
@@ -133,7 +136,8 @@
     {
       "kind": "state_equals",
       "key": "model_calls",
-      "value": "3"
+      "value": "3",
+      "profile": "scripted"
     }
   ],
   "stop_conditions": {

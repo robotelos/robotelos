@@ -4,6 +4,17 @@
 - **Implemented:** The projection and reconciliation split exists today. See [the migration plan](../architecture/monorepo-migration.md) for build and dependency checks.
 - **Depends on:** [ADR 0013](0013-separate-control-plane-and-data-plane-databases.md), [ADR 0014](0014-shared-runtime-pools-no-workload-per-agent.md), and [ADR 0015](0015-fleet-sync-watch-manifest-and-observation-streams.md).
 
+## In short
+
+**Problem.** Who writes what between the fleet agent and the Kubernetes operator was unclear, and the operator should not need control-plane credentials.
+
+**Options.**
+
+- The operator reads the control plane directly
+- The fleet agent projects desired pools, the operator reconciles them
+
+**Decision.** The control database is authoritative for fleet intent. The fleet agent syncs outbound, activates releases and is the only writer of the desired pool spec. The operator reconciles Kubernetes objects for pools and holds no control-plane credential. Activating a release is kept separate from changing infrastructure.
+
 ## Decision
 
 The Control Plane's PostgreSQL database is authoritative for fleet intent. The

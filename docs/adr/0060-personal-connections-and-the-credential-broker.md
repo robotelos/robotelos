@@ -25,6 +25,18 @@
   - the plan "Echte Konnektoren, Workspace und Gedächtnis" of 2026-12-25 (project document);
   - for the revision of 2026-12-27: `runtime/dataplane/gateway/agents.go`, `deploy/helm/robotelos-data/templates/networkpolicy.yaml`, the MCP authorization specification and its security considerations of 2026-07-28 ([authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [security](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations)), and Google's pages on [its MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers), [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [OAuth](https://developers.google.com/identity/protocols/oauth2) and the [API user data policy](https://developers.google.com/terms/api-services-user-data-policy). Meta describes a comparable arrangement for its agent Muse ([Meta's post of 2026-09-08](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)); that is a claim by Meta and not verified here.
 
+## In short
+
+**Problem.** An assistant that briefs a person at 07:00 needs their calendar while they sleep. For that somebody has to keep a token of the person, and nothing in Robotelos may do so today.
+
+**Options.**
+
+- The fleet keeps the token, and a broker is the only one that uses it (chosen)
+- The identity provider keeps the token
+- An external token vault keeps it
+
+**Decision.** The token is kept encrypted in the fleet. Only the broker opens it, for one person, one connection and one paired server, and only while that person is alone with the agent. Agents, models and sandboxes never see it. The control plane never holds it. A real account is connected only after the threat model, a production key service and erasure are in place.
+
 ## Owner directions of 2026-12-27
 
 1. **One token store and one broker in the fleet**, for members now and for parties later. This amends ADR 0029 and ADR 0036 (see "Changes on acceptance"). The control plane never holds a token.

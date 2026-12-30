@@ -58,7 +58,7 @@ func TestReadAfterUsesSessionContextForJournalRead(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	conn := &contextBoundConn{}
-	se := &session{s: srv, conn: conn, p: Principal{ID: "par_a", Account: "acct"}, ctx: ctx}
+	se := &session{s: srv, conn: conn, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, ctx: ctx}
 	body, err := json.Marshal(protocol.ReadAfterRequest{ConversationID: "conv_test", Limit: 1})
 	if err != nil {
 		t.Fatal(err)

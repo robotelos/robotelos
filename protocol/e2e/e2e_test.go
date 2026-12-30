@@ -36,8 +36,8 @@ import (
 )
 
 var (
-	alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
-	bob   = server.Principal{ID: "par_bob", Account: "acct_2", Display: "Bob"}
+	alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
+	bob   = server.Principal{ID: "par_bob", Account: "acct_2", Display: "Bob", Via: server.ViaDirect}
 )
 
 var tokens = func() map[string]server.Principal {

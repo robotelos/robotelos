@@ -491,9 +491,7 @@ func TestPAJ02_ACancelledTableIsBookedAgainAfterANewYes(t *testing.T) {
 	w, src, conv := dinnerWorld(t, searchPlan("00:00"))
 	w.widgetOf(conv, searchID, w.askFirst(conv, src))
 	w.pressAndApprove(conv, "reserve-r0", "evt_yes")
-	w.eventually("the table to be kept", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key = 'booking/R-1' AND undone_at IS NULL`) == 1
-	})
+	w.eventually("the table to be kept", func() bool { return w.keptAndAchieved("booking/R-1") })
 	if got := w.observe(cancelled("booking/R-1", 1)); !got.Applied || got.Followed != 1 {
 		t.Fatalf("the cancel: %+v, want kept and one successor", got)
 	}

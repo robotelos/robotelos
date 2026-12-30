@@ -279,3 +279,23 @@ func TestAMessageThatNamesAFactIdIsRejected(t *testing.T) {
 		t.Errorf("without the facts it cannot know: %v", got)
 	}
 }
+
+// A kept thing whose values are not shown is still told apart by what made it (robotelos/robotelos#1010).
+func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Reserves a table.", "stays": []map[string]any{{"what": "Reserves a table at a restaurant.", "details": map[string]any{}}},
+	}})
+	if !ok || !strings.Contains(text, "stays and is not cancelled: Reserves a table at a restaurant.") {
+		t.Errorf("the kept thing is not named: %q", text)
+	}
+}
+
+// A question about doing one thing again names what else still stands, so that nobody takes it for a question about all of it.
+func TestTheFallbackNamesWhatStillStands(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Reserves a table.", "reported_undone": true, "still_stands": []any{map[string]any{"what": "Books a taxi.", "details": map[string]any{"time": "18:30"}}},
+	}})
+	if !ok || !strings.Contains(text, "This still stands: 18:30.") || strings.Contains(text, "is not cancelled") {
+		t.Errorf("what still stands is not named: %q", text)
+	}
+}

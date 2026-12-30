@@ -114,7 +114,7 @@ func TestTheSuccessorOfAPressDoesThePressAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.eventually("the taxi to be kept", func() bool {
-		return w.count(`SELECT count(*) FROM robotelos_goal_effects WHERE key = 'taxi/R-1' AND undone_at IS NULL`) == 1
+		return w.keptAndAchieved("taxi/R-1")
 	})
 	if got := w.observe(cancelled("taxi/R-1", 1)); !got.Applied || got.Followed != 1 {
 		t.Fatalf("the cancel: %+v, want kept and one successor", got)

@@ -426,3 +426,88 @@ func TestTheEndingPromptExplainsEveryAnswerAndTag(t *testing.T) {
 		}
 	}
 }
+
+// What was made for a thing that is gone, or that the user is asked to give up, is named in the same message (robotelos/robotelos#982), and nothing
+// is said to have become of it.
+func TestTheNarratorPromptNamesWhatWasMadeForAThing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`"made_for_it"`, `"undone_thing"`, `"made_for_it_more"`, `"made_for_it_private"`, "nothing was changed about it", "do not say that they are cancelled or will be"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 54 {
+		t.Errorf("the narrator prompt version is %q, want 54 or later", p.Version)
+	}
+}
+
+// The two prompts for the same question are measured against each other, so they may differ only where the terms come in.
+func TestThePromptWithTermsDiffersOnlyInWhatItSaysOfThem(t *testing.T) {
+	a, b := strings.Split(Refer().Text, "\n"), strings.Split(ReferTerms().Text, "\n")
+	if len(a) != len(b) {
+		t.Fatalf("%d lines and %d lines", len(a), len(b))
+	}
+	var changed []string
+	for i := range a {
+		if a[i] != b[i] {
+			changed = append(changed, strings.Fields(b[i])[0])
+			if !strings.Contains(b[i], "<terms>") {
+				t.Errorf("line %d differs and says nothing of the terms: %s", i+1, b[i])
+			}
+		}
+	}
+	if len(changed) != 3 {
+		t.Errorf("the lines that begin with %q differ, want the input and the rules 1 and 3", changed)
+	}
+}
+
+// A search that found nothing (robotelos/robotelos#1053) is told as not reached, with the reasons its outputs give, and the prompt version
+// moved with it.
+func TestTheNarratorPromptTellsASearchThatFoundNothing(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{"NOTHING_FOUND", `from "outputs" what you looked at and why nothing fits`, "Never say that it is done"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 60 {
+		t.Errorf("the narrator prompt version is %q, want 60 or later", p.Version)
+	}
+}
+
+// A long question is asked once more before it lapses (robotelos/robotelos#1052), and the prompt version moved with it.
+func TestTheNarratorPromptTellsAReminderOfAQuestion(t *testing.T) {
+	p := Narrator()
+	if n := strings.Count(p.Text, "you asked this before and there is no answer yet"); n != 2 {
+		t.Errorf("the narrator prompt tells a reminder %d times, want for an approval and for a missing value", n)
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 61 {
+		t.Errorf("the narrator prompt version is %q, want 61 or later", p.Version)
+	}
+}
+
+// A question about a second thing says that the first one stays (robotelos/robotelos#1010), and the prompt version moved with it.
+func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`A "stays" list`, "a yes gives them a second one", "do not offer to cancel the first"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 62 {
+		t.Errorf("the narrator prompt version is %q, want 62 or later", p.Version)
+	}
+}
+
+// When only a part of what was asked for is done again, the rest is said to stand (ADR 0052 decision 4), and the prompt version moved with it.
+func TestTheNarratorPromptSaysWhatStillStands(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`A "still_stands" list`, "never say that it was cancelled, that it is done again or that it needs a yes", `With "still_stands", only what the "outputs"`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 64 {
+		t.Errorf("the narrator prompt version is %q, want 64 or later", p.Version)
+	}
+}

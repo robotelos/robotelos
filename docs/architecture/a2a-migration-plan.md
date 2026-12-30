@@ -39,7 +39,7 @@ A2A is a second way in, for agents that are **task-based**, not conversational: 
 | `SUBMITTED`, `WORKING` | goal `PROPOSED`/`ACTIVE`; run claimed or running |
 | `COMPLETED` | goal `ACHIEVED` |
 | `FAILED`, `REJECTED` | goal `FAILED`; admission refusal (agent not addressable, policy) is `REJECTED` |
-| `CANCELED` | goal `ABANDONED` after `robotelos.request_cancellation` (slice 6) |
+| `CANCELED` | goal `ABANDONED` after `robotelos.request_cancellation` (slice 6). *Note (2026-12-29, [ADR 0064](../adr/0064-every-client-sees-the-persons-goals.md)): that command is dropped; the person's words steer a goal, and a stop is applied after their yes.* |
 | `INPUT_REQUIRED`, `AUTH_REQUIRED` | an open obligation of the run (wait) |
 | Unknown external outcome | stays `UNKNOWN` in task metadata. No A2A state for it; never reported as `COMPLETED` or `FAILED` |
 | `contextId` | the conversation of the call: a `direct` conversation with the agent (ADR 0044) |

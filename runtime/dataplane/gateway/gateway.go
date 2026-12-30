@@ -63,11 +63,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	if err != nil {
 		return nil, err
 	}
-	authn, err := cfg.Authenticator()
-	if err != nil {
-		return nil, err
-	}
-	identity, err := cfg.IdentityAuthenticator()
+	admission, err := cfg.Admission()
 	if err != nil {
 		return nil, err
 	}
@@ -142,11 +138,12 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Workers:                    cfg.Workers,
 		TurnLease:                  cfg.TurnLease,
 		MaxTurnAttempts:            cfg.MaxTurnAttempts,
-		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
+		Reauthenticate:             admission.Reauthenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		ProcessQueueBytes: cfg.ProcessQueueBytes,
 		Agents:            specs, Resolve: resolve,
+		Environment: cfg.Environment, // an assistant is one per environment (ADR 0063)
 		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
 		// origin map of the plan (U0.11) is done; until then the class is the production one.
 		TrafficClass: func(*store.Turn) string { return usage.ClassLive },
@@ -157,10 +154,10 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	}
 	var inspect, a2a func(http.Handler) http.Handler
 	if cfg.Inspect {
-		inspect = inspectRoute(appDB, authn, inspectionIDs(cfg))
+		inspect = inspectRoute(appDB, admission.HTTP, inspectionIDs(cfg))
 	}
 	if cfg.A2A {
-		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
+		if a2a, err = a2aRoute(cfg, g.dataPool, admission.HTTP, logger); err != nil {
 			g.abort()
 			return nil, err
 		}
@@ -173,7 +170,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
 		SSERouting: routing,
-		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Auth: authn, Identity: identity, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
+		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Admission: admission, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Environment:    cfg.Environment, EffectsMode: cfg.EffectsMode,
 		Ready: func(ctx context.Context) error {

@@ -10,6 +10,18 @@
 - **Depends on:** ADR 0002 (the engine is the Broker), ADR 0007 (Robotelos stores no credentials), ADR 0024, ADR 0029.
 - **Evidence:** `runtime/controlplane/releases/compile.go` (the release carries `forwardUserToken` per server; read 2026-11-25); `REACT-STRATEGY-PLAN.md` Q7 and section 3.10; `ROBOTELOS-AGENT-ADRS.md`, ADR-MA-009 decision constraint, earlier version evidence and proposal point 2. The statements about the earlier version are from that evidence section (pinned commit `60cbe6829`), not re-read here.
 
+## In short
+
+**Problem.** Some MCP servers expect the caller's own token, so their data access is scoped to that person. Work that outlives the request has no valid caller token.
+
+**Options.**
+
+- Forward the live caller token
+- Store the user's refresh token
+- Token exchange or a broker
+
+**Decision.** Robotelos stores no user credential. In the first round, a call to such a server fails closed with the reason `needs_live_session`, and the model continues without it. The source of a delegated credential is decided later.
+
 ## Context
 
 An MCP server can be registered with `forwardUserToken`: it expects the caller's own token, so that its data access is scoped to that person. In the earlier version an interactive turn builds an MCP client with the caller's token for such a server, never caches it and closes it with the turn. For work that outlives the request, the short-lived request token is invalid there by design; a `forwardUserToken` tool is not replayable unless its binding declares a durable credential source (`static_server`, `oauth_refresh`, `credential_ref` or `broker_ref`).

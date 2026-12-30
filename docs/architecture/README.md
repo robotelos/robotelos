@@ -16,6 +16,9 @@ Strategic carrier communications extension (proposed, not a prerequisite for the
 | Principal-aware shared concierge definitions | [principal-aware-concierge-plan.md](principal-aware-concierge-plan.md) |
 | Web UI status and open tasks | [web-ui-status.md](web-ui-status.md) |
 | Conversation protocol backlog | [protocol-slices.md](protocol-slices.md) |
+| GitHub-authoritative issue plans and resumable agent workflows | [issue-plan-state.md](issue-plan-state.md) |
+| Repository-local coding-agent skill installation and recovery | [agent-skill-installation.md](agent-skill-installation.md) |
+| GitHub backlog traceability and templates | [github-backlog-traceability.md](github-backlog-traceability.md) |
 | Releases, snapshots, published images and charts, local installation | [release-and-publishing-plan.md](release-and-publishing-plan.md) |
 
 ## 2. Glossary
@@ -109,7 +112,7 @@ Banners were first set on 2026-11-25. For documents whose class came from the do
 
 1. Each concept has one authoritative document, listed in [../README.md](../README.md), "Where each concept is decided". Other documents link to it and do not restate it.
 2. The order of precedence when documents disagree: code and tests (for what exists) > Accepted ADRs (for decisions) > the `TARGET` document of the area > `PLAN` documents > everything else. `PROPOSED` and `HISTORICAL` documents never win.
-3. Decisions live in `docs/adr/`. A design document may explain a decision; it links to the ADR for the decision itself. [robotelos-agent/ROBOTELOS-AGENT-ADRS.md](robotelos-agent/ROBOTELOS-AGENT-ADRS.md) is an index of the older `ADR-MA-*` ids, which stay stable because code and an applied migration cite them.
+3. Decisions live in `docs/adr/`. An ADR starts with the section `## In short`: the problem, the options and the decision in plain words. A new ADR also needs its entry in the architecture specification: `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`. The site generates the page of the decision from the ADR, and `robotelos-arc lint` fails when the entry or the section is missing. A design document may explain a decision; it links to the ADR for the decision itself. [robotelos-agent/ROBOTELOS-AGENT-ADRS.md](robotelos-agent/ROBOTELOS-AGENT-ADRS.md) is an index of the older `ADR-MA-*` ids, which stay stable because code and an applied migration cite them.
 4. Status of the agent platform lives in one ledger, [robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md](robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md). Measured numbers of models and the delivery path live in [measurement-design.md](measurement-design.md). Other documents cite the row id.
 5. Every statement about the implementation names a path, a test or a ledger row, or it is marked as target, proposal or open question. A plan is never evidence.
 6. `site/content/docs/` is the public documentation. Where it differs from `docs/`, `docs/` is right until the site is updated.

@@ -49,6 +49,9 @@ type Decision struct {
 	// written later, in the person's language.
 	Asks      []Ask
 	FromSlots bool
+	// Undated is set beside a question for days that the model left out of an otherwise good plan (take.go): the same plan with a
+	// placeholder for each of them, and all that it asks for.
+	Undated *Decision
 	// Dropped lists, for NextFactRevision, every DROPPED_OUTCOME issue that one of the answers so far raised, whatever the decision is:
 	// a revision that ends without a plan after an outcome was left out stops the run (the engine), it does not leave it going.
 	Dropped []Issue
@@ -169,8 +172,10 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		if a.Status != StatusPlan {
 			return judge(raw, cat, w, retried)
 		}
-		leaveOpen(a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request))
-		keepQuoted(a.Plan, cat, w.Request)
+		// A step planned again quotes the original request, and the request of a revision is only the words of the change.
+		said := strings.TrimSpace(w.Earlier + " " + w.Request)
+		leaveOpen(a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+said))
+		keepQuoted(a.Plan, cat, said)
 		// The day a label names is worked out by code, not counted by the model.
 		ApplyDays(w, a.Plan, cat)
 		// The branches of a set are tried in the order the person named them, when their words decide it (order.go). A fact change's
@@ -242,8 +247,7 @@ func reviseJudge(cat Catalog, w When, old Plan, kept, stale []string, demand boo
 		if issues := CheckDates(w, fresh, cat); len(issues) > 0 {
 			return issues, Decision{}, nil
 		}
-		// A step planned again quotes the original request, and the request of a revision is only the words of the change.
-		if asks := planAsks(*a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+w.Request)); len(asks) > 0 {
+		if asks := planAsks(*a.Plan, cat, strings.TrimSpace(old.Goal.Statement+" "+said)); len(asks) > 0 {
 			return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true, chained: chained}, nil
 		}
 		return nil, Decision{Kind: DecidePlan, Proposal: rev.Proposal, Revision: rev, ModelOrder: modelOrder, chained: chained}, nil
@@ -299,7 +303,7 @@ func judge(raw json.RawMessage, cat Catalog, w When, retried bool) ([]Issue, Dec
 			}
 			if errors.As(check, &ve) && retried && onlyMissingDays(ve.Issues, *a.Plan, cat) {
 				if asks := missingDayAsks(*a.Plan, cat); len(asks) > 0 {
-					return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true}, nil
+					return nil, Decision{Kind: DecideClarify, Asks: asks, FromSlots: true, Undated: undated(*a.Plan, asks, cat, w)}, nil
 				}
 			}
 		} else {

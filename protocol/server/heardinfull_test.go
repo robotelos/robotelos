@@ -93,7 +93,7 @@ func TestHeardInFullReadsOnlyTheSendersFirstMarkerBeforeTheYes(t *testing.T) {
 	t.Run("another member heard it", func(t *testing.T) {
 		r := newHeardRig(t, memstore.New())
 		r.addMember("par_guest", "member", "member", "join")
-		guest := r.dial(Principal{ID: "par_guest", Account: "acct_t"})
+		guest := r.dial(Principal{ID: "par_guest", Account: "acct_t", Via: ViaDirect})
 		q := r.question(heardQuestionText, true)
 		wantAccepted(t, r.mark(guest, "g1", q.EventID, fullNo(heardQuestionText)))
 		y := r.yes()

@@ -24,11 +24,12 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/goalagent"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
+	"github.com/robotelos/robotelos/runtime/dataplane/terms"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
+var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
 
 // world is the real composition with fake edges.
 type world struct {
@@ -57,6 +58,8 @@ type world struct {
 	approvalTTL time.Duration
 	// inputTTL is how long a question waits for its answer; zero leaves the default.
 	inputTTL time.Duration
+	// workers is how many runs an engine works on side by side (engine.Config.Workers); zero is one.
+	workers int
 	// now and zone are the planning clock and time zone of the engine; zero leaves the defaults.
 	now  func() time.Time
 	zone string
@@ -78,6 +81,8 @@ type world struct {
 	noThings bool
 	// trustReferences lets the engines store the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
 	trustReferences bool
+	// terms are what the engines tell the model about the types of things (engine.Config.Terms); nil is the default of the product.
+	terms *terms.Graph
 }
 
 func newWorld(t *testing.T, modelAnswers ...string) *world {
@@ -175,12 +180,19 @@ func (w *world) engine(owner string, hooks engine.Hooks) *engine.Engine {
 		Catalog: w.catalog, Policy: w.policy, Hooks: hooks, Agents: w.agents,
 		Providers: providers,
 		Presence:  w.engPres, Bus: w.engBus, Origin: "engine", ProgressTimeout: 10 * time.Second, Telemetry: w.telemetry, ApprovalTTL: w.approvalTTL, InputTTL: w.inputTTL,
-		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, KeepThings: !w.noThings, TrustReferences: w.trustReferences,
+		Now: w.now, Zone: w.zone, AfterReport: w.afterReport, WatchJitter: w.watchJitter, MaxCrashes: w.maxCrashes, Workers: w.workers, KeepThings: !w.noThings, TrustReferences: w.trustReferences, Terms: w.terms,
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(b.Wait)
+	// As the engine role does at its start (engine_role.go): the interpreter is shown what this engine offers, not the agent's fallback.
+	offerDB := pgtest.OpenDB(w.t, w.sch.Engine, 1)
+	err = engine.PublishOffer(w.ctx, offerDB, b.Catalog)
+	_ = offerDB.Close() // a world may build many engines: no pool stays open for one statement
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	return b.Engine
 }
 

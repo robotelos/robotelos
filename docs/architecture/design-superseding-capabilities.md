@@ -85,7 +85,7 @@ The later step is held back by stopping its run (`unknown_outcome`, reported to 
 
 ### 7.2 Admission and locking
 
-Up to five goals of one conversation are open at once (`MaxOpenGoals`), so runs of one conversation can overlap. The decision that creates a superseding step or a superseded step takes a transaction lock of the conversation (account and conversation id; the lock id is a hash with its own prefix, in the same id space as the goal-admission lock, so only the prefix keeps them apart), so a rebooking decided at the same time as a cancel either sees the committed cancel or is keyed before the cancel exists.
+Up to five goals of one conversation are open at once (`MaxOpenGoals`), so runs of one conversation can overlap. *Note (2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decisions 4 and 6): the limit of five goes, and the supersede ledger and its lock are scoped by owner, not by conversation. Until built, the code still has the limit and the conversation lock.* The decision that creates a superseding step or a superseded step takes a transaction lock of the conversation (account and conversation id; the lock id is a hash with its own prefix, in the same id space as the goal-admission lock, so only the prefix keeps them apart), so a rebooking decided at the same time as a cancel either sees the committed cancel or is keyed before the cancel exists.
 
 ## 8. Not covered
 

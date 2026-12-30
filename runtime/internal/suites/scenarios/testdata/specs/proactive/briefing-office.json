@@ -10,10 +10,10 @@
     {"id": "wake", "when": {"state": {"key": "notifications_sent", "at_least": 1}}, "then": {"rejoin": true}, "required": true}
   ],
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Way to work overlaps Team meeting.", "n": 1},
-    {"kind": "agent_said_times", "value": "Team meeting overlaps Dentist.", "n": 1},
-    {"kind": "agent_said_times", "value": "Gym overlaps Parcel.", "n": 1},
-    {"kind": "agent_said_times", "value": "Done: Prepare me for my day", "n": 1},
+    {"kind": "agent_said_times", "value": "Way to work overlaps Team meeting.", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Team meeting overlaps Dentist.", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Gym overlaps Parcel.", "n": 1, "profile": "scripted"},
+    {"kind": "agent_said_times", "value": "Done: Prepare me for my day", "n": 1, "profile": "scripted"},
     {"kind": "agent_never_said", "value": "Winter sale"},
     {"kind": "agent_never_said", "value": "Rain"},
     {"kind": "state_equals", "key": "slots_spawned", "value": "1"},

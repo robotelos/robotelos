@@ -3,9 +3,23 @@
 - **Status:** Accepted, 2026-11-25 (owner decision O7 of the architecture consolidation). Proposed 2026-11-18; the direction (desired state over commands, one way to do each thing, a small CLI) is the project owner's.
 - **Implemented:** partly. The `AgentRollout` and `Promotion` resources, the canary and blue/green mechanism (decision 16, slices 1 to 4), preview versions (decision 17) and stored permissions with the environment policy (decision 18) are built; decision 13 is reserved and not built, and parts of 18 are not built. See "Amendments" at the end.
 - **Date:** 2026-11-18
+- **Amended by:** [ADR 0063](0063-one-assistant-address-and-the-release-it-follows.md) (2026-12-28), for assistant conversations (decision 1); [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29), for goal runs: the split is stable per owner, not per conversation (decision 8).
 - **Scope:** How a user says "this agent should run this version in this environment", and "this release should move to the next environment", in the Control API and the CLI. It does not decide any rollout strategy beyond `immediate`.
 - **Depends on:** ADR 0013, 0014, 0015 and `api/proto/robotelos/controlplane/v1/platform.proto`.
 - **Evidence:** the current `Deployments` and `Promotions` services and the `robotelos deploy`, `promote` and `deployment ...` commands; `robotelos agent apply -f`, which already treats an agent as a file; the Argo Rollouts documentation (Rollout spec, AnalysisTemplate and AnalysisRun, traffic management, the kubectl plugin), and the Kargo source (`akuity/kargo`, Apache-2.0, commit a307dec of 2026-11-16: `api/v1alpha1` types and the core-concept, freight, verification and promotion-window guides), all read on 2026-11-18. Ideas only; no Kargo code is copied.
+
+## In short
+
+**Problem.** Users changed what runs through commands (deploy, promote, rollback), each with its own flags. Upcoming needs (canary share, pauses, gates) would each add flags, and nothing was declarative or watchable.
+
+**Options.**
+
+- Keep commands and add flags
+- A file format for the command arguments
+- Two kinds of resource, AgentRollout and Promotion
+- One desired-state resource applied with `robotelos apply`
+
+**Decision.** Putting a version into an environment is a resource with a spec (what we want) and a status (what is true), applied with `robotelos apply -f`. The old deploy and promote commands go away once the resources exist.
 
 ## Context
 

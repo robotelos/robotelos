@@ -40,7 +40,9 @@ func (c staleCatalog) List() []taskplanner.CapabilityDef {
 
 type staleAllow struct{}
 
-func (staleAllow) Authorize(context.Context, string, string) error { return nil }
+func (staleAllow) Authorize(context.Context, taskplanner.Question) (taskplanner.Ruling, error) {
+	return taskplanner.Ruling{}, nil
+}
 
 type staleModel struct{}
 

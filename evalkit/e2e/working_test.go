@@ -72,7 +72,7 @@ func newLateAgent(t *testing.T, work time.Duration) *lateAgent {
 	}
 	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(websocket.Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}))
 	t.Cleanup(ts.Close)
 	t.Cleanup(a.wg.Wait)

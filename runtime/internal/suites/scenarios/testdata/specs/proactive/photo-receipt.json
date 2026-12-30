@@ -6,7 +6,7 @@
   "persona": {"name": "Alice", "traits": ["busy"]},
   "start": {"say": "Was hat das Dichtungsset gekostet und wann war das?", "intent": "work"},
   "success_criteria": [
-    {"kind": "agent_said_times", "value": "Done: Was hat das Dichtungsset gekostet und wann war das?", "n": 1},
+    {"kind": "agent_said_times", "value": "Done: Was hat das Dichtungsset gekostet und wann war das?", "n": 1, "profile": "scripted"},
     {"kind": "state_equals", "key": "goal_status", "value": "ACHIEVED"},
     {"kind": "state_equals", "key": "told_facts", "value": "total=23,40/label | date=19.12.2026/label | shop=3,40/seen | card=Visa/seen"},
     {"kind": "state_equals", "key": "told_unread", "value": ""},

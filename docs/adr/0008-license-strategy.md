@@ -6,6 +6,18 @@
 - **Scope:** Under which license the repository's own code is published, what contributors grant, and what the build and CI must enforce. Not the licenses of dependencies (checked by `scripts/dependency-licenses.ps1`) and not the web architecture (ADR 0007, ADR 0012).
 - **Evidence:** the repository (`LICENSE`, `REUSE.toml`, `CONTRIBUTING.md`, `AGENTS.md`, `internal/architecture`) and the dependency inventory from go-licenses (all permissive). That the CNCF accepts projects under Apache-2.0 is **from memory**; read the CNCF project and licensing policy before applying.
 
+## In short
+
+**Problem.** The project had to choose between an OSI open-source licence and source-available licences, and wanted to keep the path to the Cloud Native Computing Foundation open.
+
+**Options.**
+
+- Source-available (FSL, BSL)
+- AGPL
+- Apache-2.0 for the whole repository
+
+**Decision.** Everything in the repository is Apache-2.0, with no second licence for any directory. Every file carries an SPDX header or is covered by `REUSE.toml`, and a CI check enforces it.
+
 ## Context
 
 An earlier version of this ADR compared Apache-2.0 with source-available licenses (FSL, BSL) and AGPL. The project chose to stay open source in the OSI sense and to keep the path to the Cloud Native Computing Foundation open, which rules out a field-of-use restriction.

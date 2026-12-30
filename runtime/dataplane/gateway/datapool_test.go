@@ -316,3 +316,16 @@ func TestCheckDataVersionRefusesALedgerItCannotRead(t *testing.T) {
 		t.Fatalf("an unreadable ledger must be refused, naming the version and the engine chain: %v", err)
 	}
 }
+
+// A released agent named personal is resolved as personal (ADR 0063); the others are not.
+func TestAReleasedAgentNamedPersonalIsResolvedAsPersonal(t *testing.T) {
+	r, _ := newTestResolver(3)
+	mine := uuid.NewString()
+	r.personal = func(id string) bool { return id == mine }
+	if spec, ok := r.resolve(mine); !ok || !spec.Personal {
+		t.Errorf("the named agent: %+v %v", spec, ok)
+	}
+	if spec, ok := r.resolve(uuid.NewString()); !ok || spec.Personal {
+		t.Errorf("another agent: %+v %v", spec, ok)
+	}
+}

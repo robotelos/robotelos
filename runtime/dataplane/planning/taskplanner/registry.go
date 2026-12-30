@@ -43,6 +43,7 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	}
 	r := &Registry{byID: make(map[string]CapabilityDef, len(defs))}
 	for _, d := range defs {
+		d = withMade(d)
 		if err := checkDef(d); err != nil {
 			return nil, fmt.Errorf("taskplanner: capability %q: %w", d.ID, err)
 		}
@@ -54,6 +55,9 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	}
 	sort.Slice(r.defs, func(i, j int) bool { return r.defs[i].ID < r.defs[j].ID })
 	if err := checkEndings(r.byID); err != nil {
+		return nil, err
+	}
+	if err := checkReadings(r.byID); err != nil {
 		return nil, err
 	}
 	if err := checkWidgetActions(r.byID); err != nil {
@@ -132,6 +136,11 @@ func checkDef(d CapabilityDef) error {
 	if err := checkApproval(d); err != nil {
 		return err
 	}
+	if d.AnsweredLater != nil {
+		if err := checkAnsweredLater(d); err != nil {
+			return err
+		}
+	}
 	if d.Lasting != nil {
 		if err := checkLasting(d); err != nil {
 			return err
@@ -194,6 +203,10 @@ func checkOutcome(o Outcome, outputs []string) error {
 	case goals.OpExists:
 		if len(o.Value) != 0 {
 			return errors.New("an exists outcome takes no value")
+		}
+	case goals.OpAtLeast:
+		if _, ok := goals.Number(o.Value); !ok {
+			return errors.New("an at_least outcome needs a number")
 		}
 	default:
 		return fmt.Errorf("the outcome has the unknown operator %q", o.Op)
