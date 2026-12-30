@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -237,4 +238,79 @@ func TestDialedConnectionLeavesNoGoroutine(t *testing.T) {
 			goleak.VerifyNone(t, before)
 		})
 	}
+}
+
+// pingWaiting dials a server that blocks inside its first ping until release is closed, so the client's ping is waiting
+// for a pong that does not come while the test ends the connection. The pong timeout is long, so only the end of the
+// connection can end the ping.
+func pingWaiting(t *testing.T) (c transport.Conn, release, stop func()) {
+	t.Helper()
+	pinged := make(chan struct{})
+	released := make(chan struct{})
+	var once, releaseOnce sync.Once
+	release = func() { releaseOnce.Do(func() { close(released) }) }
+	t.Cleanup(release)
+	url, stop := acceptingServer(t, func() {
+		once.Do(func() { close(pinged) })
+		<-released
+	}, echo)
+	c, err := Dial(t.Context(), url, "", WithClientKeepAlive(20*time.Millisecond, time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pinged:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server saw no ping")
+	}
+	return c, release, stop
+}
+
+func recvEnds(t *testing.T, c transport.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := c.Recv(ctx); err == nil || ctx.Err() != nil {
+		t.Errorf("Recv after the close: %v, want an error that is not the time limit", err)
+	}
+}
+
+// CloseNow while the ping waits for a pong must not wait for the pong.
+func TestCloseNowWhileThePingIsWaiting(t *testing.T) {
+	before := goleak.IgnoreCurrent()
+	c, release, stop := pingWaiting(t)
+	started := time.Now()
+	if err := transport.CloseImmediately(c); err != nil {
+		t.Errorf("CloseNow: %v", err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("CloseNow took %v, want under 2s", took)
+	}
+	recvEnds(t, c)
+	release()
+	stop()
+	goleak.VerifyNone(t, before)
+}
+
+// Close and CloseNow race while the ping waits: both return, and nothing is left behind.
+func TestCloseAndCloseNowTogetherWhileThePingIsWaiting(t *testing.T) {
+	before := goleak.IgnoreCurrent()
+	c, release, stop := pingWaiting(t)
+	errs := make(chan error, 2)
+	go func() { errs <- c.Close() }()
+	go func() { errs <- transport.CloseImmediately(c) }()
+	for range 2 {
+		select {
+		case err := <-errs:
+			if err != nil && !errors.Is(err, transport.ErrClosed) {
+				t.Errorf("close returned %v, want nil or transport.ErrClosed", err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("a close did not return")
+		}
+	}
+	recvEnds(t, c)
+	release()
+	stop()
+	goleak.VerifyNone(t, before)
 }

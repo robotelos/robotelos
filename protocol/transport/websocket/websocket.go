@@ -180,10 +180,16 @@ func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastRe
 
 // Dial connects to a WebSocket endpoint (ws:// or wss://) with a bearer token. It does not
 // follow redirects. When the server answers 401 or 403 the error holds a transport.RefusedError.
-// The handshake has a time limit of its own, so that an endpoint that says nothing cannot hold a redial.
+// The handshake has 10 s in all (connect, TLS, answer), or less if the context ends earlier, so that an endpoint that
+// says nothing cannot hold a redial.
 //
 // The client pings the server (see WithClientKeepAlive) and drops the connection when no pong comes in time. Only a
 // reader sees a pong, so call Recv continuously: a connection that nobody reads is dropped as if the server were gone.
+//
+// A ping that falls due while one Send blocks for more than 5 s (a large message on a slow line), or for longer than the
+// pong timeout if that is shorter, fails and ends the connection. A longer pong timeout does not change the 5 s; a longer
+// interval makes it rarer; turning the ping off avoids it. The interrupted Send has an unknown outcome: Follow does not
+// send it again, Reliable does, with the same command id.
 func Dial(ctx context.Context, url, token string, opts ...DialOption) (transport.Conn, error) {
 	o := newDialOptions(opts)
 	c, resp, err := ws.Dial(ctx, url, &ws.DialOptions{
