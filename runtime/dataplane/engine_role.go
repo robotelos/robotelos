@@ -83,9 +83,12 @@ const (
 	envEngineDelegationKeyID = "ROBOTELOS_ENGINE_DELEGATION_KEY_ID"
 	// envEngineTestCapabilities adds the capabilities that exist for tests to the catalog (test.hold).
 	envEngineTestCapabilities = "ROBOTELOS_ENGINE_TEST_CAPABILITIES"
-	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). How long things are kept and how they are
-	// erased is not decided, so it is for simulated data, in local and dev only.
+	// envEngineKeepThings keeps what a capability made as a thing with an identity (ADR 0059). Outside local and dev it needs
+	// envThingsRetention (ADR 0066 decision 6).
 	envEngineKeepThings = "ROBOTELOS_ENGINE_KEEP_THINGS"
+	// envThingsRetention is how long a thing is kept after it is over. The retention command reads the same variable and deletes by
+	// it; the engine only refuses to keep things outside local and dev without it.
+	envThingsRetention = "ROBOTELOS_THINGS_RETENTION"
 	// envEngineTrustReferences stores the earlier thing that the model picks for a new one without asking the person. It is off until the
 	// model has met the bar of the measurement (robotelos-eval refer).
 	envEngineTrustReferences = "ROBOTELOS_ENGINE_TRUST_REFERENCES"
@@ -159,7 +162,8 @@ type EngineConfig struct {
 	// TestCapabilities adds the capabilities for tests to the catalog and gives the engine their
 	// providers. It is off in the product: a person's request can then never plan them.
 	TestCapabilities bool
-	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); local and dev only.
+	// KeepThings keeps what a capability made as a thing with an identity (engine.Config.KeepThings); outside local and dev only with
+	// a retention period for things.
 	KeepThings bool
 	// TrustReferences stores the model's pick of an earlier thing without asking (engine.Config.TrustReferences).
 	TrustReferences bool
@@ -253,7 +257,10 @@ func loadEngineConfig(getenv func(string) string) (EngineConfig, error) {
 			problems = append(problems, envEngineKeepThings+" must be true or false")
 		}
 		if b && cfg.Environment != "local" && cfg.Environment != "dev" {
-			problems = append(problems, envEngineKeepThings+" is for simulated data until retention and erasure of things are decided (ADR 0059): it needs "+envEngineEnvironment+" local or dev")
+			if d, err := time.ParseDuration(strings.TrimSpace(getenv(envThingsRetention))); err != nil || d <= 0 {
+				problems = append(problems, envEngineKeepThings+" outside "+envEngineEnvironment+" local or dev needs "+envThingsRetention+
+					", a positive duration such as 2160h, and the retention command run with it (ADR 0066)")
+			}
 		}
 		cfg.KeepThings = b
 	}
@@ -655,10 +662,16 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if notifier != nil {
 		afterReport = notifier.Plan
 	}
+	allowed, err := knownCapabilities(cfg)
+	if err != nil {
+		_ = bus.Close()
+		_ = store.Close()
+		return nil, nil, fmt.Errorf("the capabilities of the engine: %w", err)
+	}
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
 		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
-		Catalog: catalog, Known: knownCapabilities(cfg), Policy: capabilityrules.New(engineDB),
+		Catalog: catalog, Known: allowed, Policy: capabilityrules.New(engineDB),
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls, Workers: cfg.Workers,
@@ -760,11 +773,12 @@ func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog
 }
 
 // knownCapabilities are the capabilities that the operator allows, whether they can be run now or not.
-func knownCapabilities(cfg EngineConfig) *taskplanner.Registry {
+func knownCapabilities(cfg EngineConfig) (*taskplanner.Registry, error) {
+	known := capabilities.Registry()
 	if cfg.TestCapabilities {
-		return capabilities.RegistryWithTest()
+		known = capabilities.RegistryWithTest()
 	}
-	return capabilities.Registry()
+	return taskplanner.NewRegistry(append(known.List(), capabilities.TaxiCancelDef())...)
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
@@ -795,6 +809,10 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		// for tests only: the product catalog does not offer it.
 		remotes = append(remotes, struct{ capability, url, what string }{capabilities.RestaurantCancel, cfg.RestaurantURL, "restaurant cancel"})
 	}
+	if cfg.KeepThings {
+		// The taxi service cancels a ride it booked, which it can find only when the engine keeps things.
+		remotes = append(remotes, struct{ capability, url, what string }{capabilities.TaxiCancel, cfg.TaxiURL, "taxi cancel"})
+	}
 	for _, remote := range remotes {
 		if remote.url == "" {
 			continue
@@ -811,7 +829,10 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		providers[capabilities.TestWalk] = capabilities.Trip{}
 	}
 	// What is offered is what can be run: a capability without a provider is left out of the catalog.
-	full := knownCapabilities(cfg)
+	full, err := knownCapabilities(cfg)
+	if err != nil {
+		return nil, nil, closer, fmt.Errorf("the capabilities of the engine: %w", err)
+	}
 	var offered []taskplanner.CapabilityDef
 	for _, d := range full.List() {
 		if _, has := providers[d.ID]; has {

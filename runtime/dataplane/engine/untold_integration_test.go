@@ -31,7 +31,7 @@ func newUntoldRig(t *testing.T) *untoldRig {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	// newStaleRig keeps no application connection: the run is submitted again in a schema of this rig's own.
 	app := pgtest.OpenDB(t, sch.App, 2)
-	id, _, err := Submit(r.ctx, app, Request{AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it"})
+	id, _, err := Submit(r.ctx, app, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -327,7 +327,8 @@ func TestAReactRunWithAnUnreadableModelStepSendsNothing(t *testing.T) {
 
 func TestARunWithoutStrategyIsUnchanged(t *testing.T) {
 	w := newWorld(t, ReserveProposal)
-	w.agents = &fakeAgents{agent: reactAgent()}
+	// The goal path refuses an agent whose release is react (ADR 0020), so this run is admitted with one that is not.
+	w.agents = &fakeAgents{agent: engine.Agent{Digest: "sha256:rel"}}
 	sm := answering(capitalAnswer)
 	w.start(w.reactEngine("engine-1", engine.Hooks{}, sm))
 
@@ -469,7 +470,7 @@ func TestManyReactRunsAreAdmittedAndComplete(t *testing.T) {
 	}
 	submit := func(i int) error {
 		_, _, err := engine.Submit(w.ctx, w.appDB(), engine.Request{
-			AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: fmt.Sprintf("%s/%d", conv.ID(), i),
+			Origin: engine.Origin{Subject: "par_test"}, AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: fmt.Sprintf("%s/%d", conv.ID(), i),
 			AgentID: "concierge", Text: "What is the capital of France?", Strategy: steps.StrategyReact,
 		})
 		return err

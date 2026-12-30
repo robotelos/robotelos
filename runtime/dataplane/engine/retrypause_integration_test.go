@@ -28,6 +28,13 @@ func (reactAdmitter) Admit(context.Context, string, string, string, Origin) (Age
 	return Agent{Digest: spec.ReleaseDigest, Strategy: steps.StrategyReact, React: spec}, nil
 }
 
+// goalAdmitter admits every conversation to one release of the goal path, which refuses a react release (admitForPlanner).
+type goalAdmitter struct{}
+
+func (goalAdmitter) Admit(context.Context, string, string, string, Origin) (Agent, error) {
+	return Agent{Digest: "sha256:rel"}, nil
+}
+
 // pauseRig is a run whose model calls fail with fail, driven one claim at a time by RunOnce.
 type pauseRig struct {
 	*staleRig
@@ -41,8 +48,9 @@ func newPauseRig(t *testing.T, strategy string, fail error) *pauseRig {
 		r.asked.Add(1)
 		return fail
 	})
-	r.e.cfg.Model, r.e.cfg.StepModel, r.e.cfg.Agents = m, m, reactAdmitter{}
+	r.e.cfg.Model, r.e.cfg.StepModel, r.e.cfg.Agents = m, m, goalAdmitter{}
 	if strategy == steps.StrategyReact {
+		r.e.cfg.Agents = reactAdmitter{}
 		r.exec(`UPDATE robotelos_engine_runs SET request = jsonb_set(request::jsonb, '{strategy}', to_jsonb($2::text))::json WHERE run_id = $1`, r.runID, strategy)
 	}
 	return r
@@ -305,4 +313,35 @@ func TestALoadFailureReleasesTheClaimAndSetsAWake(t *testing.T) {
 		t.Fatalf("RunOnce returned %v, %v, want the claimed run and the load failure", worked, err)
 	}
 	r.requirePause(1)
+}
+
+// errAdmitter fails every admission with err.
+type errAdmitter struct{ err error }
+
+func (a errAdmitter) Admit(context.Context, string, string, string, Origin) (Agent, error) {
+	return Agent{}, a.err
+}
+
+func TestAReactRunStopsOnARefusalOfTheAdmissionAndRetriesAnyOtherError(t *testing.T) {
+	ops := func(r *pauseRig) string {
+		return r.str(`SELECT count(*) FILTER (WHERE capability = 'conversation.post')::text || '/' || count(*) FILTER (WHERE kind = 'model')::text FROM robotelos_engine_operations WHERE run_id = $1`)
+	}
+	refused := newPauseRig(t, steps.StrategyReact, nil)
+	refused.e.cfg.Agents = errAdmitter{fmt.Errorf("the agent cannot run: %w", ErrRefused)}
+	refused.runOnce(refused.e)
+	if got := ops(refused); got != "1/0" {
+		t.Errorf("after a refusal the run has %s report/model operations, want 1/0: it stops once without asking the model", got)
+	}
+	transient := newPauseRig(t, steps.StrategyReact, nil)
+	transient.e.cfg.Agents = errAdmitter{errors.New("the data database is down")}
+	// The pass reports the error and gives the claim back, so that the next pass tries again.
+	if _, err := transient.e.RunOnce(transient.ctx); err == nil || errors.Is(err, ErrRefused) {
+		t.Fatalf("RunOnce = %v, want the transient error, which is not a refusal", err)
+	}
+	if got := ops(transient); got != "0/0" {
+		t.Errorf("after a transient error the run has %s report/model operations, want 0/0: nothing is decided", got)
+	}
+	if n := refused.asked.Load() + transient.asked.Load(); n != 0 {
+		t.Errorf("the model was asked %d times, want never", n)
+	}
 }

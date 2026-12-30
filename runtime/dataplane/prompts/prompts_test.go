@@ -499,6 +499,35 @@ func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 	}
 }
 
+// The question about what went with a cancelled thing is the person's to decide (ADR 0059 decision 14), and the prompt version moved with it.
+func TestTheNarratorPromptAsksAboutWhatWentWithIt(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`With "no_longer_takes_place", follow rule 43`, "asks about a step the user did not ask for", "never leave out what no longer takes place"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 68 {
+		t.Errorf("the narrator prompt version is %q, want 68 or later", p.Version)
+	}
+}
+
+// A question about something that was done already says so (robotelos/robotelos#56), and the prompt version moved with it.
+func TestTheNarratorPromptSaysThatItWasDoneBefore(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`With "done_before" true`, "a yes does it a second time", `Without "done_before" do not say that it is already done`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if n := strings.Count(p.Text, `(and "booking" and "done_before" as there)`); n != 2 {
+		t.Errorf("%d rules that ask the question again carry it, want both", n)
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 66 {
+		t.Errorf("the narrator prompt version is %q, want 66 or later", p.Version)
+	}
+}
+
 // When only a part of what was asked for is done again, the rest is said to stand (ADR 0052 decision 4), and the prompt version moved with it.
 func TestTheNarratorPromptSaysWhatStillStands(t *testing.T) {
 	p := Narrator()

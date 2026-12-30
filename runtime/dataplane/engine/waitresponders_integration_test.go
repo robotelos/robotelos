@@ -47,8 +47,14 @@ func newResponderRig(t *testing.T) *responderRig {
 // ask submits a request of by and lets its run ask its question, as finishPlanless does. It returns the question.
 func (r *responderRig) ask(trigger, by string) Wait {
 	r.t.Helper()
+	if by == "" { // work from before owners were recorded: the engine takes no such request anymore (ADR 0065)
+		by = beforeOwners
+		if _, err := r.admin.ExecContext(r.ctx, forgetStarter); err != nil {
+			r.t.Fatal(err)
+		}
+	}
 	id, _, err := Submit(r.ctx, r.app, Request{
-		AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "book a table", Origin: Origin{Subject: by},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "book a table", Origin: Origin{Subject: by},
 	})
 	if err != nil {
 		r.t.Fatal(err)
@@ -91,7 +97,7 @@ func (r *responderRig) answersOf(wait string) int {
 
 func (r *responderRig) answer(w Wait, trigger, by string) error {
 	_, _, err := SubmitAnswer(r.ctx, r.app, w, Request{
-		AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "at 19:00", Origin: Origin{Subject: by},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "at 19:00", Origin: Origin{Subject: by},
 	})
 	return err
 }
@@ -167,7 +173,7 @@ func TestAnAnswerFromAnotherConversationDoesNotCloseTheQuestion(t *testing.T) {
 	r := newResponderRig(t)
 	w := r.ask("evt_alice", "par_alice")
 	_, _, err := SubmitAnswer(r.ctx, r.app, w, Request{
-		AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_elsewhere", Text: "at 19:00", Origin: Origin{Subject: "par_alice"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_elsewhere", Text: "at 19:00", Origin: Origin{Subject: "par_alice"},
 	})
 	if !errors.Is(err, ErrWaitClosed) {
 		t.Errorf("an answer from another conversation = %v, want ErrWaitClosed", err)
@@ -260,3 +266,19 @@ func TestARunQuestionSupersedesOnlyTheRunQuestionOfTheSamePerson(t *testing.T) {
 		}
 	}
 }
+
+// beforeOwners is a principal whose requests forgetStarter stores as work from before owners were recorded: without a starter and
+// without an owner, as it was written.
+const beforeOwners = "par_before_owners"
+
+const forgetStarter = `
+	CREATE OR REPLACE FUNCTION forget_starter() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+		IF NEW.request::jsonb->'origin'->>'Subject' = 'par_before_owners' THEN
+			NEW.request := jsonb_set(NEW.request::jsonb, '{origin,Subject}', '""');
+			NEW.owner_environment := NULL; NEW.owner_agent := NULL; NEW.owner_principal := NULL;
+		END IF;
+		RETURN NEW;
+	END $$;
+	DROP TRIGGER IF EXISTS forget_starter ON robotelos_engine_runs;
+	CREATE TRIGGER forget_starter BEFORE INSERT ON robotelos_engine_runs FOR EACH ROW EXECUTE FUNCTION forget_starter()`

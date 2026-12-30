@@ -25,7 +25,7 @@
 
 **Decision.** A capability declares the thing it makes (`Makes`); the engine keeps it with its identity and time, so later goals can refer to it and a cancellation can reach every goal that depends on it. Slice 1 keeps one thing per result and is off by default.
 
-An amendment of 2026-12-29 (Proposed, decisions 14 to 17) adds: things of one request are related too; to undo something is a new goal with a yes of its own; a thing from a document is kept only for a reason and as a reference; a graph database needs a measured reason.
+An amendment of 2026-12-29 (Proposed, decisions 14 to 17) adds: after a cancellation the person is asked about what went with it in the same request; to undo something is a new goal with a yes of its own; a thing from a document is kept only for a reason and as a reference; a graph database needs a measured reason.
 
 ## Context
 
@@ -103,7 +103,7 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
 
 10. **The origin of facts comes first.** Slice 1 stores only what a capability of the catalog returned about its own action. Before anything read from mail, documents or the web becomes a thing, robotelos/robotelos#773 has to say how the origin of a fact is stored and what an untrusted origin may lead to.
 
-11. **No real personal data before erasure is decided.** Things last longer than the conversation in which they were made. ADR 0004 is Proposed, and `db/AGENTS.md` permits no deletion of engine data. The slices run on simulated data until the owner has accepted a rule for retention and erasure that covers both tables and the facts of scope `resource`.
+11. **No real personal data before erasure is decided.** Things last longer than the conversation in which they were made. ADR 0004 is Proposed, and `db/AGENTS.md` permits no deletion of engine data. The slices run on simulated data until the owner has accepted a rule for retention and erasure that covers both tables and the facts of scope `resource`. *Replaced (2026-12-29):* [ADR 0066](0066-retention-and-erasure-of-things.md) is that rule.
 
 12. **What can be done with a thing follows from its type.** This is where the two graphs meet. A capability that acts on a thing declares the input that names it, with the type it accepts, as in decision 5. A capability that cancels a table would declare that its `reservation_id` names a `reservation`.
     - A first form exists: with `Supersede.Reference` the test capability `restaurant.cancel` names a booking by day, time and restaurant, and the engine binds the identifier from the ledger. That pairs two capabilities by id. The type replaces the pair, so that a table booked by any capability can be cancelled by any capability of the same source that accepts a reservation. There must not be two mechanisms afterwards: slice 2 moves the existing one over, and its tests stay (done: `Supersedes` is removed, `CapabilityDef.Ends` replaces it).
@@ -132,14 +132,16 @@ Section 14 of the [target architecture](../architecture/robotelos-agent/ROBOTELO
 
 ## Amendment of 2026-12-29 (Proposed)
 
-The four decisions come from a review of the design with the owner. Of them only one part is built: after an undo, only the undone thing is done again (decision 14, third point; ADR 0052 decision 4).
+The four decisions come from a review of the design with the owner. Decision 14 was changed on 2026-12-30, when the owner chose the question instead of a stored relation. It is built: the first part everywhere, the question in `local` and `dev` only (robotelos/robotelos#1123).
 
-14. **Things of one request are related as well.** "A table and a taxi" in one request is the most common case, and today no relation is stored for it: the engine looks for *earlier* things only.
-    - The relation `for` is stored with the basis `declared` when both hold: the step depends on the other step in the plan, and its capability declares that what it makes can be for a thing of that type (`CapabilityDef.Refers`).
-    - Neither is enough alone. Decision 5 stands: an order has no meaning, and a taxi *can* be for a table without being for this one. When a step depends on several things that fit, no relation is guessed.
-    - When a provider undoes one thing, the run that follows does only that thing again. Code takes the step, or its whole set of alternatives, from the stored plan, and no model plans it. When code cannot rebuild it, the person is told and nothing is booked. This does not need the relation, nor that things are kept: the message names what else of the same goal still stands from the ledger. It is built, and decision 4 of ADR 0052 is amended for it. Before, the run asked the whole first request again. A scenario with PostgreSQL and a scripted model showed that the person was then asked to book the taxi a second time, as if it had been reported as cancelled, and that the message did not say that the first taxi still stood. After a yes, a plan that named the step as before got the first booking back (the idempotency key is the same), and a plan that named the step differently booked a second taxi.
-    - *Alternative:* the model says which steps belong together. Rejected for now: `qwen3:8b` missed the bar for such picks (decision 5), and here the plan can hold the answer.
-    - *Limit:* the relation is stored only when the model writes the dependency. `qwen3:8b` wrote it in 0 of 16 runs of the cases that want it (`evalkit/testdata/baselines/planner-qwen3-8b.json`, planner prompt 21). So the relation comes second, after the rule above, and it helps only once a model writes the dependency.
+14. **What went with a cancelled thing is asked about, not concluded.** "A table and a taxi" in one request is the most common case, and no relation is stored for it: the engine looks for *earlier* things only.
+    - When a provider undoes one thing, the run that follows does only that thing again. Code takes the step, or its whole set of alternatives, from the stored plan, and no model plans it. When code cannot rebuild it, the person is told and nothing is booked. The message names what else of the same goal still stands, from the ledger, so this needs no relation and no kept things. Decision 4 of ADR 0052 is amended for it.
+    - When the person says no to having it again, or it cannot be arranged again, the engine asks whether to cancel what went with it. That is a thing that is related to the undone one, or one of the same request whose capability declares that it can be for a thing of that type (`CapabilityDef.Refers`). It must still stand and be cancellable.
+    - Decision 5 stands: a taxi *can* be for a table without being for this one. So nothing is stored as a relation, the person decides, and no answer keeps the taxi. When another thing of the undone type stands from the same request, nothing is asked.
+    - Each question is a goal of its own (decision 15), for one thing that code has pinned.
+    - *Alternative:* store the relation `for` with the basis `declared` when a step depends on the other one in the plan. This was the first version of this decision. Rejected: `qwen3:8b` wrote that dependency in 0 of 16 runs of the cases that want it (`evalkit/testdata/baselines/planner-qwen3-8b.json`, planner prompt 21), so the relation would never be stored.
+    - *Alternative:* the model says which steps belong together. Rejected for now: `qwen3:8b` missed the bar for such picks (decision 5).
+    - *Alternative:* cancel the taxi with the table. Rejected: the person may want to keep it (decision 7).
 
 15. **To undo is new work, with a plan of its own.** The relations say what a change concerns. When the person wants something cancelled, that is a new goal, planned and carried out by the behavior tree as any other, with a yes for each cancellation.
     - The plan of an achieved goal is not opened again. It does not know what was ordered later or in another conversation, and it holds an order and no reasons.

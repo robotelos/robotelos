@@ -33,7 +33,7 @@ func TestSubmitAnswerWaitingForTheQuestionRowTimesOutWithinTheBound(t *testing.T
 	const bound = 400 * time.Millisecond
 	adm := withBound(t, r, bound)
 	holdTx(t, r.admin, `SELECT 1 FROM robotelos_engine_waits WHERE wait_id = 'w1' FOR UPDATE`)
-	req := Request{AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_answer", Text: "yes"}
+	req := Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_answer", Text: "yes"}
 	within(t, bound, func() error {
 		_, _, err := SubmitAnswer(r.ctx, adm, Wait{ID: "w1", Request: "q", Asked: 1}, req)
 		return err
@@ -52,7 +52,7 @@ func TestSubmitInsertWaitingForAnUncommittedSameRunTimesOutWithinTheBound(t *tes
 	r := newStaleRig(t)
 	const bound = 400 * time.Millisecond
 	adm := withBound(t, r, bound)
-	req := Request{AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_same", Text: "same"}
+	req := Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_same", Text: "same"}
 	runID := RunID(req)
 	// Another session inserted the same run and has not committed: the insert of Submit waits on the unique key.
 	holdTx(t, r.admin, `INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, wake_at)

@@ -2,8 +2,9 @@
 SPDX-FileCopyrightText: 2026 Robotelos contributors
 SPDX-License-Identifier: Apache-2.0
 
-Tabbed code samples. Each one is copied from a page that runs it end to end;
-change the source page and this partial together.
+Tabbed code samples. Each one is copied from its source page;
+change the source page and this partial together. The cli tab shows only the
+commands after the install: the download and verify steps are in the Quickstart.
   cli  -> content/docs/getting-started/quickstart.md
   yaml -> content/docs/operate/ship-an-agent.md
   mcp  -> content/docs/getting-started/create-your-first-agent.md
@@ -17,14 +18,10 @@ Pass a string prefix for unique element ids.
   </div>
   <div class="dev-tabs__labels" role="tablist" aria-label="Code samples">
     <button type="button" role="tab" id="{{ $id }}-tab-cli" class="dev-tabs__label is-active" data-dev-tab="cli" data-dev-source-label="From the Quickstart" aria-selected="true" aria-controls="{{ $id }}-panel-cli">1 · Run locally</button>
-    <button type="button" role="tab" id="{{ $id }}-tab-mcp" class="dev-tabs__label" data-dev-tab="mcp" data-dev-source-label="From Create your first agent" aria-selected="false" aria-controls="{{ $id }}-panel-mcp">3 · Ask Claude</button>
     <button type="button" role="tab" id="{{ $id }}-tab-yaml" class="dev-tabs__label" data-dev-tab="yaml" data-dev-source-label="From Ship an agent" aria-selected="false" aria-controls="{{ $id }}-panel-yaml">2 · Define an agent</button>
+    <button type="button" role="tab" id="{{ $id }}-tab-mcp" class="dev-tabs__label" data-dev-tab="mcp" data-dev-source-label="From Create your first agent" aria-selected="false" aria-controls="{{ $id }}-panel-mcp">3 · Ask Claude</button>
   </div>
-  <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code>git clone {{ site.Params.github_repo }}.git
-cd robotelos
-go build -o robotelos ./cmd/robotelos
-go build -o robotelos-chat ./cmd/robotelos-chat
-
+  <pre class="dev-tabs__panel" id="{{ $id }}-panel-cli" role="tabpanel" aria-labelledby="{{ $id }}-tab-cli" data-dev-panel="cli"><code># after you have downloaded and verified the tools (see the Quickstart, step 1)
 ./robotelos dev doctor   # checks Docker, ports and configuration
 ./robotelos dev up       # PostgreSQL, migrations, gateway with a mock agent
 

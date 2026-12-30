@@ -250,6 +250,6 @@ The [production notes](/docs/getting-started/production-notes/) cover what chang
 
 ## Next steps
 
-- [Quickstart](/docs/getting-started/quickstart/): run the instance from source and talk to the built-in agent.
+- [Quickstart](/docs/getting-started/quickstart/): start the instance with `dev up` and talk to the built-in agent.
 - [Requirements](/docs/getting-started/requirements/): what each task needs on your machine.
 - [Production notes](/docs/getting-started/production-notes/): what changes before you run Robotelos for real.

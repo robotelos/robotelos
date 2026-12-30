@@ -76,6 +76,8 @@ Loss is counted at the socket, before the jitter buffer: a packet that comes too
 
 The phone sends an RTCP report about every 5 seconds: a sender report with the loss and jitter of the far end's stream (a receiver report as long as it has sent nothing) and a random CNAME. When the call ends it sends one last report with a BYE, before the SIP BYE, and no RTCP after it. Audio that was already due may still follow. RTCP of the far end is counted (`RTCPReceived`) and read for the time of its sender reports, and nothing else of it is used; it does not feed the media watchdog, and its BYE does not end the call.
 
+When the far end has answered, the phone writes one Info line, `phone: answer media`, to `Config.Log`: `call_id`, `codec` (`PCMU` or `PCMA`), `rtcp_mux` and `audio` (the address and port that the answer names for the audio). It is written before further media sections are read, so also for a call that fails on them, but not for an answer without usable audio.
+
 The offer has `a=rtcp-mux` (RFC 5761). Where the reports go depends on the audio section of the answer:
 
 | Answer | Reports go to |

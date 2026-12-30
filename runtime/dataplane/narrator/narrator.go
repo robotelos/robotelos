@@ -55,7 +55,7 @@ const (
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
 	// KindWorkLimit says that the new request was not started because the person started as many goals as the rate allows within a
-	// minute (reason RATE): they may ask again in a moment.
+	// minute (reason RATE): they may ask again in a moment. Or that no verified person asked for it (reason NOT_SIGNED_IN, ADR 0065).
 	KindWorkLimit = "work.limit"
 	// KindWhichWork says that the wish could be about more than one piece of work and the person is asked which: data {"works": [the
 	// objectives of the open work, in order]}.
@@ -163,6 +163,10 @@ const (
 	// (robotelos/robotelos#771). Only the system sets it.
 	StopBudgetSpent = "BUDGET_SPENT"
 )
+
+// DataDoneBefore is the key of an approval.requested fact (and of the facts that ask it again) that says that the person already got
+// exactly this earlier in the conversation, so that a yes does it a second time (robotelos/robotelos#56).
+const DataDoneBefore = "done_before"
 
 // DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
 // evidence that the cancellation was not carried out (design-cancel-with-approval.md, 3.8): the run's own cancel, or an earlier one that
@@ -489,6 +493,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		return "Going on with it again.", true
 	}
 	if f.Kind == KindWorkLimit {
+		if f.Data["reason"] == "NOT_SIGNED_IN" { // asking again would not help
+			return "I can only take that on for someone who is signed in. I can still answer questions.", true
+		}
 		return "You started a lot just now, so I did not start this one. Ask me again in a moment.", true
 	}
 	if f.Kind == KindThingDue {
@@ -537,6 +544,12 @@ func Fallback(f Fact) (text string, ok bool) {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
 	what = madeForIt(f.Data) + what + stillStands(f.Data)
+	if gone, ok := f.Data["no_longer_takes_place"].(map[string]any); ok {
+		// The person did not ask for this step: something it went with is gone, so they are asked whether they still want it.
+		starts, _ := gone["starts"].(string)
+		name := strings.TrimSpace(fmt.Sprint(gone["type"]) + " " + starts)
+		what = "This no longer takes place: " + name + ". Something else was arranged with it and still stands. Shall I cancel that too? " + madeForIt(f.Data)
+	}
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -556,9 +569,13 @@ func Fallback(f Fact) (text string, ok bool) {
 			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
-		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
+		ask := "May I go ahead? "
+		if f.Data["no_longer_takes_place"] != nil {
+			ask = "" // the question is in what
+		}
+		return ask + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
-	return "May I go ahead? " + what + staysBeside(f.Data) + " Please answer yes or no.", true
+	return "May I go ahead? " + what + staysBeside(f.Data) + doneBefore(f.Data) + " Please answer yes or no.", true
 }
 
 // staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
@@ -566,6 +583,14 @@ func Fallback(f Fact) (text string, ok bool) {
 func staysBeside(data map[string]any) string {
 	if said := namedSteps(data["stays"]); said != "" {
 		return " What was made before stays and is not cancelled: " + said + "."
+	}
+	return ""
+}
+
+// doneBefore says in fixed words that a yes does once more what was done already, so that nobody books twice without knowing it.
+func doneBefore(data map[string]any) string {
+	if before, _ := data[DataDoneBefore].(bool); before {
+		return " I already did exactly this for you earlier. A yes does it a second time."
 	}
 	return ""
 }

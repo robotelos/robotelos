@@ -1303,8 +1303,8 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
   result of a run that was given up is kept: the table is booked all the same.
 - **Read** through `engine.Things`, by account, person and agent; section 3.59 uses it.
 - An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
-- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
-  (ADR 0059 decision 11).
+- **Off by default.** Outside the environments `local` and `dev`, `ROBOTELOS_ENGINE_KEEP_THINGS` needs a retention period in
+  `ROBOTELOS_THINGS_RETENTION` (ADR 0066 decision 6).
 
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
@@ -2129,8 +2129,8 @@ stood. A plan that named the step in another way booked a second taxi. With a re
 
 **Limits.** An action that is done again after a press of a button keeps its own path (section 3.35). A run that was started before this change plans the
 whole request once more. Relations of the undone thing stay with it: a taxi that was made for the first table is not moved to the new one. That a taxi
-belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands and does not ask whether it is
-still wanted. The new rules of the narrator were not measured with a real model.
+belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands; whether it is still wanted is asked
+after a no (section 3.78). The new rules of the narrator were not measured with a real model.
 
 **Tests.** `redo_test.go`: **RD1**, a table, a taxi and a reminder, the table cancelled: one question about the table alone, the taxi and the reminder said to
 stand, no planner call, one taxi and one reminder after a yes and after a no, also when things are not kept, and the status names all that stands;
@@ -2254,3 +2254,84 @@ of the agent's setting, of the installation's setting, of the control plane refu
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
 person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
 the agent's rate ignored, and the goal agent not passing it on.
+
+### 3.76 No goal without a verified principal (robotelos/robotelos#594, ADR 0065 decision 2, slice 0b)
+
+> (a caller nobody knows) Book a table for Friday. … I can only take that on for someone who is signed in. I can still answer questions.
+
+A goal belongs to its owner, so work that nobody can own is not taken. Until now such work was stored without an owner and ran under
+the rules of its conversation.
+
+- **The rule is the engine's.** `Submit` refuses a new request, and `Stand` a new schedule, that names no verified principal or no
+  agent (`ErrNoOwner`), as it refuses one without an account. A request that was made already is not refused, and neither is the
+  answer to a question of work from before owners were recorded. Such work finishes as before (ADR 0065 decision 10).
+- **The answer.** The goal agent reports `work.limit` with the reason `NOT_SIGNED_IN`, for words and for a pressed button, and the
+  narrator says in words that this is only taken on for someone who is signed in (prompt 66), and so does the fixed sentence that
+  stands in when the model fails. A schedule that work without an owner plans is told the same way. Answering questions is unchanged.
+- **Today** every sender of the protocol is authenticated, so no client can reach this. It holds the rule before a channel with
+  anonymous callers exists. What an anonymous caller may use is robotelos/robotelos#1122.
+
+**Design fit check (3.14).** Goal manager: admits no goal without an owner. Task planner, behavior tree and capability graph:
+unchanged, nothing is planned for refused work.
+
+**Evals.** No new spec and no narrator case: no client of a spec can speak without being authenticated.
+
+Tests: **NO1** (`no_owner_test.go`), for a table and for a ride, the person is told and nothing is stored or planned; an agent that
+does not name itself stands in for the anonymous sender; **NO2**, work from before owners sets up no schedule and says why. The
+engine tests check that a request without a principal and one without
+an agent are refused and leave nothing, and that a schedule without a principal is refused (SS3). The scenarios about work without a
+starter store it as the release before did, and a schedule from before owners still makes its rounds and can be paused from its
+conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
+fails NO1.
+
+### 3.77 The same wish again says that it was done before (robotelos/robotelos#56)
+
+> Book a table for two at 19:00 … yes … I would like a table for two at 19:00, please … (I already booked that for you. Once more?)
+
+The question for the yes says when the person already got exactly this in the conversation and still has it. A yes does it once more,
+whatever step key the planner wrote; a no leaves the one that is there. The rule and what it leaves out are in
+[section 9 of the superseding design](../design-superseding-capabilities.md).
+
+**Evals.** Not measured with a real model: that the narrator says `done_before` in the person's language is checked only by the prompt's
+words and by the fixed sentence.
+
+Tests: integration `TestDB1` (three yeses are three tables, with the same and with another step key), `TestDB2` (a no), `TestDB3` (another
+input, a first question answered no and another conversation are not said to be done before), `TestDB4` (a table cancelled since is not),
+`TestDB5` (a crash after the second booking was sent does not make a third), `TestDB6` (another person of the conversation gets a booking
+of their own and is not told of the first), `TestWhatWasDoneBeforeIsToldToItsPersonOnly` (what counts); unit tests of the fixed sentence and of the prompt.
+
+### 3.78 What went with a cancelled thing is asked about (robotelos/robotelos#1123, ADR 0059 decision 14)
+
+> Book a table for two on Friday at 19:00 and a taxi there at 18:30. … No, no new table.
+
+**Why.** The restaurant cancels the table, and the person does not want another one (section 3.72). The taxi of the same request stayed booked. The message
+said so, but nobody asked, and no capability of the product could cancel a taxi.
+
+**Design.** After a no to the new table, the person is asked whether the taxi is to be cancelled too. It is a goal of its own with a yes of its own.
+
+- **When.** A provider undid a thing, and the person said no to having it again, or it cannot be arranged again (`UNDONE`). A yes asks nothing, because the
+  taxi may be for the new table. No answer asks nothing either.
+- **About what** (`engine/wentwith.go`). Code picks it, and no model is asked. A thing is asked about when a served capability can end it, it still stands and
+  is not over, its maker declares that it can be for a thing of the cancelled type (`CapabilityDef.Refers`), and one of two holds: it is
+  related to the cancelled thing, or it was made in the same request and is related to nothing. When another thing of the cancelled type stands from that request, nothing
+  of the request is asked about, because it may be for that one. At most three things are asked about.
+- **How.** Each question is a run that starts in the transaction that ends the run before it, so a crash neither loses nor repeats it. Its identity is built
+  from the ended run and the thing. The run is the cancellation of one pinned thing, which exists since robotelos/robotelos#1007. Only a yes cancels, once.
+- **What is said.** The question carries `no_longer_takes_place`, the thing that is gone. The narrator (prompt 68, rule 43 and two examples) says that it no
+  longer takes place, that this one is still booked, and asks. Without a model the fixed words do.
+- **`taxi.cancel`** cancels a ride at the simulated taxi service, where things are kept (`local` and `dev`). It is `CapabilityDef.EngineOnly`: no model that plans is shown it.
+
+**Limits.** "Cancel the taxi" in words is still told as not possible, because `qwen3:8b` missed the bar for picking the thing from words (section 3.60). A
+reminder is not asked about, because no capability ends one. A taxi is not moved when the new table is at another time. A person who does not answer keeps the taxi and is not asked again.
+
+**Tests.** `wentwith_test.go`: **WW1**, after a no one question about the taxi, and a yes, a no and no answer to it; after a yes to the new table no question;
+**WW2**, engines die before the question, before the answer and during the cancellation: one question, one cancellation; **WW3**, the cases that ask nothing (nothing can
+cancel it, it is cancelled already, it is over, it is for another table, another table of the request stands); **WW4**, no answer about the table asks nothing;
+**WW5**, a table that cannot be booked again; **WW6**, a taxi that another request made for the table; **WW7**, no model is shown `taxi.cancel`. `TC1` and `TC3` (section 3.61) now expect
+the question.
+
+**Evals.** Seven narrator cases (`went-with-*` in `evalkit/testdata/narrator-proactive.json`), measured on 2026-12-30 with `qwen3:8b` (Q4_K_M, on a CPU, one run
+for each case). With prompt 65, which has no rule for the question, none of the seven said both that the first thing is gone and what is still booked. With the rule all seven
+did. Four of them were used to write the rule and the examples; the three `held` ones were written afterwards and run once. A rule without examples was not enough (1 of 4), and
+examples in one language only made the model answer in that language. The ten other cases that ask for a yes went from 6 to 9 good ones; `made-for-own-cancel-de`
+fails with both prompts. The other narrator cases were not run with this prompt.

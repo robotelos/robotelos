@@ -290,6 +290,36 @@ func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
 	}
 }
 
+// A question about what went with something that is gone says why it is asked, and never that the step was wished for.
+func TestTheFallbackAsksAboutWhatWentWithWhatIsGone(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Cancels a taxi that was booked earlier.", "booking": true,
+		"details":               map[string]any{"type": "ride", "starts": "2030-06-15T18:30", "cancel": map[string]any{"fee": "unknown"}},
+		"no_longer_takes_place": map[string]any{"type": "reservation", "starts": "2030-06-15T19:00"},
+	}})
+	for _, want := range []string{"This no longer takes place: reservation 2030-06-15T19:00.", "Shall I cancel that too?", "ride", "2030-06-15T18:30", "What cancelling costs is not known.", "yes or no"} {
+		if !ok || !strings.Contains(text, want) {
+			t.Errorf("%q does not say %q", text, want)
+		}
+	}
+	if strings.Contains(text, "May I go ahead?") {
+		t.Errorf("the question sounds as if the person had asked for it: %q", text)
+	}
+}
+
+// A person who already got what they ask for hears it before they say yes, in the fixed words too (robotelos/robotelos#56).
+func TestTheFallbackSaysThatItWasDoneBefore(t *testing.T) {
+	data := map[string]any{"what": "Reserves a table."}
+	const said = "A yes does it a second time."
+	if text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: data}); !ok || strings.Contains(text, said) {
+		t.Errorf("a first question says that it was done before: %q", text)
+	}
+	data[DataDoneBefore] = true
+	if text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: data}); !ok || !strings.Contains(text, said) {
+		t.Errorf("the question does not say that it was done before: %q", text)
+	}
+}
+
 // A question about doing one thing again names what else still stands, so that nobody takes it for a question about all of it.
 func TestTheFallbackNamesWhatStillStands(t *testing.T) {
 	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
@@ -297,5 +327,15 @@ func TestTheFallbackNamesWhatStillStands(t *testing.T) {
 	}})
 	if !ok || !strings.Contains(text, "This still stands: 18:30.") || strings.Contains(text, "is not cancelled") {
 		t.Errorf("what still stands is not named: %q", text)
+	}
+}
+
+// Work that was not started is told with its own reason: somebody who is not signed in is not told to ask again (ADR 0065 decision 2).
+func TestTheFallbackTellsWhyWorkWasNotStarted(t *testing.T) {
+	for reason, want := range map[string]string{"RATE": "Ask me again in a moment.", "NOT_SIGNED_IN": "someone who is signed in"} {
+		text, ok := Fallback(Fact{ID: "f1", Kind: KindWorkLimit, Data: map[string]any{"reason": reason}})
+		if !ok || !strings.Contains(text, want) || reason != "RATE" && strings.Contains(text, "again") {
+			t.Errorf("%s: %q", reason, text)
+		}
 	}
 }

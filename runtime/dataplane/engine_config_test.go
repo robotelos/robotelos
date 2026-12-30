@@ -477,6 +477,36 @@ func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testi
 	}
 }
 
+// A ride is cancelled by the service that booked it, where the engine keeps things, and no model is shown the capability.
+func TestCatalogAndProvidersServeTheTaxiCancelOnlyWhereThingsAreKept(t *testing.T) {
+	const url = "http://127.0.0.1:9999"
+	for name, tc := range map[string]struct {
+		cfg   EngineConfig
+		offer bool
+	}{
+		"things kept":        {EngineConfig{Zone: "UTC", TaxiURL: url, KeepThings: true}, true},
+		"things not kept":    {EngineConfig{Zone: "UTC", TaxiURL: url}, false},
+		"no taxi service":    {EngineConfig{Zone: "UTC", RestaurantURL: url, KeepThings: true}, false},
+		"tests, things kept": {EngineConfig{Zone: "UTC", TaxiURL: url, KeepThings: true, TestCapabilities: true}, true},
+	} {
+		cfg := tc.cfg
+		reg, providers, _, err := catalogAndProviders(cfg, nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		def, offered := reg.Lookup(capabilities.TaxiCancel)
+		if _, served := providers[capabilities.TaxiCancel]; offered != tc.offer || served != tc.offer || (offered && !def.EngineOnly) {
+			t.Errorf("%s: offered %v, served %v, for the engine only %v, want %v", name, offered, served, def.EngineOnly, tc.offer)
+		}
+		// What was cancelled while the engine kept things stays cancelled.
+		if known, err := knownCapabilities(cfg); err != nil {
+			t.Fatal(err)
+		} else if _, ok := known.Lookup(capabilities.TaxiCancel); !ok {
+			t.Errorf("%s: an earlier cancellation of a ride would not count", name)
+		}
+	}
+}
+
 // The engine calls no MCP server unless the operator lists it: unset, the rules refuse every URL.
 func TestTheEngineListsNoMCPTargetUnlessTheOperatorDoes(t *testing.T) {
 	cfg, err := LoadEngineConfig(env(engineEnv()))
@@ -829,24 +859,31 @@ func TestResearchIsOfferedForTheSourcesThatAreConfigured(t *testing.T) {
 	}
 }
 
-// Things hold what a person booked, and how they are erased is not decided: they are kept only when asked for, in local and dev.
-func TestThingsAreKeptOnRequestInLocalAndDevOnly(t *testing.T) {
+// Things hold what a person booked: they are kept only when asked for, and outside local and dev only with the period after which the
+// retention command deletes them (ADR 0066 decision 6).
+func TestThingsAreKeptOnRequestAndOutsideLocalAndDevOnlyWithAPeriod(t *testing.T) {
 	for _, c := range []struct {
 		value, environment string
 		keeps              bool
 		problem            string
+		period             string
 	}{
-		{"", "dev", false, ""},
-		{"false", "prod", false, ""},
-		{"true", "dev", true, ""},
-		{"true", "local", true, ""},
-		{"true", "", false, "local or dev"},
-		{"true", "stg", false, "local or dev"},
-		{"true", "prod", false, "local or dev"},
-		{"perhaps", "dev", false, "true or false"},
+		{value: "true", environment: "prod", keeps: true, period: "2160h"},
+		{value: "true", environment: "stg", keeps: true, period: "2160h"},
+		{value: "true", environment: "prod", problem: "positive duration", period: "soon"},
+		{value: "true", environment: "prod", problem: "positive duration", period: "-1h"},
+		{"", "dev", false, "", ""},
+		{"false", "prod", false, "", ""},
+		{"true", "dev", true, "", ""},
+		{"true", "local", true, "", ""},
+		{"true", "", false, "ROBOTELOS_THINGS_RETENTION", ""},
+		{"true", "stg", false, "ROBOTELOS_THINGS_RETENTION", ""},
+		{"true", "prod", false, "ROBOTELOS_THINGS_RETENTION", ""},
+		{"perhaps", "dev", false, "true or false", ""},
 	} {
 		m := engineEnv()
 		m["ROBOTELOS_ENGINE_KEEP_THINGS"], m["ROBOTELOS_ENGINE_ENVIRONMENT"] = c.value, c.environment
+		m["ROBOTELOS_THINGS_RETENTION"] = c.period
 		cfg, err := LoadEngineConfig(env(m))
 		if c.problem == "" && (err != nil || cfg.KeepThings != c.keeps) {
 			t.Errorf("%q in %q: %v %v, want %v", c.value, c.environment, cfg.KeepThings, err, c.keeps)

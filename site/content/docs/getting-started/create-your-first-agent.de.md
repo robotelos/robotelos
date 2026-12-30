@@ -88,7 +88,7 @@ Die Console führt Sie mit Formularen durch alles. Klicken Sie zuerst die kurze 
 
 7. **Mit ihm sprechen.** Der *Agent Playground* ist ein Chatfenster für bereitgestellte Agents. In der aktuellen Entwicklungsinstallation stammen die angebotenen Agents aus einer Einstellung der Console (`NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS`) und nicht aus Ihren Rollouts, ein neuer Agent erscheint dort also nicht von selbst. Um heute mit Ihrem zu chatten, verwenden Sie `robotelos-chat` wie im [Quickstart](/docs/getting-started/quickstart/).
 
-Die Console braucht eine Control Plane, einen Identity Provider und eine Datenbank. Ein vollständiges lokales Setup steht in der README im Ordner `ui/` des Repositorys. Es ist noch kein einzelner Befehl.
+Die Console braucht eine Control Plane, einen Identity Provider und eine Datenbank. `robotelos dev up` startet diese auf Ihrem Rechner (siehe [Quickstart](/docs/getting-started/quickstart/)), die Console selbst aber nicht. Wie Sie die Console aus dem Repository starten, steht in der README im Ordner `ui/`. Es ist noch kein einzelner Befehl.
 
 ## Weg 2: die Kommandozeile {#way-2-the-command-line}
 
