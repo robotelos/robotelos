@@ -14,7 +14,7 @@ SELECT is_empty(
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced on robotelos_engine_commands'
 );
-SELECT policies_are('robotelos_engine_commands', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_engine_commands', ARRAY['account_isolation', 'engine_all', 'retention_abandon', 'retention_read']);
 SELECT table_privs_are('robotelos_engine_commands', 'robotelos_app', ARRAY['SELECT', 'INSERT'], 'the application asks; it never changes a command');
 SELECT table_privs_are('robotelos_engine_commands', 'robotelos_engine', ARRAY['SELECT', 'INSERT', 'UPDATE'], 'the engine decides and records how a command ended, and asks to stop work whose arrangement was undone');
 

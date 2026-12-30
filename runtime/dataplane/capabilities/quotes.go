@@ -46,25 +46,32 @@ func quotesRecord() taskplanner.CapabilityDef {
 		ID: QuotesRecord, Version: "1",
 		Description: "Keeps what a service answered the person after they sent it a message themselves: who answered, the time it offers and " +
 			"what it asks for it. Only the person's own words fill it. It sends nothing.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"provider", "offered_at", "price", "currency"},
-			"properties": map[string]any{
-				"provider":   map[string]any{"type": "string", "minLength": 2.0, "maxLength": 100.0, "description": "Who answered?"},
-				"offered_at": map[string]any{"type": "string", "format": "local-date-time", "description": "The time the service offers for the work, as the answer states it."},
-				"price":      map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What do they ask for it, in whole units of the currency?"},
-				"currency":   map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code."},
+		Kind: taskplanner.KindAction,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"provider", "offered_at", "price", "currency"},
+				"properties": map[string]any{
+					"provider":   map[string]any{"type": "string", "minLength": 2.0, "maxLength": 100.0, "description": "Who answered?"},
+					"offered_at": map[string]any{"type": "string", "format": "local-date-time", "description": "The time the service offers for the work, as the answer states it."},
+					"price":      map[string]any{"type": "number", "minimum": 0.0, "maximum": 1000000.0, "description": "What do they ask for it, in whole units of the currency?"},
+					"currency":   map[string]any{"type": "string", "minLength": 3.0, "maxLength": 3.0, "description": "The currency of that price, as a three-letter code."},
+				},
 			},
+			Handoff: &taskplanner.Handoff{WithinSeconds: int64(quoteWithin / time.Second), RemindSeconds: int64(quoteRemind / time.Second), MaxReminders: quoteReminders},
 		},
-		Outputs: []string{"status", "quote_id", "provider", "offered_at", "offered_local", "slot", "price", "currency"}, Internal: []string{"quote_id"},
-		// A later step takes the quote, its provider and its time only from here (an appointment is kept at an offered time, ADR 0057
-		// decision 8), and the time offered is compared with the other times of the goal, such as the person's busy times (decision 7).
-		OutputTypes: map[string]taskplanner.PortType{"quote_id": {Type: QuoteIDType}, "provider": {Type: OfferProviderType}, "offered_local": {Type: OfferedTimeType}},
-		Spans:       map[string]taskplanner.Span{"slot": {Start: "start", Label: "label"}},
-		RetrySafe:   true, Kind: taskplanner.KindAction,
-		Approval: taskplanner.AskUnattended, // what the person says a service answered them; it sends nothing
-		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"recorded"`)},
-		Handoff:  &taskplanner.Handoff{WithinSeconds: int64(quoteWithin / time.Second), RemindSeconds: int64(quoteRemind / time.Second), MaxReminders: quoteReminders},
-		Makes:    &taskplanner.Thing{Type: ThingQuote, ID: "quote_id", Starts: []string{"offered_at"}, Keeps: []string{"provider", "price", "currency"}},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "quote_id", "provider", "offered_at", "offered_local", "slot", "price", "currency"}, Internal: []string{"quote_id"},
+			// A later step takes the quote, its provider and its time only from here (an appointment is kept at an offered time, ADR 0057
+			// decision 8), and the time offered is compared with the other times of the goal, such as the person's busy times (decision 7).
+			OutputTypes: map[string]taskplanner.PortType{"quote_id": {Type: QuoteIDType}, "provider": {Type: OfferProviderType}, "offered_local": {Type: OfferedTimeType}},
+			Spans:       map[string]taskplanner.Span{"slot": {Start: "start", Label: "label"}},
+			Outcome:     &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"recorded"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  taskplanner.AskUnattended, // what the person says a service answered them; it sends nothing
+		},
+		Effect: taskplanner.Effect{Makes: &taskplanner.Thing{Type: ThingQuote, ID: "quote_id", Starts: []string{"offered_at"}, Keeps: []string{"provider", "price", "currency"}}},
 	}
 }
 
