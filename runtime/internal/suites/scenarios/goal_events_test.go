@@ -282,3 +282,40 @@ func TestEV7_AGoalThatIsNotListedAnymoreIsTakenAway(t *testing.T) {
 	}
 	w.exec(`UPDATE robotelos_engine_runs SET owner_agent = $1 WHERE run_id = $2`, owner, run) // the oracle checks the owner at the end
 }
+
+// rollOver ends the segment's lifetime and sends a message, which makes the client go on in the successor, and returns that.
+func (w *world) rollOver(c *talk, segment string) string {
+	w.t.Helper()
+	w.exec(`UPDATE robotelos_conversations SET segment_ends_at = now() - interval '1 second' WHERE conversation_id = $1`, segment)
+	if err := c.conv.Send(w.ctx, "Thank you"); err != nil {
+		w.t.Fatal(err)
+	}
+	var next string
+	w.eventually("the successor to be linked", func() bool {
+		next = w.str(`SELECT coalesce((SELECT event -> 'content' ->> 'successor' FROM robotelos_conversation_events
+			WHERE conversation_id = $1 AND event_type = 'robotelos.conversation' AND event -> 'content' ->> 'successor' IS NOT NULL LIMIT 1), '')`, segment)
+		return next != ""
+	})
+	return next
+}
+
+// EV9: when the conversation goes on in a new segment, the goals are told there under the same handles, also after a second time,
+// without any change of the goals.
+func TestEV9_TheGoalsAreToldInTheSegmentThatFollows(t *testing.T) {
+	const says = "Tell me the status of the permit every two hours"
+	w := setupWorld(t, []string{says}, standingAnswerOf(`{"task":"Tell me the status of the permit","everySeconds":7200}`))
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	c.say(says, "Set up:")
+	segment := c.conv.ID()
+	first := w.goalEvent(segment, "REPEATS")
+	w.goalsTold()
+	for range 2 {
+		segment = w.rollOver(c, segment)
+		next := w.goalEvent(segment, "REPEATS")
+		if next.key != first.key || next.content.Name != first.content.Name {
+			t.Errorf("told %+v under %s, first under %s", next.content, next.key, first.key)
+		}
+		w.goalsTold()
+	}
+}

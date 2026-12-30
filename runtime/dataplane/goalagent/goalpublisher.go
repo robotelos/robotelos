@@ -53,7 +53,17 @@ func (p GoalPublisher) publish(ctx context.Context, mark engine.GoalMark) error 
 	}
 	alone := Alone(p.Conversations)
 	var failed error
-	for _, conversation := range conversations {
+	told := map[string]bool{}
+	for _, first := range conversations {
+		conversation, err := p.latestSegment(ctx, mark.Account, first)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("conversation %s: %w", first, err))
+			continue
+		}
+		if told[conversation] {
+			continue
+		}
+		told[conversation] = true
 		only, err := alone(ctx, mark.Account, conversation, mark.Owner.Principal)
 		if err == nil && only {
 			err = p.publishInto(ctx, mark, conversation)
@@ -63,6 +73,34 @@ func (p GoalPublisher) publish(ctx context.Context, mark engine.GoalMark) error 
 		}
 	}
 	return failed
+}
+
+// maxSegments bounds the walk along a chain of segments.
+const maxSegments = 1000
+
+// latestSegment is the segment that goes on from the conversation (ADR 0004), or the conversation itself. A successor that is gone or
+// not linked yet ends the walk: the link marks the goals again.
+func (p GoalPublisher) latestSegment(ctx context.Context, account, conversation string) (string, error) {
+	for range maxSegments {
+		var next protocol.ConversationContent
+		err := p.Conversations.View(store.WithAccount(ctx, account), conversation, func(r store.Reader) error {
+			e, ok := r.Latest(protocol.TypeConversation, "")
+			if !ok {
+				return nil
+			}
+			return json.Unmarshal(e.Event.Content, &next)
+		})
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return conversation, nil
+		case err != nil:
+			return "", fmt.Errorf("read the segment: %w", err)
+		case next.Successor == "":
+			return conversation, nil
+		}
+		conversation = next.Successor
+	}
+	return "", errors.New("the chain of segments has no end")
 }
 
 func (p GoalPublisher) publishInto(ctx context.Context, mark engine.GoalMark, conversation string) error {

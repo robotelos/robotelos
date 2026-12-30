@@ -2359,9 +2359,11 @@ through it.
   the owner is the one person, that are direct (never a group, also while the owner is alone in it) and where nobody else is asked
   in. Only rows the owner owns are told. A member who joins such a conversation later reads its history, these events included, as
   they read its messages.
+- **Segments.** When a conversation goes on in a new segment (ADR 0004), the link from the old one marks its people, and the
+  publisher follows the chain to its latest segment and tells the goals there under the same handles.
 - **A watch** takes readings: that it is taking one, and when it takes the next, are not told, or every look would append an event.
   A request that is answered later counts as still to come between its readings too, also in the answer to "how is it going?".
-- **Not built yet:** publishing again after a rollover (slice 1b) and after a person leaves a conversation or an unanswered question
+- **Not built yet:** publishing again after a person leaves a conversation or an unanswered question
   expires (nothing marks the owner until their next change), results, capabilities, the handles of follow-ups, the timeline.
 
 **Design fit check (3.14).** Goal manager: owns the states that are told; the publisher reads them and decides nothing. Task planner,
@@ -2372,6 +2374,7 @@ behavior tree and capability graph: unchanged.
 Tests: **EV1** (a table and a taxi: the question, the run through, one handle, no id, a second telling appends nothing), **EV2** (a
 standing goal), **EV3** (nothing where others read along), **EV4** (the handle stays across an answered question), **EV5** (completing
 one goal appends nothing to another that waits), **EV6** (readings of a later answer append nothing), **EV7** (another agent's work
-is not told, and a goal no longer listed is taken away), **EV8** (nothing into a group). The soak test of watches fails if events grow with the looks. pgTAP
+is not told, and a goal no longer listed is taken away), **EV8** (nothing into a group), **EV9** (told again in the segment that
+follows, twice). The soak test of watches fails if events grow with the looks. pgTAP
 `goal-publication.test.sql`.
 

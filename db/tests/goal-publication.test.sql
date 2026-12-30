@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(12);
+SELECT plan(13);
 
 SELECT has_table('robotelos_goal_marks');
 SELECT has_table('robotelos_goal_handles');
@@ -50,6 +50,8 @@ SELECT is_empty(
          AND (t.name <> 'robotelos_standing_slots' OR has_column_privilege(r.rolname, 'robotelos_standing_goals', 'owner_principal', 'SELECT'))) $$,
   'every writer of a marked table can mark'
 );
+
+SELECT has_trigger('robotelos_conversation_events', 'robotelos_mark_goals_of_segment', 'a successor segment marks the goals');
 
 SELECT * FROM finish();
 ROLLBACK;
