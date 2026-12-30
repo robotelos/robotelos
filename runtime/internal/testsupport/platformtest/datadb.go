@@ -48,6 +48,8 @@ type DataDB struct {
 	App *pgxpool.Pool
 	// Engine is as robotelos_engine: the engine, across accounts.
 	Engine *pgxpool.Pool
+	// Broker is as robotelos_broker: the personal connections, bound to one account and one person.
+	Broker *pgxpool.Pool
 	// adminURL connects as the superuser; Login derives the URL of a login from it.
 	adminURL string
 }
@@ -107,6 +109,7 @@ func newDataDB(tb testing.TB, migrationsDirs ...string) *DataDB {
 	return &DataDB{
 		T: tb, Name: name, adminURL: admin, WriterURL: as("robotelos_release_writer"), AppURL: as("robotelos_app"), Admin: openPool(tb, admin, 4),
 		Writer: openPool(tb, as("robotelos_release_writer"), 8), App: openPool(tb, as("robotelos_app"), 8), Engine: openPool(tb, as("robotelos_engine"), 8),
+		Broker: openPool(tb, as("robotelos_broker"), 8),
 	}
 }
 

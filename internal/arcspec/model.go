@@ -159,6 +159,9 @@ type relationRule struct {
 
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
+	// WithoutSpecification is set for a repository that has no specification.
+	WithoutSpecification bool
+
 	Entities            map[string]*Entity
 	Backlinks           map[string][]Backlink
 	aliases             map[string]string
@@ -190,6 +193,46 @@ func (model *Model) RequirementSnapshot(id string) ([]byte, bool) {
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
+
+// LoadModelIfPresent loads the specification below root. A repository that has
+// none gets an empty model, which relaxes what only pages can satisfy. A
+// specification that is there but broken stays an error.
+func LoadModelIfPresent(root string) (*Model, error) {
+	for _, part := range []string{"wiki", "_system"} {
+		// A folder with only a project's own templates is not a specification.
+		if _, err := os.Lstat(filepath.Join(root, part)); !errors.Is(err, fs.ErrNotExist) {
+			return LoadModel(root)
+		}
+	}
+	if err := refuseSubdirectory(root); err != nil {
+		return nil, err
+	}
+	return &Model{WithoutSpecification: true}, nil
+}
+
+// refuseSubdirectory fails when a folder above the repository root has a
+// specification or an issue catalog: the command then runs in a subfolder, and
+// the standard templates would silently replace the repository's own.
+func refuseSubdirectory(specification string) error {
+	absolute, err := filepath.Abs(specification)
+	if err != nil {
+		return fmt.Errorf("resolve architecture root: %w", err)
+	}
+	// specification is <repository>/architecture/arc.
+	current := filepath.Dir(filepath.Dir(absolute))
+	for parent := filepath.Dir(current); parent != current; current, parent = parent, filepath.Dir(parent) {
+		// Another repository's templates do not apply to a nested repository.
+		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+			return nil
+		}
+		for _, name := range []string{"architecture/arc/_system", catalogPath} {
+			if _, err := os.Stat(filepath.Join(parent, filepath.FromSlash(name))); err == nil {
+				return fmt.Errorf("%s has %s; run from there or pass --root %s", parent, name, parent)
+			}
+		}
+	}
+	return nil
+}
 
 // LoadModel reads every wiki entity and raw source metadata from the source tree.
 // Raw source bodies remain outside the projection model. It indexes IDs and

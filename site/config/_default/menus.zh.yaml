@@ -91,16 +91,6 @@ main:
     url: "/architecture/"
     pre: "目标与需求可直接追踪（英文）"
     weight: 6
-  - name: "功能需求"
-    parent: developers
-    url: "/req42/functional-requirements/"
-    pre: "目标覆盖、层级与需求详情（英文）"
-    weight: 7
-  - name: "架构视图"
-    parent: developers
-    url: "/arc42/"
-    pre: "构建块、部署、运行时与横切概念（英文）"
-    weight: 8
   - name: "API 与协议参考"
     parent: developers
     url: "/docs/specification/"

@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -46,8 +47,13 @@ fixtures:
     behavior: refusal
 `
 
-// call connects to /mcp with the API key and calls book_table.
 func call(t *testing.T, timeout time.Duration, base string, args map[string]any) (*mcp.CallToolResult, error) {
+	t.Helper()
+	return callTool(t, timeout, base, "book_table", args)
+}
+
+// callTool connects to /mcp with the API key and calls the tool.
+func callTool(t *testing.T, timeout time.Duration, base, tool string, args map[string]any) (*mcp.CallToolResult, error) {
 	t.Helper()
 	transport := &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: &http.Client{Transport: headerTransport{"X-API-Key": fakeKey}}}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), transport, nil)
@@ -61,9 +67,9 @@ func call(t *testing.T, timeout time.Duration, base string, args map[string]any)
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "book_table", Arguments: args})
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		return nil, fmt.Errorf("call book_table: %w", err)
+		return nil, fmt.Errorf("call %s: %w", tool, err)
 	}
 	return res, nil
 }
@@ -157,6 +163,17 @@ func TestAnInvalidFixtureFileIsRefusedNamingTheFileAndTheField(t *testing.T) {
 		{"delay over 30s", "f.yaml", "tools:\n  - name: t\nfixtures:\n  - tool: t\n    behavior: result\n    delay: 31s\n", []string{"fixtures[0].delay", "30s"}},
 		{"unreadable delay", "f.json", `{"tools":[{"name":"t"}],"fixtures":[{"tool":"t","behavior":"result","delay":"soon"}]}`, []string{"fixtures[0].delay"}},
 		{"input not an object", "f.json", `{"tools":[{"name":"t"}],"fixtures":[{"tool":"t","behavior":"result","input":[1]}]}`, []string{"fixtures[0].input"}},
+		{"structured content not an object", "f.json", `{"tools":[{"name":"t"}],"fixtures":[{"tool":"t","behavior":"result","structured_content":[1]}]}`, []string{"fixtures[0].structured_content"}},
+		{"structured content of a refusal", "f.json", `{"tools":[{"name":"t"}],"fixtures":[{"tool":"t","behavior":"refusal","structured_content":{}}]}`, []string{"fixtures[0].structured_content"}},
+		{"event without a name", "f.json", eventFile(`"tool":"t","after_calls":1,"flips":"u","to":{"behavior":"result"}`), []string{"events[0].name"}},
+		{"event of an undeclared tool", "f.json", eventFile(`"name":"e","tool":"x","after_calls":1,"flips":"u","to":{"behavior":"result"}`), []string{"events[0].tool"}},
+		{"event that flips an undeclared tool", "f.json", eventFile(`"name":"e","tool":"t","after_calls":1,"flips":"x","to":{"behavior":"result"}`), []string{"events[0].flips"}},
+		{"event that never fires", "f.json", eventFile(`"name":"e","tool":"t","flips":"u","to":{"behavior":"result"}`), []string{"events[0].after_calls"}},
+		{"event with an input that is no object", "f.json", eventFile(`"name":"e","tool":"t","input":1,"after_calls":1,"flips":"u","to":{"behavior":"result"}`), []string{"events[0].input"}},
+		{"event without an answer", "f.json", eventFile(`"name":"e","tool":"t","after_calls":1,"flips":"u"`), []string{"events[0].to.behavior"}},
+		{"event to a lost answer", "f.json", eventFile(`"name":"e","tool":"t","after_calls":1,"flips":"u","to":{"behavior":"lost_answer"}`), []string{"events[0].to.behavior"}},
+		{"event that flips its own tool", "f.json", eventFile(`"name":"e","tool":"t","after_calls":1,"flips":"t","to":{"behavior":"result"}`), []string{"events", "its own tool"}},
+		{"unknown event field", "f.yaml", "tools:\n  - name: t\nevents:\n  - name: e\n    after: 1\n", []string{"after"}},
 		{"duplicate fixture", "f.json", `{"tools":[{"name":"t"}],"fixtures":[{"tool":"t","behavior":"result","input":{"a":1}},{"tool":"t","behavior":"refusal","input":{"a":1}}]}`, []string{"fixtures[1]"}},
 	}
 	for _, c := range cases {
@@ -171,4 +188,72 @@ func TestAnInvalidFixtureFileIsRefusedNamingTheFileAndTheField(t *testing.T) {
 	values := apiKeyEnv(t)
 	values["ROBOTELOS_MCPMOCK_FIXTURES_FILE"] = "missing.json"
 	wantConfigError(t, values, "ROBOTELOS_MCPMOCK_FIXTURES_FILE", "missing.json")
+}
+
+func eventFile(event string) string {
+	return `{"tools":[{"name":"t"},{"name":"u"}],"events":[{` + event + `}]}`
+}
+
+const eveningJSON = `{
+  "tools": [{"name": "book_table"}, {"name": "booking_status"}],
+  "fixtures": [
+    {"tool": "book_table", "input": {"party": 2}, "behavior": "result", "structured_content": {"booking": {"number": 7}, "state": "booked"}},
+    {"tool": "booking_status", "behavior": "result", "structured_content": {"state": "booked"}}
+  ],
+  "events": [
+    {"name": "the restaurant cancels", "tool": "book_table", "input": {"party": 2}, "after_calls": 2, "flips": "booking_status",
+     "to": {"behavior": "result", "text": "cancelled", "structured_content": {"state": "cancelled"}}}
+  ]
+}`
+
+const eveningYAML = `
+tools:
+  - name: book_table
+  - name: booking_status
+fixtures:
+  - tool: book_table
+    input: {party: 2}
+    behavior: result
+    structured_content: {booking: {number: 7}, state: booked}
+  - tool: booking_status
+    behavior: result
+    structured_content: {state: booked}
+events:
+  - name: the restaurant cancels
+    tool: book_table
+    input: {party: 2}
+    after_calls: 2
+    flips: booking_status
+    to:
+      behavior: result
+      text: cancelled
+      structured_content: {state: cancelled}
+`
+
+func TestAFileGivesStructuredAnswersAndEvents(t *testing.T) {
+	for name, content := range map[string]string{"evening.json": eveningJSON, "evening.yaml": eveningYAML} {
+		t.Run(name, func(t *testing.T) {
+			base, _ := serve(t, withFixtures(t, name, content))
+			structured := func(tool string, args map[string]any) string {
+				t.Helper()
+				res, err := callTool(t, 0, base, tool, args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := json.Marshal(res.StructuredContent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			for i, state := range []string{"booked", "cancelled"} {
+				if got := structured("book_table", map[string]any{"party": 2}); got != `{"booking":{"number":7},"state":"booked"}` {
+					t.Fatalf("booking %d answers %s", i+1, got)
+				}
+				if got := structured("booking_status", nil); got != `{"state":"`+state+`"}` {
+					t.Fatalf("after %d bookings the status is %s, want %s", i+1, got, state)
+				}
+			}
+		})
+	}
 }

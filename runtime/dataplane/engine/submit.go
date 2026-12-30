@@ -212,9 +212,9 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	env, agent, principal := OwnerOf(r).Columns()
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent, owner_environment, owner_agent, owner_principal)
-		VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)
-		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx), env, agent, principal)
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent, owner_environment, owner_agent, owner_principal, owner_via)
+		VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9, $10)
+		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx), env, agent, principal, pathOf(r))
 	if err != nil {
 		return "", false, fmt.Errorf("engine: submit %s: %w", runID, pglock.Classify(err))
 	}

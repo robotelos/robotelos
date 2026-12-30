@@ -185,6 +185,9 @@ func TestWG4_APressActsForWhoPressed(t *testing.T) {
 		t.Errorf("the press acted for %q, want bob", subject)
 	}
 	// The widget shows what was read for alice, so bob's press does not read it again as bob: it would turn into his list.
+	if via := w.str(`SELECT owner_via FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL`); via != bob.Via {
+		t.Errorf("the run of the press came by %q, want the path of the person who pressed, %q", via, bob.Via)
+	}
 	if plan := w.str(`SELECT plan FROM robotelos_engine_runs WHERE request->'press' IS NOT NULL`); strings.Contains(plan, capabilities.ScheduleList) {
 		t.Errorf("bob's press read alice's widget again: %s", plan)
 	}

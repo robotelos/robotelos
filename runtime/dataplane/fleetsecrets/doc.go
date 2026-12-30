@@ -6,6 +6,9 @@
 // key-encryption key that a KeyProvider holds. The authenticated data is the length-prefixed tuple account,
 // environment, secret and version, so a ciphertext moved to another tuple does not open.
 //
+// A personal credential (ADR 0060) has a second envelope format, whose authenticated data also names the person and the
+// connection (SealPersonal, OpenPersonal). It is kept in tables of its own by runtime/dataplane/personalconn.
+//
 // The package is neutral: it imports nothing of the control plane or the data plane, and no provider or Kubernetes
 // type. A Store writes through the intake's database role (insert only) and reads through the engine's (select
 // only, scoped to one account by row-level security). Errors and logs never hold a value or a key.

@@ -29,6 +29,7 @@ var builtInTools = map[string]bool{"echo": true, "add": true, "list-personas": t
 type fixtureFile struct {
 	Tools    []fileTool    `json:"tools"    yaml:"tools"`
 	Fixtures []fileFixture `json:"fixtures" yaml:"fixtures"`
+	Events   []fileEvent   `json:"events"   yaml:"events"`
 }
 
 type fileTool struct {
@@ -38,17 +39,33 @@ type fileTool struct {
 }
 
 type fileFixture struct {
-	Tool     string `json:"tool"     yaml:"tool"`
-	Input    any    `json:"input"    yaml:"input"`
-	Behavior string `json:"behavior" yaml:"behavior"`
-	Text     string `json:"text"     yaml:"text"`
-	IsError  bool   `json:"is_error" yaml:"is_error"`
-	Delay    string `json:"delay"    yaml:"delay"`
+	Tool       string `json:"tool"  yaml:"tool"`
+	Input      any    `json:"input" yaml:"input"`
+	fileAnswer `yaml:",inline"`
+}
+
+// fileAnswer is what a call is answered with: by a fixture, or by the tool an event flips.
+type fileAnswer struct {
+	Behavior          string `json:"behavior"           yaml:"behavior"`
+	Text              string `json:"text"               yaml:"text"`
+	StructuredContent any    `json:"structured_content" yaml:"structured_content"`
+	IsError           bool   `json:"is_error"           yaml:"is_error"`
+	Delay             string `json:"delay"              yaml:"delay"`
+}
+
+// fileEvent changes the answers of the tool flips to to, after after_calls applied calls of tool.
+type fileEvent struct {
+	Name       string     `json:"name"        yaml:"name"`
+	Tool       string     `json:"tool"        yaml:"tool"`
+	Input      any        `json:"input"       yaml:"input"`
+	AfterCalls int        `json:"after_calls" yaml:"after_calls"`
+	Flips      string     `json:"flips"       yaml:"flips"`
+	To         fileAnswer `json:"to"          yaml:"to"`
 }
 
 // loadFixtureFile reads and checks the fixture file: .json, .yaml or .yml, at most 1 MiB, no unknown field, one
 // document. Every error names the file and, where there is one, the field.
-func loadFixtureFile(path string) (*mock.MemoryFixtures, []mock.ToolSpec, error) {
+func loadFixtureFile(path string) (mock.Fixtures, []mock.ToolSpec, error) {
 	table, tools, err := readFixtureFile(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("fixture file %q: %w", path, err)
@@ -56,7 +73,7 @@ func loadFixtureFile(path string) (*mock.MemoryFixtures, []mock.ToolSpec, error)
 	return table, tools, nil
 }
 
-func readFixtureFile(path string) (*mock.MemoryFixtures, []mock.ToolSpec, error) {
+func readFixtureFile(path string) (mock.Fixtures, []mock.ToolSpec, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".json" && ext != ".yaml" && ext != ".yml" {
 		return nil, nil, errors.New("the file name must end in .json, .yaml or .yml")
@@ -118,7 +135,7 @@ func decodeYAML(raw []byte, spec *fixtureFile) error {
 }
 
 // build checks the declarations and turns them into the table and the tool declarations of the mock.
-func (s fixtureFile) build() (*mock.MemoryFixtures, []mock.ToolSpec, error) {
+func (s fixtureFile) build() (mock.Fixtures, []mock.ToolSpec, error) {
 	if len(s.Tools) == 0 {
 		return nil, nil, errors.New("the file declares no tools")
 	}
@@ -170,7 +187,50 @@ func (s fixtureFile) build() (*mock.MemoryFixtures, []mock.ToolSpec, error) {
 			return nil, nil, fmt.Errorf("fixtures[%d].input: %w", i, err)
 		}
 	}
-	return table, tools, nil
+	if len(s.Events) == 0 {
+		return table, tools, nil
+	}
+	events := make([]mock.Event, 0, len(s.Events))
+	for i, ev := range s.Events {
+		event, err := ev.event(declared)
+		if err != nil {
+			return nil, nil, fmt.Errorf("events[%d].%w", i, err)
+		}
+		events = append(events, event)
+	}
+	withEvents, err := mock.NewEventFixtures(table, events)
+	if err != nil {
+		return nil, nil, fmt.Errorf("events: %w", err)
+	}
+	return withEvents, tools, nil
+}
+
+// event checks one event. Its errors start with the name of the field, like those of fixture. What the events mean together is
+// checked by mock.NewEventFixtures.
+func (e fileEvent) event(declared map[string]bool) (mock.Event, error) {
+	switch {
+	case e.Name == "":
+		return mock.Event{}, errors.New("name: empty")
+	case !declared[e.Tool]:
+		return mock.Event{}, fmt.Errorf("tool: %q is not a tool declared in this file", e.Tool)
+	case !declared[e.Flips]:
+		return mock.Event{}, fmt.Errorf("flips: %q is not a tool declared in this file", e.Flips)
+	case e.AfterCalls < 1:
+		// Zero would wait for EventFixtures.Advance, which nobody can call on a served file.
+		return mock.Event{}, fmt.Errorf("after_calls: must be 1 or more, not %d", e.AfterCalls)
+	}
+	input, err := inputObject(e.Input)
+	if err != nil {
+		return mock.Event{}, err
+	}
+	to, err := e.To.answer()
+	if err != nil {
+		return mock.Event{}, fmt.Errorf("to.%w", err)
+	}
+	if to.Behavior == mock.LostAnswer {
+		return mock.Event{}, errors.New("to.behavior: must be result or refusal, not \"lost_answer\"")
+	}
+	return mock.Event{Name: e.Name, Tool: e.Tool, Input: input, AfterCalls: e.AfterCalls, Flips: e.Flips, To: to}, nil
 }
 
 // fixture checks one fixture. Its errors start with the name of the field, so the caller can prefix the index.
@@ -178,36 +238,70 @@ func (f fileFixture) fixture(declared map[string]bool) (mock.Fixture, json.RawMe
 	if !declared[f.Tool] {
 		return mock.Fixture{}, nil, fmt.Errorf("tool: %q is not a tool declared in this file", f.Tool)
 	}
-	var behavior mock.Behavior
-	switch mock.Behavior(f.Behavior) {
-	case mock.Result, mock.Refusal, mock.LostAnswer:
-		behavior = mock.Behavior(f.Behavior)
-	default:
-		return mock.Fixture{}, nil, fmt.Errorf("behavior: must be result, refusal or lost_answer, not %q", f.Behavior)
+	answer, err := f.answer()
+	if err != nil {
+		return mock.Fixture{}, nil, err
 	}
-	var delay time.Duration
-	if f.Delay != "" {
-		d, err := time.ParseDuration(f.Delay)
+	input, err := inputObject(f.Input)
+	if err != nil {
+		return mock.Fixture{}, nil, err
+	}
+	return answer, input, nil
+}
+
+// answer checks what a call is answered with. Its errors start with the name of the field.
+func (a fileAnswer) answer() (mock.Fixture, error) {
+	behavior := mock.Behavior(a.Behavior)
+	switch behavior {
+	case mock.Result, mock.Refusal, mock.LostAnswer:
+	default:
+		return mock.Fixture{}, fmt.Errorf("behavior: must be result, refusal or lost_answer, not %q", a.Behavior)
+	}
+	out := mock.Fixture{Behavior: behavior, Text: a.Text, IsError: a.IsError}
+	if a.Delay != "" {
+		d, err := time.ParseDuration(a.Delay)
 		if err != nil {
-			return mock.Fixture{}, nil, fmt.Errorf("delay: %q is not a duration such as 250ms or 2s", f.Delay)
+			return mock.Fixture{}, fmt.Errorf("delay: %q is not a duration such as 250ms or 2s", a.Delay)
 		}
 		if d < 0 || d > mock.MaxDelay {
-			return mock.Fixture{}, nil, fmt.Errorf("delay: %v is outside 0 to %v", d, mock.MaxDelay)
+			return mock.Fixture{}, fmt.Errorf("delay: %v is outside 0 to %v", d, mock.MaxDelay)
 		}
-		delay = d
+		out.Delay = d
 	}
-	var input json.RawMessage
-	if f.Input != nil {
-		if _, ok := f.Input.(map[string]any); !ok {
-			return mock.Fixture{}, nil, errors.New("input: must be an object of the tool's arguments")
+	if a.StructuredContent != nil {
+		if behavior == mock.Refusal {
+			return mock.Fixture{}, errors.New("structured_content: a refusal answers with text only")
 		}
-		raw, err := json.Marshal(f.Input)
+		raw, err := object(a.StructuredContent)
 		if err != nil {
-			return mock.Fixture{}, nil, fmt.Errorf("input: not a JSON value: %w", err)
+			return mock.Fixture{}, fmt.Errorf("structured_content: %w", err)
 		}
-		input = raw
+		out.StructuredContent = raw
 	}
-	return mock.Fixture{Behavior: behavior, Text: f.Text, IsError: f.IsError, Delay: delay}, input, nil
+	return out, nil
+}
+
+// inputObject is the arguments of a call as JSON, or nil when the file names none.
+func inputObject(v any) (json.RawMessage, error) {
+	if v == nil {
+		return nil, nil
+	}
+	raw, err := object(v)
+	if err != nil {
+		return nil, fmt.Errorf("input: %w", err)
+	}
+	return raw, nil
+}
+
+func object(v any) (json.RawMessage, error) {
+	if _, ok := v.(map[string]any); !ok {
+		return nil, errors.New("must be an object")
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("not a JSON value: %w", err)
+	}
+	return raw, nil
 }
 
 // validName follows the tool name rules of the MCP SDK, which the mock enforces too.

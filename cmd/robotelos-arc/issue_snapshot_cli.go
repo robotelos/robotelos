@@ -284,7 +284,7 @@ func newIssueSnapshotCommandWithSource(rootDir *string, newSource func() issueSn
 			if strings.TrimSpace(repository) == "" {
 				return errors.New("--repo is required")
 			}
-			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
+			model, err := loadIssueModel(cmd, filepath.Join(*rootDir, "architecture", "arc"))
 			if err != nil {
 				return fmt.Errorf("load architecture model: %w", err)
 			}
@@ -350,7 +350,7 @@ func newIssueTraceCommand(rootDir *string, clock func() time.Time) *cobra.Comman
 				path = filepath.Join(*rootDir, filepath.Clean(path))
 			}
 			catalog := filepath.Join(*rootDir, "architecture", "backlog", "v1", "template-catalog.yaml")
-			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
+			model, err := loadIssueModel(cmd, filepath.Join(*rootDir, "architecture", "arc"))
 			if err != nil {
 				return fmt.Errorf("load architecture model: %w", err)
 			}
