@@ -1303,8 +1303,8 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
   result of a run that was given up is kept: the table is booked all the same.
 - **Read** through `engine.Things`, by account, person and agent; section 3.59 uses it.
 - An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
-- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
-  (ADR 0059 decision 11).
+- **Off by default.** Outside the environments `local` and `dev`, `ROBOTELOS_ENGINE_KEEP_THINGS` needs a retention period in
+  `ROBOTELOS_THINGS_RETENTION` (ADR 0066 decision 6).
 
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
@@ -2254,3 +2254,33 @@ of the agent's setting, of the installation's setting, of the control plane refu
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
 person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
 the agent's rate ignored, and the goal agent not passing it on.
+
+### 3.76 No goal without a verified principal (robotelos/robotelos#594, ADR 0065 decision 2, slice 0b)
+
+> (a caller nobody knows) Book a table for Friday. … I can only take that on for someone who is signed in. I can still answer questions.
+
+A goal belongs to its owner, so work that nobody can own is not taken. Until now such work was stored without an owner and ran under
+the rules of its conversation.
+
+- **The rule is the engine's.** `Submit` refuses a new request, and `Stand` a new schedule, that names no verified principal or no
+  agent (`ErrNoOwner`), as it refuses one without an account. A request that was made already is not refused, and neither is the
+  answer to a question of work from before owners were recorded. Such work finishes as before (ADR 0065 decision 10).
+- **The answer.** The goal agent reports `work.limit` with the reason `NOT_SIGNED_IN`, for words and for a pressed button, and the
+  narrator says in words that this is only taken on for someone who is signed in (prompt 66), and so does the fixed sentence that
+  stands in when the model fails. A schedule that work without an owner plans is told the same way. Answering questions is unchanged.
+- **Today** every sender of the protocol is authenticated, so no client can reach this. It holds the rule before a channel with
+  anonymous callers exists. What an anonymous caller may use is robotelos/robotelos#1122.
+
+**Design fit check (3.14).** Goal manager: admits no goal without an owner. Task planner, behavior tree and capability graph:
+unchanged, nothing is planned for refused work.
+
+**Evals.** No new spec and no narrator case: no client of a spec can speak without being authenticated.
+
+Tests: **NO1** (`no_owner_test.go`), for a table and for a ride, the person is told and nothing is stored or planned; an agent that
+does not name itself stands in for the anonymous sender; **NO2**, work from before owners sets up no schedule and says why. The
+engine tests check that a request without a principal and one without
+an agent are refused and leave nothing, and that a schedule without a principal is refused (SS3). The scenarios about work without a
+starter store it as the release before did, and a schedule from before owners still makes its rounds and can be paused from its
+conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
+fails NO1.
+
