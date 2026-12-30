@@ -7,7 +7,7 @@ weight: 6
 
 This page installs Robotelos from the files the project publishes, so you do not need a source checkout or the Go toolchain. Part A runs the binaries on Windows. Part B installs the Helm charts on a throwaway kind cluster.
 
-> **Pre-release.** The `snapshot` release is rebuilt on every change to `main`. It is a development build, not a supported version, and it is not for production as it stands. Its files are replaced without notice, so the file names on this page are examples. Read the current names from `checksums.txt`.
+> **Pre-release.** The `snapshot` release follows `main`: a newer build replaces it, but not every change gets its own build. It is a development build, not a supported version, and it is not for production as it stands. Its files are replaced without notice, so the file names on this page are examples. Read the current names from `checksums.txt`.
 
 ## What was tested
 

@@ -17,7 +17,8 @@
 #
 # Snapshot pre-releases (ADR 0037 decision 20, plan R5.16, issue #311): the job release publishes the archives,
 # checksums.txt and its cosign bundle as GitHub pre-releases, never latest and never on a v tag. A push to main replaces
-# the rolling pre-release `snapshot`; the nightly schedule also creates one dated pre-release `<version with + as ->`.
+# the rolling pre-release `snapshot` (rule below); the nightly schedule also creates one dated pre-release
+# `<version with + as ->`.
 # A workflow_dispatch run publishes no archives (images and charts as above). The job verify-release downloads the
 # rolling assets without a token and checks their sha256 (scripts/snapshot-release-verify.sh). RAN on main on 2026-12-11
 # (run 48802726781): the pre-release snapshot holds the archives, checksums.txt and its bundle, and verify-release passed.
@@ -28,9 +29,12 @@
 # merge); the signature identity of checksums.txt (snapshot.yml@refs/heads/main, which the installers do not accept);
 # the delete-then-create window of
 # `snapshot` (a download gives 404 for a moment, and every push sends a release notification).
-# A run whose commit is no longer the head of main publishes nothing (scripts/snapshot-release.sh), as intended for the
-# rolling `snapshot`; so when a push lands during the nightly build (up to 60 minutes), that day's dated pre-release is
-# lost. The job verify-release runs only when the job release reports published=true.
+# The rolling `snapshot` moves forward only (scripts/snapshot-release.sh, issue #1137): a run replaces it when its commit
+# is the published one or newer, also when main has moved on during the build. An older commit, or one that is not on
+# main, does not replace it. When the release or its tag is missing, only the head of main is published. The nightly run
+# creates its dated pre-release also when it skips the rolling one. A waiting run can still be cancelled by the
+# concurrency group below, and then it publishes nothing. The job verify-release runs only when the job release reports
+# published=true, which means that this run published the rolling one. UNVERIFIED: this rule has not run on GitHub.
 name: snapshot
 
 on:
@@ -42,7 +46,8 @@ on:
 
 permissions: {}
 
-# One snapshot per ref at a time, never cancelled midway: a half-pushed tag set is worse than a late one.
+# One snapshot per ref at a time, never cancelled midway: a half-pushed tag set is worse than a late one. Only one run
+# waits: a newer run cancels the waiting one, a nightly run too.
 concurrency:
   group: snapshot-${{ github.ref }}
   cancel-in-progress: false
@@ -218,7 +223,7 @@ jobs:
   verify-release:
     name: verify the snapshot pre-release without a token
     needs: [publish, release]
-    # Only when the release job published: a superseded or skipped run has nothing of its own to check.
+    # Only when the release job published the rolling pre-release: any other run has nothing of its own to check here.
     if: needs.publish.outputs.snapshot == 'true' && github.event_name != 'workflow_dispatch' && needs.release.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
