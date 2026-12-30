@@ -227,7 +227,7 @@ func nextSpecID(prefix string, model *Model, historyIndex string) (string, error
 	}
 	records, err := ReadHistoricalIDIndex(index)
 	closeErr := index.Close()
-	if err != nil {
+	if err != nil && !errors.Is(err, errEmptyHistory) {
 		return "", fmt.Errorf("read historical ID index: %w", err)
 	}
 	if closeErr != nil {
