@@ -379,3 +379,24 @@ func TestAScheduleFromBeforeOwnersGoesOn(t *testing.T) {
 		t.Errorf("pause: %q, %v", got, err)
 	}
 }
+
+// A schedule that was ended just now is listed for the publisher from any conversation, so that it is told as ended (ADR 0064).
+func TestAScheduleEndedJustNowIsListedForThePublisher(t *testing.T) {
+	r := newManageRig(t)
+	r.stand("std_gone", "Tell me the camera price", nil)
+	if _, err := r.change("camera", StandingEnd, 0, "k"); err != nil {
+		t.Fatal(err)
+	}
+	owner := Owner{Agent: "agent", Principal: "par_test"}
+	for within, want := range map[time.Duration]int{0: 0, time.Hour: 1} {
+		tx, err := r.eng.BeginTx(r.ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := listStanding(r.ctx, tx, "acct_1", "conv_elsewhere", "", owner, 0, within)
+		_ = tx.Rollback()
+		if err != nil || len(got) != want {
+			t.Errorf("within %v: %d listed, %v, want %d", within, len(got), err, want)
+		}
+	}
+}

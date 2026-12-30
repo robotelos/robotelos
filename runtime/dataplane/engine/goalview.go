@@ -59,8 +59,12 @@ func (s GoalState) Open() bool {
 type GoalView struct {
 	// Ref is the short label of the goal in its conversation, for a model to copy: the ref of its run (WorkItem.Ref), or s1, s2 for the
 	// standing goals. It is never shown to the person.
-	Ref       string
-	RunID     string // empty for a standing goal
+	Ref   string
+	RunID string // empty for a standing goal
+	// Key names the goal for as long as it lives: the run that first asked for it, or the standing goal. It never reaches a client.
+	Key string
+	// Waits are the open questions and approvals the goal waits on, by id.
+	Waits     []string
 	Objective string
 	State     GoalState
 	// Reason is why a goal stopped or ended, a code of the narrator's stop reasons; for a standing goal why it is paused or ended.
@@ -99,25 +103,34 @@ const (
 // The goals are those of the conversation and, for an owner, the owner's goals in every other conversation (ADR 0065): a goal set on
 // the phone is told in the app.
 func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner) ([]GoalView, error) {
+	return goalViews(ctx, db, account, conversation, by, owner, []string{conversation}, 0)
+}
+
+// goalViews is GoalViews with the questions and approvals of the conversations askedIn, and with every run that ended within endedWithin,
+// however many those are: a client that was told a goal as open is told how it ended.
+func goalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner, askedIn []string, endedWithin time.Duration) ([]GoalView, error) {
 	// What the person is asked is read as the turn that answers it reads it, so both speak of the same questions.
-	obligations, err := OpenObligationsOf(ctx, db, account, conversation, owner)
-	if err != nil {
-		return nil, err
-	}
-	approvals, err := OpenApprovals(ctx, db, account, conversation)
-	if err != nil {
-		return nil, err
-	}
-	asks, handoffs := map[string][]string{}, map[string]bool{}
-	for _, o := range obligations {
-		handoffs[o.RunID] = handoffs[o.RunID] || o.Handoff
-		for _, a := range o.Asks {
-			asks[o.RunID] = append(asks[o.RunID], askWords(a))
+	asks, handoffs, yes, waits := map[string][]string{}, map[string]bool{}, map[string][]string{}, map[string][]string{}
+	for _, asked := range askedIn {
+		obligations, err := OpenObligationsOf(ctx, db, account, asked, owner)
+		if err != nil {
+			return nil, err
 		}
-	}
-	yes := map[string][]string{}
-	for _, a := range approvals {
-		yes[a.RunID] = append(yes[a.RunID], a.Descriptions()...)
+		approvals, err := OpenApprovals(ctx, db, account, asked)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range obligations {
+			handoffs[o.RunID] = handoffs[o.RunID] || o.Handoff
+			waits[o.RunID] = append(waits[o.RunID], o.ID)
+			for _, a := range o.Asks {
+				asks[o.RunID] = append(asks[o.RunID], askWords(a))
+			}
+		}
+		for _, a := range approvals {
+			waits[a.RunID] = append(waits[a.RunID], a.ID)
+			yes[a.RunID] = append(yes[a.RunID], a.Descriptions()...)
+		}
 	}
 
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
@@ -128,11 +141,11 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	schedules, err := listStanding(ctx, tx, account, conversation, "", owner, maxEndedStanding)
+	schedules, err := listStanding(ctx, tx, account, conversation, "", owner, maxEndedStanding, endedWithin)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := goalRuns(ctx, tx, scope{account, conversation, owner}, schedules)
+	runs, err := goalRuns(ctx, tx, scope{account, conversation, owner}, schedules, endedWithin)
 	if err != nil {
 		return nil, err
 	}
@@ -142,12 +155,22 @@ func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if err := standingBefore(ctx, tx, runs); err != nil {
 		return nil, err
 	}
+	if err := askers(ctx, tx, runs); err != nil {
+		return nil, err
+	}
 	var out []GoalView
 	rounds := map[string]*GoalView{}
 	for _, r := range runs {
 		v := r.view(asks[r.id], yes[r.id])
 		v.Handoff = v.State == GoalNeedsAnswer && handoffs[r.id]
 		v.Others = r.starter != "" && r.starter != by
+		v.Waits, v.Key = waits[r.id], r.id
+		if r.asker != "" {
+			v.Key = r.asker
+		}
+		if r.question != nil {
+			v.Waits = append(v.Waits, r.questionID)
+		}
 		if r.standing != "" {
 			rounds[r.standing] = &v // the runs come in the order they were made: the latest round stays
 			continue
@@ -181,6 +204,8 @@ type goalRun struct {
 	updated             time.Time
 	ops                 map[string]steps.OpState
 	goalID              string
+	asker               string   // the run that first asked, when this one carries on from an answered question
+	questionID          string   // the wait of the open question of a request that has no plan
 	redo                bool     // it does again one step of an earlier goal (redo.go)
 	before              []string // the steps of the goals before it that were done and that no later goal did again
 }
@@ -189,7 +214,7 @@ type goalRun struct {
 // question is open, and the last ones that ended. A request whose question was answered goes on in the run of the answer, and one that set
 // up a schedule goes on as the schedule: neither is read. Of the rounds of each of the schedules it reads the latest that is open and the
 // latest that ended. Every run is numbered as openWorkItems numbers it, so a ref names the same work in both.
-func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView) ([]*goalRun, error) {
+func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView, endedWithin time.Duration) ([]*goalRun, error) {
 	in, args := s.runs("r", 1)
 	ids := make([]string, len(schedules))
 	for i, s := range schedules {
@@ -206,7 +231,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView
 			  FROM robotelos_engine_runs r WHERE `+in+`
 		), known AS (
 			SELECT n.*, coalesce(g.objective, '') AS objective, coalesce(g.status, '') AS goal,
-			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question,
+			       coalesce(n.request->'slot'->>'standing', '') AS standing, w.payload AS question, coalesce(w.wait_id, '') AS question_id,
 			       n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind AND coalesce(g.status, '') <> 'ACHIEVED' OR w.wait_id IS NOT NULL AS open
 			  FROM n
 			  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
@@ -221,15 +246,15 @@ func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView
 			   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_operations o WHERE o.run_id = known.run_id AND o.op_key = $8)
 		)
 		SELECT r.run_id, r.rank, r.status, r.request::text, coalesce(r.request->'origin'->>'Subject', ''), coalesce(r.plan, ''), r.plan_revision, r.updated_at, r.objective, r.goal, r.standing,
-		       coalesce(r.question::text, ''), r.goal_id, coalesce(r.request->'redo', 'null') <> 'null',
+		       coalesce(r.question::text, ''), r.question_id, r.goal_id, coalesce(r.request->'redo', 'null') <> 'null',
 		       (r.status = 'RUNNING' OR r.revisable) AND EXISTS (SELECT 1 FROM robotelos_engine_commands c
 		                 WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND (r.goal <> 'SUSPENDED' OR c.kind = 'RESUME')),
 		       EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.kind = 'ABANDON' AND c.payload::jsonb ->> 'undone' IS NULL),
 		       coalesce((SELECT jsonb_object_agg(t.wait_id, to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
-		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $6 END
-		 ORDER BY r.rank`, append(args, maxEndedGoals, string(standing), reportStanding)...)
+		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $6 OR r.updated_at > now() - make_interval(secs => $9) END
+		 ORDER BY r.rank`, append(args, maxEndedGoals, string(standing), reportStanding, endedWithin.Seconds())...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the goals of %s: %w", s.conversation, err)
 	}
@@ -239,7 +264,7 @@ func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView
 		r := &goalRun{ops: map[string]steps.OpState{}}
 		var request, plan, question, timers string
 		if err := rows.Scan(&r.id, &r.rank, &r.status, &request, &r.starter, &plan, &r.revision, &r.updated, &r.objective, &r.goal, &r.standing,
-			&question, &r.goalID, &r.redo, &r.pending, &r.stopping, &timers); err != nil {
+			&question, &r.questionID, &r.goalID, &r.redo, &r.pending, &r.stopping, &timers); err != nil {
 			return nil, fmt.Errorf("engine: scan a goal: %w", err)
 		}
 		if r.objective == "" {
@@ -260,6 +285,45 @@ func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// askers fills, for each run that carries on from an answered question about a missing value, the run that first asked.
+func askers(ctx context.Context, tx *sql.Tx, runs []*goalRun) error {
+	if len(runs) == 0 {
+		return nil
+	}
+	byID := map[string]*goalRun{}
+	ids := make([]string, 0, len(runs))
+	for _, r := range runs {
+		byID[r.id] = r
+		ids = append(ids, r.id)
+	}
+	in, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("engine: encode the runs: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, `
+		WITH RECURSIVE up (run_id, asker, depth) AS (
+			SELECT run_id, run_id, 0 FROM robotelos_engine_runs WHERE run_id IN (SELECT jsonb_array_elements_text($1::jsonb))
+			 UNION ALL
+			SELECT up.run_id, w.run_id, up.depth + 1 FROM up
+			  JOIN robotelos_engine_runs r ON r.run_id = up.asker
+			  JOIN robotelos_engine_waits w ON w.wait_id = r.request::jsonb ->> 'wait_id' AND w.kind = 'INPUT' AND w.task_key = ''
+			 WHERE up.depth < 32
+		)
+		SELECT DISTINCT ON (run_id) run_id, asker FROM up WHERE depth > 0 ORDER BY run_id, depth DESC`, string(in))
+	if err != nil {
+		return fmt.Errorf("engine: read who first asked: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var run, asker string
+		if err := rows.Scan(&run, &asker); err != nil {
+			return fmt.Errorf("engine: scan who first asked: %w", err)
+		}
+		byID[run].asker = asker
+	}
+	return rows.Err()
 }
 
 // goalOperations reads how the steps and the reports of the runs ended: which, and in which state, never an input or a result, which
@@ -436,6 +500,12 @@ func (r *goalRun) steps(v *GoalView) {
 			}
 		}
 	}
+	begunAfter := func(key string) bool {
+		return slices.ContainsFunc(r.plan.Steps, func(later taskplanner.Step) bool {
+			_, begun := state(later)
+			return begun && slices.Contains(later.DependsOn, key)
+		})
+	}
 	for _, s := range r.plan.Steps {
 		o, sent := state(s)
 		passed := s.Watch != nil && (r.goal == "ACHIEVED" || slices.ContainsFunc(r.plan.Steps, func(later taskplanner.Step) bool {
@@ -443,7 +513,8 @@ func (r *goalRun) steps(v *GoalView) {
 			return begun && slices.Contains(later.DependsOn, s.Key)
 		}))
 		// A request that waits for its answer has a timer and is not done (later.go).
-		waiting := s.Watch == nil && r.timed(s.Key)
+		// Between two readings of it no timer is open, so the readings in the ledger say so too.
+		waiting := s.Watch == nil && (r.timed(s.Key) || !passed && r.goal != "ACHIEVED" && !begunAfter(s.Key) && r.reading(opKeyFor(r.plan, "cap:"+s.Key)))
 		switch {
 		case waiting:
 			v.Left = append(v.Left, s.Key)
@@ -456,6 +527,17 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Left = append(v.Left, s.Key)
 		}
 	}
+}
+
+// reading says whether a reading of a request that was taken is under way: the step is answered later (later.go). Once a reading has its
+// result, the step is done, or a timer of the next reading is open.
+func (r *goalRun) reading(opKey string) bool {
+	for key, state := range r.ops {
+		if key != opKey && baseKey(key) == opKey+readSuffix && state != steps.StateSucceeded && state != steps.StateFailed && state != steps.StateCancelled {
+			return true
+		}
+	}
+	return false
 }
 
 // timed says whether the step has an open timer.
@@ -550,7 +632,7 @@ func standingViews(schedules []StandingView, rounds map[string]*GoalView, by str
 	out := make([]GoalView, len(schedules))
 	for i, s := range schedules {
 		v := GoalView{
-			Ref: "s" + strconv.Itoa(s.number), Objective: s.Task, State: GoalRepeatsEnded, Reason: standingReasons[s.Reason], Updated: s.updated,
+			Ref: "s" + strconv.Itoa(s.number), Key: s.id, Objective: s.Task, State: GoalRepeatsEnded, Reason: standingReasons[s.Reason], Updated: s.updated,
 			Others: s.starter != "" && s.starter != by, Schedule: &schedules[i], Round: rounds[s.id],
 		}
 		switch s.Status {

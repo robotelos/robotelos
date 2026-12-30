@@ -213,6 +213,7 @@ func Engine(c EngineConfig) (*Built, error) {
 		Policy: c.Policy, Providers: providers, Hooks: c.Hooks, Joined: goalagent.Joined(c.Conversations), Alone: goalagent.Alone(c.Conversations), Agents: c.Agents, StepModel: c.StepModel, Progress: c.Progress, Logger: c.Logger, Now: c.Now, Zone: c.Zone, Telemetry: c.Telemetry, ApprovalTTL: c.ApprovalTTL, InputTTL: c.InputTTL,
 		MaxModelCalls: c.MaxModelCalls, Workers: c.Workers, KeepThings: c.KeepThings, Known: c.Known, TrustReferences: c.TrustReferences, Terms: c.Terms,
 		Releases: c.Releases, Environment: c.Environment,
+		Goals: goalagent.GoalPublisher{DB: c.DB, Conversations: c.Conversations, Environment: c.Environment},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("compose: build the engine: %w", err)

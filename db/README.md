@@ -48,6 +48,8 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261224130000_participation_closing_since.sql` | `robotelos_participations.closing_at` (issue #533, slice P3): since when an activation is `closing`, set once by a trigger of the database when the state becomes `closing` and kept by every later update; a given value is replaced; the sweeper and the operator read it, nobody writes it; no backfill, readers use `COALESCE(closing_at, created_at)`. pgTAP: `tests/participation.test.sql` |
 | `20261217170000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0041): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
 | `20270122110000_run_path.sql` | `robotelos_engine_runs.owner_via` (issue #946, ADR 0060): the path by which the person of a run came in, `NULL` when it was not recorded; the role `robotelos_broker`, which reads who the one run set on its transaction acts for and never what was asked; pgTAP: `db/tests/run-path.test.sql` |
+| `20270122120000_goal_publication.sql` | `robotelos_goal_marks` and `robotelos_goal_handles` and the triggers that mark an owner's goals for publication (issue #594, ADR 0064); pgTAP: `db/tests/goal-publication.test.sql` |
+| `20270122130000_goal_rollover.sql` | the link from a segment to the one that follows marks the goals of its people, so they are told there too (issue #594, ADR 0064) |
 
 **Control plane chain**
 

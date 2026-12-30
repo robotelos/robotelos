@@ -8,6 +8,11 @@
   identifiers do not reach clients and that a goal keeps one handle on every channel of the person (decision 1); that only the owner
   sees their goals, in no group; and that goals belong to an owner, not a conversation (ADR 0065). Two independent reviews (2026-12-29)
   set the keys, the publication and the status rules.
+- **Implemented:** in part (robotelos/robotelos#594 slice 1a, plan section 3.79): the `robotelos.goal` state event under a handle,
+  marked in the transaction of every cause and published into the owner's own conversations. A mark is kept per owner, not per goal: the
+  publisher computes all of an owner's goals and appends those that differ. When a watch looks again is not in the event, because it
+  moves with every look. When a segment is followed by the next one (ADR 0004), the goals are told there too. Not built yet: the
+  capabilities and results of a goal, the handles of the goals that follow each other, the timeline (decision 4), and the steering of decisions 2 and 3.
 - **Date:** 2026-12-29
 - **Scope:** How every client of the owner of goals, on every channel (phone, app chat, app voice, browser), sees the work their
   assistant does for them, goals and standing goals, with their state, what they ask, their results and a timeline; and how the person
@@ -44,7 +49,8 @@
 - Commands and buttons that steer a goal
 - An event for showing goals, and words to steer them (chosen)
 
-**Decision.** Every goal reaches the owner's own conversation as a state event, on every device. The event is only for showing, and it names the goal by a random handle that grants nothing. Goals are steered in words: the assistant finds the goal that is meant, or asks. A button is only another way to say the same.
+**Decision.** Every goal reaches the owner's own conversation as a state event, on every device. The event is an addition that no
+client has to understand: it lets a user interface show the goals beside the conversation and keep them in step. It is only for showing, and it names the goal by a random handle that grants nothing. Goals are steered in words: the assistant finds the goal that is meant, or asks. A button is only another way to say the same.
 
 ## Context
 
@@ -156,6 +162,9 @@ things, `next` and `until`, the handles it follows or is followed by, and the ti
 - **A command that steers a goal by id** (first draft). Withdrawn by the owner: separate commands work only where something is rendered
   and must not drive the protocol; voice must work the same.
 - **A query command.** Not chosen by the owner: no live updates.
+- **No event: goals only in replies and generated surfaces** (weighed again 2026-12-30). The words and a list surface answer "how is it
+  going?" without a new type. Not chosen by the owner: the event lets a user interface keep the list of current goals beside the chat and
+  in step on every device. No client has to understand it, and it is removed if it turns out to bring no value.
 - **Internal ids on the wire.** Rejected by the owner: they reveal structure.
 - **A keyed digest per conversation as the handle** (earlier draft). Rejected: a goal belongs to its owner, not a conversation (ADR
   0065), and the server secret could not be rotated without changing every handle.

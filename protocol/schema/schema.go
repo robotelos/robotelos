@@ -121,6 +121,9 @@ func Generate() ([]byte, error) {
 	if err := addType[protocol.ObligationContent](defs, opts, "ObligationContent"); err != nil {
 		return nil, err
 	}
+	if err := addType[protocol.GoalContent](defs, opts, "GoalContent"); err != nil {
+		return nil, err
+	}
 	if err := addType[protocol.SurfaceContent](defs, opts, "SurfaceContent"); err != nil {
 		return nil, err
 	}
@@ -178,6 +181,7 @@ func Generate() ([]byte, error) {
 		protocol.TypeOutcome:      ref("OutcomeContent"),
 		protocol.TypeObligation:   ref("ObligationContent"),
 		protocol.TypeSurface:      ref("SurfaceContent"),
+		protocol.TypeGoal:         ref("GoalContent"),
 		protocol.TypeHeard:        ref("HeardContent"),
 		protocol.TypeRead:         ref("ReadContent"),
 		protocol.TypeSurfacePress: ref("SurfacePressContent"),

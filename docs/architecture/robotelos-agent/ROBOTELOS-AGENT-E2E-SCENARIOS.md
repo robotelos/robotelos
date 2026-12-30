@@ -2335,3 +2335,47 @@ for each case). With prompt 65, which has no rule for the question, none of the 
 did. Four of them were used to write the rule and the examples; the three `held` ones were written afterwards and run once. A rule without examples was not enough (1 of 4), and
 examples in one language only made the model answer in that language. The ten other cases that ask for a yes went from 6 to 9 good ones; `made-for-own-cancel-de`
 fails with both prompts. The other narrator cases were not run with this prompt.
+
+### 3.79 Every goal reaches its owner's own conversation (robotelos/robotelos#594, ADR 0064 decisions 1 and 5, slice 1a)
+
+> (the app, opened again the next morning) A table, then a taxi: waits for your yes. The permit: checked every two hours, next at 14:00.
+
+A client saw messages, questions and a progress line that was gone after a reconnect. Now every goal and standing goal of an owner has
+one `robotelos.goal` state event, and each change that a client sees appends a revision. It is for showing only: nothing is steered
+through it.
+
+- **Handle.** The state key is a random name (`gl_…`, a question `ask_…`) stored once per owner and internal key. A goal that asked
+  for a value before it had a plan keeps its handle when the answer carries it on. No run, goal, wait or account id is in an event.
+- **Marks.** Triggers, deferred to the commit, raise the version of the owner's row in `robotelos_goal_marks` on every change of a
+  run, goal, standing goal, step, question, command or round. A row with something newer than what was told is what is still to tell,
+  so a process that dies loses nothing and no periodic sweep is needed yet.
+- **Publisher.** `goalagent.GoalPublisher`, called from the engine's clock, computes the owner's goals from the same views that answer
+  "how is it going?", and appends an event when what a client sees differs from the latest one. The event id is a digest of the handle,
+  the previous event and the content. A conversation that fails is tried again later and holds up no other, and an owner that fails
+  goes to the end of the line. A goal that was told as open and is no longer listed (another goal replaced it) is told as `GONE`;
+  a run or a schedule that ended within the last hour is listed however many ended since, so it is told how it ended. A change is
+  told once it has settled for a tenth of a second, at the latest after two seconds.
+- **Where.** The primary conversation of a personal assistant, else the conversations the owner's goals started in; only those in which
+  the owner is the one person, that are direct (never a group, also while the owner is alone in it) and where nobody else is asked
+  in. Only rows the owner owns are told. A member who joins such a conversation later reads its history, these events included, as
+  they read its messages.
+- **Segments.** When a conversation goes on in a new segment (ADR 0004), the link from the old one marks its people, and the
+  publisher follows the chain to its latest segment and tells the goals there under the same handles. Two limits: a schedule that ended more than an hour ago is not
+  carried over, and without a primary conversation a first segment that retention has purged cuts the chain.
+- **A watch** takes readings: that it is taking one, and when it takes the next, are not told, or every look would append an event.
+  A request that is answered later counts as still to come between its readings too, also in the answer to "how is it going?".
+- **Not built yet:** publishing again after a person leaves a conversation or an unanswered question
+  expires (nothing marks the owner until their next change), results, capabilities, the handles of follow-ups, the timeline.
+
+**Design fit check (3.14).** Goal manager: owns the states that are told; the publisher reads them and decides nothing. Task planner,
+behavior tree and capability graph: unchanged.
+
+**Evals.** No spec: the events hold codes and the planner's statement, no words written for them, and a spec grades what is said.
+
+Tests: **EV1** (a table and a taxi: the question, the run through, one handle, no id, a second telling appends nothing), **EV2** (a
+standing goal), **EV3** (nothing where others read along), **EV4** (the handle stays across an answered question), **EV5** (completing
+one goal appends nothing to another that waits), **EV6** (readings of a later answer append nothing), **EV7** (another agent's work
+is not told, and a goal no longer listed is taken away), **EV8** (nothing into a group), **EV9** (told again in the segment that
+follows, twice). The soak test of watches fails if events grow with the looks. pgTAP
+`goal-publication.test.sql`.
+

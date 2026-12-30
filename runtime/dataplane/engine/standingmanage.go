@@ -107,21 +107,21 @@ func roundOutcome(decision, runStatus string) (outcome, why string) {
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
-	return listStanding(ctx, db, account, conversation, "", Owner{}, 0)
+	return listStanding(ctx, db, account, conversation, "", Owner{}, 0, 0)
 }
 
 // ListStandingFor lists the standing goals that have not ended of a conversation and, when subject is set, those that this person set up in
 // any other conversation of the account (robotelos/robotelos#597): what runs for a person, wherever they asked for it. Those are marked
 // Elsewhere. Oldest first.
 func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, subject string) ([]StandingView, error) {
-	return listStanding(ctx, db, account, conversation, subject, Owner{}, 0)
+	return listStanding(ctx, db, account, conversation, subject, Owner{}, 0, 0)
 }
 
 // listStanding is ListStandingFor, and also lists the standing goals of the owner in every conversation (ADR 0065); it also lists the last
 // ended ones of the conversation, at most ended of them. The number of a goal counts all the standing goals read, ended or not, oldest
 // first, so that two goals of two conversations never share one (GoalViews reads it; ListStandingFor does not).
-func listStanding(ctx context.Context, q querier, account, conversation, subject string, owner Owner, ended int) ([]StandingView, error) {
-	in, args := scope{account, conversation, owner}.runs("robotelos_standing_goals", 5)
+func listStanding(ctx context.Context, q querier, account, conversation, subject string, owner Owner, ended int, endedWithin time.Duration) ([]StandingView, error) {
+	in, args := scope{account, conversation, owner}.runs("robotelos_standing_goals", 6)
 	rows, err := q.QueryContext(ctx, `
 		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
@@ -133,8 +133,8 @@ func listStanding(ctx context.Context, q querier, account, conversation, subject
 		  LEFT JOIN LATERAL (SELECT s.due_at, s.decision, s.run_id FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id
 		                      ORDER BY s.slot DESC LIMIT 1) l ON true
 		  LEFT JOIN robotelos_engine_runs r ON r.run_id = l.run_id
-		 WHERE g.status <> 'ENDED' OR (g.conversation_id = $2 AND g.latest <= $4)
-		 ORDER BY g.created_at, g.standing_id`, append([]any{account, conversation, subject, ended}, args...)...)
+		 WHERE g.status <> 'ENDED' OR (g.conversation_id = $2 AND g.latest <= $4) OR g.updated_at > now() - make_interval(secs => $5)
+		 ORDER BY g.created_at, g.standing_id`, append([]any{account, conversation, subject, ended, endedWithin.Seconds()}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: list the schedules of %s: %w", conversation, err)
 	}
