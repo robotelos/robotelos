@@ -85,6 +85,9 @@ func TestSnapshotOfARepositoryWithoutSpecification(t *testing.T) {
 	}
 
 	broken := t.TempDir()
+	if err := os.Mkdir(filepath.Join(broken, "wiki"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := LoadModelIfPresent(broken); err == nil {
 		t.Fatal("a broken specification was treated as none")
 	}

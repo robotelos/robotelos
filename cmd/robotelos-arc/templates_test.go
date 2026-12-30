@@ -135,3 +135,52 @@ func TestWebFormsNeverReplaceAHandWrittenFile(t *testing.T) {
 		t.Fatalf("a hand-written form: %v", err)
 	}
 }
+
+func TestAPageTemplateAloneDoesNotMakeASpecification(t *testing.T) {
+	root := t.TempDir()
+	issue := []string{"issue", "create", "--repo", "owner/name", "--request-id", "only-templates", "--type", "task", "--title", "t", "--section", "objective=o", "--section", "work=w", "--section", "verification=v", "--dry-run"}
+	if out, err := runRoot(t, "templates", "export", "page/goal.vision", "--root", root); err != nil {
+		t.Fatalf("export: %v %s", err, out)
+	}
+	if out, err := runRoot(t, append(issue, "--root", root)...); err != nil {
+		t.Fatalf("issue after exporting a page template: %v %s", err, out)
+	}
+}
+
+func TestIssuesAreNotDraftedWithStandardTemplatesFromASubfolder(t *testing.T) {
+	root := t.TempDir()
+	if out, err := runRoot(t, "templates", "export", "issues", "--root", root); err != nil {
+		t.Fatalf("export: %v %s", err, out)
+	}
+	sub := filepath.Join(root, "docs")
+	if err := os.Mkdir(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runRoot(t, "issue", "create", "--root", sub, "--repo", "owner/name", "--request-id", "from-docs", "--type", "task", "--title", "t", "--section", "objective=o", "--section", "work=w", "--section", "verification=v", "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "pass --root") {
+		t.Fatalf("from a subfolder: %v", err)
+	}
+}
+
+func TestTemplatesFollowTheProjectLanguageAndLintChecksIt(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"spec", "init", "--name", "x", "--language", "de", "--write"}, {"templates", "export", "page/goal.vision"}} {
+		if out, err := runRoot(t, append(args, "--root", root)...); err != nil {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+	}
+	own := "architecture/arc/custom/templates/de/template.goal.vision.md"
+	list, err := runRoot(t, "templates", "list", "--root", root)
+	if err != nil || !strings.Contains(list, "page/goal.vision\t"+own) {
+		t.Fatalf("the project language was ignored: %v %s", err, list)
+	}
+	if out, err := runRoot(t, "lint", "--root", root); err != nil {
+		t.Fatalf("lint: %v %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(own)), []byte("---\nundeclared: 1\n---\n# {{title}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runRoot(t, "lint", "--root", root); err == nil || !strings.Contains(out, "custom/templates/de/") {
+		t.Fatalf("lint accepted an invalid override of another language: %v %s", err, out)
+	}
+}

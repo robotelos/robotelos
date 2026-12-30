@@ -22,12 +22,22 @@ func newTemplatesCommand(rootDir *string) *cobra.Command {
 		Long: "Show which issue and page templates apply, and copy one to change it.\n\n" +
 			"A file in the repository wins over the standard one that comes with the CLI.",
 	}
-	command.PersistentFlags().StringVar(&language, "language", "en", "language of the page templates as a two-letter code")
+	command.PersistentFlags().StringVar(&language, "language", "", "language of the page templates as a two-letter code (default: the project's, else en)")
+	projectLanguage := func() (string, error) {
+		if language != "" {
+			return language, nil
+		}
+		return arcspec.ProjectLanguage(*rootDir)
+	}
 	command.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List every template and where it comes from",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			language, err := projectLanguage()
+			if err != nil {
+				return err
+			}
 			templates, err := arcspec.Templates(*rootDir, language)
 			if err != nil {
 				return err
@@ -45,6 +55,10 @@ func newTemplatesCommand(rootDir *string) *cobra.Command {
 		Example: "  robotelos-arc templates show issue/epic\n  robotelos-arc templates show page/goal.vision",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			language, err := projectLanguage()
+			if err != nil {
+				return err
+			}
 			templates, err := arcspec.Templates(*rootDir, language)
 			if err != nil {
 				return err
@@ -69,6 +83,10 @@ func newTemplatesCommand(rootDir *string) *cobra.Command {
 		Example: "  robotelos-arc templates export issues\n  robotelos-arc templates export page/goal.vision",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			language, err := projectLanguage()
+			if err != nil {
+				return err
+			}
 			written, err := arcspec.ExportTemplate(*rootDir, language, args[0])
 			if err != nil {
 				return err

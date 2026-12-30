@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -39,6 +40,28 @@ type Template struct {
 
 // Content returns the text of the template.
 func (template Template) Content() []byte { return template.content }
+
+// ProjectLanguage is the language that the repository's specification names,
+// and English where it has none.
+func ProjectLanguage(repositoryRoot string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(repositoryRoot, specificationRoot, "_system", "wiki.yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "en", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read project language: %w", err)
+	}
+	var configuration struct {
+		Language string `yaml:"language"`
+	}
+	if err := yaml.Unmarshal(data, &configuration); err != nil {
+		return "", fmt.Errorf("decode _system/wiki.yaml: %w", err)
+	}
+	if configuration.Language == "" {
+		return "en", nil
+	}
+	return configuration.Language, nil
+}
 
 // Templates lists every template that applies in the repository. Page templates
 // are those of the given language, with English where it has none.
