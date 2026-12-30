@@ -55,7 +55,7 @@ func newNarratorCommand(getenv func(string) string) *cobra.Command {
 		if err != nil {
 			return fail("%w", err)
 		}
-		cases := evalkit.SelectNarrator(all, *set)
+		cases := evalkit.Told(evalkit.SelectNarrator(all, *set))
 		if len(cases) == 0 {
 			return fail("the set %q has no cases", *set)
 		}

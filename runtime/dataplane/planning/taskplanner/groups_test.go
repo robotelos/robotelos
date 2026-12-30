@@ -22,7 +22,7 @@ const storedCapability = `{
 	"kind":"ACTION","retrySafe":true,"noWatch":true,"watchable":{},"sharedAnswer":true,"approval":"always","wrongDateIsCheap":true,
 	"serves":["meeting"],"inputTypes":{"on":{"type":"day"}},"outputTypes":{"room_id":{"type":"room"}},"ends":{"type":"room","input":"id"},
 	"answeredLater":{},"lasting":{},"makes":{"type":"room"},"refers":{},"handoff":{},"askable":["size"],"quoted":["words"],
-	"spans":{"slot":{"start":"from"}},"news":{},"private":{},"presents":{"widget":"list"}}`
+	"spans":{"slot":{"start":"from"}},"telling":"t","news":{},"private":{},"presents":{"widget":"list"}}`
 
 func keys(m map[string]json.RawMessage) []string { return slices.Sorted(maps.Keys(m)) }
 

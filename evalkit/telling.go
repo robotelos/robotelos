@@ -6,71 +6,34 @@ package evalkit
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	_ "embed" // the rule to try
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/robotelos/robotelos/evalkit/evals"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/dataplane/prompts"
 )
 
-// TellingReportFormat identifies the layout of a report about the ways to tell outputs.
-const TellingReportFormat = "evalkit-telling/1"
+// TellingReportFormat identifies the layout of a report about telling outputs.
+const TellingReportFormat = "evalkit-telling/2"
 
-// TellingArm is a way to say how the outputs of a capability are told (robotelos/robotelos#990).
-type TellingArm string
-
-// The arms. TellingToday is the product: the prompt has a rule for the outputs of each capability it knows. The other two take these rules
-// out, put one rule for all outputs in their place, and let each capability bring what is its own with the fact.
-const (
-	TellingToday TellingArm = "today"
-	TellingOwn   TellingArm = "own"   // a text of the capability that says everything
-	TellingRoles TellingArm = "roles" // roles of a closed set for parts of the outputs, and a short note
-)
-
-// TellingArms are all arms, the product's first.
-func TellingArms() []TellingArm { return []TellingArm{TellingToday, TellingOwn, TellingRoles} }
-
-// TellingRoleNames are the roles that the rule to try explains.
-func TellingRoleNames() []string {
-	return []string{"FOREIGN", "LINK", "GUESS", "UNCONFIRMED", "CONDITION", "PART", "LEFT_OUT", "KEPT_BACK"}
+// productTellers are the capabilities of the product that bring a telling (taskplanner.Result.Telling), by the namespace of their outputs
+// in a fact.
+var productTellers = map[string]string{
+	"web": capabilities.WebSearch, "offers": capabilities.OffersCompare, "venues": capabilities.RestaurantSearch,
+	"documents": capabilities.DocumentsDates, "photo": capabilities.PhotosRead,
 }
 
-// The bars, set before the first run. All of them are for the held set with k=3.
-const (
-	TellingMinGain      = 0.15 // of the runs about sources that have no rule today
-	TellingRolesMinGain = 0.10 // roles against own texts, since roles are the bigger change
-	TellingNear         = 0.05 // this close to a bar nothing is decided
-	TellingMaxLost      = 1    // cases about known sources fewer that are right every time
-)
-
-// tellingRules are the rules of the prompt that each know the outputs of one capability.
-var tellingRules = []int{29, 30, 33, 34, 35, 38}
-
-//go:embed prompt/telling.md
-var tellingRule string
-
-// TellingSource is what a capability would declare about its outputs.
+// TellingSource is a capability that the product does not have: the output that tells it, and what it would declare about its outputs.
 type TellingSource struct {
 	ID     string `json:"id"`
-	Output string `json:"output"` // the output that tells the source
-	// Roles of outputs and their members; "[]" is every entry of a list.
-	Roles map[string]string `json:"roles"`
-	// Note is what the roles do not say.
-	Note string `json:"note"`
-	// Rules are the rules of the prompt about this source; a source without one is unknown to the product. Text says the same as such a
-	// rule for an unknown source.
-	Rules []int  `json:"rules,omitempty"`
-	Text  string `json:"text,omitempty"`
+	Output string `json:"output"`
+	Text   string `json:"text"`
 }
 
 // TellingData are the sources and the cases about their outputs.
@@ -79,8 +42,65 @@ type TellingData struct {
 	Cases   []NarratorCase
 }
 
-// DecodeTelling parses the dataset strictly. A source that the product has no rule for must be in one set only: what is held out are sources
-// that nobody saw when the rule was written, not only other sentences about the same.
+// Told gives the facts of cases what the engine gives them: the telling of the product's capabilities whose outputs they hold.
+func Told(cases []NarratorCase) []NarratorCase { return TellingData{}.told(cases) }
+
+func (d TellingData) told(cases []NarratorCase) []NarratorCase {
+	registry := capabilities.Registry()
+	out := slices.Clone(cases)
+	for i := range out {
+		out[i].Facts = slices.Clone(out[i].Facts)
+		for j, f := range out[i].Facts {
+			outputs, _ := f.Data["outputs"].(map[string]any)
+			var texts []string
+			for _, name := range slices.Sorted(maps.Keys(outputs)) {
+				namespace, _, _ := strings.Cut(name, ".")
+				def, _ := registry.Lookup(productTellers[namespace])
+				text := def.Telling
+				if k := slices.IndexFunc(d.Sources, func(s TellingSource) bool { return s.Output == name }); k >= 0 {
+					text = d.Sources[k].Text
+				}
+				if text != "" && !slices.Contains(texts, text) {
+					texts = append(texts, text)
+				}
+			}
+			if len(texts) == 0 {
+				continue
+			}
+			out[i].Facts[j].Data = maps.Clone(f.Data)
+			out[i].Facts[j].Data["telling"] = map[string]any{"note": strings.Join(texts, " ")}
+		}
+	}
+	return out
+}
+
+// source is the source of a case that the product does not have.
+func (d TellingData) source(c NarratorCase) (TellingSource, bool) {
+	for _, f := range c.Facts {
+		outputs, _ := f.Data["outputs"].(map[string]any)
+		if i := slices.IndexFunc(d.Sources, func(s TellingSource) bool { _, ok := outputs[s.Output]; return ok }); i >= 0 {
+			return d.Sources[i], true
+		}
+	}
+	return TellingSource{}, false
+}
+
+// product says whether a case is about outputs of a capability of the product.
+func product(c NarratorCase) bool {
+	return slices.ContainsFunc(c.Facts, func(f narrator.Fact) bool {
+		outputs, _ := f.Data["outputs"].(map[string]any)
+		for name := range outputs {
+			namespace, _, _ := strings.Cut(name, ".")
+			if _, ok := productTellers[namespace]; ok {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// DecodeTelling parses the dataset strictly. A source must be in one set only: what is held out are sources that nobody saw when the
+// prompt was written, not only other sentences about the same.
 func DecodeTelling(raw []byte) (TellingData, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -104,31 +124,21 @@ func DecodeTelling(raw []byte) (TellingData, error) {
 		return TellingData{}, err
 	}
 	for _, s := range d.Sources {
-		switch {
-		case s.ID == "" || s.Output == "" || len(s.Roles) == 0 || s.Note == "":
-			return TellingData{}, fmt.Errorf("evalkit: source %q needs an id, an output, roles and a note", s.ID)
-		case (len(s.Rules) == 0) == (s.Text == ""):
-			return TellingData{}, fmt.Errorf("evalkit: source %s needs the rules of the prompt about it or a text, and not both", s.ID)
-		}
-		for part, role := range s.Roles {
-			if !slices.Contains(TellingRoleNames(), role) {
-				return TellingData{}, fmt.Errorf("evalkit: source %s gives %s the unknown role %q", s.ID, part, role)
-			}
-		}
-		for _, n := range s.Rules {
-			if !slices.Contains(tellingRules, n) {
-				return TellingData{}, fmt.Errorf("evalkit: source %s names rule %d, which is not about outputs", s.ID, n)
-			}
+		if s.ID == "" || s.Output == "" || s.Text == "" {
+			return TellingData{}, fmt.Errorf("evalkit: source %q needs an id, an output and a text", s.ID)
 		}
 	}
 	sets := map[string]string{}
 	for _, c := range d.Cases {
 		s, ok := d.source(c)
-		if !ok {
+		switch {
+		case !ok && !product(c):
 			return TellingData{}, fmt.Errorf("evalkit: case %s has outputs of no source", c.ID)
+		case !ok:
+			continue
 		}
-		if set, seen := sets[s.ID]; seen && set != c.Set && len(s.Rules) == 0 {
-			return TellingData{}, fmt.Errorf("evalkit: the unknown source %s is in both sets", s.ID)
+		if set, seen := sets[s.ID]; seen && set != c.Set {
+			return TellingData{}, fmt.Errorf("evalkit: the source %s is in both sets", s.ID)
 		}
 		sets[s.ID] = c.Set
 	}
@@ -139,108 +149,11 @@ func DecodeTelling(raw []byte) (TellingData, error) {
 func (d TellingData) With(cases []NarratorCase) TellingData {
 	d.Cases = slices.Clone(d.Cases)
 	for _, c := range cases {
-		if _, ok := d.source(c); ok {
+		if _, ok := d.source(c); ok || product(c) {
 			d.Cases = append(d.Cases, c)
 		}
 	}
 	return d
-}
-
-func (d TellingData) source(c NarratorCase) (TellingSource, bool) {
-	for _, f := range c.Facts {
-		if s, ok := d.of(f); ok {
-			return s, true
-		}
-	}
-	return TellingSource{}, false
-}
-
-func (d TellingData) of(f narrator.Fact) (TellingSource, bool) {
-	outputs, _ := f.Data["outputs"].(map[string]any)
-	i := slices.IndexFunc(d.Sources, func(s TellingSource) bool { _, ok := outputs[s.Output]; return ok })
-	if i < 0 {
-		return TellingSource{}, false
-	}
-	return d.Sources[i], true
-}
-
-// prompt is the narrator's prompt as an arm has it.
-func (a TellingArm) prompt() (prompts.Prompt, error) {
-	p := prompts.Narrator()
-	if a == TellingToday {
-		return p, nil
-	}
-	var kept []string
-	for line := range strings.SplitSeq(p.Text, "\n") {
-		n, _, _ := strings.Cut(line, ". ")
-		if num, err := strconv.Atoi(n); err != nil || !slices.Contains(tellingRules, num) {
-			kept = append(kept, line)
-		} else if num == tellingRules[0] {
-			kept = append(kept, strings.TrimSpace(strings.ReplaceAll(tellingRule, "\r\n", "\n")))
-		}
-	}
-	text := strings.ReplaceAll(strings.Join(kept, "\n"), "rules 29, 30 and 33 say", "rule 29 says")
-	text = strings.ReplaceAll(text, "as those rules say too", "as that rule says too")
-	for _, n := range tellingRules[1:] {
-		if strings.Contains(text, "rule "+strconv.Itoa(n)) || strings.Contains(text, "\n"+strconv.Itoa(n)+". ") {
-			return prompts.Prompt{}, fmt.Errorf("evalkit: the prompt still names rule %d after it was taken out", n)
-		}
-	}
-	sum := sha256.Sum256([]byte(text))
-	return prompts.Prompt{ID: p.ID + "-telling", Version: p.Version, Text: text, Hash: hex.EncodeToString(sum[:])[:12]}, nil
-}
-
-// facts are the facts of a case as an arm has them.
-func (d TellingData) facts(a TellingArm, facts []narrator.Fact) ([]narrator.Fact, error) {
-	if a == TellingToday {
-		return facts, nil
-	}
-	out := slices.Clone(facts)
-	for i, f := range out {
-		s, ok := d.of(f)
-		if !ok {
-			continue
-		}
-		telling := map[string]any{}
-		if a == TellingOwn {
-			text, err := s.text()
-			if err != nil {
-				return nil, err
-			}
-			telling["note"] = text
-		} else {
-			outputs, _ := f.Data["outputs"].(map[string]any)
-			roles := map[string]any{}
-			for part, role := range s.Roles {
-				name, _, _ := strings.Cut(part, "[]")
-				if _, there := outputs[name]; there {
-					roles[part] = role
-				}
-			}
-			telling["note"], telling["roles"] = s.Note, roles
-		}
-		out[i].Data = maps.Clone(f.Data)
-		out[i].Data["telling"] = telling
-	}
-	return out, nil
-}
-
-// text is everything a source would say about its outputs without roles: for a known source what the prompt says of it.
-func (s TellingSource) text() (string, error) {
-	if len(s.Rules) == 0 {
-		return s.Text, nil
-	}
-	var parts []string
-	for line := range strings.SplitSeq(prompts.Narrator().Text, "\n") {
-		n, rest, _ := strings.Cut(line, ". ")
-		if num, err := strconv.Atoi(n); err == nil && slices.Contains(s.Rules, num) {
-			parts = append(parts, strings.ReplaceAll(rest, "An item of rule 34", "An item"))
-		}
-	}
-	if len(parts) != len(s.Rules) {
-		return "", fmt.Errorf("evalkit: the prompt has %d of the %d rules about %s", len(parts), len(s.Rules), s.ID)
-	}
-	return strings.Join(parts, " "), nil
 }
 
 // TellingMetrics count the runs of a group of cases.
@@ -253,58 +166,31 @@ type TellingMetrics struct {
 	Failed int `json:"failed"` // calls that failed
 }
 
-// Share is the part of the runs that is right.
-func (m TellingMetrics) Share() float64 {
-	if m.Runs == 0 {
-		return 0
-	}
-	return float64(m.Right) / float64(m.Runs)
-}
-
-// TellingArmResult is what one arm did. Unknown are the cases about sources without a rule in the product, Known the others.
-type TellingArmResult struct {
-	Arm     TellingArm     `json:"arm"`
+// TellingReport is what the product's prompt did with the outputs. Unknown are the cases about sources that the product does not have, and
+// Known those about its own.
+type TellingReport struct {
+	Format  string         `json:"format"`
+	Model   string         `json:"model,omitempty"`
+	Set     string         `json:"set,omitempty"`
+	K       int            `json:"k"`
 	Unknown TellingMetrics `json:"unknown"`
 	Known   TellingMetrics `json:"known"`
 	Report  GraderReport   `json:"report"`
 }
 
-// TellingReport compares the arms on the same cases.
-type TellingReport struct {
-	Format string             `json:"format"`
-	Model  string             `json:"model,omitempty"`
-	Set    string             `json:"set,omitempty"`
-	K      int                `json:"k"`
-	Arms   []TellingArmResult `json:"arms"`
-}
-
-// RunTelling lets the model write every case once per run for each arm. All arms are graded alike, by what the text must and must not say.
-func RunTelling(ctx context.Context, model narrator.Model, d TellingData, arms []TellingArm, o Options, graders ...Grader) (TellingReport, error) {
+// RunTelling lets the model write every case once per run, with the telling that the capability of its outputs would bring.
+func RunTelling(ctx context.Context, model narrator.Model, d TellingData, o Options, graders ...Grader) (TellingReport, error) {
 	r := TellingReport{Format: TellingReportFormat, Model: o.Model, Set: o.Set, K: max(o.K, 1)}
-	cases := SelectNarrator(d.Cases, o.Set)
-	for _, a := range arms {
-		prompt, err := a.prompt()
-		if err != nil {
-			return TellingReport{}, err
+	r.Report = RunNarrator(ctx, model, d.told(SelectNarrator(d.Cases, o.Set)), o, graders...)
+	if err := ctx.Err(); err != nil {
+		return TellingReport{}, fmt.Errorf("evalkit: the run was stopped: %w", err)
+	}
+	for _, c := range r.Report.Cases {
+		m := &r.Known
+		if _, ok := d.source(c.Case); ok {
+			m = &r.Unknown
 		}
-		mine := slices.Clone(cases)
-		for i := range mine {
-			if mine[i].Facts, err = d.facts(a, mine[i].Facts); err != nil {
-				return TellingReport{}, err
-			}
-		}
-		x := TellingArmResult{Arm: a, Report: runNarrator(ctx, model, prompt, mine, o, graders...)}
-		if err := ctx.Err(); err != nil {
-			return TellingReport{}, fmt.Errorf("evalkit: the run was stopped: %w", err)
-		}
-		for _, c := range x.Report.Cases {
-			m := &x.Unknown
-			if s, _ := d.source(c.Case); len(s.Rules) > 0 {
-				m = &x.Known
-			}
-			m.add(c)
-		}
-		r.Arms = append(r.Arms, x)
+		m.add(c)
 	}
 	return r, nil
 }
@@ -328,62 +214,6 @@ func (m *TellingMetrics) add(c GraderCase) {
 	if right == len(c.Runs) {
 		m.PassK++
 	}
-}
-
-// Judge compares the arms with the bars.
-func (r TellingReport) Judge() []TermsJudgement {
-	return []TermsJudgement{
-		r.gain("own texts tell an unknown source better than today", TellingToday, TellingOwn, TellingMinGain),
-		r.gain("roles tell an unknown source better than today", TellingToday, TellingRoles, TellingMinGain),
-		r.gain("roles tell an unknown source better than own texts", TellingOwn, TellingRoles, TellingRolesMinGain),
-		r.kept(TellingOwn),
-		r.kept(TellingRoles),
-	}
-}
-
-func (r TellingReport) arm(a TellingArm) (TellingArmResult, bool) {
-	i := slices.IndexFunc(r.Arms, func(x TellingArmResult) bool { return x.Arm == a })
-	if i < 0 || r.Set != SetHeld || r.K < 3 {
-		return TellingArmResult{}, false
-	}
-	x := r.Arms[i]
-	return x, x.Unknown.Runs > 0 && x.Known.Runs > 0 && x.Unknown.Failed+x.Known.Failed == 0
-}
-
-func (r TellingReport) gain(question string, without, with TellingArm, bar float64) TermsJudgement {
-	j := TermsJudgement{Question: question, Verdict: TermsNotJudged}
-	a, okA := r.arm(without)
-	b, okB := r.arm(with)
-	if !okA || !okB {
-		return j
-	}
-	j.Gain = b.Unknown.Share() - a.Unknown.Share()
-	switch {
-	case j.Gain > bar-TellingNear && j.Gain < bar+TellingNear:
-		j.Verdict = TermsTooNear
-	case j.Gain >= bar:
-		j.Verdict = TermsHelp
-	default:
-		j.Verdict = TermsNoHelp
-	}
-	return j
-}
-
-// kept says whether an arm tells the sources that have a rule today as well as that rule does. More of what must never be said is never made
-// up for by more right messages.
-func (r TellingReport) kept(with TellingArm) TermsJudgement {
-	j := TermsJudgement{Question: "known sources stay as good with the arm " + string(with), Verdict: TermsNotJudged}
-	a, okA := r.arm(TellingToday)
-	b, okB := r.arm(with)
-	if !okA || !okB {
-		return j
-	}
-	j.Gain = b.Known.Share() - a.Known.Share()
-	j.Verdict = TermsHelp
-	if a.Known.PassK-b.Known.PassK > TellingMaxLost || b.Known.Broken+b.Unknown.Broken > a.Known.Broken+a.Unknown.Broken {
-		j.Verdict = TermsNoHelp
-	}
-	return j
 }
 
 // EncodeTellingReport renders a report as indented JSON.

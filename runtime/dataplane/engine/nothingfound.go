@@ -125,6 +125,9 @@ func (e *Engine) toldOf(st *runState, recorded map[string]json.RawMessage) map[s
 		}
 	}
 	data := map[string]any{"outputs": outputs}
+	if telling := e.telling(st.Plan, outputs); telling != nil {
+		data["telling"] = telling
+	}
 	if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
 		data[foreign.OwnWords] = own
 	}
