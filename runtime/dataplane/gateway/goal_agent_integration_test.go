@@ -147,3 +147,78 @@ func TestTheGatewayServesTheGoalAgentAndNotTheMock(t *testing.T) {
 		t.Errorf("the interpreter was asked %d times and the narrator %d times, want once each", interp.Load(), narr.Load())
 	}
 }
+
+// startGoalGateway starts a gateway that serves the goal agent, with the personal agents the test names.
+func startGoalGateway(t *testing.T, personal []string) *Gateway {
+	t.Helper()
+	var interp, narr atomic.Int64
+	ollama := fakeOllama(t, &interp, &narr)
+	sd := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	cfg := config(t, sd)
+	cfg.Agent = AgentGoal
+	cfg.Environment = "local"
+	cfg.PersonalAgents = personal
+	cfg.Models = models.Config{OllamaURL: ollama.URL, Interpreter: models.Spec{Name: "fake"}, Narrator: models.Spec{Name: "fake"}}
+	g, err := Start(ctx(t), cfg, logger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = g.Close() })
+	return g
+}
+
+// createConcierge creates a conversation with the goal agent over a new connection of the token's person.
+func createConcierge(t *testing.T, g *Gateway, token string) string {
+	t.Helper()
+	created, err := connect(t, g, token).CreateConversation(ctx(t), protocol.NewID("cmd"), GoalAgentID, "Chat")
+	if err != nil || created.Disposition != protocol.Accepted {
+		t.Fatalf("create: %+v %v", created, err)
+	}
+	return created.ConversationID
+}
+
+// With the goal agent named personal (dev up passes ROBOTELOS_GATEWAY_PERSONAL_AGENTS=concierge), a person has one conversation
+// with it over every connection, and another person has their own (ADR 0063, robotelos/robotelos#1150, AC-01 and AC-03).
+func TestTheGoalAgentAsPersonalAgentGivesOneConversationPerPerson(t *testing.T) {
+	g := startGoalGateway(t, []string{GoalAgentID})
+	first := createConcierge(t, g, "alice-secret-token")
+	second := createConcierge(t, g, "alice-secret-token")
+	if first != second {
+		t.Errorf("two connections of one person opened %s and %s, want the same conversation", first, second)
+	}
+	if other := createConcierge(t, g, "bob-secret-token"); other == first {
+		t.Errorf("a second person got the first person's conversation %s", first)
+	}
+}
+
+// Without the setting the goal agent is not personal: every create opens a new conversation (robotelos/robotelos#1150, AC-04).
+func TestTheGoalAgentWithoutPersonalAgentsGivesANewConversationPerCreate(t *testing.T) {
+	g := startGoalGateway(t, nil)
+	first := createConcierge(t, g, "alice-secret-token")
+	if second := createConcierge(t, g, "alice-secret-token"); first == second {
+		t.Errorf("two creates opened the same conversation %s without a personal agent", first)
+	}
+}
+
+// After a client restart (the first connection is closed, a new one is opened) the person gets the same conversation again
+// (robotelos/robotelos#1150, AC-02).
+func TestThePersonalGoalAgentConversationSurvivesAClientRestart(t *testing.T) {
+	g := startGoalGateway(t, []string{GoalAgentID})
+	c, err := dial.Client(ctx(t), dial.Options{Transport: dial.WebSocket, URL: g.WebSocketURL, Token: "alice-secret-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Initialize(ctx(t), protocol.InitializeRequest{Client: protocol.ClientInfo{Name: "restart-test"}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := c.CreateConversation(ctx(t), protocol.NewID("cmd"), GoalAgentID, "Chat")
+	if err != nil || created.Disposition != protocol.Accepted {
+		t.Fatalf("create: %+v %v", created, err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if again := createConcierge(t, g, "alice-secret-token"); again != created.ConversationID {
+		t.Errorf("after the restart the person got %s, want %s", again, created.ConversationID)
+	}
+}

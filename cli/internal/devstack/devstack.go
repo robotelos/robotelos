@@ -275,6 +275,9 @@ func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) e
 	if err := requireSandboxBuild(); err != nil {
 		return err
 	}
+	if err := requirePersonalAgents(); err != nil {
+		return err
+	}
 	names := []string{migrateBinary, dataPlaneBinary}
 	if o.controlPlane() {
 		if err := validateControlPlane(o); err != nil {
@@ -527,6 +530,7 @@ var passthrough = []string{
 	"ROBOTELOS_GATEWAY_AGENT", "ROBOTELOS_MODELS_OLLAMA_URL", "ROBOTELOS_MODELS_INTERPRETER", "ROBOTELOS_MODELS_NARRATOR",
 	"ROBOTELOS_MODELS_PLANNER", "ROBOTELOS_MODELS_TIMEOUT", "ROBOTELOS_MODELS_NUM_CTX", "ROBOTELOS_MODELS_PROVIDER",
 	"ROBOTELOS_ENGINE_ZONE", "ROBOTELOS_ENGINE_INPUT_TTL", "ROBOTELOS_ENGINE_TEST_CAPABILITIES",
+	"ROBOTELOS_GATEWAY_PERSONAL_AGENTS",
 }
 
 // lookupEnv reads the process environment; a test replaces it.
