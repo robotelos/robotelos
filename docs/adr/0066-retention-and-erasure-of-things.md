@@ -53,6 +53,8 @@ than the conversation.
    it does. It does not end a standing goal: while one of the owner is not ended, nothing is erased.
 6. **Keeping things outside `local` and `dev`** is allowed once decisions 1 to 5 are built, with a period set. ADR 0059, decision 11, is
    then replaced by this rule.
+   *Note (2026-12-29):* built. The engine and the retention command read the period from `ROBOTELOS_THINGS_RETENTION`. The engine
+   cannot see whether the command runs; that is for the deployment.
 
 ## Consequences
 

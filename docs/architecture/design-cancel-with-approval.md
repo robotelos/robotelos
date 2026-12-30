@@ -129,7 +129,7 @@ The ui rows are marked "not traced" on purpose; they are not claims.
 
 - Built since the list above: the second half of gate 7 (only the owner of a kept thing sees it, so only the person who started the run that made a booking can cancel it; a run without a subject keeps and sees nothing); decision 4 of section 9 (a spoken yes approves no step that ends a thing, `goalagent`, `scenarios/spokencancel_test.go`).
 - Gate 6, second half, no longer applies: since robotelos/robotelos#981 the person is shown the thing and asked for a yes, so an empty reference binds nothing by itself.
-- Still in the way of step 6: a model that meets `evalkit.EndingBar` (none measured does); a decision on how long things are kept and how they are erased, because a cancel needs kept things and they are on in `local` and `dev` only (ADR 0059, decision 11); a real provider's answer to a repeated key (section 8).
+- Still in the way of step 6: a model that meets `evalkit.EndingBar` (none measured does); an environment that keeps things, which a cancel needs: outside `local` and `dev` that takes a retention period and the retention command run with it (ADR 0066); a real provider's answer to a repeated key (section 8).
 
 ## 6. Tests (when built)
 
