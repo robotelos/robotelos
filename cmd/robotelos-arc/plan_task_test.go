@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,5 +266,51 @@ func TestPlanTaskDescribeStoresTheImplementationDetail(t *testing.T) {
 	}
 	if got, want := payload.Tasks[0].Description, "Approach: one column.\nTests: pgTAP."; got != want {
 		t.Fatalf("description = %q, want %q", got, want)
+	}
+}
+
+func TestPlanTaskAddReadsTheDescriptionFromAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "task.md")
+	if err := os.WriteFile(file, []byte("Approach.\r\nTests.\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	huge := filepath.Join(t.TempDir(), "huge.md")
+	if err := os.WriteFile(huge, bytes.Repeat([]byte("a"), plan.MaxCommentBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	add := []string{"add", "--repo", "acme/repo", "--issue", "7", "--title", "Test", "--acceptance", "AC-01"}
+	describe := []string{"describe", "--repo", "acme/repo", "--issue", "7", "--task", "T-001"}
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"add from file":    {append(add, "--description-file", file), ""},
+		"two descriptions": {append(add, "--description", "x", "--description-file", file), "either --description or --description-file"},
+		"missing add file": {append(add, "--description-file", file+".none"), "open description"},
+		"too large":        {append(describe, "--file", huge), "larger than the plan comment"},
+		"missing file":     {append(describe, "--file", file+".none"), "open description"},
+		"no file named":    {describe, "--task and --file are required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newPlanIssueStore(t)
+			before := store.comment
+			_, err := runPlanStoreCommand(store, func(stores func() planStores) *cobra.Command { return newPlanTaskCommand(stores, time.Now) }, test.args...)
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) || store.comment != before {
+					t.Fatalf("error = %v, want %q and no write", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, err := plan.ParseComment(store.comment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := payload.Tasks[len(payload.Tasks)-1].Description; got != "Approach.\nTests." {
+				t.Fatalf("description = %q", got)
+			}
+		})
 	}
 }
