@@ -35,7 +35,7 @@ const guessSchema = `"schema":{"type":"object","properties":{"time":{"type":"str
 func guessWorld(t *testing.T, w *spokenWorld, waitID, task, given string) (key, question string) {
 	t.Helper()
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_" + waitID, Text: "book a taxi", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_" + waitID, Text: "book a taxi", Origin: engine.Origin{Subject: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -124,7 +124,7 @@ func TestSS3_OnlyAScheduleThatStillStandsForThePersonIsTheSame(t *testing.T) {
 		return err
 	}
 	same := func(err error) bool { return errors.As(err, new(*engine.StandingExistsError)) }
-	for _, s := range []struct{ id, conv, subject string }{{"std_a", conv, "par_ann"}, {"std_b", conv, "par_bob"}, {"std_c", other.ID(), "par_ann"}, {"std_d", other.ID(), ""}} {
+	for _, s := range []struct{ id, conv, subject string }{{"std_a", conv, "par_ann"}, {"std_b", conv, "par_bob"}, {"std_c", other.ID(), "par_ann"}} {
 		if err := stand(s.id, s.conv, s.subject); err != nil {
 			t.Fatalf("%s: %v", s.id, err)
 		}
@@ -135,8 +135,8 @@ func TestSS3_OnlyAScheduleThatStillStandsForThePersonIsTheSame(t *testing.T) {
 	if err := stand("std_a2", conv, "par_ann"); !same(err) {
 		t.Errorf("the same again: %v", err)
 	}
-	if err := stand("std_d2", other.ID(), ""); !same(err) {
-		t.Errorf("the same again without a person: %v", err)
+	if err := stand("std_d", other.ID(), ""); !errors.Is(err, engine.ErrNoOwner) {
+		t.Errorf("a schedule that no person asked for: %v, want ErrNoOwner", err)
 	}
 	w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_a'`)
 	if err := stand("std_a3", conv, "par_ann"); !same(err) {

@@ -14,6 +14,12 @@ import { startTags } from "./lib/html-tags.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] || join(here, "..", "public"));
 const inventoryPath = resolve(process.argv[3] || join(here, "..", "..", "architecture", "legacy-public-inventory.tsv"));
+const wikiRoot = resolve(process.argv[4] || join(here, "..", "..", "architecture", "arc", "wiki"));
+// A goal or requirement written after the former site has no inventory row; its wiki page backs the route.
+const writtenInWiki = (route) => {
+  const [, folder, slug] = route.match(/^\/(?:page\/)?(goals|functional-requirements)\/([^/]+)$/) || [];
+  return Boolean(slug) && existsSync(join(wikiRoot, folder, `${slug}.md`));
+};
 if (!existsSync(join(root, "index.html"))) {
   console.error(`Hugo output root is missing index.html: ${root}`);
   process.exit(1);
@@ -194,9 +200,9 @@ for (const indexURL of indexURLs) {
     indexedPages++;
   }
   const missingGoals = [...expectedGoalRoutes].filter((route) => !indexGoals.has(route));
-  const extraGoals = [...indexGoals].filter((route) => !expectedGoalRoutes.has(route));
+  const extraGoals = [...indexGoals].filter((route) => !expectedGoalRoutes.has(route) && !writtenInWiki(route));
   const missingRequirements = [...expectedRequirementRoutes].filter((route) => !indexRequirements.has(route));
-  const extraRequirements = [...indexRequirements].filter((route) => !expectedRequirementRoutes.has(route));
+  const extraRequirements = [...indexRequirements].filter((route) => !expectedRequirementRoutes.has(route) && !writtenInWiki(route));
   if (missingGoals.length || extraGoals.length || missingRequirements.length || extraRequirements.length) {
     console.error(`offline search index ${indexURL} differs from reviewed architecture routes: ${missingGoals.length} goals missing, ${extraGoals.length} goals unreviewed, ${missingRequirements.length} functional requirements missing, ${extraRequirements.length} functional requirements unreviewed`);
     process.exitCode = 1;

@@ -147,14 +147,15 @@ the implementable requirement levels declared in the imported metamodel,
 preserving specification priority separately from GitHub work state. The historical questions retain
 their source record IDs, original scope and tracked issue links. GitHub Issues
 owns their current work state. The legacy public inventory enables
-the reviewed detail routes and their links. The shared Commons index restores
+the reviewed detail routes and their links for pages of the former site. A
+page written after the import (`local-authoring: true` below `wiki/`) is
+published with its section without an inventory row; source records under
+`raw/` are never published. The shared Commons index restores
 its seven section anchors and links to current projections; its historical
-questions link is explicitly not presented as a complete risk register. Local
-drafts and unlisted specifications in these sections stay outside the
-published view. The legacy R4 Resources & Team(s) route remains present even
+questions link is explicitly not presented as a complete risk register. Imported
+specifications that the inventory does not list stay outside the published view. The legacy R4 Resources & Team(s) route remains present even
 when no resource detail routes are included in the reviewed public inventory;
-its empty state is explicit, and future resource details use the same inventory
-gate. The 150 functional
+its empty state is explicit, and resource details appear once a page is written. The 150 functional
 requirements preserve the explicit YAML `null` values of both `delivery` and
 `delivery-checked` in generated page metadata. Non-null delivery values must be
 strings; check timestamps must be ISO 8601 with time and timezone, and their
@@ -306,9 +307,10 @@ emitted symlinks, and rejects `raw`,
 in the output. It also rejects paths containing source-record IDs matching
 `SRC-NNN` and requires the exact reviewed GOAL and FR detail routes and
 artifact files from `legacy-public-inventory.tsv` (25 and 150 in the pinned
-baseline). The generated FR section index is allowed separately. Standalone,
+baseline), plus those of goals and requirements written later, each backed by
+its wiki page. The generated FR section index is allowed separately. Standalone,
 nested, alternate-suffix and otherwise unlisted files in those namespaces fail
-the check. The offline search index must contain exactly the same reviewed
+the check. The offline search index must contain exactly the same
 detail routes per index. Root and `/robotelos/` mounts are tested; path
 separators and traversal are decoded and rejected before mount validation. Go
 projection tests restrict generated architecture files to goal, functional

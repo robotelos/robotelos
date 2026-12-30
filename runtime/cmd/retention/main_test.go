@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/robotelos/robotelos/internal/clikit"
 )
 
 // run builds its database URL itself, so the test can only show that a bad lock bound is refused
@@ -20,6 +22,16 @@ func TestRunRefusesABadLockBoundBeforeTheDatabase(t *testing.T) {
 		err := run(t.Context(), slog.New(slog.DiscardHandler), func(k string) string { return env[k] })
 		if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
 			t.Errorf("bound %q: %v", bad, err)
+		}
+	}
+}
+
+func TestEraseNeedsAnAccountAndAnOwner(t *testing.T) {
+	for _, args := range [][]string{{"erase"}, {"erase", "--account", "a"}, {"erase", "--owner", "o"}, {"erase", "a"}, {"sweep"}} {
+		cmd := command(slog.New(slog.DiscardHandler), func(string) string { return "" })
+		var out strings.Builder
+		if code := clikit.Run(t.Context(), cmd, args, &out, &out); code != clikit.ExitUsage {
+			t.Errorf("%v exits %d, want %d: %s", args, code, clikit.ExitUsage, out.String())
 		}
 	}
 }
