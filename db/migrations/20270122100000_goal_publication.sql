@@ -59,7 +59,12 @@ CREATE POLICY account_isolation ON robotelos_goal_marks FOR ALL TO robotelos_app
 DROP POLICY IF EXISTS engine_read ON robotelos_assistant_instances;
 CREATE POLICY engine_read ON robotelos_assistant_instances FOR SELECT TO robotelos_engine USING (true);
 
--- The argument names where the owner is: on the row ('row'), on the row's run ('run') or on its standing goal ('standing').
+-- The retention role moves a primary conversation to its successor segment, and so marks too.
+GRANT SELECT, INSERT, UPDATE ON robotelos_goal_marks TO robotelos_retention;
+DROP POLICY IF EXISTS retention_all ON robotelos_goal_marks;
+CREATE POLICY retention_all ON robotelos_goal_marks FOR ALL TO robotelos_retention USING (true) WITH CHECK (true);
+
+-- The argument names where the owner is: on the instance row ('instance'), on the row ('row'), on the row's run ('run') or on its standing goal ('standing').
 CREATE OR REPLACE FUNCTION robotelos_mark_goals() RETURNS trigger
     LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE
@@ -68,7 +73,9 @@ DECLARE
     g text;
     p text;
 BEGIN
-    IF TG_ARGV[0] = 'row' THEN
+    IF TG_ARGV[0] = 'instance' THEN
+        a := NEW.account_id; e := NEW.environment; g := NEW.agent_id; p := NEW.principal;
+    ELSIF TG_ARGV[0] = 'row' THEN
         a := NEW.account_id; e := NEW.owner_environment; g := NEW.owner_agent; p := NEW.owner_principal;
     ELSIF TG_ARGV[0] = 'run' THEN
         SELECT account_id, owner_environment, owner_agent, owner_principal INTO a, e, g, p
@@ -99,7 +106,9 @@ BEGIN
         ('robotelos_engine_operations', 'INSERT OR UPDATE OF state', 'run'),
         ('robotelos_engine_waits', 'INSERT OR UPDATE OF status, payload', 'run'),
         ('robotelos_engine_commands', 'INSERT OR UPDATE OF status', 'run'),
-        ('robotelos_standing_slots', 'INSERT OR UPDATE', 'standing')
+        ('robotelos_standing_slots', 'INSERT OR UPDATE', 'standing'),
+        -- A new or moved primary conversation is told what there is.
+        ('robotelos_assistant_instances', 'INSERT OR UPDATE', 'instance')
     ) AS t (name, events, owner) LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS robotelos_mark_goals ON %I', d.name);
         EXECUTE format('CREATE CONSTRAINT TRIGGER robotelos_mark_goals AFTER %s ON %I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION robotelos_mark_goals(%L)',

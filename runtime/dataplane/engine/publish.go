@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -62,7 +63,7 @@ func (m GoalMark) Published(ctx context.Context, db *sql.DB) error {
 // Delay leaves the owner alone for a while, after a publication that failed. A change of their goals ends the wait.
 func (m GoalMark) Delay(ctx context.Context, db *sql.DB, wait time.Duration) error {
 	_, err := db.ExecContext(ctx, `
-		UPDATE robotelos_goal_marks SET retry_at = now() + make_interval(secs => $5)
+		UPDATE robotelos_goal_marks SET retry_at = now() + make_interval(secs => $5), changed_at = now()
 		 WHERE account_id = $1 AND environment = $2 AND agent_id = $3 AND principal = $4`,
 		m.Account, m.Owner.Environment, m.Owner.Agent, m.Owner.Principal, wait.Seconds())
 	if err != nil {
@@ -108,9 +109,50 @@ func (m GoalMark) Views(ctx context.Context, db *sql.DB, conversation string) ([
 	if err != nil {
 		return nil, err
 	}
-	return goalViews(ctx, db, m.Account, conversation, m.Owner.Principal, m.Owner, asked)
+	views, err := goalViews(ctx, db, m.Account, conversation, m.Owner.Principal, m.Owner, asked, endedStillTold)
+	if err != nil {
+		return nil, err
+	}
+	return m.owned(ctx, db, views)
 }
 
+// endedStillTold is how long after its end a run is told however many have ended since.
+const endedStillTold = time.Hour
+
+// owned keeps the goals that belong to the owner: the views hold every goal of the conversation, also one of another agent or one that
+// nobody owns, and none of those is the owner's to show.
+func (m GoalMark) owned(ctx context.Context, db *sql.DB, views []GoalView) ([]GoalView, error) {
+	ids := make([]string, len(views))
+	for i, v := range views {
+		ids[i] = v.RunID
+		if v.Schedule != nil {
+			ids[i] = v.Key
+		}
+	}
+	in, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("engine: encode the goals: %w", err)
+	}
+	found, err := conversationsOf(ctx, db, `
+		SELECT run_id FROM robotelos_engine_runs
+		 WHERE account_id = $1 AND owner_environment = $2 AND owner_agent = $3 AND owner_principal = $4 AND run_id IN (SELECT jsonb_array_elements_text($5::jsonb))
+		 UNION ALL
+		SELECT standing_id FROM robotelos_standing_goals
+		 WHERE account_id = $1 AND owner_environment = $2 AND owner_agent = $3 AND owner_principal = $4 AND standing_id IN (SELECT jsonb_array_elements_text($5::jsonb))`,
+		m.Account, m.Owner.Environment, m.Owner.Agent, m.Owner.Principal, string(in))
+	if err != nil {
+		return nil, err
+	}
+	var out []GoalView
+	for i, v := range views {
+		if slices.Contains(found, ids[i]) {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// conversationsOf is the one column of strings that the query returns.
 func conversationsOf(ctx context.Context, db *sql.DB, query string, args ...any) ([]string, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {

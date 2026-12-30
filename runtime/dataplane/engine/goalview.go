@@ -103,11 +103,12 @@ const (
 // The goals are those of the conversation and, for an owner, the owner's goals in every other conversation (ADR 0065): a goal set on
 // the phone is told in the app.
 func GoalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner) ([]GoalView, error) {
-	return goalViews(ctx, db, account, conversation, by, owner, []string{conversation})
+	return goalViews(ctx, db, account, conversation, by, owner, []string{conversation}, 0)
 }
 
-// goalViews is GoalViews with the questions and approvals of the conversations askedIn.
-func goalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner, askedIn []string) ([]GoalView, error) {
+// goalViews is GoalViews with the questions and approvals of the conversations askedIn, and with every run that ended within endedWithin,
+// however many those are: a client that was told a goal as open is told how it ended.
+func goalViews(ctx context.Context, db *sql.DB, account, conversation, by string, owner Owner, askedIn []string, endedWithin time.Duration) ([]GoalView, error) {
 	// What the person is asked is read as the turn that answers it reads it, so both speak of the same questions.
 	asks, handoffs, yes, waits := map[string][]string{}, map[string]bool{}, map[string][]string{}, map[string][]string{}
 	for _, asked := range askedIn {
@@ -144,7 +145,7 @@ func goalViews(ctx context.Context, db *sql.DB, account, conversation, by string
 	if err != nil {
 		return nil, err
 	}
-	runs, err := goalRuns(ctx, tx, scope{account, conversation, owner}, schedules)
+	runs, err := goalRuns(ctx, tx, scope{account, conversation, owner}, schedules, endedWithin)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +214,7 @@ type goalRun struct {
 // question is open, and the last ones that ended. A request whose question was answered goes on in the run of the answer, and one that set
 // up a schedule goes on as the schedule: neither is read. Of the rounds of each of the schedules it reads the latest that is open and the
 // latest that ended. Every run is numbered as openWorkItems numbers it, so a ref names the same work in both.
-func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView) ([]*goalRun, error) {
+func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView, endedWithin time.Duration) ([]*goalRun, error) {
 	in, args := s.runs("r", 1)
 	ids := make([]string, len(schedules))
 	for i, s := range schedules {
@@ -252,8 +253,8 @@ func goalRuns(ctx context.Context, tx *sql.Tx, s scope, schedules []StandingView
 		       coalesce((SELECT jsonb_object_agg(t.wait_id, to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 		                   FROM robotelos_engine_waits t WHERE t.run_id = r.run_id AND t.kind = 'TIMER' AND t.status = 'OPEN'), '{}')::text
 		  FROM ranked r
-		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $6 END
-		 ORDER BY r.rank`, append(args, maxEndedGoals, string(standing), reportStanding)...)
+		 WHERE CASE WHEN r.standing <> '' THEN r.latest = 1 WHEN r.open THEN true ELSE r.latest <= $6 OR r.updated_at > now() - make_interval(secs => $9) END
+		 ORDER BY r.rank`, append(args, maxEndedGoals, string(standing), reportStanding, endedWithin.Seconds())...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the goals of %s: %w", s.conversation, err)
 	}
@@ -499,6 +500,12 @@ func (r *goalRun) steps(v *GoalView) {
 			}
 		}
 	}
+	begunAfter := func(key string) bool {
+		return slices.ContainsFunc(r.plan.Steps, func(later taskplanner.Step) bool {
+			_, begun := state(later)
+			return begun && slices.Contains(later.DependsOn, key)
+		})
+	}
 	for _, s := range r.plan.Steps {
 		o, sent := state(s)
 		passed := s.Watch != nil && (r.goal == "ACHIEVED" || slices.ContainsFunc(r.plan.Steps, func(later taskplanner.Step) bool {
@@ -506,7 +513,8 @@ func (r *goalRun) steps(v *GoalView) {
 			return begun && slices.Contains(later.DependsOn, s.Key)
 		}))
 		// A request that waits for its answer has a timer and is not done (later.go).
-		waiting := s.Watch == nil && r.timed(s.Key)
+		// Between two readings of it no timer is open, so the readings in the ledger say so too.
+		waiting := s.Watch == nil && (r.timed(s.Key) || !passed && r.goal != "ACHIEVED" && !begunAfter(s.Key) && r.read(opKeyFor(r.plan, "cap:"+s.Key)))
 		switch {
 		case waiting:
 			v.Left = append(v.Left, s.Key)
@@ -519,6 +527,16 @@ func (r *goalRun) steps(v *GoalView) {
 			v.Left = append(v.Left, s.Key)
 		}
 	}
+}
+
+// read says whether a request that was taken has been read since: the step is answered later (later.go).
+func (r *goalRun) read(opKey string) bool {
+	for key := range r.ops {
+		if key != opKey && baseKey(key) == opKey+readSuffix {
+			return true
+		}
+	}
+	return false
 }
 
 // timed says whether the step has an open timer.
@@ -540,17 +558,6 @@ func (r *goalRun) waits(v *GoalView) bool {
 	for _, s := range r.plan.Steps {
 		if s.Watch == nil {
 			continue
-		}
-		// While a reading is under way no timer is open: a watch whose turn it is and that has not held yet is watched all the same.
-		if until, err := s.Watch.Horizon(); err == nil && !s.Watch.PureWait() && !slices.Contains(v.Done, s.Key) &&
-			!slices.ContainsFunc(s.DependsOn, func(d string) bool { return !slices.Contains(v.Done, d) }) {
-			v.State, v.Until = GoalWatching, until
-			for id, due := range r.timers {
-				if baseKey(id) == r.id+"/timer/cap:"+s.Key {
-					v.Next = due
-				}
-			}
-			return true
 		}
 		for id, due := range r.timers {
 			if baseKey(id) != r.id+"/timer/cap:"+s.Key {

@@ -14,6 +14,9 @@ const (
 	GoalKindStanding = "standing" // work that repeats
 )
 
+// GoalStateGone is the state of a goal that is not listed anymore and that was told as open before: the client takes it away.
+const GoalStateGone = "GONE"
+
 // GoalContent is the content of a robotelos.goal state event. State and Reason are codes; the client words them.
 type GoalContent struct {
 	// Revision grows with every change of the goals of the owner; a later revision of a key is newer.

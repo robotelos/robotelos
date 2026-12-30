@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -69,55 +71,108 @@ func (p GoalPublisher) publishInto(ctx context.Context, mark engine.GoalMark, co
 		return err
 	}
 	contents, err := p.contents(ctx, mark, views)
-	if err != nil || len(contents) == 0 {
+	if err != nil {
 		return err
 	}
 	return p.Conversations.Update(store.WithAccount(ctx, mark.Account), conversation, func(tx store.Tx) error {
 		sender, others := "", false
 		for id, m := range tx.Members() {
 			switch {
-			case m.Membership != "join":
+			case m.Membership != "join" && m.Membership != "invite":
 			case m.Kind == "agent" && m.AgentID == mark.Owner.Agent:
 				sender = id
 			case m.Kind == "member" && id != mark.Owner.Principal:
 				others = true
 			}
 		}
-		if sender == "" || others { // somebody else came in since it was looked at
+		// Never into a group, also not one that only the owner is in now, and never where somebody else is or is asked in.
+		if sender == "" || others || !direct(tx) {
 			return nil
 		}
 		var events []protocol.Event
-		for _, c := range contents {
-			previous := ""
-			if latest, ok := tx.Latest(protocol.TypeGoal, c.handle); ok {
-				var was protocol.GoalContent
-				if err := json.Unmarshal(latest.Event.Content, &was); err != nil {
-					return fmt.Errorf("read the goal as it was told: %w", err)
-				}
-				now := c.content
-				now.Revision = was.Revision
-				if was.Revision >= c.content.Revision || reflect.DeepEqual(was, now) {
-					continue // another publisher was further, or nothing a client sees changed
-				}
-				previous = latest.Event.EventID
-			}
-			raw, err := json.Marshal(c.content)
+		add := func(handle, previous string, content protocol.GoalContent) error {
+			raw, err := json.Marshal(content)
 			if err != nil {
 				return fmt.Errorf("encode a goal: %w", err)
 			}
-			digest := sha256.Sum256([]byte(c.handle + "\x00" + previous + "\x00" + string(raw)))
-			key := c.handle
+			digest := sha256.Sum256([]byte(handle + "\x00" + previous + "\x00" + string(raw)))
 			events = append(events, protocol.Event{
-				EventID: "evt_" + hex.EncodeToString(digest[:16]), ConversationID: conversation, Type: protocol.TypeGoal, StateKey: &key,
+				EventID: "evt_" + hex.EncodeToString(digest[:16]), ConversationID: conversation, Type: protocol.TypeGoal, StateKey: &handle,
 				Sender: sender, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Content: raw,
 			})
+			return nil
+		}
+		told, err := toldGoals(tx)
+		if err != nil {
+			return err
+		}
+		for _, c := range contents {
+			previous := ""
+			if t, ok := told[c.handle]; ok {
+				delete(told, c.handle)
+				now := c.content
+				now.Revision = t.content.Revision
+				if t.content.Revision >= c.content.Revision || reflect.DeepEqual(t.content, now) || reading(t.content, now) {
+					continue // another publisher was further, or nothing a client sees changed
+				}
+				previous = t.event
+			}
+			if err := add(c.handle, previous, c.content); err != nil {
+				return err
+			}
+		}
+		// A goal that was told as open and is not listed anymore: the client takes it away.
+		for _, handle := range slices.Sorted(maps.Keys(told)) {
+			t := told[handle]
+			if t.content.State == protocol.GoalStateGone || !engine.GoalState(t.content.State).Open() || t.content.Revision >= mark.Version {
+				continue
+			}
+			gone := protocol.GoalContent{Revision: mark.Version, Kind: t.content.Kind, Name: t.content.Name, State: protocol.GoalStateGone}
+			if err := add(handle, t.event, gone); err != nil {
+				return err
+			}
 		}
 		if len(events) == 0 {
 			return nil
 		}
-		_, err := tx.Append("", "", events)
+		_, err = tx.Append("", "", events)
 		return err
 	})
+}
+
+// direct says whether the conversation is one of a person with an agent.
+func direct(tx store.Tx) bool {
+	e, ok := tx.Latest(protocol.TypeConversation, "")
+	var c protocol.ConversationContent
+	return ok && json.Unmarshal(e.Event.Content, &c) == nil && c.Kind == "direct"
+}
+
+type toldGoal struct {
+	event   string
+	content protocol.GoalContent
+}
+
+// toldGoals is what the conversation was told of each goal last.
+func toldGoals(tx store.Tx) (map[string]toldGoal, error) {
+	out := map[string]toldGoal{}
+	for _, se := range tx.State() {
+		if se.Event.Type != protocol.TypeGoal || se.Event.StateKey == nil {
+			continue
+		}
+		t := toldGoal{event: se.Event.EventID}
+		if err := json.Unmarshal(se.Event.Content, &t.content); err != nil {
+			return nil, fmt.Errorf("read a goal as it was told: %w", err)
+		}
+		out[*se.Event.StateKey] = t
+	}
+	return out, nil
+}
+
+// reading says that the only change is that a watch takes a reading: it is watched all the same, and telling both the reading and the
+// wait after it would append an event with every look.
+func reading(was, now protocol.GoalContent) bool {
+	return was.State == string(engine.GoalWatching) && now.State == string(engine.GoalWorking) &&
+		was.Done == now.Done && was.Left == now.Left && was.Uncertain == now.Uncertain
 }
 
 type goalContent struct {

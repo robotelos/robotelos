@@ -168,6 +168,27 @@ func TestEV3_NoGoalIsToldWhereOthersReadAlong(t *testing.T) {
 	}
 }
 
+// EV8: a group is a group also while the owner is alone in it: who is asked in later would read the goals.
+func TestEV8_NoGoalIsToldIntoAGroupTheOwnerIsAloneIn(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	group, err := w.client.StartGroup(w.ctx, "Friends", "concierge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &talk{w: w, conv: group}
+	if err := group.Send(w.ctx, askRide, robotelos.Mention(groupAgent(t, g))); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the approval to be open", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
+	})
+	w.goalsTold()
+	if n := w.appended(group.ID()); n != 0 {
+		t.Errorf("%d goal events in a group", n)
+	}
+}
+
 // EV4: a request that asks for a missing value before it has a plan is told as waiting for an answer, and the run that takes the answer
 // keeps the handle.
 func TestEV4_TheAnswerToAQuestionKeepsTheHandle(t *testing.T) {
@@ -211,4 +232,53 @@ func TestEV5_CompletingOneGoalLeavesTheOtherWaiting(t *testing.T) {
 	if done.key == waiting.key {
 		t.Error("two goals under one handle")
 	}
+}
+
+// EV6: a booking that the restaurant answers later is read again and again; the goal is not told anew with each reading, and where the
+// owner's goals are told no other agent's and no ownerless one is.
+func TestEV6_ReadingAgainAndAgainAppendsNoEvent(t *testing.T) {
+	w, _, status := laterCancelWorld(t, standing("requested"), standing("cancelled"), standing("requested"), 3600)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	if err := c.conv.Send(w.ctx, "Book a table for two at 19:00"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the restaurant to be asked twice", func() bool { return status.calls.Load() >= 2 })
+	w.goalsTold()
+	before := w.appended(c.conv.ID())
+	w.eventually("the restaurant to be asked three times more", func() bool { return status.calls.Load() >= 5 })
+	w.goalsTold()
+	if after := w.appended(c.conv.ID()); after != before || len(w.goalEvents(c.conv.ID())) != 1 {
+		t.Errorf("%d events became %d with %d goals: %+v", before, after, len(w.goalEvents(c.conv.ID())), w.goalEvents(c.conv.ID()))
+	}
+}
+
+// EV7: a goal that is not the owner's to show is not told: one that was told as open and is not listed anymore is told as gone.
+func TestEV7_AGoalThatIsNotListedAnymoreIsTakenAway(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.model = NewScriptedModel(RideAfterTable, strings.ReplaceAll(ReserveAnswer, "2030-06-15", "2030-07-01"))
+	const second = "Book a table for two on 2030-07-01 at 19:00"
+	w.interp.On(second, InterpretWork)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	if err := c.conv.Send(w.ctx, askRide); err != nil {
+		t.Fatal(err)
+	}
+	conv := c.conv.ID()
+	waiting := w.goalEvent(conv, "NEEDS_APPROVAL")
+	if err := c.conv.Send(w.ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	w.goalEvent(conv, "ACHIEVED")
+	w.goalsTold()
+	// The run that waits is made the work of another agent in the same conversation: it is not this owner's to show.
+	run := w.str(`SELECT run_id FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`)
+	owner := w.str(`SELECT owner_agent FROM robotelos_engine_runs WHERE run_id = $1`, run)
+	w.exec(`UPDATE robotelos_engine_runs SET owner_agent = 'butler' WHERE run_id = $1`, run)
+	w.exec(`UPDATE robotelos_goal_marks SET version = version + 1 WHERE agent_id = $1`, owner)
+	gone := w.goalEvent(conv, protocol.GoalStateGone)
+	if gone.key != waiting.key || len(gone.content.Questions) != 0 {
+		t.Errorf("told %+v under %s, first under %s", gone.content, gone.key, waiting.key)
+	}
+	w.exec(`UPDATE robotelos_engine_runs SET owner_agent = $1 WHERE run_id = $2`, owner, run) // the oracle checks the owner at the end
 }
