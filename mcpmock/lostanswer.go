@@ -154,6 +154,8 @@ type StoredAnswer struct {
 	Input   string
 	Text    string
 	IsError bool
+	// StructuredContent is the structured content of the fixture; a store that cannot keep it must refuse a claim that has one.
+	StructuredContent any
 }
 
 // ClaimResult is what an AnswerStore found for an idempotency key.
@@ -281,7 +283,7 @@ func repeat(ctx context.Context, tool, canonicalInput string, a StoredAnswer, r 
 	case err != nil:
 		return nil, storeError(tool, err)
 	case r == Replay:
-		return &mcp.CallToolResult{IsError: a.IsError, Content: []mcp.Content{&mcp.TextContent{Text: a.Text}}}, nil
+		return &mcp.CallToolResult{IsError: a.IsError, StructuredContent: a.StructuredContent, Content: []mcp.Content{&mcp.TextContent{Text: a.Text}}}, nil
 	case r == Mismatch:
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("idempotency_key_reused_with_other_input: tool %q input %s", tool, digest([]byte(canonicalInput)))}
 	default:

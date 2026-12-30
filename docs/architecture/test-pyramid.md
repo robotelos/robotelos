@@ -72,6 +72,9 @@ Housekeeping, so the names say what the tests are:
   tool keeps its answers ("cancelled after 2 calls"). A repeat under a stored idempotency key and a protocol error do not
   count; an input the table does not know still fails with `fixture_not_found`. The fixture table and reader backed by the
   database and the shared dinner run are the remaining parts of #296. (Added 2026-12-11.)
+  A result and a lost answer can carry structured content, and the fixture file of `robotelos-mcpmock` declares both structured
+  content and events ([mcp-mock-server.md](mcp-mock-server.md)). The store backed by the database keeps no structured
+  content and refuses to claim a lost answer that has one. (Added 2026-12-30.)
   The seams of the mock are pluggable: a fixture table may also keep the lost answers per idempotency key and decide
   whether a repeat is the same request (`AnswerStore`), see every call before it counts as an effect (`EffectObserver`,
   whose error fails the call without an effect) and check the declared tools (`ToolValidator`); `EventFixtures` forwards
