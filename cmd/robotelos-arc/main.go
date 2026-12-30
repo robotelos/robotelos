@@ -29,10 +29,7 @@ func newRootCommand() *cobra.Command {
 	}
 	clikit.SetVersion(root, version.Get().String("robotelos-arc"))
 	rootDir := "."
-	manifestPath := "architecture/arc-import-manifest.tsv"
 	root.PersistentFlags().StringVar(&rootDir, "root", rootDir, "repository root")
-	root.PersistentFlags().StringVar(&manifestPath, "manifest", manifestPath, "import manifest path, relative to --root")
-	root.AddCommand(newInventoryCommand(&rootDir, &manifestPath))
 	root.AddCommand(newLintCommand(&rootDir))
 	root.AddCommand(newGenerateCommand(&rootDir))
 	root.AddCommand(newVerifyHistoryCommand(&rootDir))
@@ -45,32 +42,6 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newConceptsCommand(&rootDir))
 	root.AddCommand(newDeliveryCommand(&rootDir))
 	root.AddCommand(newIssueCommand(&rootDir))
-	root.AddCommand(&cobra.Command{
-		Use:   "verify-import",
-		Short: "Verify the imported corpus against its pinned per-file manifest",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			manifestFile := resolveFromRoot(rootDir, manifestPath)
-			file, err := os.Open(manifestFile)
-			if err != nil {
-				return fmt.Errorf("open manifest: %w", err)
-			}
-			entries, err := arcspec.ReadManifest(file)
-			closeErr := file.Close()
-			if err != nil {
-				return err
-			}
-			if closeErr != nil {
-				return fmt.Errorf("close manifest: %w", closeErr)
-			}
-			if err := arcspec.VerifyImport(rootDir, entries); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "verified %d source entries: %d imported, %d deliberately omitted\n",
-				len(entries), len(entries)-arcspec.CountOmitted(entries), arcspec.CountOmitted(entries))
-			return err
-		},
-	})
 	return root
 }
 
@@ -206,7 +177,7 @@ func addBacklogView(views map[string][]byte, model *arcspec.Model, root, snapsho
 func newLintCommand(rootDir *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "lint",
-		Short: "Validate the architecture metamodel, its templates and every wiki and source page",
+		Short: "Validate the architecture metamodel, its templates, every page, the decision entries and the captured originals",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			architectureRoot := filepath.Join(*rootDir, "architecture", "arc")
@@ -229,17 +200,22 @@ func newLintCommand(rootDir *string) *cobra.Command {
 			if err := model.Validate(); err != nil {
 				return err
 			}
-			decisions, err := arcspec.CheckDecisionEntries(model, filepath.Join(*rootDir, "docs", "adr"))
+			problems, err := arcspec.CheckDecisionEntries(model, filepath.Join(*rootDir, "docs", "adr"))
 			if err != nil {
 				return err
 			}
-			for _, finding := range decisions {
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), finding); err != nil {
+			originals, err := arcspec.CheckCapturedOriginals(architectureRoot)
+			if err != nil {
+				return err
+			}
+			problems = append(problems, originals...)
+			for _, problem := range problems {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), problem); err != nil {
 					return err
 				}
 			}
-			if len(decisions) > 0 {
-				return fmt.Errorf("decision check reported %d findings", len(decisions))
+			if len(problems) > 0 {
+				return fmt.Errorf("the decisions and captured originals have %d findings", len(problems))
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "validated %d architecture wiki and source entities\n", len(model.Entities))
 			return err
@@ -247,106 +223,11 @@ func newLintCommand(rootDir *string) *cobra.Command {
 	}
 }
 
-func newInventoryCommand(rootDir, manifestPath *string) *cobra.Command {
-	var sourceRepo, ref string
-	var adaptationInputs []string
-	cmd := &cobra.Command{
-		Use:   "inventory",
-		Short: "Regenerate the per-file import manifest from a pinned source Git tree",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if strings.TrimSpace(sourceRepo) == "" {
-				return errors.New("--source is required")
-			}
-			manifestFile := resolveFromRoot(*rootDir, *manifestPath)
-			var previous []arcspec.Entry
-			file, err := os.Open(manifestFile)
-			if err == nil {
-				previous, err = arcspec.ReadManifest(file)
-				_ = file.Close()
-				if err != nil {
-					return fmt.Errorf("read prior manifest: %w", err)
-				}
-			} else if !os.IsNotExist(err) {
-				return fmt.Errorf("open prior manifest: %w", err)
-			}
-			noteUpdates, err := parseAdaptationNotes(adaptationInputs)
-			if err != nil {
-				return err
-			}
-			entries, err := arcspec.GenerateManifest(cmd.Context(), sourceRepo, ref, *rootDir, previous, noteUpdates)
-			if err != nil {
-				return err
-			}
-			if err := os.MkdirAll(filepath.Dir(manifestFile), 0o755); err != nil {
-				return fmt.Errorf("create manifest directory: %w", err)
-			}
-			if err := writeManifestAtomic(manifestFile, entries); err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "inventoried %d source entries at %s\n", len(entries), ref)
-			return err
-		},
-	}
-	cmd.Flags().StringVar(&sourceRepo, "source", "", "path to the pinned source Git repository")
-	cmd.Flags().StringVar(&ref, "ref", "HEAD", "source commit or ref to inventory")
-	cmd.Flags().StringArrayVar(&adaptationInputs, "adaptation-note", nil, "reviewed adaptation, or omission of a missing file, as source/path=explanation (repeatable)")
-	return cmd
-}
-
-func parseAdaptationNotes(inputs []string) (map[string]string, error) {
-	notes := make(map[string]string, len(inputs))
-	for _, input := range inputs {
-		path, note, ok := strings.Cut(input, "=")
-		path = strings.TrimSpace(path)
-		note = strings.TrimSpace(note)
-		if !ok || path == "" || note == "" {
-			return nil, fmt.Errorf("adaptation note must use source/path=explanation: %q", input)
-		}
-		if _, ok := notes[path]; ok {
-			return nil, fmt.Errorf("duplicate adaptation note for %q", path)
-		}
-		notes[path] = note
-	}
-	return notes, nil
-}
-
 func resolveFromRoot(root, path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
 	return filepath.Join(root, path)
-}
-
-func writeManifestAtomic(destination string, entries []arcspec.Entry) (err error) {
-	dir := filepath.Dir(destination)
-	temp, err := os.CreateTemp(dir, ".arc-import-manifest-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temporary manifest: %w", err)
-	}
-	tempPath := temp.Name()
-	defer func() {
-		_ = os.Remove(tempPath)
-	}()
-	if err := temp.Chmod(0o644); err != nil {
-		_ = temp.Close()
-		return fmt.Errorf("set temporary manifest mode: %w", err)
-	}
-	if err := arcspec.WriteManifest(temp, entries); err != nil {
-		_ = temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		_ = temp.Close()
-		return fmt.Errorf("sync temporary manifest: %w", err)
-	}
-	if err := temp.Close(); err != nil {
-		return fmt.Errorf("close temporary manifest: %w", err)
-	}
-	if err := os.Rename(tempPath, destination); err != nil {
-		return fmt.Errorf("replace manifest: %w", err)
-	}
-	return nil
 }
 
 func writeHistoricalIDIndexAtomic(destination string, records []arcspec.HistoricalID) (err error) {
