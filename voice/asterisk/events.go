@@ -24,6 +24,15 @@ const eventLimit = 1 << 20
 type Event struct {
 	Type    string  `json:"type"`
 	Channel Channel `json:"channel"`
+	// Playback is set on the events of a playback.
+	Playback *Playback `json:"playback"`
+}
+
+// Playback is the playback of an event.
+type Playback struct {
+	ID        string `json:"id"`
+	State     string `json:"state"`
+	TargetURI string `json:"target_uri"`
 }
 
 // Channel is the channel of an event.

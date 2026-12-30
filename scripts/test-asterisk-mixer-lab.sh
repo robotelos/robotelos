@@ -42,6 +42,10 @@ exten => _7.,1,Answer()
 same => n,Stasis(lab-${EXTEN})
 same => n,Hangup()
 EOF
+# The notice of the lab, a 400 Hz tone, in English only.
+tone="$(mktemp)"
+go run ./voice/asterisk/cmd/notice-tone "$tone"
+sudo install -D -m 0644 "$tone" /usr/share/asterisk/sounds/en/robotelos-notice.sln
 sudo systemctl restart asterisk
 export ROBOTELOS_TEST_ASTERISK_ARI=http://127.0.0.1:8088/ari
 export ROBOTELOS_TEST_ASTERISK_RTP_HOST=127.0.0.1
@@ -53,13 +57,19 @@ export ROBOTELOS_TEST_ASTERISK_ARI_USER=mixer-lab
 export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
 curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
   --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
+sound="$(curl --silent --show-error --fail --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/sounds/robotelos-notice")"
+if ! grep -Eq '"language":[[:space:]]*"en"' <<<"$sound"; then
+  echo "Asterisk does not list the notice sound in en: $sound" >&2
+  exit 1
+fi
 export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="${ROBOTELOS_TEST_TELEPHONY_EVIDENCE:-$RUNNER_TEMP/telephony-evidence.json}"
 test_log="$(mktemp)"
-go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|ParticipationOnExternalMediaMixer|MembersShowAnAttachAtOnce|NoSecondAssistantOnTheMixer|TheSearchRemovesALeftoverOnTheMixer|SIPCallMixer|ListNamesOnlyOurAssistantNextToSIPPeople|NativeGatewayInSIPCall)$' -v -count=1 | tee "$test_log"
+go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|ParticipationOnExternalMediaMixer|MembersShowAnAttachAtOnce|NoSecondAssistantOnTheMixer|TheSearchRemovesALeftoverOnTheMixer|SIPCallMixer|ListNamesOnlyOurAssistantNextToSIPPeople|NativeGatewayInSIPCall|TheBridgePlaysTheNotice|ANoticeInAMissingLanguageIsRefused|ALostEventStreamMeansNoNotice|AStoppedNoticeReportsItsState)$' -v -count=1 | tee "$test_log"
 # go test also succeeds when a test is skipped or no longer matches the pattern.
 for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExternalMediaMixer \
   TestMembersShowAnAttachAtOnce TestNoSecondAssistantOnTheMixer TestTheSearchRemovesALeftoverOnTheMixer \
-  TestListNamesOnlyOurAssistantNextToSIPPeople; do
+  TestListNamesOnlyOurAssistantNextToSIPPeople TestTheBridgePlaysTheNotice TestANoticeInAMissingLanguageIsRefused \
+  TestALostEventStreamMeansNoNotice TestAStoppedNoticeReportsItsState; do
   if ! grep -q "^--- PASS: $name " "$test_log"; then
     echo "$name did not run and pass" >&2
     exit 1

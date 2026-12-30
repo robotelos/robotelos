@@ -289,8 +289,12 @@ func (c *sharedCall) setUp() error {
 	if err := c.reserve(); err != nil {
 		return err
 	}
-	if err := c.giveNotice(); err != nil {
+	announcer := voice.Notice(&labNotice{call: c})
+	if err := announcer.Give(c.ctx, c.language()); err != nil {
 		return err
+	}
+	if err := c.activation.ConfirmAnnouncement(); err != nil {
+		return fmt.Errorf("phonelab: confirm the notice: %w", err)
 	}
 	return c.letAssistantIn()
 }
@@ -509,52 +513,56 @@ func (c *sharedCall) stopSession() {
 	}
 }
 
-// giveNotice speaks the notice on a leg of its own, and confirms it when both phones have received sound of it. That is a level, not words.
-func (c *sharedCall) giveNotice() (err error) {
+// labNotice speaks the notice of a call on a leg of its own, in the language it was synthesized in.
+type labNotice struct{ call *sharedCall }
+
+// Give implements voice.Notice. It returns nil when both phones have received sound of the notice. That is a level, not words.
+func (n *labNotice) Give(ctx context.Context, language string) (err error) {
+	c := n.call
+	if language != c.language() {
+		return fmt.Errorf("phonelab: the notice is in %q, not %q", c.language(), language)
+	}
 	id := "notice-" + c.id
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), arriveLimit)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), arriveLimit)
 		defer cancel()
 		if removeErr := c.room.Remove(ctx, id); removeErr != nil {
 			err = errors.Join(err, fmt.Errorf("phonelab: remove the notice: %w", removeErr))
 		}
 	}()
-	if err := c.room.Create(c.ctx, id); err != nil {
+	if err := c.room.Create(ctx, id); err != nil {
 		return err
 	}
-	transport, err := c.room.Transport(c.ctx, id)
+	transport, err := c.room.Transport(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = transport.Close() }()
-	if err := transport.Join(c.ctx); err != nil {
+	if err := transport.Join(ctx); err != nil {
 		return fmt.Errorf("phonelab: the audio of the notice: %w", err)
 	}
-	if err := c.room.Attach(c.ctx, c.bridge, id); err != nil {
+	if err := c.room.Attach(ctx, c.bridge, id); err != nil {
 		return fmt.Errorf("phonelab: put the notice into the room: %w", err)
 	}
-	if err := sleep(c.ctx, c.lab.gap); err != nil {
+	if err := sleep(ctx, c.lab.gap); err != nil {
 		return err
 	}
 	user, other := c.ears[caller.ByUser], c.ears[caller.ByOther]
 	userBefore, otherBefore := user.count(), other.count()
 	c.at("notice")
-	if err := play(c.ctx, transport, c.notice); err != nil {
+	if err := play(ctx, transport, c.notice); err != nil {
 		return err
 	}
 	for end := time.Now().Add(c.lab.noticeLimit); user.count()-userBefore < noticeFrames || other.count()-otherBefore < noticeFrames; {
 		if time.Now().After(end) {
 			return fmt.Errorf("phonelab: the notice was not heard by both people: %d and %d loud frames", user.count()-userBefore, other.count()-otherBefore)
 		}
-		if err := sleep(c.ctx, frameTime); err != nil {
+		if err := sleep(ctx, frameTime); err != nil {
 			return err
 		}
 	}
-	if err := sleep(c.ctx, c.lab.gap); err != nil { // the last frames are still on their way
+	if err := sleep(ctx, c.lab.gap); err != nil { // the last frames are still on their way
 		return err
-	}
-	if err := c.activation.ConfirmAnnouncement(); err != nil {
-		return fmt.Errorf("phonelab: confirm the notice: %w", err)
 	}
 	c.at("notice heard")
 	return nil

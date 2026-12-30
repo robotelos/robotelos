@@ -270,6 +270,74 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 	return err
 }
 
+// ErrNoSound says that Asterisk has no sound of the name that was asked for.
+var ErrNoSound = errors.New("asterisk: no such sound")
+
+// Sound is a sound file of the media index of Asterisk.
+type Sound struct {
+	Formats []SoundFormat `json:"formats"`
+}
+
+// SoundFormat is one variant of a sound.
+type SoundFormat struct {
+	Language string `json:"language"`
+}
+
+// Sound returns the variants of a sound, or ErrNoSound when there is none of that name.
+func (c *Client) Sound(ctx context.Context, id string) (Sound, error) {
+	if !validID.MatchString(id) {
+		return Sound{}, errors.New("asterisk: invalid sound ID")
+	}
+	var sound Sound
+	code, err := c.call(ctx, http.MethodGet, []string{"sounds", id}, nil, &sound)
+	if code == http.StatusNotFound {
+		return Sound{}, ErrNoSound
+	}
+	if err != nil {
+		return Sound{}, fmt.Errorf("asterisk: read sound: %w", err)
+	}
+	return sound, nil
+}
+
+// Subscribe sends the events of a source, such as "bridge:<id>", to the Stasis application of the client. Without it the
+// application hears of a bridge only while one of its channels is in it.
+func (c *Client) Subscribe(ctx context.Context, source string) error {
+	kind, id, ok := strings.Cut(source, ":")
+	if !ok || !validID.MatchString(kind) || !validID.MatchString(id) {
+		return errors.New("asterisk: invalid event source")
+	}
+	query := url.Values{"eventSource": {source}}
+	if _, err := c.call(ctx, http.MethodPost, []string{"applications", c.app, "subscription"}, query, nil); err != nil {
+		return fmt.Errorf("asterisk: subscribe: %w", err)
+	}
+	return nil
+}
+
+// PlayToBridge starts to play media into the bridge, under a playback ID that the caller chooses. The end is reported by a
+// PlaybackFinished event.
+func (c *Client) PlayToBridge(ctx context.Context, bridge, playbackID, media, language string) error {
+	if !validID.MatchString(bridge) || !validID.MatchString(playbackID) {
+		return errors.New("asterisk: invalid bridge or playback ID")
+	}
+	query := url.Values{"media": {media}, "lang": {language}}
+	if _, err := c.call(ctx, http.MethodPost, []string{"bridges", bridge, "play", playbackID}, query, nil); err != nil {
+		return fmt.Errorf("asterisk: play into the bridge: %w", err)
+	}
+	return nil
+}
+
+// StopPlayback stops a playback. An already absent playback is success.
+func (c *Client) StopPlayback(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return errors.New("asterisk: invalid playback ID")
+	}
+	code, err := c.call(ctx, http.MethodDelete, []string{"playbacks", id}, nil, nil)
+	if code != http.StatusNotFound && err != nil {
+		return fmt.Errorf("asterisk: stop playback: %w", err)
+	}
+	return nil
+}
+
 func (c *Client) call(ctx context.Context, method string, path []string, query url.Values, out any) (int, error) {
 	return c.callUpTo(ctx, method, path, query, out, 64<<10)
 }

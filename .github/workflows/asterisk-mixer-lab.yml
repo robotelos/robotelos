@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - 'voice/asterisk/**'
+      - 'voice/phonelab/**'
+      - 'voice/notice.go'
       - 'voice/rtp/**'
       - 'voice/gateway/**'
       - 'voice/mediatest/**'
