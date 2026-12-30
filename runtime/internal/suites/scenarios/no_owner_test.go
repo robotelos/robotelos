@@ -46,3 +46,20 @@ func TestNO1_WorkThatNobodyCanOwnIsNotStartedAndTheAnswerSaysSo(t *testing.T) {
 		})
 	}
 }
+
+// Work from before owners goes on, but a schedule it plans is new work that nobody can own: none is set up, and the reason is told.
+func TestNO2_WorkFromBeforeOwnersSetsUpNoSchedule(t *testing.T) {
+	w := setupWorld(t, nil, standingAnswerOf(`{"task":"Tell me the status of the permit","everySeconds":7200}`))
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	w.submitWithoutStarter("Tell me the status of the permit every two hours")
+	w.eventually("the reason to be told", func() bool {
+		return slices.ContainsFunc(w.narr.Requests(), func(r narrator.Request) bool {
+			return slices.ContainsFunc(r.Facts, func(f narrator.Fact) bool {
+				return f.Kind == narrator.KindWorkLimit && f.Data["reason"] == "NOT_SIGNED_IN"
+			})
+		})
+	})
+	if n := w.standings(); n != 0 {
+		t.Errorf("%d schedules were set up, want none", n)
+	}
+}

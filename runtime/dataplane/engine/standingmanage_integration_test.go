@@ -353,3 +353,29 @@ func TestScheduleStepNeedsAPeriodOrACalendar(t *testing.T) {
 		t.Errorf("a period of a minute: %v", err)
 	}
 }
+
+// A schedule from before owners were recorded goes on: its rounds are made, and it is changed from its own conversation as before
+// (ADR 0065 decision 10).
+func TestAScheduleFromBeforeOwnersGoesOn(t *testing.T) {
+	r := newManageRig(t)
+	r.stand("std_old", "Tell me the camera price", nil)
+	if _, err := r.admin.ExecContext(r.ctx, `UPDATE robotelos_standing_goals
+		SET request = jsonb_set(request::jsonb, '{origin,Subject}', '""'), next_slot_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{cfg: Config{DB: r.eng}}
+	if spawned, err := e.SpawnDue(r.ctx); err != nil || !spawned {
+		t.Fatalf("spawn: %v, %v", spawned, err)
+	}
+	var rounds, owned int
+	if err := r.admin.QueryRowContext(r.ctx, `SELECT count(*), count(owner_principal) FROM robotelos_engine_runs`).Scan(&rounds, &owned); err != nil {
+		t.Fatal(err)
+	}
+	if rounds != 1 || owned != 0 {
+		t.Errorf("%d rounds, %d of them with an owner, want one round without", rounds, owned)
+	}
+	got, err := ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_1", Words: "camera", Action: StandingPause, Key: "k"})
+	if err != nil || got != "PAUSED" {
+		t.Errorf("pause: %q, %v", got, err)
+	}
+}

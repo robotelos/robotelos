@@ -47,6 +47,9 @@ func (e *Engine) standUp(ctx context.Context, st *runState, s taskplanner.Standi
 		g.Calendar = &Calendar{At: c.At, Days: days, Zone: c.Zone}
 	}
 	if _, err := Stand(ctx, e.cfg.DB, g); err != nil {
+		if errors.Is(err, ErrNoOwner) {
+			return e.reportPlanless(ctx, st, reportUnsupported, narratorFact("work.limit", map[string]any{"reason": "NOT_SIGNED_IN"}))
+		}
 		if reason := refusedStanding(err, e.cfg.Zone); reason != "" {
 			return e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": reason}))
 		}
@@ -68,7 +71,7 @@ func refusedStanding(err error, zone string) string {
 		}
 		return reason
 	}
-	for _, refusal := range []error{ErrStandingNoRound, ErrStandingFull, ErrNoOwner} {
+	for _, refusal := range []error{ErrStandingNoRound, ErrStandingFull} {
 		if errors.Is(err, refusal) {
 			return refusal.Error()
 		}

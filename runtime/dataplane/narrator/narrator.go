@@ -489,6 +489,9 @@ func Fallback(f Fact) (text string, ok bool) {
 		return "Going on with it again.", true
 	}
 	if f.Kind == KindWorkLimit {
+		if f.Data["reason"] == "NOT_SIGNED_IN" { // asking again would not help
+			return "I can only take that on for someone who is signed in. I can still answer questions.", true
+		}
 		return "You started a lot just now, so I did not start this one. Ask me again in a moment.", true
 	}
 	if f.Kind == KindThingDue {

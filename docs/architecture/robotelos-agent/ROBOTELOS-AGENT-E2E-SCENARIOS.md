@@ -2266,7 +2266,8 @@ the rules of its conversation.
   agent (`ErrNoOwner`), as it refuses one without an account. A request that was made already is not refused, and neither is the
   answer to a question of work from before owners were recorded. Such work finishes as before (ADR 0065 decision 10).
 - **The answer.** The goal agent reports `work.limit` with the reason `NOT_SIGNED_IN`, for words and for a pressed button, and the
-  narrator says in words that this is only taken on for someone who is signed in (prompt 66). Answering questions is unchanged.
+  narrator says in words that this is only taken on for someone who is signed in (prompt 66), and so does the fixed sentence that
+  stands in when the model fails. A schedule that work without an owner plans is told the same way. Answering questions is unchanged.
 - **Today** every sender of the protocol is authenticated, so no client can reach this. It holds the rule before a channel with
   anonymous callers exists. What an anonymous caller may use is robotelos/robotelos#1122.
 
@@ -2276,8 +2277,10 @@ unchanged, nothing is planned for refused work.
 **Evals.** No new spec and no narrator case: no client of a spec can speak without being authenticated.
 
 Tests: **NO1** (`no_owner_test.go`), for a table and for a ride, the person is told and nothing is stored or planned; an agent that
-does not name itself stands in for the anonymous sender. The engine tests check that a request without a principal and one without
+does not name itself stands in for the anonymous sender; **NO2**, work from before owners sets up no schedule and says why. The
+engine tests check that a request without a principal and one without
 an agent are refused and leave nothing, and that a schedule without a principal is refused (SS3). The scenarios about work without a
-starter store it as the release before did. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
+starter store it as the release before did, and a schedule from before owners still makes its rounds and can be paused from its
+conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
 fails NO1.
 
