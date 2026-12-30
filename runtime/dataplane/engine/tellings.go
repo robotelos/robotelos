@@ -104,14 +104,14 @@ func (e *Engine) TellDue(ctx context.Context) (bool, error) {
 	defer func() { _ = tx.Rollback() }()
 	var (
 		id, madeBy, opKey string
-		raw               sql.NullString
+		raw, env          sql.NullString
 		due, now          time.Time // due is the time of the thing, or when it was recorded if that was later: such a one is not late
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT g.telling_id, g.run_id, g.op_key, greatest(g.due_at, g.created_at), r.request, now()
+		SELECT g.telling_id, g.run_id, g.op_key, greatest(g.due_at, g.created_at), r.request, r.owner_environment, now()
 		  FROM robotelos_tellings g LEFT JOIN robotelos_engine_runs r ON r.run_id = g.run_id AND r.account_id = g.account_id
 		 WHERE g.decision IS NULL AND g.due_at <= now()
-		 ORDER BY g.due_at LIMIT 1 FOR UPDATE OF g SKIP LOCKED`).Scan(&id, &madeBy, &opKey, &due, &raw, &now)
+		 ORDER BY g.due_at LIMIT 1 FOR UPDATE OF g SKIP LOCKED`).Scan(&id, &madeBy, &opKey, &due, &raw, &env, &now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -126,9 +126,12 @@ func (e *Engine) TellDue(ctx context.Context) (bool, error) {
 		if late {
 			decision = tellingToldLate
 		}
+		if first.Environment == "" {
+			first.Environment = env.String // work from before the owner was recorded: the engine gave its row the environment
+		}
 		r := Request{
-			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Text: first.Text, Origin: first.Origin,
-			TriggerEventID: "telling/" + id, Class: ClassBackground,
+			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment,
+			Text: first.Text, Origin: first.Origin, TriggerEventID: "telling/" + id, Class: ClassBackground,
 			Notice: &Notice{Reason: reasonThingDue, Telling: &TellingRef{RunID: madeBy, OpKey: opKey, Late: late}},
 		}
 		if notice, err = insertRunAfter(ctx, tx, r, 0); err != nil {

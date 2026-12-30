@@ -22,7 +22,10 @@ type Request struct {
 	ConversationID string `json:"conversation_id"`
 	TriggerEventID string `json:"trigger_event_id"` // the message that asked
 	AgentID        string `json:"agent_id"`
-	Text           string `json:"text"`
+	// Environment is the environment the asking agent serves (ADR 0063); with the agent and the principal of Origin it is the owner
+	// of the work (OwnerOf). Empty where none is configured.
+	Environment string `json:"environment,omitempty"`
+	Text        string `json:"text"`
 	// Origin is how the conversation arrived, as the conversation recorded it. It only steers which release
 	// of the agent serves it.
 	Origin Origin `json:"origin,omitzero"`
@@ -187,10 +190,11 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 			root = r.ConversationID
 		}
 	}
+	env, agent, principal := OwnerOf(r).Columns()
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent)
-		VALUES ($1, $2, $3, $4, $5, now(), $6)
-		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx))
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent, owner_environment, owner_agent, owner_principal)
+		VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)
+		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx), env, agent, principal)
 	if err != nil {
 		return "", false, fmt.Errorf("engine: submit %s: %w", runID, pglock.Classify(err))
 	}

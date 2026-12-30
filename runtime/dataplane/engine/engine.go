@@ -284,15 +284,23 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var request []byte
 	var goal sql.NullString
 	var plan []byte
+	var ownerEnv string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak,
+		       COALESCE(owner_environment, '')
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak,
+			&ownerEnv)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
 	if err := json.Unmarshal(request, &st.Request); err != nil {
 		return st, fmt.Errorf("engine: decode request of %s: %w", runID, err)
+	}
+	if st.Request.Environment == "" {
+		// A run asked before requests carried the environment: the one its owner was given (FillOwners), so that the work it
+		// makes (a goal, a standing goal, a follow-up) has the same owner.
+		st.Request.Environment = ownerEnv
 	}
 	st.GoalID = goal.String
 	if len(plan) > 0 {

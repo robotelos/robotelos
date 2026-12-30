@@ -2138,3 +2138,38 @@ stand, no planner call, one taxi and one reminder after a yes and after a no, al
 choice brings the first one back; **RD5**, a capability that is no longer allowed: told, no question, nothing booked; **RD6**, a change in words is planned
 with what stands as done; **RD7**, engines die before the question and after the booking: one question, one table; **RD8**, a value that was asked for is not
 asked for again; **RD9**, the plan of the earlier run is damaged: told once. `successor_agreed_test.go` checks the last agreed values. Unit tests: `taskplanner/redo_test.go`, and the fixed words and the prompt.
+
+### 3.73 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
+
+> (on the phone) Book a table for Friday. … (in the app, later) How is the table going?
+
+A goal belongs to its owner, never to the conversation it was asked in (ADR 0065). This slice only records the owner; nothing finds,
+counts or steers work by it yet, so no conversation behaves differently. Slice 0b turns the engine and the goal agent to the owner,
+and the question in the app above then finds the goal set on the phone.
+
+- **The owner** is the instance of ADR 0063 without the account, which every row holds already: the environment the agent serves, the
+  agent and the verified principal that asked. Runs, goals and standing goals store it in `owner_environment`, `owner_agent` and
+  `owner_principal` (the name `owner` on runs is the lease holder). Agent and principal come together or not at all; the
+  environment may wait for the engine to fill it (work from before), and is empty where an installation states none.
+- **Who sets it.** The goal agent puts its environment into every request; the engine records the owner of a run from its request, a
+  goal takes the owner of the run that proposes it, a standing goal the owner of the run that sets it up, and a round, a follow-up or
+  a notice the owner of what it comes from. Work asked without a verified principal records no owner and works as before.
+- **Work from before.** The migration fills open runs, goals and standing goals from their requests; the environment was not in an
+  old request, so the engine fills it with the environment it serves when it starts, together with the owner of any open row a
+  gateway of the release before stored meanwhile. The engine's and the gateways' environment settings must name the same
+  environment. A run, round or follow-up of such work takes the environment its row was given. Ended work stays without an owner:
+  nothing will read it by owner.
+- **Not in this slice**: the other tables of ADR 0065 decision 10 (goal events, Operations, waits, commands, slots), which get the
+  owner when goal data is placed by owner (decision 8); the indexes and every query by owner; row level security by principal.
+
+**Evals.** No spec: nothing a person or a client can see changes, and the spec format reads no engine rows.
+
+Tests: the scenario oracle checks, at the end of every scenario of the suite, that each run's owner is the principal, agent and
+environment of its request, that a goal has the owner of the run that made it, that a standing goal has the owner of the run that set
+it up, and that each round has the owner of its standing goal; the dinner, the household repair and the schedules run under it. The
+engine test applies the migration again over rows stored without an owner and checks that open work gets its owner, ended and
+anonymous work does not, a row an older gateway stored meanwhile gets its owner, an engine without an environment fills only principal
+and agent, the engine gives open rows its environment once, and a run and a round of old work go on with that environment. pgTAP
+checks the columns and the rule that agent and principal come together. Mutation checks: dropping the environment
+from the owner, the owner of a goal, the environment of a standing goal, the environment of an old run or of an old standing goal's
+round each fails a test.

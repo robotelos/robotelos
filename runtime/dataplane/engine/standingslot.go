@@ -51,6 +51,15 @@ func loadSlotGoal(ctx context.Context, tx *sql.Tx, id, account, conversation, ag
 		return nil, err
 	}
 	g.failed = failed
+	if g.tmpl.Environment == "" && g.tmpl.Origin.Subject != "" {
+		// A standing goal made before requests carried the environment: its rounds take the one its owner was given (ADR 0065), so a
+		// round has the owner of its standing goal.
+		var env sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT owner_environment FROM robotelos_standing_goals WHERE standing_id = $1`, id).Scan(&env); err != nil {
+			return nil, fmt.Errorf("engine: read the owner of %s: %w", id, err)
+		}
+		g.tmpl.Environment = env.String
+	}
 	return g, nil
 }
 

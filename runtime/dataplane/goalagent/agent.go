@@ -40,6 +40,9 @@ type Agent struct {
 	Conversations store.Store // to read the conversation's home account
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
+	// Environment is the environment the agent serves (ADR 0063). It goes into every request, so that the work has an owner
+	// (ADR 0065: account, environment, agent and the verified principal). Empty where the installation states none.
+	Environment string
 	// Interpreter classifies turns the router cannot rule out. It is required: without
 	// one the agent would have to guess whether a turn is work, so it fails closed.
 	Interpreter *interaction.Interpreter
@@ -221,7 +224,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 4. Only a request for work creates anything durable. The planner is given the
 	// user's own words, never the interpreter's restatement.
 	req := engine.Request{
-		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Text: requestText(text, said), Origin: origin,
+		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Environment: a.Environment, Text: requestText(text, said), Origin: origin,
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
