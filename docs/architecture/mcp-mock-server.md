@@ -75,12 +75,19 @@ duplicate fixture or a delay outside 0 to 30 seconds stop the start with an erro
 - `tools[]`: `name` (letters, digits, `_`, `-`, `.`), `description` (optional), `input_schema` (optional JSON Schema;
   its `type` must be `object`; default `{"type":"object"}`).
 - `fixtures[]`: `tool` (a tool of this file), `input` (the arguments the call must carry; matched as canonical JSON,
-  absent means `{}`), `behavior`, `text`, `is_error`, `delay` (a duration such as `250ms`; the answer waits for it,
+  absent means `{}`), `behavior`, `text`, `structured_content` (an object, optional; not for a `refusal`), `is_error`,
+  `delay` (a duration such as `250ms`; the answer waits for it,
   and a call cancelled during the wait has no effect).
 - `behavior`: `result` answers with `text` (as an error result when `is_error` is true); `refusal` answers with an
   error result carrying `text`; `lost_answer` applies the call once and loses the first answer, so the platform's
   client sees an unknown outcome (`UNKNOWN`, issue #405); a repeat with the same idempotency key gets the first answer.
   `lost_answer` needs `/mcp`.
+- `structured_content` is what a program reads, for example a booking number. A capability that a tool carries out reads
+  nothing else of an answer ([ADR 0058](../adr/0058-a-capability-carried-out-by-an-mcp-tool.md)), so its fixtures need it.
+- `events[]`: `name`, `tool`, `input` (optional; absent means any input), `after_calls` (1 or more), `flips` (another
+  tool) and `to` (the new answer: `behavior` `result` or `refusal`, `text`, `structured_content`, `is_error`, `delay`).
+  After that many applied calls of `tool`, every call of `flips` that has a fixture gets `to`. The count starts at zero with
+  each start of the server and is shared by all its clients.
 
 A call of a declared tool whose input has no fixture is a protocol error `fixture_not_found`.
 
@@ -115,6 +122,31 @@ fixtures:
     input: {party: 2}
     behavior: result
     text: "booked #1"
+```
+
+A restaurant that cancels after the booking, seen through a second tool:
+
+```yaml
+tools:
+  - name: book_table
+  - name: booking_status
+fixtures:
+  - tool: book_table
+    input: {party: 2}
+    behavior: result
+    structured_content: {booking: R-1, state: booked}
+  - tool: booking_status
+    input: {booking: R-1}
+    behavior: result
+    structured_content: {booking: R-1, state: booked}
+events:
+  - name: the restaurant cancels
+    tool: book_table
+    after_calls: 1
+    flips: booking_status
+    to:
+      behavior: result
+      structured_content: {booking: R-1, state: cancelled}
 ```
 
 ## Register the mock as an MCP server binding

@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: goals are marked for publication at the commit of their change, and clients know them by handles (migration 20270122110000,
+-- pgTAP: goals are marked for publication at the commit of their change, and clients know them by handles (migration 20270122120000,
 -- ADR 0064).
 
 BEGIN;

@@ -315,6 +315,12 @@ archives:
         dst: third-party/robotelos-chat
       - src: build/licenses/robotelos-mcpmock/third-party
         dst: third-party/robotelos-mcpmock
+      # The specification templates that robotelos-arc carries (ADR 0068). Below third-party/, because the
+      # installers refuse any other path.
+      - src: architecture/arc/_system/LICENSE-CC-BY-SA-4.0.txt
+        dst: third-party/systems42
+      - src: architecture/arc/_system/NOTICE.md
+        dst: third-party/systems42
 
 checksum:
   name_template: checksums.txt

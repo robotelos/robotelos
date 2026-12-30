@@ -109,6 +109,9 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal
 // twice names the same run and finds the question closed by the first: that is not an error. Only a responder of the question
 // answers it (r.Origin.Subject, ErrNotYourWork); the question stays open and no run is made for anyone else. A question of another
 // conversation is not this one's to answer (ErrWaitClosed).
+//
+// The run carries the words of the request and of the answer, so it says a path (Origin.Via) only when both came by the same one. A request
+// asked through a gateway and answered with the person's own sign-in is not direct.
 func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID string, created bool, err error) {
 	answer := r.Text
 	r.Text, r.Answers, r.Asked, r.WaitID = w.Request, []string{answer}, w.Asked, w.ID
@@ -116,6 +119,13 @@ func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID str
 	// takes nothing from that bound: without the thing the request would have gone on.
 	if asksOnlyWhich(w.Payload) {
 		r.Asked--
+	}
+	asked, err := pathOfQuestion(ctx, db, r.AccountID, w.ID)
+	if err != nil {
+		return "", false, err
+	}
+	if asked != r.Origin.Via {
+		r.Origin.Via = ""
 	}
 	return submit(ctx, db, r, func(tx *sql.Tx) error {
 		var responders string
@@ -149,6 +159,27 @@ func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID str
 		}
 		return ErrWaitClosed
 	})
+}
+
+// pathOfQuestion is the path of the run that asked the question, empty when it is not known. The path of a run never changes, so it may be
+// read before the transaction that takes the answer.
+func pathOfQuestion(ctx context.Context, db *sql.DB, account, waitID string) (string, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", fmt.Errorf("engine: begin the read of the path of a question: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
+		return "", fmt.Errorf("engine: set account: %w", err)
+	}
+	var via string
+	err = tx.QueryRowContext(ctx, `
+		SELECT COALESCE(r.owner_via, '') FROM robotelos_engine_waits w JOIN robotelos_engine_runs r ON r.run_id = w.run_id
+		 WHERE w.wait_id = $1`, waitID).Scan(&via)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("engine: read the path of the question %s: %w", waitID, err)
+	}
+	return via, nil
 }
 
 // CancelWait closes an open question that the person did not answer, because they asked for

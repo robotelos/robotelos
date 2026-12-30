@@ -72,7 +72,7 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 				return err
 			}
 			architectureRoot := filepath.Join(*rootDir, "architecture", "arc")
-			model, err := arcspec.LoadModel(architectureRoot)
+			model, err := loadIssueModel(cmd, architectureRoot)
 			if err != nil {
 				return fmt.Errorf("load architecture model: %w", err)
 			}
@@ -313,7 +313,7 @@ func newIssueDraftCommand(rootDir *string) *cobra.Command {
 				return err
 			}
 			architectureRoot := filepath.Join(*rootDir, "architecture", "arc")
-			model, err := arcspec.LoadModel(architectureRoot)
+			model, err := loadIssueModel(cmd, architectureRoot)
 			if err != nil {
 				return fmt.Errorf("load architecture model: %w", err)
 			}
@@ -355,4 +355,19 @@ func parseIssueSections(inputs []string) (map[string]string, error) {
 		sections[name] = value
 	}
 	return sections, nil
+}
+
+// loadIssueModel loads the specification that trace references point to, and
+// says so when the repository has none.
+func loadIssueModel(cmd *cobra.Command, architectureRoot string) (*arcspec.Model, error) {
+	model, err := arcspec.LoadModelIfPresent(architectureRoot)
+	if err != nil {
+		return nil, err
+	}
+	if model.WithoutSpecification {
+		if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "note: no specification in this repository; trace references are not required"); err != nil {
+			return nil, fmt.Errorf("write note: %w", err)
+		}
+	}
+	return model, nil
 }

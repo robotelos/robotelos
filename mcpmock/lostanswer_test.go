@@ -320,3 +320,24 @@ func TestMatchSeesTheKey(t *testing.T) {
 		t.Errorf("keys = %q, want [k-9 \"\"]", rec.keys)
 	}
 }
+
+func TestARepeatOfALostAnswerCarriesItsStructuredContent(t *testing.T) {
+	table := NewMemoryFixtures()
+	if err := table.Add("book", nil, Fixture{Behavior: LostAnswer, StructuredContent: map[string]any{"booking": "R-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	handler, counts, err := FixtureHandler(table, []string{"book"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connect(t, handler)
+	res, err := session.CallTool(t.Context(), keyed("book", nil, "k-1"))
+	lostError(t, res, err)
+	res, err = session.CallTool(t.Context(), keyed("book", nil, "k-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := res.StructuredContent.(map[string]any); got["booking"] != "R-1" || counts.Effects("book") != 1 {
+		t.Fatalf("the repeat answers %v after %d effects, want R-1 after one", res.StructuredContent, counts.Effects("book"))
+	}
+}

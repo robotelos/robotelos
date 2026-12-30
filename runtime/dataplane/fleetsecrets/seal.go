@@ -30,7 +30,7 @@ var (
 const (
 	dekLength   = 32
 	maxSecretID = 255
-	// formatV1 is the only envelope format: AES-256-GCM, a 12 byte nonce, the AAD of aadFor.
+	// formatV1 is the envelope of a secret of an account: AES-256-GCM, a 12 byte nonce, the AAD of aadFor.
 	formatV1 = 1
 	aadLabel = "robotelos-fleet-secret\x00"
 )
@@ -64,16 +64,14 @@ func (b Binding) Validate() error {
 	return nil
 }
 
-// aad is the authenticated data of the current format.
+// aad is the authenticated data of format 1.
 func aad(b Binding) []byte { return aadFor(formatV1, b) }
 
 // aadFor is the authenticated data: a fixed domain label, the format byte, then every field behind a four byte
 // length, so two different tuples never give the same bytes, whatever characters a field holds.
-func aadFor(format byte, b Binding) []byte {
-	out := make([]byte, 0, len(aadLabel)+17+len(b.AccountID)+len(b.Environment)+len(b.SecretID)+len(b.VersionID))
-	out = append(out, aadLabel...)
-	out = append(out, format)
-	for _, f := range []string{b.AccountID, b.Environment, b.SecretID, b.VersionID} {
+func aadFor(format byte, b Binding, more ...string) []byte {
+	out := append([]byte(aadLabel), format)
+	for _, f := range append([]string{b.AccountID, b.Environment, b.SecretID, b.VersionID}, more...) {
 		out = binary.BigEndian.AppendUint32(out, uint32(len(f)))
 		out = append(out, f...)
 	}
@@ -82,7 +80,7 @@ func aadFor(format byte, b Binding) []byte {
 
 // Envelope is what the database holds for one version.
 type Envelope struct {
-	Format     int // 1 is the only known format
+	Format     int // 1 for Seal, 2 for SealPersonal
 	KEKID      string
 	KEKVersion int
 	WrappedDEK []byte
@@ -120,6 +118,11 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 // Seal encrypts value for the binding under a fresh data key, which kp wraps for the binding's account. The key id
 // and version in the envelope are the ones kp returned.
 func Seal(ctx context.Context, kp KeyProvider, b Binding, value []byte) (Envelope, error) {
+	return seal(ctx, kp, b, formatV1, aad(b), value)
+}
+
+// seal is Seal for one format, with the authenticated data of that format.
+func seal(ctx context.Context, kp KeyProvider, b Binding, format int, aad, value []byte) (Envelope, error) {
 	if err := ctx.Err(); err != nil {
 		return Envelope{}, fmt.Errorf("seal a secret: %w", err)
 	}
@@ -152,20 +155,25 @@ func Seal(ctx context.Context, kp KeyProvider, b Binding, value []byte) (Envelop
 	if kekID == "" || ver < 1 || len(wrapped) == 0 {
 		return Envelope{}, fmt.Errorf("%w: wrap the data key: the provider returned no key id, version or wrapped key", ErrProvider)
 	}
-	return Envelope{Format: formatV1, KEKID: kekID, KEKVersion: ver, WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, value, aad(b))}, nil
+	return Envelope{Format: format, KEKID: kekID, KEKVersion: ver, WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, value, aad)}, nil
 }
 
 // Open decrypts an envelope for the binding. A key or ciphertext that does not authenticate is ErrOpen: the caller
 // learns that it did not open, not which part was wrong. A provider failure that is not an authentication failure
 // (an outage) is ErrProvider, so the caller can retry it. A cancelled context is reported as such.
 func Open(ctx context.Context, kp KeyProvider, b Binding, e Envelope) ([]byte, error) {
+	return open(ctx, kp, b, formatV1, aad(b), e)
+}
+
+// open is Open for one format: an envelope of any other format is refused, whatever it holds.
+func open(ctx context.Context, kp KeyProvider, b Binding, format int, aad []byte, e Envelope) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("open a secret: %w", err)
 	}
 	if err := b.Validate(); err != nil {
 		return nil, err
 	}
-	if e.Format != formatV1 {
+	if e.Format != format {
 		return nil, fmt.Errorf("%w: format %d", ErrUnsupportedFormat, e.Format)
 	}
 	dek, err := kp.Unwrap(ctx, b.AccountID, e.KEKID, e.KEKVersion, e.WrappedDEK)
@@ -186,7 +194,7 @@ func Open(ctx context.Context, kp KeyProvider, b Binding, e Envelope) ([]byte, e
 	if err != nil || len(e.Nonce) != gcm.NonceSize() {
 		return nil, ErrOpen
 	}
-	value, err := gcm.Open(nil, e.Nonce, e.Ciphertext, aad(b))
+	value, err := gcm.Open(nil, e.Nonce, e.Ciphertext, aad)
 	if err != nil {
 		return nil, ErrOpen
 	}

@@ -201,20 +201,22 @@ type stereotypeKey struct{ typeName, name string }
 
 // Metamodel is the loaded metamodel of one architecture source tree.
 type Metamodel struct {
-	files       fs.FS
-	types       map[string]*Type
-	stereotypes map[stereotypeKey]*Stereotype
-	relations   map[string]*relation
-	frameworks  map[string]*framework
-	projections map[string]*projection
-	rules       map[string]*rule
-	universal   []Field
-	lifecycles  map[string][]string
-	fieldKinds  []string
-	language    string
-	defaults    map[string]string
-	configured  bool
-	findings    []Finding
+	// ownLanguages are the template languages that only the project has.
+	ownLanguages []string
+	files        fs.FS
+	types        map[string]*Type
+	stereotypes  map[stereotypeKey]*Stereotype
+	relations    map[string]*relation
+	frameworks   map[string]*framework
+	projections  map[string]*projection
+	rules        map[string]*rule
+	universal    []Field
+	lifecycles   map[string][]string
+	fieldKinds   []string
+	language     string
+	defaults     map[string]string
+	configured   bool
+	findings     []Finding
 }
 
 // Load reads the metamodel from the architecture source tree. A page that does

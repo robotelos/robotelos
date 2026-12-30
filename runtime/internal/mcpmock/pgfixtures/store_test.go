@@ -244,6 +244,12 @@ func TestClaimElectsTheInserterAndWaitsOrInsertsAgainOtherwise(t *testing.T) {
 		t.Fatalf("args = %v", st.args)
 	}
 
+	structured := answer
+	structured.StructuredContent = map[string]any{"booking": "R-1"}
+	if _, _, err := newStore(t, owner).Claim(t.Context(), call, "{}", structured); err == nil || owner.count("INSERT INTO") != 1 {
+		t.Fatalf("err = %v, want a refusal of what the table cannot keep, before anything is claimed", err)
+	}
+
 	ambiguous := scopedDB("[]")
 	ambiguous.onRow("INSERT INTO mcp_mock_lost_answers", always(fakeRow{err: errors.New("connection reset")}))
 	if _, _, err := newStore(t, ambiguous).Claim(t.Context(), call, "{}", answer); err == nil || !strings.Contains(err.Error(), "may have been claimed") {
