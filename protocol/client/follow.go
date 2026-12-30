@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/transport"
 )
 
 // DialFunc opens a connection and returns an initialized client. Follow calls
@@ -37,6 +38,10 @@ type FollowOptions struct {
 // can render the snapshot, and then with each batch of frames. upToDate says
 // whether the batch reached the current end of the journal. A handler error
 // ends Follow and is returned.
+//
+// A dial that fails with a transport.RefusedError also ends Follow, and that error is returned: the server does not
+// accept the login, so the same dial would be refused again. A server that cannot reach its identity provider may answer
+// 401 as well, so a caller may start Follow again later, with Prior set to the last view.
 func Follow(ctx context.Context, dial DialFunc, conversationID string, opts FollowOptions,
 	handler func(sub *Subscription, batch []protocol.Frame, upToDate bool) error,
 ) error {
@@ -58,6 +63,9 @@ func Follow(ctx context.Context, dial DialFunc, conversationID string, opts Foll
 		}
 		if he, ok := errors.AsType[handlerError](err); ok {
 			return he.err
+		}
+		if _, refused := errors.AsType[*transport.RefusedError](err); refused {
+			return err
 		}
 		if progressed {
 			attempt = 0

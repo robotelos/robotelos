@@ -7,12 +7,24 @@ package transport
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 )
 
 // ErrClosed is returned by Send and Recv after the connection closed.
 var ErrClosed = io.EOF
+
+// RefusedError is returned by a dial when the server answered but did not accept the login. Dialing again at once with
+// the same login is pointless, unlike after an outage. The text holds the status and nothing else that was sent.
+type RefusedError struct {
+	// Status is the HTTP status of the answer: 401 or 403.
+	Status int
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("transport: the server refused the connection (status %d)", e.Status)
+}
 
 // Conn carries whole, bounded messages in order between two peers. Send is
 // safe for concurrent use. Recv has a single reader. Close is idempotent and

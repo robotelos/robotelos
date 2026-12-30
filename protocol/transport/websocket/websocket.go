@@ -179,13 +179,16 @@ func Handler(srv *server.Server, auth Authenticator, opts ...Option) http.Handle
 var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // Dial connects to a WebSocket endpoint (ws:// or wss://) with a bearer token. It does not
-// follow redirects.
+// follow redirects. When the server answers 401 or 403 the error holds a transport.RefusedError.
 func Dial(ctx context.Context, url, token string) (transport.Conn, error) {
-	c, _, err := ws.Dial(ctx, url, &ws.DialOptions{
+	c, resp, err := ws.Dial(ctx, url, &ws.DialOptions{
 		HTTPClient: noRedirect,
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}},
 	})
 	if err != nil {
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			err = &transport.RefusedError{Status: resp.StatusCode}
+		}
 		return nil, fmt.Errorf("dial websocket: %w", err)
 	}
 	c.SetReadLimit(1 << 20)
