@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/transport"
 )
 
 // RetryPolicy bounds how a Reliable client retries. The zero value selects the
@@ -132,6 +133,7 @@ func retryable(err error) (retry, reconnect bool) {
 // Command sends cmd and retries under the policy. The command_id must be set by
 // the caller and stay the same across retries, which Command guarantees by
 // resending the same value.
+// A server that refuses the login (transport.RefusedError) ends the command at once.
 func (r *Reliable) Command(ctx context.Context, cmd protocol.Command) (protocol.Receipt, error) {
 	if cmd.CommandID == "" {
 		return protocol.Receipt{}, errors.New("client: a retried command needs a command_id")
@@ -174,6 +176,9 @@ func (r *Reliable) Command(ctx context.Context, cmd protocol.Command) (protocol.
 		}
 		if ctx.Err() != nil {
 			return protocol.Receipt{}, ctx.Err()
+		}
+		if _, refused := errors.AsType[*transport.RefusedError](err); refused {
+			return protocol.Receipt{}, fmt.Errorf("client: command %s: %w", cmd.CommandID, err)
 		}
 		last = err // could not connect: try again after the backoff
 	}

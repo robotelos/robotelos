@@ -28,10 +28,11 @@ func connect(ctx context.Context, conn transport.Conn) (*client.Client, error) {
 	return c, nil
 }
 
-// DialWebSocket returns a Dialer for a WebSocket endpoint (ws:// or wss://).
+// DialWebSocket returns a Dialer for a WebSocket endpoint (ws:// or wss://). The client does not ping, so that the cost of
+// an idle connection stays that of the server and comparable with earlier results.
 func DialWebSocket(url, token string) Dialer {
 	return func(ctx context.Context) (*client.Client, error) {
-		conn, err := websocket.Dial(ctx, url, token)
+		conn, err := websocket.Dial(ctx, url, token, websocket.WithClientKeepAlive(0, 0))
 		if err != nil {
 			return nil, fmt.Errorf("websocket: %w", err)
 		}

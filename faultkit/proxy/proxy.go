@@ -26,7 +26,7 @@ type Proxy struct {
 	target string
 
 	mu    sync.Mutex
-	conns map[net.Conn]struct{}
+	conns map[net.Conn]*atomic.Bool // the flag of a connection, shared by its two ends: set once it is stalled
 	down  bool
 
 	trigger   *trigger // armed by CutAfterClientBytes; guarded by mu
@@ -46,7 +46,7 @@ func New(tb testing.TB, target string) *Proxy {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	p := &Proxy{ln: ln, target: target, conns: map[net.Conn]struct{}{}}
+	p := &Proxy{ln: ln, target: target, conns: map[net.Conn]*atomic.Bool{}}
 	p.wg.Add(1)
 	go p.accept()
 	tb.Cleanup(p.Close)
@@ -108,6 +108,17 @@ func (p *Proxy) Active() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.dropReplies.Load() || p.latency.Load() > 0 || p.down || p.trigger != nil
+}
+
+// Stall silences every connection that is open now, in both directions and for good: bytes are discarded and nothing is
+// closed, not even when one side gives up, as when a phone leaves the network. New connections work normally. Active does
+// not report it, because a stalled connection never recovers.
+func (p *Proxy) Stall() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, stalled := range p.conns {
+		stalled.Store(true)
+	}
 }
 
 // SetLatency delays every forwarded chunk by d, in both directions. Zero turns
@@ -211,24 +222,30 @@ func (p *Proxy) accept() {
 			_ = c.Close()
 			continue
 		}
+		stalled := &atomic.Bool{}
 		p.mu.Lock()
-		p.conns[c], p.conns[up] = struct{}{}, struct{}{}
+		p.conns[c], p.conns[up] = stalled, stalled
 		p.mu.Unlock()
 		p.wg.Add(2)
-		go p.pipe(up, c, false)
-		go p.pipe(c, up, true)
+		go p.pipe(up, c, stalled, false)
+		go p.pipe(c, up, stalled, true)
 	}
 }
 
 // pipe copies src to dst. fromServer marks the reply direction.
-func (p *Proxy) pipe(dst, src net.Conn, fromServer bool) {
+func (p *Proxy) pipe(dst, src net.Conn, stalled *atomic.Bool, fromServer bool) {
 	defer p.wg.Done()
-	defer func() { _ = dst.Close(); _ = src.Close() }()
+	defer func() {
+		_ = src.Close()
+		if !stalled.Load() {
+			_ = dst.Close()
+		}
+	}()
 	buf := make([]byte, 32*1024)
 	var client watched
 	for {
 		n, err := src.Read(buf)
-		if n > 0 {
+		if n > 0 && !stalled.Load() {
 			if d := time.Duration(p.latency.Load()); d > 0 {
 				time.Sleep(d)
 			}
@@ -254,6 +271,6 @@ func (p *Proxy) closeAll() {
 	for c := range p.conns {
 		_ = c.Close()
 	}
-	p.conns = map[net.Conn]struct{}{}
+	p.conns = map[net.Conn]*atomic.Bool{}
 	p.mu.Unlock()
 }

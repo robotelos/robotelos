@@ -46,7 +46,7 @@ for {
 }
 ```
 
-`sub.WaitUpToDate(ctx)` loads a conversation up to the end of the journal; `sub.AwaitEcho(ctx, commandID)` waits until your own command has come back through the stream (a consumer goroutine must be running). `client.Follow` keeps a conversation flowing across reconnects.
+`sub.WaitUpToDate(ctx)` loads a conversation up to the end of the journal; `sub.AwaitEcho(ctx, commandID)` waits until your own command has come back through the stream (a consumer goroutine must be running). `client.Follow` keeps a conversation flowing across reconnects. It ends when its context ends, when the handler returns an error, or when the server refuses the login (WebSocket only: `transport.RefusedError`, status 401 or 403). A WebSocket client also pings the server (every 30 s, 10 s for the answer; `websocket.WithClientKeepAlive` changes it), so a network that went silent ends the connection and `Follow` dials again.
 
 Retrying a command with the same `command_id` and payload is safe. `ErrResnapshot` and `protocol.ErrGap` mean: subscribe again.
 
