@@ -12,6 +12,11 @@
 //	ROBOTELOS_THINGS_RETENTION         how long a thing is kept after it is over, e.g. 2160h (ADR 0066); unset deletes none
 //
 // It is safe to run several copies: a conversation is claimed with SKIP LOCKED.
+//
+//	retention erase --account ACCOUNT --owner PRINCIPAL
+//
+// erases the things of one person (ADR 0066 decision 5). It asks the person's open work to stop and exits with status 1 while some is
+// still open; run it again until it succeeds. It erases things only, not the Operation ledger and not the journal.
 package main
 
 import (
@@ -26,7 +31,9 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	"github.com/spf13/cobra"
 
+	"github.com/robotelos/robotelos/internal/clikit"
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/retention"
@@ -36,54 +43,98 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(ctx, logger, os.Getenv); err != nil && !errors.Is(err, context.Canceled) {
-		logger.Error("retention stopped", "error", err)
-		os.Exit(1)
+	os.Exit(clikit.Run(ctx, command(logger, os.Getenv), os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// command runs the passes, or the erasure of one person's things.
+func command(logger *slog.Logger, getenv func(string) string) *cobra.Command {
+	root := clikit.New("retention", "Delete what is past its retention period")
+	root.Args = clikit.NoArgs
+	root.RunE = func(cmd *cobra.Command, _ []string) error {
+		if err := run(cmd.Context(), logger, getenv); err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return nil
 	}
+	var account, owner string
+	erase := &cobra.Command{
+		Use: "erase", Short: "Erase the things of one person", Args: clikit.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if account == "" || owner == "" {
+				return clikit.Usagef("--account and --owner are both required")
+			}
+			p, closeDB, err := open(cmd.Context(), logger, getenv)
+			if err != nil {
+				return err
+			}
+			defer closeDB()
+			res, err := p.Erase(cmd.Context(), account, owner)
+			// Counts only: what was erased is not repeated in a log.
+			logger.Info("erasure", "account", account, "asked_to_stop", res.Asked, "open_runs", res.OpenRuns,
+				"standing_goals", res.Standing, "things_erased", res.Things)
+			return err
+		},
+	}
+	erase.Flags().StringVar(&account, "account", "", "account of the person")
+	erase.Flags().StringVar(&owner, "owner", "", "principal of the person")
+	root.AddCommand(erase)
+	return root
 }
 
 func run(ctx context.Context, logger *slog.Logger, getenv func(string) string) error {
+	p, closeDB, err := open(ctx, logger, getenv)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	logger.Info("retention started")
+	return p.Run(ctx)
+}
+
+// open reads the settings and connects; the caller closes.
+func open(ctx context.Context, logger *slog.Logger, getenv func(string) string) (*retention.Purger, func(), error) {
 	url := getenv("ROBOTELOS_RETENTION_DATABASE_URL")
 	if url == "" {
-		return errors.New("ROBOTELOS_RETENTION_DATABASE_URL is required")
+		return nil, nil, errors.New("ROBOTELOS_RETENTION_DATABASE_URL is required")
 	}
 	url, err := pgdsn.DSNFromEnv(getenv, url)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	var cfg retention.Config
 	if cfg.Interval, err = duration(getenv, "ROBOTELOS_RETENTION_INTERVAL"); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if cfg.ReceiptTTL, err = duration(getenv, "ROBOTELOS_RETENTION_RECEIPT_TTL"); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if cfg.TurnTTL, err = duration(getenv, "ROBOTELOS_RETENTION_TURN_TTL"); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if cfg.UsageRetention, err = duration(getenv, "ROBOTELOS_RETENTION_USAGE_RETENTION"); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if cfg.ThingRetention, err = duration(getenv, "ROBOTELOS_THINGS_RETENTION"); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if v := getenv("ROBOTELOS_RETENTION_BATCH_SIZE"); v != "" {
 		if cfg.BatchSize, err = strconv.Atoi(v); err != nil || cfg.BatchSize <= 0 {
-			return fmt.Errorf("ROBOTELOS_RETENTION_BATCH_SIZE must be a positive number, got %q", v)
+			return nil, nil, fmt.Errorf("ROBOTELOS_RETENTION_BATCH_SIZE must be a positive number, got %q", v)
 		}
 	}
 	db := obs.OpenSQL(url, obs.Providers{})
-	defer func() { _ = db.Close() }()
+	closeDB := func() { _ = db.Close() }
 	db.SetMaxOpenConns(4)
 	if err := db.PingContext(ctx); err != nil {
-		return fmt.Errorf("ping database: %w", err)
+		closeDB()
+		return nil, nil, fmt.Errorf("ping database: %w", err)
 	}
 	p, err := retention.New(db, cfg, logger)
 	if err != nil {
-		return err
+		closeDB()
+		return nil, nil, err
 	}
-	logger.Info("retention started")
-	return p.Run(ctx)
+	return p, closeDB, nil
 }
 
 func duration(getenv func(string) string, name string) (time.Duration, error) {
