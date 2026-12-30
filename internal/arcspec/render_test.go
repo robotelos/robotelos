@@ -946,8 +946,8 @@ func TestBacklogRankingUsesImplementableRequirementLevels(t *testing.T) {
 	}
 	ranking := string(files["req42/backlog-ranking/_index.md"])
 	if !strings.Contains(ranking, "## Unplanned") || !strings.Contains(ranking, "https://github.com/robotelos/robotelos/issues") ||
-		strings.Count(ranking, "](/functional-requirements/FR-") != 117 {
-		t.Fatalf("ranking did not preserve the 117 implementable story links")
+		strings.Count(ranking, "](/functional-requirements/FR-") != 119 {
+		t.Fatalf("ranking did not preserve the 119 implementable story links")
 	}
 	firstMust := strings.Index(ranking, `{{< arc-chip "Must" >}}`)
 	firstShould := strings.Index(ranking, `{{< arc-chip "Should" >}}`)
@@ -1161,7 +1161,7 @@ func TestRequirementsLandingPreservesReviewedSectionAnchorsCountsAndLinks(t *tes
 	for _, want := range []string{
 		"url: /req42/",
 		"## R1: [Vision & Goals](/goals/) {#tile-r1}\n\n{{< arc-count 25 \"goals\"",
-		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n{{< arc-count 152 \"requirements\"",
+		"## R2: [Functional Requirements](/req42/functional-requirements/) {#tile-r2}\n\n{{< arc-count 155 \"requirements\"",
 		"## R3: [Supporting Models](/req42/models/) {#tile-r3}\n\n{{< arc-count 0 \"model pages\"",
 		"## R4: [Resources & Team(s)](/section/R4/) {#tile-r4}\n\n{{< arc-count 0 \"pages\"",
 		"## R5: [Roadmap](/section/R5/) {#tile-r5}\n\n{{< arc-count 6 \"roadmap entries\"",

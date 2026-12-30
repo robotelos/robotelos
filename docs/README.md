@@ -149,6 +149,8 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) | Every goal, run, standing goal and Operation belongs to an owner (the instance of ADR 0063) for every agent, never to a conversation; only the owner steers and sees them, they are found and reported across every conversation of the owner, and the limit of five open goals goes (issue #594) | Accepted | no |
 | [0066](adr/0066-retention-and-erasure-of-things.md) | A kept thing is deleted a period after it is over, with its links and facts, by the retention command; erasure per owner; only then are things kept outside `local` and `dev` | Accepted | yes |
 | [0068](adr/0068-specification-templates-ship-with-the-cli.md) | The CLI carries the Systems42 templates and metamodel under CC BY-SA 4.0, with licence text and attribution in the release archive and in every copy | Accepted | no |
+| [0069](adr/0069-several-providers-carry-out-one-capability.md) | Several providers carry out one capability: one pin per provider, reads ask all, what follows goes back to the origin, a write goes to one provider named before the yes, none else after an unclear outcome (issue #1149) | Proposed | no |
+| [0070](adr/0070-adapters-never-hold-a-provider-credential.md) | An adapter never holds a provider credential: a ticket per operation, a gateway attaches the token and is the only way out; would amend ADR 0060 (issues #1149, #947) | Proposed | no |
 
 ### 3.3 Engine, data plane, structure (`architecture/`)
 

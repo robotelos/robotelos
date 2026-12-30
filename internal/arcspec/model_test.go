@@ -101,7 +101,7 @@ func TestImportedCorpusPassesWholeModelValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render public projections: %v", err)
 	}
-	if got, want := len(views), 460; got != want {
+	if got, want := len(views), 470; got != want {
 		t.Fatalf("rendered %d public files, want %d current projections", got, want)
 	}
 	for name := range views {
