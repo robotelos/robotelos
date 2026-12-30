@@ -332,6 +332,9 @@
         "robotelos.conversation": {
           "$ref": "#/$defs/ConversationContent"
         },
+        "robotelos.goal": {
+          "$ref": "#/$defs/GoalContent"
+        },
         "robotelos.heard": {
           "$ref": "#/$defs/HeardContent"
         },
@@ -633,6 +636,84 @@
       },
       "required": [
         "command"
+      ],
+      "type": "object"
+    },
+    "GoalContent": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "left": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "round": {
+          "additionalProperties": false,
+          "properties": {
+            "questions": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "uncertain": {
+          "type": "integer"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "kind",
+        "state",
+        "name"
       ],
       "type": "object"
     },

@@ -294,4 +294,6 @@ type Config struct {
 	// Terms say what the types of the things mean, in the question what a new thing is for (refer.go, ADR 0062). Nil is the default: the prompt
 	// says it itself, until a measurement shows that the terms do it at least as well.
 	Terms *terms.Graph
+	// Goals, when set, is called from the engine's clock to tell owners' clients how their goals stand (ADR 0064).
+	Goals GoalPublisher
 }

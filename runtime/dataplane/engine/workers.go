@@ -110,11 +110,18 @@ func (e *Engine) runClock(ctx context.Context) error {
 			e.log.Error("engine telling pass failed", "owner", e.cfg.Owner, "error", terr)
 		}
 		took, oerr := e.TakeObservations(ctx)
+		published, perr := false, error(nil)
+		if e.cfg.Goals != nil {
+			published, perr = e.cfg.Goals.PublishGoals(ctx)
+		}
 		end()
+		if perr != nil && ctx.Err() == nil {
+			e.log.Error("engine could not tell clients about goals", "owner", e.cfg.Owner, "error", perr)
+		}
 		if oerr != nil && ctx.Err() == nil {
 			e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
 		}
-		if err != nil || terr != nil || oerr != nil || (!spawned && !told && !took) {
+		if err != nil || terr != nil || oerr != nil || perr != nil || (!spawned && !told && !took && !published) {
 			e.rest(ctx)
 		}
 	}

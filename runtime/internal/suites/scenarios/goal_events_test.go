@@ -1,0 +1,166 @@
+//go:build integration
+
+// SPDX-FileCopyrightText: 2026 Robotelos contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package scenarios
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/robotelos/robotelos/protocol"
+	robotelos "github.com/robotelos/robotelos/protocol/client/robotelos"
+	"github.com/robotelos/robotelos/protocol/server/store"
+	"github.com/robotelos/robotelos/runtime/dataplane/engine"
+)
+
+// Every goal reaches the owner's own conversation as a state event that a client can show (ADR 0064, robotelos/robotelos#594 slice 1,
+// plan 3.77): one per goal under a random handle, appended when what a client sees changed, never where others read along.
+
+type goalEvent struct {
+	key, id string
+	content protocol.GoalContent
+}
+
+// goalEvents are the latest goal events of the conversation.
+func (w *world) goalEvents(conversation string) []goalEvent {
+	w.t.Helper()
+	var out []goalEvent
+	err := w.conv.View(store.WithAccount(w.ctx, "acct_1"), conversation, func(r store.Reader) error {
+		for _, se := range r.State() {
+			if se.Event.Type != protocol.TypeGoal {
+				continue
+			}
+			e := goalEvent{key: *se.Event.StateKey, id: se.Event.EventID}
+			if err := json.Unmarshal(se.Event.Content, &e.content); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return nil
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return out
+}
+
+// goalEvent waits until the conversation has one goal event in the state, and returns it.
+func (w *world) goalEvent(conversation, state string) goalEvent {
+	w.t.Helper()
+	var found goalEvent
+	w.eventually("a goal told as "+state, func() bool {
+		for _, e := range w.goalEvents(conversation) {
+			if e.content.State == state {
+				found = e
+				return true
+			}
+		}
+		return false
+	})
+	return found
+}
+
+// appended counts every goal event of the conversation, the superseded ones too.
+func (w *world) appended(conversation string) int {
+	w.t.Helper()
+	return w.count(`SELECT count(*) FROM robotelos_conversation_events WHERE conversation_id = $1 AND event_type = 'robotelos.goal'`, conversation)
+}
+
+// goalsTold waits until nothing is left to tell.
+func (w *world) goalsTold() {
+	w.t.Helper()
+	w.eventually("every change to be told", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_goal_marks WHERE published < version`) == 0
+	})
+}
+
+// EV1: a goal that waits for a yes and then runs through is told under one handle, with its question while it waits, and no internal id.
+// Telling it again appends nothing.
+func TestEV1_AGoalIsToldAsItGoesUnderOneHandle(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	if err := c.conv.Send(w.ctx, askRide); err != nil {
+		t.Fatal(err)
+	}
+	conv := c.conv.ID()
+
+	waiting := w.goalEvent(conv, "NEEDS_APPROVAL")
+	if waiting.content.Kind != protocol.GoalKindWork || waiting.content.Name != "A table, then a taxi" || waiting.content.Done != 1 || waiting.content.Left != 1 {
+		t.Errorf("told %+v", waiting.content)
+	}
+	if len(waiting.content.Questions) != 1 || !strings.HasPrefix(waiting.content.Questions[0], "ask_") || !strings.HasPrefix(waiting.key, "gl_") {
+		t.Errorf("the handles: %q of %q", waiting.content.Questions, waiting.key)
+	}
+	raw, err := json.Marshal(waiting.content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{w.str(`SELECT run_id FROM robotelos_engine_runs`), w.str(`SELECT goal_id FROM robotelos_engine_runs`), w.str(`SELECT wait_id FROM robotelos_engine_waits WHERE kind = 'APPROVAL'`), "acct_1"} {
+		if strings.Contains(string(raw)+waiting.key, id) {
+			t.Errorf("the event shows %s: %s", id, raw)
+		}
+	}
+
+	if err := w.decide("APPROVE", "evt_yes"); err != nil {
+		t.Fatal(err)
+	}
+	done := w.goalEvent(conv, "ACHIEVED")
+	if done.key != waiting.key || done.content.Revision <= waiting.content.Revision || done.content.Done != 2 || len(done.content.Questions) != 0 {
+		t.Errorf("then %+v under %s, first under %s", done.content, done.key, waiting.key)
+	}
+	if n := len(w.goalEvents(conv)); n != 1 {
+		t.Errorf("%d goals told, want one", n)
+	}
+
+	w.goalsTold()
+	before := w.appended(conv)
+	w.exec(`UPDATE robotelos_goal_marks SET published = 0`) // as after a crash between the append and the record of it
+	w.goalsTold()
+	if after := w.appended(conv); after != before {
+		t.Errorf("telling the same again appended %d events", after-before)
+	}
+}
+
+// EV2: work that repeats is told as its own kind, with when it falls due.
+func TestEV2_AScheduleIsToldWithItsNextRound(t *testing.T) {
+	const says = "Tell me the status of the permit every two hours"
+	w := setupWorld(t, []string{says}, standingAnswerOf(`{"task":"Tell me the status of the permit","everySeconds":7200}`))
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	c.say(says, "Set up:")
+	e := w.goalEvent(c.conv.ID(), "REPEATS")
+	if e.content.Kind != protocol.GoalKindStanding || e.content.Name != "Tell me the status of the permit" || e.content.Next == "" {
+		t.Errorf("told %+v", e.content)
+	}
+}
+
+// EV3: where another person reads along, no goal is told, and the goal is told in the person's own conversations only.
+func TestEV3_NoGoalIsToldWhereOthersReadAlong(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	group, err := w.client.StartGroup(w.ctx, "Friends", "concierge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := group.Invite(w.ctx, bob.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := telephoneScenarioClient(t, w, bob, "text").Join(w.ctx, group.ID()); err != nil {
+		t.Fatal(err)
+	}
+	g := &talk{w: w, conv: group}
+	if err := group.Send(w.ctx, askRide, robotelos.Mention(groupAgent(t, g))); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the approval to be open", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == 1
+	})
+	w.goalsTold()
+	if n := w.appended(group.ID()); n != 0 {
+		t.Errorf("%d goal events where others read along", n)
+	}
+}
