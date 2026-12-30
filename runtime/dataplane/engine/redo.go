@@ -123,34 +123,10 @@ const maxStanding, maxFamily = taskplanner.MaxListedThings, 20
 // what else followed any of them. Listed are the steps that made something that lasts or that a person can point to, and not what was undone
 // or ended, nor what is over.
 func (e *Engine) stillStanding(ctx context.Context, st *runState) ([]standingStep, error) {
-	rows, err := e.cfg.DB.QueryContext(ctx, `
-		WITH RECURSIVE up (goal_id, follows) AS (
-			SELECT goal_id, follows_goal_id FROM robotelos_goals WHERE account_id = $1 AND goal_id = $2
-			 UNION
-			SELECT g.goal_id, g.follows_goal_id FROM robotelos_goals g JOIN up ON g.goal_id = up.follows WHERE g.account_id = $1
-		), family (goal_id) AS (
-			SELECT goal_id FROM up
-			 UNION
-			SELECT g.goal_id FROM robotelos_goals g JOIN family f ON g.follows_goal_id = f.goal_id WHERE g.account_id = $1
-		)
-		SELECT run_id FROM robotelos_engine_runs WHERE account_id = $1 AND goal_id IN (SELECT goal_id FROM family) AND run_id <> $3
-		 ORDER BY created_at DESC, run_id LIMIT $4`, st.Account, st.Request.Follows, st.ID, maxFamily)
+	runs, err := e.runsBefore(ctx, st)
 	if err != nil {
-		return nil, fmt.Errorf("engine: read the goals before %s: %w", st.ID, pglock.Classify(err))
+		return nil, err
 	}
-	var runs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("engine: read a goal before %s: %w", st.ID, err)
-		}
-		runs = append(runs, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("engine: read the goals before %s: %w", st.ID, err)
-	}
-	slices.Reverse(runs) // the first one first
 	var out []standingStep
 	seen := map[string]bool{} // an effect that two goals hold is one
 	for _, id := range runs {
@@ -189,6 +165,40 @@ func (e *Engine) stillStanding(ctx context.Context, st *runState) ([]standingSte
 		}
 	}
 	return out, nil
+}
+
+// runsBefore are the runs of the goals that the run follows, the first one first: the goal it follows, those that this one followed, and what
+// else followed any of them.
+func (e *Engine) runsBefore(ctx context.Context, st *runState) ([]string, error) {
+	rows, err := e.cfg.DB.QueryContext(ctx, `
+		WITH RECURSIVE up (goal_id, follows) AS (
+			SELECT goal_id, follows_goal_id FROM robotelos_goals WHERE account_id = $1 AND goal_id = $2
+			 UNION
+			SELECT g.goal_id, g.follows_goal_id FROM robotelos_goals g JOIN up ON g.goal_id = up.follows WHERE g.account_id = $1
+		), family (goal_id) AS (
+			SELECT goal_id FROM up
+			 UNION
+			SELECT g.goal_id FROM robotelos_goals g JOIN family f ON g.follows_goal_id = f.goal_id WHERE g.account_id = $1
+		)
+		SELECT run_id FROM robotelos_engine_runs WHERE account_id = $1 AND goal_id IN (SELECT goal_id FROM family) AND run_id <> $3
+		 ORDER BY created_at DESC, run_id LIMIT $4`, st.Account, st.Request.Follows, st.ID, maxFamily)
+	if err != nil {
+		return nil, fmt.Errorf("engine: read the goals before %s: %w", st.ID, pglock.Classify(err))
+	}
+	var runs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("engine: read a goal before %s: %w", st.ID, err)
+		}
+		runs = append(runs, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("engine: read the goals before %s: %w", st.ID, err)
+	}
+	slices.Reverse(runs) // the first one first
+	return runs, nil
 }
 
 // stands says whether what the Operation made still matters: it was neither undone nor ended, and its time has not passed.

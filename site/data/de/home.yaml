@@ -269,7 +269,7 @@ developers:
   kicker: "Developer Experience"
   title: "Ihr erster dauerhafter Agent beginnt hier."
   lead: "Starten Sie lokal. Verbinden Sie Ihre Anwendung. Definieren und liefern Sie Ihren Agent aus, wenn Sie bereit sind."
-  note: "Schritt eins und zwei laufen auf Ihrem Laptop. Schritt drei, einen Agent definieren und ausliefern, braucht eine Robotelos Control Plane: siehe [Agent ausliefern](/docs/operate/ship-an-agent/)."
+  note: "Schritt eins läuft auf Ihrem Laptop, und `robotelos dev up` startet dort auch eine Control Plane für die Anmeldung. Schritt zwei, einen Agent definieren und ausliefern, zeigt [Agent ausliefern](/docs/operate/ship-an-agent/)."
   cta: { label: "Dem Quickstart folgen", url: "docs/getting-started/quickstart/" }
 
 closing:

@@ -7,7 +7,7 @@ aliases:
 no_list: true
 ---
 
-New to Robotelos? Follow these four steps. Each takes a few minutes, and each builds on the one before.
+New to Robotelos? Follow these four steps. Each builds on the one before.
 
 ## 1. Understand what Robotelos is
 
@@ -15,7 +15,7 @@ Read [What is Robotelos?](/docs/overview/what-is-robotelos/) for the short versi
 
 ## 2. Run it with the `robotelos` tool
 
-The [Quickstart](/docs/getting-started/quickstart/) walks you through the command-line tool. You check your machine, start a complete local instance with one command, and chat with an agent from a second terminal. It takes about five minutes if you have Docker.
+The [Quickstart](/docs/getting-started/quickstart/) walks you through the command-line tool. You check your machine, start a complete local instance with one command, and chat with an agent from a second terminal. You need Docker.
 
 The commands you will use most:
 

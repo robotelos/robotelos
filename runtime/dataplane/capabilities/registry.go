@@ -149,6 +149,27 @@ func taxiBook() taskplanner.CapabilityDef {
 	}
 }
 
+// TaxiCancel is the id of the capability that cancels a ride. It is not in Registry, and no model plans it: the engine asks whether to cancel
+// a ride that went with something that is gone (robotelos/robotelos#1123).
+const TaxiCancel = "taxi.cancel"
+
+// TaxiCancelDef is its catalog entry, for an engine that keeps things and has a taxi service. A model that picks what to cancel from the
+// person's words missed its bar (plan 3.60), so a request in words does not reach it.
+func TaxiCancelDef() taskplanner.CapabilityDef {
+	return taskplanner.CapabilityDef{
+		ID: TaxiCancel, Version: "1",
+		Description: "Cancels a taxi that was booked earlier.",
+		Kind:        taskplanner.KindAction,
+		Input:       taskplanner.Input{InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		},
+		Rules:  taskplanner.Rules{RetrySafe: true, Approval: taskplanner.AskAlways, EngineOnly: true},
+		Effect: taskplanner.Effect{Ends: &taskplanner.Ending{Type: ThingRide, Input: "reservation_id"}},
+	}
+}
+
 // IDs lists the ids of the catalog, sorted.
 func IDs() []string {
 	var ids []string

@@ -74,7 +74,7 @@ main:
   - name: "快速开始"
     parent: developers
     url: "/docs/getting-started/quickstart/"
-    pre: "大约五分钟，跑起一个实例"
+    pre: "在本地运行实例，并与智能体对话"
     weight: 1
   - name: "文档"
     parent: developers

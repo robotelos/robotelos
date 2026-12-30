@@ -73,7 +73,7 @@ main:
   - name: "Quickstart"
     parent: developers
     url: "/docs/getting-started/quickstart/"
-    pre: "Eine laufende Instanz in etwa fünf Minuten"
+    pre: "Eine lokale Instanz starten und mit einem Agent chatten"
     weight: 1
   - name: "Dokumentation"
     parent: developers
