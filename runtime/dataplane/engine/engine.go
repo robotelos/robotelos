@@ -984,6 +984,13 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		if goal.Follows != "" {
 			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
 			data["again"] = true
+			if st.Request.Redo != nil {
+				stands, err := e.stillStanding(ctx, st)
+				if err != nil {
+					return false, err
+				}
+				addStanding(data, stands)
+			}
 		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
