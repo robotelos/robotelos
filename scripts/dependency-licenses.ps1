@@ -12,8 +12,12 @@
 # missing license, or a license not on the list fails the check, so adding one is
 # always a decision made in this file, with a reason.
 #
-# What it does not cover: npm packages (apps/console/frontend, site/) and container
-# images. REUSE (`reuse lint`) checks the license marking of this repository's own
+# The npm packages of ui/ and sdk/control-api-ts/ are checked by
+# ui/scripts/check-licenses.mjs against the same list, with one exception recorded in
+# ADR 0008, decision 4. internal/architecture/npm_licenses_test.go keeps the lists equal.
+#
+# What neither covers: the npm packages of apps/console/frontend and site/, and
+# container images. REUSE (`reuse lint`) checks the license marking of this repository's own
 # files; it does not look at dependencies.
 #
 # go-licenses prints a warning for every package with assembly files. Those are

@@ -2,12 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Robotelos contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Decides whether the job `release build (snapshot)` of ci.yml builds (plan R3.7). The job always runs, so that the
-# job `ready` never sees `skipped`; this script only says whether its later steps run.
-#   push (to main)  build=true
-#   pull_request    build=true when `git diff --name-only HEAD^1 HEAD` fails (no decision is possible, so build) or
-#                   when a changed file is in the gate set below; otherwise build=false.
-# Usage: release-gate.sh <event name>. Prints `build=true|false` to $GITHUB_OUTPUT (stdout when it is unset) and a
+# Decides what the job `release build (snapshot)` of ci.yml and the dry run of release.yml build (plan R3.7). The jobs
+# always run, so that the job `ready` never sees `skipped`; this script only says whether their later steps run. Two
+# outputs: `build` for the GoReleaser build, `ui` for the web UI image (issue 660), so that a pull request that changes
+# only the UI runs no GoReleaser.
+#   push (to main)  build=true, ui=true (so does every event but pull_request)
+#   pull_request    both true when `git diff --name-only HEAD^1 HEAD` fails (no decision is possible, so build);
+#                   otherwise each is true when a changed file is in its set below, and false when none is.
+# Usage: release-gate.sh <event name>. Prints `build=true|false` and `ui=true|false`, also to $GITHUB_OUTPUT, and a
 # log of the decision to stderr. Tested by scripts/release-gate_test.sh (make release-gate-test).
 set -uo pipefail
 
@@ -26,6 +28,17 @@ is_gate_file() {
   return 1
 }
 
+# The files whose change can change the web UI image: what ui/Dockerfile copies from the UI, its client and the design
+# tokens, and the filter of the build context; the license, which the image carries; and what decides whether and how the
+# image is built: the workflows ci.yml and release.yml and this script.
+is_ui_file() {
+  case "$1" in
+    ui/* | sdk/control-api-ts/* | design/robotelos-design-system/tokens/* | .dockerignore | LICENSE) return 0 ;;
+    .github/workflows/ci.yml | .github/workflows/release.yml | scripts/release-gate.sh) return 0 ;;
+  esac
+  return 1
+}
+
 # The changed files of a pull request, one per line. The checkout of a pull request is the merge commit, whose first
 # parent is the base branch. Replaced by the test.
 changed_files() {
@@ -33,16 +46,16 @@ changed_files() {
 }
 
 release_gate_decide() {
-  local event="$1" changed f
+  local event="$1" changed f build=false ui=false
   if [ "$event" != "pull_request" ]; then
-    echo "release-gate: event '$event': build" >&2
-    echo "build=true"
+    echo "release-gate: event '$event': build both" >&2
+    printf 'build=true\nui=true\n'
     return 0
   fi
   # The diff goes into a variable first: a pipe into `grep -q` would fail under pipefail when grep exits early.
   if ! changed="$(changed_files)"; then
-    echo "release-gate: the diff command failed: build" >&2
-    echo "build=true"
+    echo "release-gate: the diff command failed: build both" >&2
+    printf 'build=true\nui=true\n'
     return 0
   fi
   echo "release-gate: changed files:" >&2
@@ -55,12 +68,16 @@ release_gate_decide() {
     [ -n "$f" ] || continue
     if is_gate_file "$f"; then
       echo "release-gate: '$f' is in the gate set: build" >&2
-      echo "build=true"
-      return 0
+      build=true
+    fi
+    if is_ui_file "$f"; then
+      echo "release-gate: '$f' is in the UI set: build the UI image" >&2
+      ui=true
     fi
   done <<<"$changed"
-  echo "release-gate: no file of the gate set changed: skip the build steps" >&2
-  echo "build=false"
+  [ "$build" = true ] || echo "release-gate: no file of the gate set changed: skip the GoReleaser steps" >&2
+  [ "$ui" = true ] || echo "release-gate: no file of the UI set changed: skip the UI image" >&2
+  printf 'build=%s\nui=%s\n' "$build" "$ui"
 }
 
 main() {

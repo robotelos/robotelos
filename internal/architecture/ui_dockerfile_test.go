@@ -15,7 +15,7 @@ import (
 )
 
 // The web UI image (ui/Dockerfile, issue #660, plan R5.4): a build stage and a runtime stage that holds only the
-// Next.js standalone output, every base pinned by digest, a numeric non-root user, and a version that comes from
+// Next.js standalone output, no native file in it, every base pinned by digest, a numeric non-root user, and a version that comes from
 // one required build argument (VERSION) and reaches the page through NEXT_PUBLIC_ROBOTELOS_VERSION.
 
 type uiStage struct {
@@ -25,6 +25,7 @@ type uiStage struct {
 
 var (
 	uiFromLine    = regexp.MustCompile(`^FROM\s+[^\s$]+@sha256:[0-9a-f]{64}(\s+AS\s+[a-z0-9-]+)?$`)
+	uiBuildFrom   = regexp.MustCompile(`^FROM\s+--platform=\$BUILDPLATFORM\s+[^\s$]+@sha256:[0-9a-f]{64}\s+AS\s+[a-z0-9-]+$`)
 	uiNumericUser = regexp.MustCompile(`^USER\s+(\d+)(:\d+)?$`)
 	uiPackageMgr  = regexp.MustCompile(`"packageManager":\s*"pnpm@[0-9]+\.[0-9]+\.[0-9]+\+sha512\.[0-9a-f]{128}"`)
 	// corepack comes as a tarball fetched by `npm pack` and checked with `sha512sum -c` before it is installed.
@@ -83,15 +84,17 @@ func uiDockerfileViolations(text string) []string {
 	if len(stages) < 2 {
 		return append(out, "want a build stage and a runtime stage, got "+strconv.Itoa(len(stages))+" stage(s)")
 	}
-	if strings.Contains(text, "BUILDPLATFORM") {
-		out = append(out, "no stage may run on $BUILDPLATFORM: the traced node_modules must match the platform that runs them")
-	}
-	for _, s := range stages {
-		if !uiFromLine.MatchString(s.from) {
-			out = append(out, "FROM must be <image>@sha256:<64 hex> [AS name], without a variable or flag: "+s.from)
+	build, final := stages[:len(stages)-1], stages[len(stages)-1]
+	// The build runs once, on the platform of the builder; the runtime stage runs on the target platform. That is sound
+	// only while the output holds no native file, which check-native-files.mjs proves (uiCheckViolations).
+	for _, s := range build {
+		if !uiBuildFrom.MatchString(s.from) {
+			out = append(out, "a build stage must be FROM --platform=$BUILDPLATFORM <image>@sha256:<64 hex> AS <name>: "+s.from)
 		}
 	}
-	build, final := stages[:len(stages)-1], stages[len(stages)-1]
+	if !uiFromLine.MatchString(final.from) {
+		out = append(out, "the runtime stage must be FROM <image>@sha256:<64 hex>, without a variable or flag (no BUILDPLATFORM): "+final.from)
+	}
 
 	// Required build arguments: declared and refused when empty, in a stage the runtime stage copies from.
 	var buildLines []string
@@ -144,6 +147,8 @@ func uiDockerfileViolations(text string) []string {
 		out = append(out, "NEXT_PUBLIC_ROBOTELOS_VERSION is set after pnpm build, so Next.js cannot fix it into the bundle")
 	}
 
+	out = append(out, uiCheckViolations(buildLines, nextBuild)...)
+
 	// The runtime stage: copies only, numeric non-root user, standalone server.
 	var user, cmd string
 	labels := map[string]string{}
@@ -192,6 +197,31 @@ func uiDockerfileViolations(text string) []string {
 	return out
 }
 
+// uiCheckViolations requires the two checks of the build stage: no native file in the output of pnpm build (nextBuild is
+// its instruction), and only allowed licences, for ui/ and the SDK, before the licence texts are collected.
+func uiCheckViolations(buildLines []string, nextBuild int) []string {
+	const native = "node scripts/check-native-files.mjs .next/standalone"
+	var out []string
+	if nextBuild >= 0 {
+		after := strings.Join(buildLines[nextBuild:], "\n")
+		if strings.LastIndex(after, native) < strings.LastIndex(after, "pnpm build") {
+			out = append(out, "the build stage does not run "+native+" after pnpm build")
+		}
+	}
+	before, _, _ := strings.Cut(strings.Join(buildLines, "\n"), "node scripts/collect-licenses.mjs ")
+	for _, file := range []string{"/tmp/licenses.json", "/tmp/licenses-sdk.json"} {
+		if !strings.Contains(before, "node scripts/check-licenses.mjs "+file) {
+			out = append(out, "the build stage does not check the licences in "+file+" with check-licenses.mjs before it collects the texts")
+		}
+	}
+	for _, l := range buildLines {
+		if strings.Contains(l, "scripts/check-") && (strings.Contains(l, ";") || strings.Contains(l, "||")) {
+			out = append(out, "a check must fail the build, so its RUN joins commands with && only: "+l)
+		}
+	}
+	return out
+}
+
 // uiBareImports returns the package names a stylesheet imports by bare specifier (not ./, ../, / or a URL).
 func uiBareImports(css string) []string {
 	var out []string
@@ -221,7 +251,7 @@ const uiDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456
 
 // uiGoodDockerfile is the smallest file the rule accepts; each negative case breaks one property of it.
 var uiGoodDockerfile = strings.Join([]string{
-	"FROM node@" + uiDigest + " AS build",
+	"FROM --platform=$BUILDPLATFORM node@" + uiDigest + " AS build",
 	"ARG VERSION",
 	"ARG REVISION",
 	"ARG CREATED",
@@ -230,6 +260,9 @@ var uiGoodDockerfile = strings.Join([]string{
 	`RUN : "${VERSION:?}" "${REVISION:?}" "${CREATED:?}"`,
 	"ENV NEXT_PUBLIC_ROBOTELOS_VERSION=${VERSION}",
 	"RUN pnpm install && pnpm build",
+	"RUN node scripts/check-native-files.mjs .next/standalone",
+	"RUN node scripts/check-licenses.mjs /tmp/licenses.json && node scripts/check-licenses.mjs /tmp/licenses-sdk.json",
+	"RUN node scripts/collect-licenses.mjs /tmp/licenses.json /out/licenses/npm",
 	"FROM node@" + uiDigest,
 	"ARG VERSION",
 	"ARG REVISION",
@@ -252,9 +285,17 @@ func TestUIDockerfileRule(t *testing.T) {
 	cases := []struct {
 		name, old, new, bad string
 	}{
-		{"one stage", "FROM node@" + uiDigest + " AS build\n", "", "build stage and a runtime stage"},
+		{"one stage", "FROM --platform=$BUILDPLATFORM node@" + uiDigest + " AS build\n", "", "build stage and a runtime stage"},
 		{"tag without digest", "FROM node@" + uiDigest + "\n", "FROM node:26\n", "@sha256"},
-		{"build platform", " AS build", " AS build\nARG BUILDPLATFORM", "BUILDPLATFORM"},
+		{"runtime on the build platform", "FROM node@" + uiDigest, "FROM --platform=$BUILDPLATFORM node@" + uiDigest, "the runtime stage must be"},
+		{"build on the target platform", "FROM --platform=$BUILDPLATFORM node", "FROM node", "a build stage must be"},
+		{"build stage without digest", "node@" + uiDigest + " AS build", "node:26 AS build", "a build stage must be"},
+		{"no native file check", "RUN node scripts/check-native-files.mjs .next/standalone\n", "", "check-native-files.mjs"},
+		{"native file check before the build", "RUN pnpm install && pnpm build\nRUN node scripts/check-native-files.mjs .next/standalone", "RUN node scripts/check-native-files.mjs .next/standalone\nRUN pnpm install && pnpm build", "after pnpm build"},
+		{"native file check ignored", ".next/standalone\n", ".next/standalone || true\n", "must fail the build"},
+		{"UI licences unchecked", "node scripts/check-licenses.mjs /tmp/licenses.json && ", "", "the licences in /tmp/licenses.json"},
+		{"SDK licences unchecked", " && node scripts/check-licenses.mjs /tmp/licenses-sdk.json", "", "the licences in /tmp/licenses-sdk.json"},
+		{"licences checked too late", "RUN node scripts/check-licenses.mjs", "RUN node scripts/collect-licenses.mjs x\nRUN node scripts/check-licenses.mjs", "before it collects"},
 		{"root user", "USER 1000:1000", "USER 0", "numeric uid"},
 		{"named user", "USER 1000:1000", "USER node", "numeric uid"},
 		{"no user", "USER 1000:1000", "", "numeric uid"},

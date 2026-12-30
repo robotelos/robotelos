@@ -68,3 +68,27 @@ jobs:
       - name: Check the licenses of the Go dependencies
         shell: pwsh
         run: ./scripts/dependency-licenses.ps1 -IncludeNative
+
+  # The production npm packages of the web UI and of the TypeScript client (issue #660). No package script runs.
+  npm-dependencies:
+    name: npm dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - name: Install the packages
+        run: |
+          corepack enable
+          (cd sdk/control-api-ts && pnpm install --frozen-lockfile --ignore-scripts)
+          (cd ui && pnpm install --frozen-lockfile --ignore-scripts)
+      - name: Check the licences of the production packages
+        run: |
+          (cd ui && pnpm licenses list --prod --json) > "$RUNNER_TEMP/licenses-ui.json"
+          node ui/scripts/check-licenses.mjs "$RUNNER_TEMP/licenses-ui.json"
+          (cd sdk/control-api-ts && pnpm licenses list --prod --json) > "$RUNNER_TEMP/licenses-sdk.json"
+          node ui/scripts/check-licenses.mjs "$RUNNER_TEMP/licenses-sdk.json"

@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   # Decides whether code-focused jobs have to run. A pull request that changes only documentation, the site,
-  # design assets or the site workflow does not affect those checks. Everything else runs them, and so does any
+  # design assets other than the design tokens, or the site workflow does not affect those checks. Everything else runs them, and so does any
   # run this job cannot decide: it fails safe.
   changes:
     name: changed files
@@ -67,6 +67,8 @@ jobs:
               # Keep site builds for site changes in the separate site workflow. Changes to other workflows
               # still run code checks; changing CI itself must never classify as site-only.
               .github/workflows/site.yaml) ;;
+              # The web UI is built with the design tokens (ui/styles/robotelos-brand.css), so they are code.
+              design/robotelos-design-system/tokens/*) code=true ;;
               docs/* | site/* | design/*) ;;
               # Any other path, including nested Markdown: Go embeds and reads some of it
               # (runtime/dataplane/prompts embeds files/*.md).
@@ -111,10 +113,18 @@ jobs:
       - name: Typecheck UI
         working-directory: ui
         run: pnpm typecheck
-      # The licence collector of the UI image: fail-closed rules and the recorded exceptions against node_modules.
-      - name: Test the licence collector
+      # The scripts of the UI image: the licence collector (fail-closed rules and the recorded exceptions against
+      # node_modules), the licence check and the check for native files.
+      - name: Test the scripts of the UI image
         working-directory: ui
-        run: node --test scripts/collect-licenses.test.mjs
+        run: node --test scripts/collect-licenses.test.mjs scripts/check-licenses.test.mjs scripts/check-native-files.test.mjs
+      # Also in license.yml; here it is part of the required check `ready to merge`.
+      - name: Check the licences of the production packages
+        run: |
+          (cd ui && pnpm licenses list --prod --json) > "$RUNNER_TEMP/licenses-ui.json"
+          node ui/scripts/check-licenses.mjs "$RUNNER_TEMP/licenses-ui.json"
+          (cd sdk/control-api-ts && pnpm licenses list --prod --json) > "$RUNNER_TEMP/licenses-sdk.json"
+          node ui/scripts/check-licenses.mjs "$RUNNER_TEMP/licenses-sdk.json"
       - name: Build UI
         working-directory: ui
         run: pnpm build
@@ -475,8 +485,8 @@ jobs:
           args: --timeout=10m
 
   # A snapshot release build with nothing published (ADR 0037, plan R3.7): GoReleaser builds the archives, the SBOMs
-  # and the seven images for linux amd64 and arm64, then scripts/release-verify.sh checks them. No registry login,
-  # no secrets, no upload.
+  # and the seven images for linux amd64 and arm64, then scripts/release-verify.sh checks them. The web UI image is built
+  # for both architectures too. No registry login, no secrets, no upload.
   release-build:
     name: release build (snapshot)
     needs: changes
@@ -490,7 +500,8 @@ jobs:
           # The version comes from the tags (scripts/buildversion); a shallow clone has none.
           fetch-depth: 0
       # The job always runs, so that `ready` never sees `skipped`; this step decides whether the steps below run.
-      # A push to main always builds; a pull request builds when it changes a build file (scripts/release-gate.sh).
+      # A push to main always builds; a pull request builds when it changes a build file, and the UI image when it
+      # changes a file of the UI (scripts/release-gate.sh).
       - name: Decide whether to build
         id: gate
         env:
@@ -507,7 +518,7 @@ jobs:
           version: v2.20.3
           install-only: true
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.gate.outputs.build == 'true'
+        if: steps.gate.outputs.build == 'true' || steps.gate.outputs.ui == 'true'
       # Pinned explicitly: the action would otherwise install its own default syft.
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         if: steps.gate.outputs.build == 'true'
@@ -530,6 +541,15 @@ jobs:
       - name: Snapshot release build
         if: steps.gate.outputs.build == 'true'
         run: make release-snapshot
+      # The web UI image for both architectures (issue 660). No --push and no --load: the result stays in the build cache.
+      # The runtime stage runs no command, so arm64 needs no emulation.
+      - name: Build the web UI image for amd64 and arm64, without publishing
+        if: steps.gate.outputs.ui == 'true'
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 -f ui/Dockerfile \
+            --build-arg VERSION=0.0.0-ci \
+            --build-arg REVISION="$GITHUB_SHA" \
+            --build-arg CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
   # Plan R4.6: both Helm charts make the round trip through a real registry (a container of the job, no credentials,
   # nothing goes to GHCR): package, push, pull with --version, compare version, appVersion and image tags. Then the

@@ -8,7 +8,7 @@
 //   node scripts/collect-licenses.mjs licenses.json <output dir>
 //
 // Fails when the list is empty, or a listed package has no licence file and is not an exception below. Whether a
-// licence is allowed is not decided here: that is the licence check of the release (PR B of #660).
+// licence is allowed is not decided here: that is check-licenses.mjs, which runs before.
 // Tests: node --test scripts/collect-licenses.test.mjs
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
