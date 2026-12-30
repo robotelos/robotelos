@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -487,14 +488,43 @@ func TestAStateRecordWithAnUnsafeNameIsRefused(t *testing.T) {
 	}
 }
 
+// handedOut holds the ports that freePort gave to a test of this package.
+var handedOut sync.Map
+
+// freePort returns a free port that no earlier call returned. The system may offer a port again as soon as its
+// listener is closed, and a stack refuses two settings on the same port.
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	return firstNewPort(&handedOut, func() int {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+		return ln.Addr().(*net.TCPAddr).Port
+	})
+}
+
+func firstNewPort(seen *sync.Map, offer func() int) int {
+	for {
+		port := offer()
+		if _, again := seen.LoadOrStore(port, true); !again {
+			return port
+		}
 	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestAPortThatIsOfferedAgainIsNotHandedOutTwice(t *testing.T) {
+	offers := []int{40001, 40001, 40002}
+	offer := func() int {
+		port := offers[0]
+		offers = offers[1:]
+		return port
+	}
+	var seen sync.Map
+	if first, second := firstNewPort(&seen, offer), firstNewPort(&seen, offer); first != 40001 || second != 40002 {
+		t.Fatalf("got %d and %d", first, second)
+	}
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
