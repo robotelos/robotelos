@@ -29,7 +29,7 @@ func (a *Agent) Press(ctx context.Context, history []protocol.Event, press proto
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: the press's conversation: %w", server.ErrAgentUnavailable, err)
 	}
-	origin.Subject = press.Sender // the run acts for the person who pressed
+	origin.Subject, origin.Via = press.Sender, press.Via // the run acts for the person who pressed, by the path they came in
 	root, err := lineageRoot(ctx, a.lineageReader(), a.log(), account, press.ConversationID, predecessor)
 	if err != nil {
 		return protocol.AgentTurn{}, fmt.Errorf("%w: goalagent: the press's lineage: %w", server.ErrAgentUnavailable, err)

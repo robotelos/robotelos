@@ -47,6 +47,7 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261216200418_participation_store.sql` | The store for the assistant's participation in a call (issue #533, slice P1a): `robotelos_participation_store` (the store epoch, one row), `robotelos_participation_calls` (who owns the assistant's part) and `robotelos_participations` (one row per activation), a guard trigger on each of the last two, and the roles `robotelos_participation` (one account at a time) and `robotelos_participation_sweeper` (reads a few columns of all accounts). Nothing uses them yet. pgTAP: `tests/participation.test.sql` |
 | `20261224130000_participation_closing_since.sql` | `robotelos_participations.closing_at` (issue #533, slice P3): since when an activation is `closing`, set once by a trigger of the database when the state becomes `closing` and kept by every later update; a given value is replaced; the sweeper and the operator read it, nobody writes it; no backfill, readers use `COALESCE(closing_at, created_at)`. pgTAP: `tests/participation.test.sql` |
 | `20261217170000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0041): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
+| `20270122110000_run_path.sql` | `robotelos_engine_runs.owner_via` (issue #946, ADR 0060): the path by which the person of a run came in, `NULL` when it was not recorded; the role `robotelos_broker`, which reads who the one run set on its transaction acts for and never what was asked; pgTAP: `db/tests/run-path.test.sql` |
 
 **Control plane chain**
 
@@ -128,6 +129,11 @@ position the pointer holds after it, with stored documents of its own releases, 
 clears a stamp left unchanged), `effective_revision` on `conversation_releases`, and `effective_revision_marks`
 (insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
 has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
+
+`20270121140000_personal_connections.sql` adds the personal connections of ADR 0060 (issue #946; no binary uses them yet):
+`personal_connections` (one person's access to one kind of service, at most one active per person, environment and kind) and
+`personal_credential_versions` (its credential, insert only, envelope format 2, which binds person and connection). Only
+`robotelos_broker` reaches them, bound to one account and one person. pgTAP: `tests/data/personal-connections.test.sql`.
 
 **One data database, two chains (robotelos/robotelos#677, 2026-12-17).** The conversation and engine tables stay in the
 engine chain; the data database (`robotelos_data` in the charts) applies the engine chain and this one, in one ledger. The
