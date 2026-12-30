@@ -190,3 +190,15 @@ func TestTemplatesFollowTheProjectLanguageAndLintChecksIt(t *testing.T) {
 		t.Fatalf("lint accepted an invalid override of another language: %v %s", err, out)
 	}
 }
+
+func TestRootAtTheSpecificationFolderNamesTheRepositoryRoot(t *testing.T) {
+	root := filepath.Join("..", "..")
+	_, err := runRoot(t, "lint", "--root", filepath.Join(root, "architecture", "arc"))
+	want, absErr := filepath.Abs(root)
+	if absErr != nil {
+		t.Fatal(absErr)
+	}
+	if err == nil || !strings.HasSuffix(err.Error(), "pass --root "+want) {
+		t.Fatalf("got %v", err)
+	}
+}

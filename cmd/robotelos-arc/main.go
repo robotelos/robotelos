@@ -27,6 +27,9 @@ func newRootCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		return requireRepositoryRoot(cmd.Root().PersistentFlags().Lookup("root").Value.String())
+	}
 	clikit.SetVersion(root, version.Get().String("robotelos-arc"))
 	rootDir := "."
 	root.PersistentFlags().StringVar(&rootDir, "root", rootDir, "repository root")
@@ -44,6 +47,19 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newDeliveryCommand(&rootDir))
 	root.AddCommand(newIssueCommand(&rootDir))
 	return root
+}
+
+// requireRepositoryRoot catches --root pointing at the specification folder,
+// which otherwise ends in an error about files that are there.
+func requireRepositoryRoot(root string) error {
+	if _, err := os.Stat(filepath.Join(root, "_system", "metamodel")); err != nil {
+		return nil
+	}
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return fmt.Errorf("resolve --root: %w", err)
+	}
+	return fmt.Errorf("--root is the repository root, not the specification folder; pass --root %s", filepath.Dir(filepath.Dir(absolute)))
 }
 
 func newVerifyHistoryCommand(rootDir *string) *cobra.Command {
