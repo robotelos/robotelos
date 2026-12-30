@@ -154,3 +154,34 @@ func TestSurfaceActionAnswersApprovalOnTheOtherTransport(t *testing.T) {
 		t.Fatalf("second answer: %+v", r)
 	}
 }
+
+// A widget's button is pressed through the same bridge: the UI adds the widget and its revision to the action id, nothing else is sent,
+// and the server decides. A press without them is refused before it is sent.
+func TestSurfaceActionPressesAWidgetsButton(t *testing.T) {
+	rec := &recorder{views: map[string]ViewDTO{}}
+	h := NewHub(rec.emit)
+	e, err := startEmbedded(10 * time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.close)
+	a, _ := h.Connect(ConnectRequest{Name: "ws", Transport: "ws", URL: e.info.WebSocketURL, Token: "demo-alice"})
+	conv, err := h.CreateConversation(a.ID, "mock", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ctx := range []map[string]any{
+		{"action_id": "pause-r0"},
+		{"surface_id": "srf_list:things.list", "action_id": "pause-r0"},
+		{"surface_id": "srf_list:things.list", "revision": 1.5, "action_id": "pause-r0"},
+		{"surface_id": "srf_list:things.list", "revision": 1.0},
+	} {
+		if _, err := h.SurfaceAction(a.ID, conv, "robotelos.surface_action", ctx); err == nil {
+			t.Errorf("a press of %v was sent", ctx)
+		}
+	}
+	r, err := h.SurfaceAction(a.ID, conv, "robotelos.surface_action", map[string]any{"surface_id": "srf_list:things.list", "revision": 1.0, "action_id": "pause-r0"})
+	if err != nil || r.Disposition != "REJECTED" || r.Error == nil || r.Error.Code != "unknown_target" {
+		t.Fatalf("a press of a widget the conversation does not have: %+v %v, want the server's refusal", r, err)
+	}
+}

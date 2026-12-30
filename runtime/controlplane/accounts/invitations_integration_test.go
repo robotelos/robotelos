@@ -8,6 +8,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestAcceptInvitationAddsTheInvitedUserToTheTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := env.svc.CreateTeamAccount(ctx, owner.ID, "Invite Team")
+	team, err := env.svc.CreateTeamAccount(ctx, owner.ID, "Invite Team", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestAcceptInvitationAddsTheInvitedUserToTheTeam(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second AcceptInvitation: %v", err)
 	}
-	if again != joined {
+	if !reflect.DeepEqual(again, joined) {
 		t.Fatalf("second accept = %+v, want %+v", again, joined)
 	}
 	if _, err := env.svc.GetInvitation(ctx, token); !errors.Is(err, ErrInvitationNotFound) {

@@ -20,7 +20,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/credentialseal"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }

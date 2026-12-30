@@ -7,6 +7,18 @@
 - **Depends on:** [ADR 0045](0045-cobra-for-command-lines-no-viper-for-now.md) (exit status 2 for an invalid configuration, decision 5).
 - **Evidence:** a read-only survey of the non-test Go code, the Helm charts and the voice scripts on 2026-12-13 (issue #416). Not checked: that `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` follow LiveKit's own convention (assumed).
 
+## In short
+
+**Problem.** Programs read booleans from the environment in four ways, and some ignored a misspelled value silently. Several settings also lacked the prefix `ROBOTELOS_`.
+
+**Options.**
+
+- Leave each program as it is
+- One rule for all programs, old names refused at start (chosen)
+- Keep the old names as aliases
+
+**Decision.** A boolean is read in one way everywhere, and a value that cannot be read stops the start. Every setting of our own starts with `ROBOTELOS_`. A renamed setting has no alias: a program that still finds the old name does not start and names the new one.
+
 ## Context
 
 Booleans are read in four ways:

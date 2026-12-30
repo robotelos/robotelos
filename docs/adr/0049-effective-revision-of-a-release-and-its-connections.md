@@ -20,8 +20,15 @@
   release writer as the mark reader, so a read error turns an item without a revision Degraded until the next sync.
   Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
+- **Amended by:** [ADR 0063](0063-one-assistant-address-and-the-release-it-follows.md) (2026-12-28), for assistant conversations: slice S3b and decision 5, the first pin no longer keeps its effective revision for the life of the conversation.
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
+
+## In short
+
+**Problem.** The digest of a release covers the agent, not the connections that an environment binds to its MCP servers. A new URL reached a fleet under the same digest, and nothing named the pair of release and connections.
+
+**Decision.** The effective revision is a digest over the release and the exact connections served with it. The control plane sends it, and the fleet recomputes it before loading. If it does not match, the fleet loads nothing, keeps serving the earlier release and reports itself as degraded.
 
 ## Context
 
@@ -107,12 +114,13 @@ the pair. A conversation pinned to a release must later call exactly the connect
   for an agent and environment, the release writer refuses such an item (decision 6), so the pointer stays on the last
   item with a revision; the agent is frozen there until a build with revisions runs again. A mark is never removed,
   not by a downgrade and not by the writer.
-- For #470 (wiring MCP in production): `rt-dataplane` may not import `runtime/internal/mcpconn` (it lives in
-  `rt-testsupport`, `internal/architecture/components.yaml`), so wiring the lookup needs the package moved or an
-  architecture decision, not an exception added in passing. A lookup refusal (`ErrRevisionRefused`, `ErrNotFound`,
-  `ErrIncompleteKey`) reaches the engine as a provider error: the Operation becomes `UNKNOWN` and the run stops
-  (`engine.go`), it is not settled for the model. Secrets (`authType` other than `none`, a `secretRef`) are refused by
-  the lookup until #470 resolves them.
+- For #470 (wiring MCP in production), resolved by moving the packages, not by an exception: the transport library is
+  `runtime/internal/mcpclient` (`rt-shared`, used by both planes), the lookup and runner are `runtime/dataplane/mcpconn`
+  and ReAct's provider is `runtime/dataplane/mcptools` (both `rt-dataplane`, under the data-plane Depguard rule;
+  `internal/architecture/components.yaml`). A lookup refusal (`ErrRevisionRefused`, `ErrNotFound`,
+  `ErrIncompleteKey`) happens before anything is sent: the runner classifies it as not sent (`mcpconn.ErrNotSent`), so
+  the call is settled for the model and never `UNKNOWN`. Secrets (`authType` other than `none`, a `secretRef`) are
+  refused by the lookup until #333 and #443 resolve them.
 
 ## Not decided here
 

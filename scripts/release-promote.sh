@@ -16,6 +16,9 @@
 #   2. the version must be higher than every other v* tag (buildversion --newer-than-tags; its own tag is left out)
 #   3. release v<version> must exist exactly once; a stable version needs prerelease=false, a pre-release version
 #      prerelease=true
+#   3b. the Helm charts (issue 659): for a DRAFT `release-charts.sh publish` (download the attached .tgz, check its sha256
+#      against CHART_SHA256S and its provenance, push, sign and verify by digest); for an already published release
+#      `release-charts.sh verify` (no push, no signature). RELEASE_CHARTS overrides the command (tests).
 #   4. a DRAFT is published (gh release edit --draft=false, with --latest for a stable version and --latest=false for
 #      a pre-release version); an already published release is not edited, so a re-run is idempotent
 #   5. LAST, for a stable version only: docker buildx imagetools create -t <image>:X.Y and :latest of each image
@@ -25,6 +28,7 @@
 set -uo pipefail
 
 BUILDVERSION="${BUILDVERSION:-go run ./scripts/buildversion}"
+RELEASE_CHARTS="${RELEASE_CHARTS:-bash $(dirname "${BASH_SOURCE[0]}")/release-charts.sh}"
 IMAGE_REGISTRY="ghcr.io/robotelos"
 IMAGES="robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-migrate robotelos-mcpmock"
 # The same pattern as scripts/release-preflight.sh: the version is checked before any command uses it.
@@ -93,6 +97,15 @@ main() {
     [ "$prerelease" = false ] || fail "release $tag is a stable version but its prerelease flag is '$prerelease', want false"
   else
     [ "$prerelease" = true ] || fail "release $tag has a pre-release suffix but its prerelease flag is '$prerelease', want true"
+  fi
+
+  # The two Helm charts (issue 659), BEFORE the draft is published: a draft pushes, signs and verifies them; an already
+  # published release (a re-run) only verifies them. A failure leaves the draft unpublished and moves no tag.
+  # shellcheck disable=SC2086 # RELEASE_CHARTS is a command with arguments
+  if [ "$draft" = true ]; then
+    $RELEASE_CHARTS publish "$repo" "$version" || fail "the chart step failed (release-charts.sh publish); the draft $tag stays unpublished"
+  else
+    $RELEASE_CHARTS verify "$repo" "$version" || fail "the chart verification failed (release-charts.sh verify) for the published release $tag"
   fi
 
   if [ "$draft" = true ]; then

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // createRefusal is a provider error that states whether the create request
@@ -49,8 +51,14 @@ func announcedForAllocation(t *testing.T) (*Session, Request, *Activation, *logB
 }
 
 func TestDefiniteCreateFailureReleasesTheReservationWithoutDeleting(t *testing.T) {
+	synctest.Test(t, testDefiniteCreateFailureReleasesTheReservationWithoutDeleting)
+}
+
+func testDefiniteCreateFailureReleasesTheReservationWithoutDeleting(t *testing.T) {
+	t.Helper()
 	s, req, a, logs := announcedForAllocation(t)
 	inventory := &allocationInventory{}
+	started := time.Now()
 	refusal := createRefusal{definite: true}
 	err := a.AllocateResource(t.Context(), inventory, func(context.Context, string) error {
 		return fmt.Errorf("asterisk: %w", refusal)
@@ -58,8 +66,9 @@ func TestDefiniteCreateFailureReleasesTheReservationWithoutDeleting(t *testing.T
 	if !errors.Is(err, refusal) || errors.Is(err, ErrCleanupUnconfirmed) {
 		t.Fatalf("definite create failure: %v", err)
 	}
-	if len(inventory.ids) != 0 || a.State() != Ended {
-		t.Fatalf("provider calls %v, state %s", inventory.ids, a.State())
+	// The one request is the look after the settle time.
+	if inventory.removes != 0 || len(inventory.ids) != 1 || time.Since(started) != settled || a.State() != Ended {
+		t.Fatalf("%d removes, provider calls %v after %v, state %s", inventory.removes, inventory.ids, time.Since(started), a.State())
 	}
 	if !strings.Contains(logs.String(), a.ResourceID()) {
 		t.Fatalf("definite failure log omits the resource ID:\n%s", logs)
@@ -69,7 +78,7 @@ func TestDefiniteCreateFailureReleasesTheReservationWithoutDeleting(t *testing.T
 	if _, fresh, err := s.Reserve(req.Scope.Owner, next); err != nil || !fresh {
 		t.Fatalf("reserve after definite failure: fresh=%t err=%v", fresh, err)
 	}
-	if err := a.Remove(t.Context(), inventory); err != nil || len(inventory.ids) != 0 {
+	if err := a.Remove(t.Context(), inventory); err != nil || len(inventory.ids) != 1 {
 		t.Fatalf("repeated remove: calls=%v err=%v", inventory.ids, err)
 	}
 }
@@ -82,28 +91,37 @@ func TestUnknownCreateOutcomeKeepsTheReservationAndLogsTheResourceID(t *testing.
 		"wrapped not-definite err": fmt.Errorf("asterisk: %w", createRefusal{}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, req, a, logs := announcedForAllocation(t)
-			inventory := &allocationInventory{}
-			err := a.AllocateResource(t.Context(), inventory, func(context.Context, string) error { return createErr })
-			if !errors.Is(err, createErr) || !errors.Is(err, ErrCleanupUnconfirmed) {
-				t.Fatalf("unknown create outcome: %v", err)
-			}
-			if inventory.removes != 0 || a.State() != Closing {
-				t.Fatalf("removes=%d state=%s", inventory.removes, a.State())
-			}
-			if !strings.Contains(logs.String(), a.ResourceID()) {
-				t.Fatalf("unknown outcome log omits the resource ID:\n%s", logs)
-			}
-			next := req
-			next.ID = "next"
-			if _, _, err := s.Reserve(req.Scope.Owner, next); !errors.Is(err, ErrBusy) {
-				t.Fatalf("unknown outcome released the reservation: %v", err)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				s, req, a, logs := announcedForAllocation(t)
+				inventory := &allocationInventory{}
+				cleanup, cancel := context.WithTimeout(t.Context(), settled-time.Millisecond)
+				defer cancel()
+				err := a.AllocateResource(cleanup, inventory, func(context.Context, string) error { return createErr })
+				if !errors.Is(err, createErr) || !errors.Is(err, ErrCleanupUnconfirmed) {
+					t.Fatalf("unknown create outcome: %v", err)
+				}
+				if inventory.removes != 1 || a.State() != Closing {
+					t.Fatalf("removes=%d state=%s", inventory.removes, a.State())
+				}
+				if !strings.Contains(logs.String(), a.ResourceID()) {
+					t.Fatalf("unknown outcome log omits the resource ID:\n%s", logs)
+				}
+				next := req
+				next.ID = "next"
+				if _, _, err := s.Reserve(req.Scope.Owner, next); !errors.Is(err, ErrBusy) {
+					t.Fatalf("unknown outcome released the reservation: %v", err)
+				}
+			})
 		})
 	}
 }
 
 func TestUnknownCreateCleanupNeverDeletesAForeignResource(t *testing.T) {
+	synctest.Test(t, testUnknownCreateCleanupNeverDeletesAForeignResource)
+}
+
+func testUnknownCreateCleanupNeverDeletesAForeignResource(t *testing.T) {
+	t.Helper()
 	_, req, a, _ := announcedForAllocation(t)
 	provider := &channelInventory{channels: map[string]bool{req.ID: true}}
 	err := a.AllocateResource(t.Context(), provider, func(_ context.Context, id string) error {

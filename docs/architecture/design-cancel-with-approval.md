@@ -2,6 +2,8 @@
 
 > Status: AGREED by the owner (the four open questions, 2026-12-09); the rest is a proposal until the build slices are reviewed | 2026-12-09 | Steps 1 to 5 of section 7 are built (3.6, 3.3, 3.2, 3.8 and 3.7, for the test registry only); step 6 is not. Issue: robotelos/robotelos#300. Code read on `origin/main` at `4565ef54`; every file below was read, nothing was run. Builds on [design-superseding-capabilities.md](design-superseding-capabilities.md) (PR 259, PR 268).
 
+> **Since robotelos/robotelos#981 (2026-12-26):** a capability no longer names the capability it supersedes. It declares the type of thing it ends (`CapabilityDef.Ends`), and the engine finds the thing in `robotelos_things`. The model picks from a list of things instead of filling reference fields (replaces the matching of 3.3), a cancellation without a yes no longer exists (3.7, "Without a question"), and the lock and the reads are those of the account, because a thing outlives its conversation. The pin, the check at the yes and the refusals hold as written. See [section 3.60 of the scenarios](robotelos-agent/ROBOTELOS-AGENT-E2E-SCENARIOS.md) and [ADR 0059](../adr/0059-a-graph-of-the-things-capabilities-return.md), decision 12. Text below that names `Supersedes`, `Supersede.Reference` or `taskplanner/references.go` describes the state before.
+
 ## 1. Why
 
 `restaurant.cancel` exists only for tests: it is in the test registry (`runtime/dataplane/capabilities/hold.go:27`) and not in the product catalog (`registry.go:22-32`). A person cannot ask the agent to cancel a table. Cancelling is an outside write that cannot be taken back, so the owner decided (2026-12-07) that it needs a proper design with the person's approval before any agent may cancel in the product.
@@ -10,7 +12,7 @@ Decided since: the idempotency key is released by a declared superseding capabil
 
 ## 2. What exists today (verified)
 
-- **Approval mechanism.** A capability with `RequiresApproval` makes the engine open a wait before the step is sent (`engine/approvals.go:451-503`; flag `planning/taskplanner/plan.go:44`; example `capabilities/trip.go:32`). The payload is `{objective, what, details}`: `what` is the capability description, `details` is the raw step input (`approvals.go:460-466`). The narrator writes the words the person reads (`narrator/narrator.go:59`; rule `prompts/files/narrator.md:38`), with the fallback "May I go ahead? <what> Please answer yes or no." (`narrator.go:253-260`).
+- **Approval mechanism.** A capability with `RequiresApproval` makes the engine open a wait before the step is sent (`engine/approvals.go:451-503`; flag `planning/taskplanner/plan.go:44`; example `capabilities/trip.go:32`). Since robotelos/robotelos#874 the flag is `CapabilityDef.Approval`. The payload is `{objective, what, details}`: `what` is the capability description, `details` is the raw step input (`approvals.go:460-466`). The narrator writes the words the person reads (`narrator/narrator.go:59`; rule `prompts/files/narrator.md:38`), with the fallback "May I go ahead? <what> Please answer yes or no." (`narrator.go:253-260`).
 - **Answers.** A text answer goes through the interpreter (`prompts/files/interpreter.md:16-17`, `goalagent/agent.go:91-100`) and is recorded by `RequestApproval`, idempotent by message id (`approvals.go:138-183`). Time to live is 30 minutes (`approvals.go:25`). A late yes is refused.
 - **After no or expiry.** The goal is abandoned, unsent steps are cancelled, the run ends as `CANCELLED`, and the person hears "I did not do it, as you said no." (`engine.go:545-552`, `stop.go:54-56`, `approvals.go:515-560`, `narrator.go:195-198`). Nothing is kept to resume.
 - **Who may decide.** `ErrNotYourWork` refuses everyone but the run's `Origin.Subject`; a run without a subject is refused to everyone, an empty caller included (ADR 0050, decision 3; `engine/starter.go`).
@@ -41,7 +43,7 @@ Proposal: the engine resolves the booking from the ledger. The cancel step carri
 
 - exactly one match: the approval is opened (for a capability that needs one); the engine binds the id when the step is written, after the yes;
 - no match: refused with a reason ("I do not know this booking"), no approval is raised;
-- several matches: as built, refused like no match, with the facts of each booking and never an id, and no approval is raised; asking the person which one is a later step.
+- several matches: as built, refused like no match, with the facts of each booking and never an id, and no approval is raised; asking the person which one is a later step. *Note (2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) lists this section as amended): several matching bookings are asked about, not refused. Until built, the code still refuses.*
 
 This closes the invented id and the id of another account in one place, because only ids the ledger holds for this account can be bound. The provider's own check stays on top and is not assumed.
 
@@ -123,6 +125,12 @@ The ui rows are marked "not traced" on purpose; they are not claims.
 6. Before step 6 (section 7): the booking resolved when the approval is opened is pinned into the approval and bound unchanged after the yes (with step 3, 3.2), so the person says yes to the booking that is cancelled. This half is built (step 3, 3.2 as built). The bind takes the pinned path when the step waits for a yes (`Approval`, or `Confirm` for a day in doubt), when its capability needs one (`RequiresApproval`), or when the step has a question whose fingerprint is the step's own, in any state; so a change of the work that drops `Confirm` from a kept step while its question is open refuses (`BOOKING_CHANGED`) instead of resolving anew. An approval whose details are empty (`{}` or missing) is not opened (`BOOKING_UNKNOWN`) and never binds (`BOOKING_CHANGED`). Still OPEN: any change of the step's fingerprint (another input or capability version) takes the unpinned path, because the old question is not for the new step; that step resolves by reference as a step without a yes does. Still OPEN for step 6: an empty or fully ungrounded reference (every reference field dropped) must not bind on its own in the product catalog; as built, it matches every booking of the lineage and binds the only one.
 7. OPEN (not addressed by step 3): who may cancel (3.5). A run without an origin subject must be refused for a superseding step, and a booking made by another person of the account may be cancelled only by the person who started the run that made it. The first half is built: a run without a subject refuses a yes, and every other command, from anyone (ADR 0050, decision 3). The second half is not built.
 
+### Where the gates stand (2026-12-29)
+
+- Built since the list above: the second half of gate 7 (only the owner of a kept thing sees it, so only the person who started the run that made a booking can cancel it; a run without a subject keeps and sees nothing); decision 4 of section 9 (a spoken yes approves no step that ends a thing, `goalagent`, `scenarios/spokencancel_test.go`).
+- Gate 6, second half, no longer applies: since robotelos/robotelos#981 the person is shown the thing and asked for a yes, so an empty reference binds nothing by itself.
+- Still in the way of step 6: a model that meets `evalkit.EndingBar` (none measured does); a decision on how long things are kept and how they are erased, because a cancel needs kept things and they are on in `local` and `dev` only (ADR 0059, decision 11); a real provider's answer to a repeated key (section 8).
+
 ## 6. Tests (when built)
 
 Each is written first and seen red.
@@ -130,7 +138,7 @@ Each is written first and seen red.
 - A cancel asks first: no cancel is sent before a yes; after a no, no cancel is sent, the goal is abandoned and the booking stays.
 - The approval facts for a cancel contain the booking's restaurant, day, time and party size and not the reservation id.
 - A cancel naming a booking that no succeeded reserve step of this account's lineage has is refused, and no approval is raised.
-- A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step.
+- A cancel that matches two bookings refuses and shows the facts of each and no id; asking which one is a later step. *(Note 2026-12-29, [ADR 0065](../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md): the person is to be asked which one; see 3.3.)*
 - A cancel of a booking made in another account's conversation is refused (same references, two accounts).
 - Gap (a), second form: the rebooking replays R and its goal is already closed when the yes arrives: the run stops with a reason and the person can ask again; the cancel does not stay `AUTHORIZED`, and a later rebooking is not blocked by it.
 - Gap (b), as decided (3.8): a cancel refused with evidence still blocks the rebooking and a second cancel, and the person is told `REFUSED` with `cancel_refused`; a `FAILED` cancel without evidence, or mixed blockers, is told `UNCERTAIN`; another account's cancel is never read. Built (`supersede_integration_test.go`, `resolve_integration_test.go`, `scenarios/refusedcancel_test.go`, narrator tests).

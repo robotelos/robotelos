@@ -8,23 +8,25 @@ package dataplane
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
+	"github.com/robotelos/robotelos/internal/modelstest"
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/client/dial"
-	"github.com/robotelos/robotelos/runtime/internal/models/modelstest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var tomorrow = regexp.MustCompile(`tomorrow: (\d{4}-\d{2}-\d{2})`)
@@ -43,7 +45,7 @@ func TestAPersonAsksForAReminderOverTheNetworkAndGetsIt(t *testing.T) {
 			if m == nil {
 				return `{"planFormat":"semantic-v2","status":"UNSUPPORTED","reason":"no calendar in the context"}`
 			}
-			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call Anna tomorrow at 09:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call Anna","at":"%sT09:00:00"}}]}`, m[1])
+			return fmt.Sprintf(`{"planFormat":"semantic-v2","status":"PLAN","goal":{"statement":"Remind the user to call Anna tomorrow at 09:00"},"steps":[{"key":"remind","capability":"reminder.create","input":{"text":"Call Anna","at":"%sT09:00:00"},"provenance":{"at":{"source":"user","confidence":1,"quote":"tomorrow at 9"}}}]}`, m[1])
 		},
 	})
 	said := reminderPath(t, url, "fake", 40*time.Second)
@@ -158,7 +160,7 @@ func newStackWith(t *testing.T, modelEnv map[string]string) stack {
 	admin := pgtest.OpenDB(t, sd.Admin, 2)
 
 	tokens := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokens, fmt.Appendf(nil, `{"tokens":{%q:{"id":"par_dp","account":"acct_dp","display":"DP"}}}`, token), 0o600); err != nil {
+	if err := os.WriteFile(tokens, tokensFile(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	addr := freeAddr(t)
@@ -277,4 +279,79 @@ func reminderConversation(t *testing.T, c *client.Client, ctx context.Context, a
 	mu.Lock()
 	defer mu.Unlock()
 	return append([]string(nil), said...)
+}
+
+// The interpreter runs in the gateway and is told what the engine offers: an engine without a source for web search, offers, venues or
+// taxis offers none of them (robotelos/robotelos#886).
+func TestTheInterpreterIsToldWhatTheEngineOffers(t *testing.T) {
+	prompts := make(chan string, 8)
+	url, _ := modelstest.Server(t, modelstest.Script{
+		Interpreter: func(user string) string {
+			prompts <- user
+			return `{"format":"interaction-v1","disposition":"RESPOND","acts":[{"key":"a","kind":"SOCIAL"}]}`
+		},
+	})
+	st := newStack(t, url, "fake")
+	defer func() { _ = st.stop() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	for n := 0; n == 0; time.Sleep(50 * time.Millisecond) {
+		if err := st.admin.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_engine_offer`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := dial.Client(ctx, dial.Options{Transport: dial.WebSocket, URL: "ws://" + st.addr + "/v1/ws", Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := c.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := c.CreateConversation(ctx, protocol.NewID("cmd"), "concierge", "Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SendText(ctx, created.ConversationID, protocol.NewID("cmd"), "Hello there"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-prompts:
+		_, rest, _ := strings.Cut(p, "<capabilities>")
+		offered, _, _ := strings.Cut(rest, "</capabilities>")
+		ids := strings.Split(offered, ", ")
+		for id, want := range map[string]bool{
+			"reminder.create": true, "schedule.list": true, "restaurant.reserve": true, // the stack has a restaurant
+			"web.search": false, "offers.compare": false, "restaurant.search": false, "taxi.book": false,
+		} {
+			if slices.Contains(ids, id) != want {
+				t.Errorf("the interpreter is told %q; %s offered: want %v", offered, id, want)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatal("the interpreter was not asked")
+	}
+}
+
+// people are the tokens of further persons of the test account: the end-to-end runs speak one each (e2e.Target.People), because work
+// belongs to the person who asked for it in all of their conversations, and every spec starts as a person with nothing open.
+var people = func() []string {
+	p := make([]string, 64)
+	for i := range p {
+		p[i] = fmt.Sprintf("%s-person-%02d", token, i+1)
+	}
+	return p
+}()
+
+// tokensFile is the gateway's token file: the test token and the people.
+func tokensFile() []byte {
+	m := map[string]any{token: map[string]string{"id": "par_dp", "account": "acct_dp", "display": "DP"}}
+	for i, p := range people {
+		m[p] = map[string]string{"id": fmt.Sprintf("par_dp_%02d", i+1), "account": "acct_dp", "display": fmt.Sprintf("DP %02d", i+1)}
+	}
+	b, err := json.Marshal(map[string]any{"tokens": m})
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

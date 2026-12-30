@@ -35,8 +35,18 @@ func TestATimeTheWordsDoNotShowIsInDoubt(t *testing.T) {
 		{"on Friday, and the model adds midnight", "local-date-time", `{"day":{"weekday":"friday"},"time":"00:00"}`, "on Friday", nil, true},
 		{"on Friday, and the model adds the evening", "local-date-time", `{"day":{"weekday":"friday"},"time":"19:00"}`, "on Friday", nil, true},
 		{"Friday at 8 pm", "local-date-time", `{"day":{"weekday":"friday"},"time":"20:00"}`, "Friday at 8 pm", nil, false},
-		// The rule knows English markers only (issue 36); a German time without a colon is asked back, as on the planner side.
-		{"a German time without a marker", "local-date-time", `{"day":{"in_days":1},"time":"09:00"}`, "morgen um 9 Uhr", nil, true},
+		// The digits show a time in any language (issue 129); a number that is the day's, or that nothing explains, shows none.
+		{"a German time", "local-date-time", `{"day":{"in_days":1},"time":"09:00"}`, "morgen um 9 Uhr", nil, false},
+		{"a German time with minutes", "local-date-time", `{"day":{"in_days":1},"time":"19:30"}`, "morgen um 19 Uhr 30", nil, false},
+		{"minutes that were not said", "local-date-time", `{"day":{"in_days":1},"time":"19:30"}`, "morgen um 19 Uhr", nil, true},
+		{"the minutes were left out", "local-date-time", `{"day":{"in_days":1},"time":"19:00"}`, "morgen um 19 Uhr 30", nil, true},
+		{"noon in December", "local-date-time", `{"day":{"on_month":12,"on_day":5},"time":"12:00"}`, "am 5. Dezember um 12 Uhr", nil, false},
+		{"a date in digits and a time", "local-date-time", `{"day":{"on_month":12,"on_day":5},"time":"19:00"}`, "am 5.12. um 19 Uhr", nil, false},
+		{"the day is not the time", "local-date-time", `{"day":{"on_month":12,"on_day":5},"time":"17:00"}`, "am 5. Dezember", nil, true},
+		{"nor is the day of a weekday", "local-date-time", `{"day":{"weekday":"friday"},"time":"03:00"}`, "Freitag, den 27.", nil, true},
+		{"nor are the days from now", "local-date-time", `{"day":{"in_days":3},"time":"15:00"}`, "in 3 Tagen", nil, true},
+		{"a span of hours", "local-date-time", `{"day":{"in_days":1},"time":"17:00"}`, "morgen von 15 bis 17 Uhr", nil, true},
+		{"a German time in words", "local-date-time", `{"day":{"in_days":1},"time":"19:30"}`, "morgen um halb acht", nil, true},
 		{"Friday, 20:00", "local-date-time", `{"day":{"weekday":"friday"},"time":"20:00"}`, "Friday, 20:00", nil, false},
 		{"no words: judged as before", "local-date-time", `{"day":{"weekday":"friday"},"time":"00:00"}`, "", nil, false},
 		{"only blanks: no words", "local-date-time", `{"day":{"weekday":"friday"},"time":"00:00"}`, "  ", nil, false},
@@ -47,7 +57,7 @@ func TestATimeTheWordsDoNotShowIsInDoubt(t *testing.T) {
 		{"a local time, not said", "local-time", `"00:00"`, "on Friday", nil, true},
 		{"a local time, said", "local-time", `"20:00"`, "at 8 pm", nil, false},
 		{"a local time with seconds, said", "local-time", `"20:00:00"`, "20:00", nil, false},
-		// A zoned date-time is not judged (the planner's timeFields skips it too): `TimeShown` never matches a zoned value, so judging it would ask for a yes on every answer.
+		// A zoned date-time is not judged (the planner's timeFields skips it too): `TimeSaid` never matches a zoned value, so judging it would ask for a yes on every answer.
 		{"a zoned date-time, said", "date-time", `"2026-11-27T20:00:00+01:00"`, "at 8 pm", nil, false},
 		{"a zoned date-time, not said", "date-time", `"2026-11-27T00:00:00+01:00"`, "on Friday", nil, false},
 		{"a date has no time", "date", `{"day":{"weekday":"friday"}}`, "on Friday", nil, false},
@@ -80,14 +90,14 @@ func TestTheTimeOfTheGuessOnOfferIsNoDoubt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o := dateObligation(taskplanner.AskConfirm, tc.assumed, "UTC", nil)
-			if got := o.timeInDoubt(o.Asks[0], tc.format, json.RawMessage(tc.value), tc.words); got != tc.doubt {
+			if got := o.timeInDoubt(o.Asks[0], tc.format, json.RawMessage(tc.value), nil, tc.words, timeAnsweredAt); got != tc.doubt {
 				t.Errorf("time in doubt %v, want %v", got, tc.doubt)
 			}
 		})
 	}
 	// The guess counts only while it is on offer: the same value for a field that is asked as missing is judged by the words.
 	o := dateObligation(taskplanner.AskMissing, "2026-12-02T10:00:00", "UTC", nil)
-	if !o.timeInDoubt(o.Asks[0], "local-date-time", json.RawMessage(`{"time":"10:00"}`), "yes") {
+	if !o.timeInDoubt(o.Asks[0], "local-date-time", json.RawMessage(`{"time":"10:00"}`), nil, "yes", timeAnsweredAt) {
 		t.Error("a missing value has no guess on offer")
 	}
 }

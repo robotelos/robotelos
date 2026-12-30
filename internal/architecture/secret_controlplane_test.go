@@ -16,7 +16,7 @@ import (
 )
 
 // The control plane and the CLI never touch a fleet's secret store (issue 193, item 14): no package under
-// runtime/controlplane or runtime/app/cli imports the store (runtime/internal/fleetsecrets) or the revocation write of the
+// runtime/controlplane or cli imports the store (runtime/dataplane/fleetsecrets) or the revocation write of the
 // fleet (secretrevoke), with and without the integration tag. A revocation reaches a fleet only as an entry of its
 // snapshot. The walk lists every package with what it imports, what it links (Deps) and what its tests import, each on its
 // own, so an exception for one package's tests cannot let another package or a non-test file through.
@@ -24,7 +24,7 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 	// One token per entry, "package=>kind=>import" (goList splits its output on white space).
 	format := `{{$p := .ImportPath}}{{$p}}=>self=> {{range .Imports}}{{$p}}=>import=>{{.}} {{end}}{{range .Deps}}{{$p}}=>dep=>{{.}} {{end}}{{range .TestImports}}{{$p}}=>test=>{{.}} {{end}}{{range .XTestImports}}{{$p}}=>test=>{{.}} {{end}}`
 	for _, tag := range []string{"", "integration"} {
-		tokens := goList(t, repoRoot(t), tag, "-mod=readonly", "-f", format, "./runtime/controlplane/...", "./runtime/app/cli/...")
+		tokens := goList(t, repoRoot(t), tag, append([]string{"-mod=readonly", "-f", format}, controlPlaneAndCLIPatterns...)...)
 		graph, err := parseImportGraph(tokens)
 		if err != nil {
 			t.Fatal(err)
@@ -38,8 +38,12 @@ func TestTheControlPlaneAndTheCLIImportNoFleetSecretStore(t *testing.T) {
 	}
 }
 
+// controlPlaneAndCLIPatterns are the packages of the control plane and the CLI. A pattern that matches nothing makes
+// go list warn, not fail, so stale_paths_test.go requires that each matches a package.
+var controlPlaneAndCLIPatterns = []string{"./runtime/controlplane/...", "./cli/..."}
+
 // fleetSecretBanned is what the control plane and the CLI never import.
-var fleetSecretBanned = []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
+var fleetSecretBanned = []string{modulePath + "runtime/dataplane/fleetsecrets", secretRevokePkg}
 
 // fleetSecretTestException is the one named exception: the TESTS of the end-to-end package, and nothing else of it, may
 // import both banned packages. Its tests run a real fleet next to the control plane: they open the fleet's store
@@ -47,7 +51,7 @@ var fleetSecretBanned = []string{modulePath + "runtime/internal/fleetsecrets", s
 // it (secretrevoke.NewRevoker). Neither may reach a non-test file of the package, nor any other package, which is also why
 // TestTheControlPlaneAndTheCLILinkNoFleetSecretStore below has no exception.
 var fleetSecretTestException = map[string][]string{
-	modulePath + "runtime/controlplane/internal/e2e": {modulePath + "runtime/internal/fleetsecrets", secretRevokePkg},
+	modulePath + "runtime/controlplane/internal/e2e": {modulePath + "runtime/dataplane/fleetsecrets", secretRevokePkg},
 }
 
 // importGraph is, per package, what it imports ("import"), links ("dep") and imports in its tests ("test").
@@ -95,7 +99,7 @@ func fleetSecretViolations(g importGraph) []string {
 
 // The exception is exactly as wide as it is named: the end-to-end package's tests only, the two packages only.
 func TestTheFleetSecretExceptionIsNoWiderThanItsName(t *testing.T) {
-	e2e, store, cp := modulePath+"runtime/controlplane/internal/e2e", modulePath+"runtime/internal/fleetsecrets", modulePath+"runtime/controlplane/platformtest/stack"
+	e2e, store, cp := modulePath+"runtime/controlplane/internal/e2e", modulePath+"runtime/dataplane/fleetsecrets", modulePath+"runtime/controlplane/platformtest/stack"
 	for _, c := range []struct {
 		name  string
 		graph importGraph
@@ -118,9 +122,9 @@ func TestTheFleetSecretExceptionIsNoWiderThanItsName(t *testing.T) {
 // Test binaries are left out on purpose: the end-to-end tests of runtime/controlplane/internal/e2e start a real data plane
 // in process (runtime/dataplane), which holds the fleet's intake and store; the direct check above covers the tests.
 func TestTheControlPlaneAndTheCLILinkNoFleetSecretStore(t *testing.T) {
-	banned := []string{modulePath + "runtime/internal/fleetsecrets", secretRevokePkg}
+	banned := []string{modulePath + "runtime/dataplane/fleetsecrets", secretRevokePkg}
 	for _, tag := range []string{"", "integration"} {
-		deps := goList(t, repoRoot(t), tag, "-mod=readonly", "-deps", "./runtime/controlplane/...", "./runtime/app/cli/...")
+		deps := goList(t, repoRoot(t), tag, append([]string{"-mod=readonly", "-deps"}, controlPlaneAndCLIPatterns...)...)
 		if len(deps) < 50 {
 			t.Fatalf("go list -deps returned %d packages: the walk is broken", len(deps))
 		}

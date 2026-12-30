@@ -17,7 +17,7 @@ import (
 
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/server/storetest"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A message that mentions two agents queues one turn per agent. The unique key used
@@ -69,7 +69,8 @@ func TestWorkerLoginClaimsQueuedTurns(t *testing.T) {
 
 	admin := openDB(t, sd.Admin, 2)
 	login, password := newWorkerLogin(t, admin)
-	u, err := url.Parse(base)
+	// The test's own database (sd.Admin), not base: in base the schema does not exist.
+	u, err := url.Parse(sd.Admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +84,10 @@ func TestWorkerLoginClaimsQueuedTurns(t *testing.T) {
 	}
 	if turn == nil || turn.ID != "turn_login" {
 		t.Fatalf("a worker login that is a member of robotelos_worker must claim the queued turn, got %+v", turn)
+	}
+	// The usage of the turn's model calls is written for this account (ADR 0041).
+	if turn.AccountID != storetest.Account {
+		t.Fatalf("the claimed turn belongs to account %q, want %q", turn.AccountID, storetest.Account)
 	}
 }
 

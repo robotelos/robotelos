@@ -208,9 +208,9 @@ func (s *Server) answerObligation(ctx context.Context, tx store.Tx, p Principal,
 	if err != nil {
 		return reject(cmd, protocol.CodeInternal, "surface"), nil
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{
-		{typ: protocol.TypeObligation, sender: p.ID, stateKey: new(target.ObligationID), content: oc},
-		{typ: protocol.TypeSurface, sender: p.ID, stateKey: new("srf_" + target.ObligationID), content: sc},
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{
+		{typ: protocol.TypeObligation, stateKey: new(target.ObligationID), content: oc},
+		{typ: protocol.TypeSurface, stateKey: new("srf_" + target.ObligationID), content: sc},
 	})
 	if err != nil {
 		return protocol.Receipt{}, err

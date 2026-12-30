@@ -10,18 +10,21 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 
 import type { AdminAccountRow, AdminMemberRow } from "../_lib/admin-account-wire";
+import type { AdminAllowance } from "../_lib/admin-usage-wire";
 import { AdminDeleteAccountDialog } from "./admin-delete-account-dialog";
 import { AdminInviteUsersDialog } from "./admin-invite-users-dialog";
 import { AdminMembersTable } from "./admin-members-table";
+import { AdminUsageAllowanceCard } from "./admin-usage-allowance-card";
 
 interface AdminAccountPageProps {
   account: AdminAccountRow;
   members: AdminMemberRow[];
+  allowance: AdminAllowance | null;
 }
 
 // Shows one account and its members. Identity actions belong to the identity provider, and there are no
 // subscriptions or registries here, so the page stays limited to the account and who belongs to it.
-export function AdminAccountPage({ account, members }: AdminAccountPageProps) {
+export function AdminAccountPage({ account, members, allowance }: AdminAccountPageProps) {
   const personal = account.is_personal_account;
 
   const teamActions = (
@@ -56,6 +59,11 @@ export function AdminAccountPage({ account, members }: AdminAccountPageProps) {
           </div>
           <Badge variant="outline">{personal ? "Personal Account" : "Team Account"}</Badge>
         </div>
+
+        <section className="flex flex-col gap-y-2.5">
+          <Heading level={6}>Usage</Heading>
+          <AdminUsageAllowanceCard accountId={account.id} allowance={allowance} />
+        </section>
 
         <section className="flex flex-col gap-y-2.5">
           <Heading level={6}>{personal ? "Memberships" : "Team Members"}</Heading>

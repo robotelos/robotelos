@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
@@ -102,8 +103,9 @@ func (e *Engine) stepRun(ctx context.Context, st *runState) (bool, error) {
 // sendTool is the only place a ReAct tool call is sent. Right before the mark it checks the stored Operation
 // again, so a call that was decided before a restart is checked as if it were new: the stored send flags, then the
 // release it was decided under, read uncached. A call either check refuses is settled FAILED with a fixed text and
-// the run goes on. An error of the release checker sends nothing and writes nothing: the pass fails, and the run
-// is woken again after the engine's retry delay.
+// the run goes on. The release checker gets releaseCheckTries bounded tries; when none answers, the call is settled
+// release_check_unavailable and the step reports no further progress, so the claim is given back before the next model
+// step. A cancelled context (shutdown) settles nothing.
 func (e *Engine) sendTool(ctx context.Context, st *runState, o op) (bool, error) {
 	in, err := steps.DecodeToolInput(o.Input)
 	if err != nil {
@@ -116,9 +118,13 @@ func (e *Engine) sendTool(ctx context.Context, st *runState, o op) (bool, error)
 	if e.cfg.Releases == nil {
 		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonReleaseInactive)
 	}
-	active, err := e.cfg.Releases.ReleaseActive(ctx, st.Account, in.AgentID, e.cfg.Environment, in.ReleaseDigest)
-	if err != nil {
-		return false, fmt.Errorf("engine: ask whether the release of %s is active: %w", st.ID, err)
+	active, err := e.releaseActive(ctx, st.Account, in.AgentID, in.ReleaseDigest)
+	switch {
+	case ctx.Err() != nil:
+		return false, fmt.Errorf("engine: ask whether the release of %s is active: %w", st.ID, ctx.Err())
+	case err != nil:
+		e.log.Warn("the release checker did not answer; the tool call is not sent", "run", st.ID, "error", err)
+		return false, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonReleaseCheckUnavailable)
 	}
 	if !active {
 		return true, e.settleUnsent(ctx, st, o, steps.StateAuthorized, o.Attempt, steps.ReasonReleaseInactive)
@@ -183,4 +189,41 @@ func reactView(st *runState) steps.Ledger {
 		view.Ops = append(view.Ops, v)
 	}
 	return view
+}
+
+// The tries of the release checker within one step. Together they take at most releaseCheckTries*releaseCheckTry plus
+// the waits, 7.5s: with the 60s limit of a tool call and its 1s close they stay inside the 75s lease floor.
+const releaseCheckTries = 3
+
+var (
+	releaseCheckTry   = 1500 * time.Millisecond
+	releaseCheckWaits = [releaseCheckTries - 1]time.Duration{time.Second, 2 * time.Second}
+)
+
+// releaseActive asks the release checker up to releaseCheckTries times, each try bounded by releaseCheckTry. It returns
+// the first answer, or the last error. A cancelled ctx ends it at once with ctx's error.
+func (e *Engine) releaseActive(ctx context.Context, accountID, agentID, releaseDigest string) (bool, error) {
+	var err error
+	for try := range releaseCheckTries {
+		if try > 0 {
+			t := time.NewTimer(releaseCheckWaits[try-1])
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return false, ctx.Err()
+			case <-t.C:
+			}
+		}
+		tctx, cancel := context.WithTimeout(ctx, releaseCheckTry)
+		var active bool
+		active, err = e.cfg.Releases.ReleaseActive(tctx, accountID, agentID, e.cfg.Environment, releaseDigest)
+		cancel()
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err == nil {
+			return active, nil
+		}
+	}
+	return false, fmt.Errorf("engine: the release checker failed %d times: %w", releaseCheckTries, err)
 }

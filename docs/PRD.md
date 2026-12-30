@@ -18,11 +18,19 @@ The Control Plane manages versioned agent definitions, releases, deployments and
 
 The product's initial focus is durable conversational AI. Proactive activation, ongoing concerns, wider multimodal interaction, and non-Kubernetes fleet deployment are strategic target outcomes. This purpose does not declare them implemented or change the accepted ADRs.
 
+### Carrier communications mission (strategic target)
+
+Enable telecommunications operators and other organizations to offer a developer-friendly, programmable real-time AI communication service on infrastructure they control. A person can speak with a personal assistant or customer-service agent from a website, mobile app or native phone, invite authorized human or AI participants, and transfer to an external human service without losing authorized context. Audio is the first delivery slice; video, screen sharing and structured data are separately qualified extensions.
+
+A web or app participant need not own an E.164 number, SIM or mobile subscription. Web identity and the represented principal are separate from transport identity. Where a qualified operator offers WebRTC-to-IMS access, use authorized SIP identities or scoped allocations; alternatively a gateway owns the IMS leg and a direct WebRTC session need not register in IMS. Native telephony remains independent of WebRTC and LiveKit. Provide a credible self-hosted/operator-native alternative for the required communication profiles, not mandatory feature parity with a specific vendor.
+
+Integrate existing IMS/SBC, MRF/conference, WebRTC/media and external CCaaS services through capability-aware interfaces. Robotelos owns agent execution, authorization, durable context and reliable orchestration, not the carrier core, general MMTel TAS, full MRF/SFU, contact-center queues, workforce, agent desktop or CRM. Human services such as Sprinklr are external providers, not product modules. Carrier-grade is a measured, profile-specific operational goal, not an assertion about current functionality. See the [proposed carrier multimedia strategy](architecture/carrier-multimedia-communication-strategy.md).
+
 ## 2. Users and outcomes
 
 | User | Outcome |
 |---|---|
-| Customer or represented party | Delegate outcomes and ongoing responsibilities within agreed limits; start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
+| Customer or represented person | Delegate outcomes and ongoing responsibilities within agreed limits; start work in one channel, continue on another device, approve exact effects, cancel a defined scope, and understand unresolved consequences. |
 | Agent and agent builder | Develop and evaluate agents with reusable capabilities; discover and use only version-pinned, authorized capabilities; decompose goals into tasks; delegate within an attenuated authority grant. |
 | Tenant administrator | Configure agents, models, capabilities, policies, environments, and rollout cohorts through versioned declarative resources. |
 | Operator | Inspect leases, workflow progress, effect certainty, retries, costs, placement, and audit history; recover without duplicating external effects. |
@@ -34,10 +42,11 @@ The product's initial focus is durable conversational AI. Proactive activation, 
 - Agents achieve evidence-backed goals and, when authorized, proactively pursue ongoing responsibilities.
 - Hybrid intelligence improves outcome quality, reliability and cost per achieved goal; model and strategy choices are evaluated rather than assumed.
 - People use text, voice, files and interactive UI with consistent progress and authority across channels.
+- Operators can expose qualified native phone and numberless web/mobile communication, authorized multiparty media and external human handover through a consistent developer API without a mandatory proprietary communications platform.
 - Organizations retain provider and infrastructure choice, including self-hosted non-Kubernetes deployments.
 - Operators can scale shared trusted runtimes economically, require stronger workload isolation when needed, and audit and control autonomous actions.
 
-Measures, baselines and release horizons are maintained in the [architecture and requirements wiki](https://arc.robotelos.dev/goals/). Existing product invariants remain authoritative.
+Measures, baselines and release horizons are maintained in the [architecture and requirements specification](https://robotelos.dev/goals/). Existing product invariants remain authoritative.
 
 ## 3. Product principles and invariants
 
@@ -57,9 +66,15 @@ Measures, baselines and release horizons are maintained in the [architecture and
 3. Accepted work is independent of any browser, mobile app, voice connection,
    worker process, or protocol session. Losing a client connection does not
    restart or cancel work.
-4. Agent definitions and releases are immutable; executions pin their
-   definition, policy, environment, model/capability bindings, and engine
-   compatibility revision.
+4. Agent definitions and releases are immutable; each step of an execution
+   runs on one pinned definition, policy, environment, set of model/capability
+   bindings, and engine compatibility revision.
+   Goals of every agent, and a personal assistant's own conversation, move to
+   the eligible release of the same environment at the next safe point, the
+   start of a step; a yes is asked again when what it covers changed. A short
+   conversation of an ordinary agent may finish on its release
+   ([ADR 0063](adr/0063-one-assistant-address-and-the-release-it-follows.md),
+   [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
 5. The model proposes semantic work; trusted deterministic code validates,
    admits, compiles, authorizes, and executes it. The model cannot grant
    capabilities or provide trusted executable Behavior Tree topology.
@@ -76,6 +91,31 @@ Measures, baselines and release horizons are maintained in the [architecture and
    imply permission to use it.
 10. Protocols, UI representations, Kubernetes resources, and substrate actors
     are adapters or infrastructure; they do not redefine Robotelos domain state.
+11. **Conversation first** (owner, 2026-12-29). Speech and conversation are the
+    primary interface for people. Everything a person can do must work in plain
+    words, on a phone call with no screen. The conversation protocol gets no
+    commands that let a person steer work by machine-to-machine messages;
+    commands stay for transport (start a conversation, send a message, answer
+    an open question). Generative UI and data channels show widgets that support
+    the conversation, and a press does exactly what the spoken words do. Work is
+    never ended or cancelled without asking first.
+12. **Goals belong to an owner, conversations are streams** (owner, 2026-12-29,
+    [ADR 0065](adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)).
+    Every goal belongs to the instance of the person (later a group) the agent
+    works for, never to a conversation. Only the owner instructs it, on every
+    channel, also when the agent is in a call or a group. Only the owner sees
+    it, with two exceptions: until group principals exist, account members who
+    joined a team agent's conversation see the work in that conversation
+    ([ADR 0050](adr/0050-who-may-give-an-agent-a-task.md) decision 6), but no
+    goal events; and an operator of the account sees it only with the owner's
+    consent, through audited tools. There is no limit on the number of open
+    goals; admission limits how many goals one message may start and how many
+    one owner may start in a short time, and budgets bound cost. The limit on
+    standing goals per owner stays until a budget per owner exists.
+13. **No internal identifiers on clients** (owner, 2026-12-29). Run, goal,
+    Operation, account and step ids stay on the server. Clients get opaque
+    handles, one per goal for all channels of its owner; a handle grants
+    nothing by itself.
 
 
 ## 4. Scope
@@ -138,7 +178,8 @@ It owns or coordinates:
   `Deployment`, `ChannelRouting`, model configuration, capability bindings,
   and rollout policy.
 - Admission policy, resource validation, version publication, routing and
-  execution assignment; new work is pinned once admitted.
+  execution assignment; new work records its release when it is admitted
+  (invariant 4 says when it moves).
 - Reconciliation of desired deployment state and observed worker/provider
   state. Kubernetes may be an execution backend and API inspiration, not a
   mandatory domain store for every customer object.
@@ -146,7 +187,9 @@ It owns or coordinates:
 
 Updates create a new agent version. Promotion selects an immutable version
 through a deployment and stable cohort rules. Rollback changes future
-admission; it does not mutate already pinned executions. Drain and compatibility
+admission; running goals and a personal assistant's conversation follow at
+their next safe point (invariant 4), and a started step finishes on its
+release. Drain and compatibility
 rules govern old in-flight work.
 
 > Note (2026-11-26): some names above are the wording of the first week. In force:
@@ -189,7 +232,7 @@ may commit. Channels attach to durable work without owning its lifecycle.
   existing Goal does not automatically create duplicate work.
 - Every autonomous AgentRelease configures TaskPlanner behavior; deterministic
   strategies may handle simple work without an LLM.
-- A Concierge Goal Manager coordinates account-scoped customer Goals, while
+- A Concierge Goal Manager coordinates the Goals of each owner (invariant 12), while
   each AgentExecution plans within its own bounded responsibility. Sub-agents
   own delegated subplans with explicit caller, objective, output contract,
   authority, budget, version, and deadline.
@@ -413,8 +456,9 @@ The platform meets this PRD when it can demonstrate, with evidence:
    runtime.
 2. Two tenants cannot read, mutate, replay, link, or subscribe to each other's
    rows/events, including after pooled-connection reuse and in background jobs.
-3. An immutable agent version is published and pinned to an execution; promotion
-   and rollback for new work do not alter accepted runs.
+3. An immutable agent version is published and recorded for each step of an
+   execution; promotion and rollback never change a started step, and running
+   goals follow at their next safe point (invariant 4).
 4. One customer Goal produces hierarchical Tasks; a Task delegates to a pinned
    child AgentExecution with attenuated capability and budget.
 5. A client disconnects, another attaches, and both observe the same committed

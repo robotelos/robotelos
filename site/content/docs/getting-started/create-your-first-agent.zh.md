@@ -41,7 +41,7 @@ aliases:
 工具（MCP 服务器）和技能是可选的。当智能体需要对某些事物执行操作时再添加。
 
 {{% alert title="一切都是文件" color="info" %}}
-一切都是用 `robotelos apply -f` 应用的文件，这样你就能审阅、存入 Git 并重复执行：智能体、版本、发布、评测、环境、模型、提示词、技能和 MCP 服务器。这些资源单独的创建和更新命令已被移除，不保留别名(`mcp-server update` 和 `mcp-server binding …` 保留)。文件按名称引用：智能体文件按名称写出模型、提示词、个性、技能和子智能体，`apply` 会把每个名称解析为当前版本并显示出来。删除提示词、模型、技能或 MCP 服务器，请用 `robotelos delete KIND NAME`。
+一切都是用 `robotelos apply -f` 应用的文件，这样你就能审阅、存入 Git 并重复执行：智能体、版本、发布、评测、环境、模型、提示词、技能和 MCP 服务器。这些资源单独的创建和更新命令已被移除，不保留别名(`mcp-server update` 和 `mcp-server binding …` 保留)。文件按名称引用：智能体文件按名称写出模型、提示词、个性、技能和子智能体，`apply` 会把每个名称解析为当前版本并显示出来。删除提示词、模型、技能、MCP 服务器或智能体，请用 `robotelos delete KIND NAME`。
 {{% /alert %}}
 
 ## 方式 1：Web 控制台 {#way-1-the-web-console}

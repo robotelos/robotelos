@@ -36,6 +36,11 @@ func specFromProto(s *controlplanev1.AgentSpec) agents.Spec {
 	for _, p := range s.GetMcpServers() {
 		spec.Servers = append(spec.Servers, agents.ServerPin{ServerID: p.GetServerId(), ServerVersionID: p.GetServerVersionId(), Tools: p.GetTools()})
 	}
+	for _, c := range s.GetCapabilities() {
+		spec.Capabilities = append(spec.Capabilities, agents.CapabilityPin{
+			Capability: c.GetCapability(), ServerID: c.GetServerId(), Tool: c.GetTool(), Access: c.GetAccess(), Input: c.GetInput(), Output: c.GetOutput(),
+		})
+	}
 	if s.Temperature != nil {
 		v := s.GetTemperature()
 		spec.Temperature = &v
@@ -62,6 +67,11 @@ func specToProto(s agents.Spec) *controlplanev1.AgentSpec {
 	for _, p := range s.Servers {
 		out.McpServers = append(out.McpServers, &controlplanev1.McpServerPin{
 			ServerId: p.ServerID, ServerVersionId: p.ServerVersionID, Tools: p.Tools, ServerName: p.ServerName, ServerVersion: int32(p.ServerVersion),
+		})
+	}
+	for _, c := range s.Capabilities {
+		out.Capabilities = append(out.Capabilities, &controlplanev1.AgentCapability{
+			Capability: c.Capability, ServerId: c.ServerID, Tool: c.Tool, Access: c.Access, Input: c.Input, Output: c.Output,
 		})
 	}
 	if s.Temperature != nil {

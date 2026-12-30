@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +21,7 @@ const (
 	EnvPlanner     = "ROBOTELOS_MODELS_PLANNER"
 	EnvReAct       = "ROBOTELOS_MODELS_REACT"
 	EnvTimeout     = "ROBOTELOS_MODELS_TIMEOUT"
+	EnvNumCtx      = "ROBOTELOS_MODELS_NUM_CTX"    // optional; Ollama only
 	EnvDigestKey   = "ROBOTELOS_MODELS_DIGEST_KEY" // optional secret; without it requests have no digest
 
 	EnvProvider        = "ROBOTELOS_MODELS_PROVIDER"
@@ -33,6 +35,27 @@ const (
 	ProviderOllama = "ollama" // the default: a model server that the operator runs
 	ProviderAzure  = "azure"  // Azure OpenAI, through its v1 API; a model name is a deployment name
 )
+
+// DefaultNumCtx is the context window an Ollama server is asked for, in tokens. It holds the planner's and the narrator's prompt with
+// room to grow. Without it the server chooses, often 4096, and cuts a longer prompt without an error.
+const DefaultNumCtx = 16384
+
+// minNumCtx is the smallest window that is accepted. It is a bound against a slip of the pen, not a good value: the narrator's
+// instructions alone take about 8000 tokens.
+const minNumCtx = 4096
+
+// NumCtx reads the context window to ask Ollama for: EnvNumCtx, or DefaultNumCtx without it.
+func NumCtx(getenv func(string) string) (int, error) {
+	v := strings.TrimSpace(getenv(EnvNumCtx))
+	if v == "" {
+		return DefaultNumCtx, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < minNumCtx {
+		return 0, fmt.Errorf("%s must be a whole number of tokens, at least %d", EnvNumCtx, minNumCtx)
+	}
+	return n, nil
+}
 
 // AzureConfig addresses an Azure OpenAI resource. The key is a secret: it comes from the
 // environment only and never appears when a configuration is printed.
@@ -140,6 +163,13 @@ func LoadConfig(getenv func(string) string, needs ...Need) (Config, error) {
 			problems = append(problems, EnvTimeout+" must be a positive duration such as 45s")
 		}
 		cfg.Timeout = d
+	}
+	if cfg.Provider == ProviderOllama {
+		n, err := NumCtx(getenv)
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
+		cfg.NumCtx = n
 	}
 	cfg.DigestKey = DigestKey(strings.TrimSpace(getenv(EnvDigestKey)))
 	if cfg.DigestKey != "" && len(cfg.DigestKey) < minDigestKey {

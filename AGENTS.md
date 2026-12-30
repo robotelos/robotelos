@@ -7,7 +7,7 @@ Instructions for coding agents working in this repository. Human-facing setup an
 - Run `git status`. Preserve changes you did not make. Do not assume the branch or remote state.
 - Read `docs/README.md` (the index of all documents with their status) and `docs/architecture/README.md` (glossary and status convention). Implement from documents with status `IMPLEMENTED` or `TARGET` and from Accepted ADRs, not from older material.
 - Current work: `docs/architecture/README.md`, section "Current work"; for the agent platform (strategies `goal_task` and `react`) start at `docs/architecture/robotelos-agent/README.md`. Execution model: `docs/adr/0002-engine-owned-progression-and-operation-ledger.md`. Product invariants: `docs/PRD.md`.
-- Requirements and the reasons behind decisions are also kept in the requirements wiki, the repository robotelos/robotelos-arc, published at https://arc.robotelos.dev. Its pages are drafts, not accepted requirements. When a wiki page differs from an Accepted ADR or from the code here, the ADR or the code wins; raise the difference as an issue in robotelos-arc.
+- Requirements and the reasons behind decisions are also kept in the specification under `architecture/arc`, published at https://robotelos.dev/architecture/. Its pages are drafts, not accepted requirements. When one of its pages differs from an Accepted ADR or from the code, the ADR or the code wins; correct the page in the same pull request, or raise the difference as an issue. Check changes with `go run ./cmd/robotelos-arc lint`. A new ADR starts with the section `## In short` (problem, options and decision in plain words) and needs its entry there: `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`. `robotelos-arc lint` checks both.
 - `features/durable-substrate-slice.md` describes an earlier scaffold. Verify its claims against the code and do not extend it ahead of the protocol slice.
 - Keep each change to the smallest demonstrable vertical slice. Do not add planner, Goal Manager, Behavior Tree or multi-agent features unless the task asks for them.
 
@@ -63,6 +63,13 @@ Run from the repository root.
 - Add or update focused tests with every behavior change. Cover idempotency, retries, fencing, cancellation, failure mapping and resource cleanup at the boundary they affect.
 - Add an SPDX header to new Go and proto files: `pwsh scripts/license-headers.ps1 -Fix`.
 
+## Design
+
+- One responsibility per package, type and function. A component that mixes duties (for example claim, send and record in one function, or a `run` that parses configuration, wires, serves and shuts down) is split so that each part is testable alone. Flag a component that is too large when you touch it; propose its split as its own change, not inside a behavior-neutral move.
+- Users of an interface do not know its implementation. The consumer defines the small interface; only a `cmd/` entry point (the composition root) imports implementations and wires them. Go enforces `internal/` by path only, so the architecture tests and Depguard carry the rest.
+- Use the patterns that fit Go, and name the one you use (or say that none fits): consumer-defined interfaces, function types as strategies, adapters at provider boundaries, decorators as wrapping types or middleware, functional options, small orchestrators for fixed sequences, composition instead of inheritance. A pattern serves a real test or replacement seam, not ceremony (see "Architecture").
+- Every goroutine has an owner, a context that ends it and a known place where it is waited for. Choose channels or a mutex deliberately, bound worker pools (`errgroup`), hold no lock across I/O, and run independent work in parallel where it lowers latency. Cover cancellation and goroutine leaks in tests.
+
 ## Coverage
 
 - `make check` enforces per-package and total floors in `.testcoverage.yml`. The gate counts the unit tests and the integration tests (`-tags=integration`), so `make check` needs a running container engine or `ROBOTELOS_TEST_DATABASE_URL`, like `make test-integration`.
@@ -108,25 +115,31 @@ Run from the repository root.
 
 ## Keeping this file current
 
-- Update the relevant plan or handoff document when architecture, verified behavior, commands or known gaps change.
+- Update the relevant long-lived architecture specification or agent instruction when architecture, verified behavior, commands or known gaps change. Issue-specific plans and progress belong in the canonical versioned GitHub issue comment; do not add or update a tracked operational plan by default.
 - Do not run destructive cluster or repository cleanup unless the task explicitly requires it.
 
 ## Development workflow
 
 Every development task follows three stages: plan, implement, and review.
 
-- **Plan:** Before editing, inspect the working tree and applicable instructions and canonical documents. For a small change, keep the plan brief and in the task notes. For a multi-step or architectural change, use Plan mode and record milestones, acceptance criteria, and verification commands in the relevant plan document. Do not start implementation until the scope and approach are clear.
-- **Implement:** Deliver the smallest useful vertical slice. Follow the repository and nearest-directory instructions for focused tests and validation. For multi-step work, verify each milestone before continuing and keep the plan or handoff current when its status or decisions change.
+- **Plan:** Before editing, inspect the working tree and applicable instructions and canonical documents. For a GitHub issue, use the versioned managed issue comment as the authoritative source for milestones, tasks, dependencies, acceptance status, evidence references, blockers and code checkpoints; read and change it only with the `robotelos-arc` CLI (`plan show/next/validate/init`, `plan task start|done|block|add`, `plan publish`); without the binary on `PATH`, run `go run ./cmd/robotelos-arc`. The skills are checked in, so there is nothing to install here; after a change to `internal/agentinit/bundle`, run `robotelos-arc skills update` and commit the result. `plan next` is read-only and available to issue readers; writes still require the managed comment's authorized owner. Persist online transitions through the authenticated CLI and verify read-back. If an explicit offline mode is needed, keep its operation cache untracked and reconcile it deliberately. For work without a GitHub issue, keep a short-lived plan in task notes. Do not create a repository plan file by default.
+- **Implement:** Deliver the smallest useful vertical slice. Follow the repository and nearest-directory instructions for focused tests and validation. For multi-step work, verify each milestone before continuing and update the canonical issue comment when progress or decisions change. Keep only long-lived specifications, ADRs, templates, skills, source code and tests in Git.
 - **Review:** After implementation, run a separate review pass against the complete diff and the task’s acceptance criteria. For code changes, delegate this pass to the project-scoped `reviewer` agent when available. The reviewer must inspect without editing and return only actionable findings, with severity, file/line evidence, impact, and a suggested correction. The implementation agent evaluates each finding, fixes valid issues, reruns affected checks, and requests another review if fixes materially change behavior. For documentation-only or mechanical changes, the implementation agent may perform the review directly.
 - **Pull request:** Every code change has a GitHub issue. Name the branch `<type>/<issue>-<slug>`. The pull request says `Closes` or `Refs` the issue as `robotelos/robotelos#<n>`, and its title is `type(scope): subject (#<n>)`: `type` is `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `ci` or `chore` and matches the branch prefix; `scope` is optional and one of `cli`, `control-plane`, `data-plane`, `mcp`, `ui`, `e2e`; a `docs` pull request may omit `(#<n>)` or carry the `no-issue` label, which exempts nothing else. Dependabot pull requests (author `dependabot[bot]`, branch `dependabot/...`) are exempt. The `pr-issue-link` check enforces this. Details are in the `github-pr-workflow` skill.
 - **Close out:** Report the plan outcome, files changed, review findings and their disposition, and the exact validation commands and results. Do not claim a check passed unless it was run.
 
-Keep process proportional: small tasks need a short plan and review, not a new plan document. Use written milestones and repeated review cycles for larger or higher-risk work.
+Keep process proportional: small tasks need a short plan and review, not a new plan document. Use the issue comment for written milestones and repeated review cycles for larger or higher-risk work.
 
 ## Code review rules
 
 - Check behavior, authorization and tenant isolation, durable state transitions, retries and idempotency, fencing, cancellation, ambiguous external outcomes, resource cleanup, API compatibility, and missing behavioral tests where relevant to the diff.
+- Check the rules under "Design": single responsibility, implementations hidden behind consumer-defined interfaces, a justified pattern, and goroutine ownership and cancellation. Report a component that has grown too large as a finding only when the diff makes it larger.
 - Verify changes against the canonical documents and invariants listed above. Treat Substrate behavior as unverified unless the change includes evidence from an authoritative source or a live-cluster check.
 - Lead with concrete findings. Include file and line references, explain user-visible or operational impact, and distinguish confirmed defects from questions or assumptions.
 - Do not report style preferences, speculative risks without a plausible failure path, or issues unrelated to the diff. State explicitly when no actionable findings remain.
 - The review pass is read-only. The implementation agent owns remediation and verification.
+
+<!-- robotelos-managed:issue-workflow begin -->
+<!-- Generated by robotelos-arc init; edit the canonical skill instead. -->
+For issue work, follow the `.agents/skills/robotelos-issue-workflow/SKILL.md` skill. The live GitHub issue plan is authoritative; never commit a per-issue plan file.
+<!-- robotelos-managed:issue-workflow end -->

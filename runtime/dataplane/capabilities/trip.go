@@ -20,25 +20,32 @@ const (
 	TestWalk = "test.walk"
 )
 
-func testTrip(id, description string, approval bool, status string) taskplanner.CapabilityDef {
+func testTrip(id, description string, approval taskplanner.ApprovalRule, status string) taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
-		ID: id, Version: "1", Description: description,
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"to"},
-			"properties": map[string]any{"to": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 80.0, "description": "Where the person wants to get."}},
+		ID: id, Version: "1", Description: description, Kind: taskplanner.KindAction, Serves: []string{"transport"},
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"to"},
+				"properties": map[string]any{"to": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 80.0, "description": "Where the person wants to get."}},
+			},
 		},
-		Outputs: []string{"status"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + status + `"`)},
-		RequiresApproval: approval, Serves: []string{"transport"},
+		Result: taskplanner.Result{
+			Outputs: []string{"status"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + status + `"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  approval,
+		},
 	}
 }
 
 func testRide() taskplanner.CapabilityDef {
-	return testTrip(TestRide, "For tests only: books a taxi to a place. It costs money, so the person must say yes before it is booked.", true, "booked")
+	return testTrip(TestRide, "For tests only: books a taxi to a place. It costs money, so the person must say yes before it is booked.", taskplanner.AskAlways, "booked")
 }
 
 func testWalk() taskplanner.CapabilityDef {
-	return testTrip(TestWalk, "For tests only: plans the way on foot to a place. It is free and needs no yes.", false, "planned")
+	return testTrip(TestWalk, "For tests only: plans the way on foot to a place. It is free and needs no yes.", taskplanner.AskUnattended, "planned")
 }
 
 // Trip is the provider of test.ride and test.walk. Neither has an effect in the world; the ledger

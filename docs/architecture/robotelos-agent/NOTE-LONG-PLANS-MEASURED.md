@@ -6,7 +6,7 @@ The request: book a table for four at 19:00, a taxi there at 18:30, a taxi home 
 
 ## 1. M1: the planner alone
 
-Cases: `runtime/internal/evalkit/testdata/planner-long.json` (8 cases: four, five and six steps, and "or at Mario's", each in two wordings, one dev and one held). Prompt `task-planner@13`.
+Cases: `evalkit/testdata/planner-long.json` (8 cases: four, five and six steps, and "or at Mario's", each in two wordings, one dev and one held). Prompt `task-planner@13`.
 
 | | `qwen3:8b`, k=3 (24 runs) | `qwen3.8:27b`, k=1 (8 runs) |
 |---|---|---|
@@ -23,7 +23,7 @@ A first run of `qwen3.8:27b` had two runs end at the request deadline, with a p5
 
 ## 2. M2: end to end
 
-Specs: `runtime/internal/evalkit/e2e/testdata/long-plans/`, `qwen3:8b` for planner, interpreter and narrator, k=5, a dev stack on a fresh database, sandbox table and taxi. 20 runs, none passed.
+Specs: `evalkit/e2e/testdata/long-plans/`, `qwen3:8b` for planner, interpreter and narrator, k=5, a dev stack on a fresh database, sandbox table and taxi. 20 runs, none passed.
 
 | Spec | Effects, in the order they were applied (5 of 5 runs each) | Reminder |
 |---|---|---|

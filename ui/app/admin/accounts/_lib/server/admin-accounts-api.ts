@@ -5,7 +5,7 @@ import 'server-only';
 
 import { cache } from 'react';
 
-import { controlApi } from '~/lib/control-api';
+import { ControlApiError, controlApi } from '~/lib/control-api';
 
 import {
   type AdminAccountRow,
@@ -15,6 +15,7 @@ import {
   toAdminAccountRow,
   toAdminMemberRow,
 } from '../admin-account-wire';
+import { type AdminAllowance, type ApiUsageAllowance, toAdminAllowance } from '../admin-usage-wire';
 
 export async function loadAdminAccounts(params: { page: number; pageSize: number; type: 'all' | 'team' | 'personal'; query: string }) {
   const search = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize), accountType: params.type });
@@ -35,3 +36,13 @@ export const loadAdminAccount = cache(async (id: string) => {
     members: (response.members ?? []).map(toAdminMemberRow) satisfies AdminMemberRow[],
   };
 });
+
+/** The usage allowance of an account, or null when none is set (the account is then unlimited). */
+export async function loadAdminAllowance(id: string): Promise<AdminAllowance | null> {
+  try {
+    return toAdminAllowance(await controlApi<ApiUsageAllowance>(`/api/v1/admin/accounts/${encodeURIComponent(id)}/usage-allowance`));
+  } catch (error) {
+    if (error instanceof ControlApiError && error.status === 404) return null;
+    throw error;
+  }
+}

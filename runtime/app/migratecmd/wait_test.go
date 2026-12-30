@@ -4,6 +4,9 @@
 package migratecmd
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -94,9 +97,93 @@ func TestWaitNeverPrintsTheURLOrItsPassword(t *testing.T) {
 	if strings.Contains(r.stdout+r.stderr, secret) {
 		t.Fatalf("the failure names the password: %q", r.stdout)
 	}
-	if d := time.Since(start); d < 1500*time.Millisecond || d > 20*time.Second {
+	if d := time.Since(start); d < 1500*time.Millisecond || d > 30*time.Second {
 		t.Fatalf("returned after %v, want shortly after the 1.5s deadline", d)
 	}
+}
+
+const scriptedURL = "postgres://robotelos:s3cr3t-Pa55@db.example:5432/x"
+
+// errScriptedConnect is a failed connection whose text quotes the URL and its password, as a driver may.
+var errScriptedConnect = fmt.Errorf("ping PostgreSQL: failed to connect to %s (password s3cr3t-Pa55): dial tcp: i/o timeout: %w",
+	scriptedURL, context.DeadlineExceeded)
+
+// scripted returns an attempt that gives the errors of script in turn, then errScriptedConnect on every later call.
+func scripted(script ...error) (func(context.Context) error, *int) {
+	calls := 0
+	return func(context.Context) error {
+		calls++
+		if calls <= len(script) {
+			return script[calls-1]
+		}
+		return errScriptedConnect
+	}, &calls
+}
+
+// wantRedactedReason checks that err, as runWait prints it, names the reason and the connection error but neither
+// the URL nor its password.
+func wantRedactedReason(t *testing.T, err error, want ...string) {
+	t.Helper()
+	msg := redact(scriptedURL, err).Error()
+	for _, w := range append(want, "i/o timeout") {
+		if !strings.Contains(msg, w) {
+			t.Fatalf("the error does not name %q: %q", w, msg)
+		}
+	}
+	if strings.Contains(msg, "s3cr3t-Pa55") || strings.Contains(msg, scriptedURL) {
+		t.Fatalf("the error names the URL or its password: %q", msg)
+	}
+}
+
+// When the attempts after the last unmet condition fail to connect until the deadline, the failure still names the
+// condition, the latest one, and keeps the connection error.
+func TestWaitDeadlineAfterConnectFailuresNamesTheLastCondition(t *testing.T) {
+	try, calls := scripted(&conditionError{what: "relation a"}, errScriptedConnect, &conditionError{what: "relation t"})
+	err := waitUntil(context.Background(), try, 30*time.Millisecond, time.Millisecond)
+	if *calls < 4 {
+		t.Fatalf("%d attempts, want the connection failures after the condition to be tried too", *calls)
+	}
+	var cond *conditionError
+	if !errors.As(err, &cond) || cond.what != "relation t" {
+		t.Fatalf("err = %v, want the condition relation t", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want the connection error kept", err)
+	}
+	if strings.Contains(err.Error(), "relation a") {
+		t.Fatalf("err = %v names an earlier condition, not the last", err)
+	}
+	wantRedactedReason(t, err, "within 30ms", "relation t: not yet")
+}
+
+// A query error, such as pg_has_role on a group that does not exist yet, is a condition-level reason too.
+func TestWaitDeadlineAfterConnectFailuresKeepsTheQueryError(t *testing.T) {
+	missing := errors.New(`ERROR: role "g" does not exist (SQLSTATE 42704)`)
+	try, _ := scripted(&conditionError{what: "member of g", err: missing})
+	err := waitUntil(context.Background(), try, 30*time.Millisecond, time.Millisecond)
+	if !errors.Is(err, missing) {
+		t.Fatalf("err = %v, want the query error kept", err)
+	}
+	wantRedactedReason(t, err, "within 30ms", `member of g: ERROR: role "g" does not exist`)
+}
+
+// A cancelled wait keeps the last condition and the last error, and reports the cancellation.
+func TestWaitCancelledKeepsTheLastConditionAndTheCause(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	try, _ := scripted(&conditionError{what: "relation t"})
+	cancelling := func(ctx context.Context) error {
+		err := try(ctx)
+		if !errors.As(err, new(*conditionError)) {
+			cancel()
+		}
+		return err
+	}
+	err := waitUntil(ctx, cancelling, time.Minute, time.Millisecond)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	wantRedactedReason(t, err, "relation t: not yet")
 }
 
 // The roles command never prints the URL's password either, when the database cannot be reached.

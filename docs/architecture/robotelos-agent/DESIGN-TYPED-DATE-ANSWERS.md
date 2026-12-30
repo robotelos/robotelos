@@ -31,7 +31,7 @@ Decided by the owner (2026-11-26) because the model invents days (below). The **
 |---|---|---|
 | day equal to it | yes | filled and sent as before |
 | day that contradicts it | yes | the person is asked yes or no with the composed date before anything is sent, for **every** capability, a reminder too. No refusal |
-| day | no, capability `RequiresApproval` | its approval question carries the date; one question, not two |
+| day | no, capability asks for approval (`Approval`) | its approval question carries the date; one question, not two |
 | day | no, capability with `wrongDateIsCheap` (`reminder.create` only) | set at once, and the done message names the date: every reminder is named |
 | day | no, any other capability (`restaurant.reserve`, `taxi.book`, platform, MCP, unknown) | yes or no with the date before sending |
 | time only | yes | as before |
@@ -62,7 +62,7 @@ Drops against prompt 13, each 2 of 2 runs: `accepted-mail-de` and `accepted-pay-
 
 ## Measured
 
-2026-11-26, `qwen3:8b` on a local Ollama, prompt `interaction-interpreter@17#f185409ca62d`, the answer schema with `day` and `time` only while a date is asked. Baselines in `runtime/internal/evalkit/testdata/baselines/`; a report now keeps what the model wrote for a wrong value (`said`).
+2026-11-26, `qwen3:8b` on a local Ollama, prompt `interaction-interpreter@17#f185409ca62d`, the answer schema with `day` and `time` only while a date is asked. Baselines in `evalkit/testdata/baselines/`; a report now keeps what the model wrote for a wrong value (`said`).
 
 | Set (k=3) | All cases | Cases also in the baseline of `afa16998` (prompt 16) | Same cases before |
 |---|---|---|---|

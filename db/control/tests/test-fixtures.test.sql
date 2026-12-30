@@ -2,10 +2,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 BEGIN;
-SELECT plan(28);
+SELECT plan(35);
 
 SELECT has_table('personas');
 SELECT has_table('mock_users');
+SELECT has_index('personas', 'personas_account_name_idx', 'a persona name is unique in its account, team and personal alike');
+SELECT hasnt_index('personas', 'personas_team_name_idx', 'the per-scope team name index is gone');
+SELECT hasnt_index('personas', 'personas_personal_name_idx', 'the per-scope personal name index is gone');
 SELECT has_index('mock_users', 'mock_users_team_linked_auth_idx', 'team linked principals are unique only among team mock users');
 SELECT has_index('mock_users', 'mock_users_personal_linked_auth_idx', 'personal linked principals are unique per owner');
 SELECT is_empty($$ SELECT relname FROM pg_class WHERE relname IN ('personas','mock_users') AND NOT (relrowsecurity AND relforcerowsecurity) $$,
@@ -37,7 +40,6 @@ INSERT INTO mock_users(id,account_id,name,user_id,actor_kind) VALUES
  ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000b1','Test account member','test-member','account_member');
 INSERT INTO mock_users(id,account_id,name,user_id,actor_kind,scope,owner_user_id) VALUES
  ('00000000-0000-0000-0000-0000000000d2','00000000-0000-0000-0000-0000000000b1','Private customer','customer-one','customer','personal','00000000-0000-0000-0000-0000000000a2');
-
 SET LOCAL ROLE robotelos_app;
 SELECT set_config('robotelos.account_id','00000000-0000-0000-0000-0000000000b1',true);
 SELECT set_config('robotelos.user_id','00000000-0000-0000-0000-0000000000a2',true);
@@ -57,6 +59,11 @@ SELECT results_eq($$ SELECT tone,knowledge_level,emotional_state,traits,speech::
   $$ VALUES (''::text,''::text,''::text,'{}'::text[],'{}'::text) $$,'unspecified fields default to empty');
 SELECT throws_ok($$ INSERT INTO personas(account_id,name,speech) VALUES ('00000000-0000-0000-0000-0000000000b1','list speech','[]') $$,'23514',NULL,'speech must be a JSON object');
 SELECT throws_ok($$ INSERT INTO personas(account_id,name,tone) VALUES ('00000000-0000-0000-0000-0000000000b1','sarcastic caller','Sarcastic') $$,'23514',NULL,'an unknown tone is still rejected');
+SELECT throws_ok($$ INSERT INTO personas(account_id,name,scope,owner_user_id) VALUES ('00000000-0000-0000-0000-0000000000b1','team caller','personal','00000000-0000-0000-0000-0000000000a2') $$,'23505',NULL,'a personal persona cannot take the name of a team persona');
+SELECT throws_ok($$ UPDATE personas SET name='team caller' WHERE id='00000000-0000-0000-0000-0000000000c2' $$,'23505',NULL,'a persona cannot be renamed onto a taken name');
+
+SELECT set_config('robotelos.user_id','00000000-0000-0000-0000-0000000000a1',true);
+SELECT throws_ok($$ INSERT INTO personas(account_id,name) VALUES ('00000000-0000-0000-0000-0000000000b1','private caller') $$,'23505',NULL,'a team persona cannot take the name of another member''s personal persona');
 
 SELECT set_config('robotelos.user_id','00000000-0000-0000-0000-0000000000a3',true);
 SELECT is((SELECT count(*)::int FROM personas WHERE scope='personal'),0,'another member cannot read a personal persona');
@@ -65,5 +72,8 @@ SELECT throws_ok($$ INSERT INTO mock_users(account_id,name,user_id) VALUES ('000
 
 SELECT set_config('robotelos.account_id','00000000-0000-0000-0000-0000000000b2',true);
 SELECT is((SELECT count(*)::int FROM personas),0,'account switch hides prior account personas');
+
+RESET ROLE;
+SELECT lives_ok($$ INSERT INTO personas(account_id,name) VALUES ('00000000-0000-0000-0000-0000000000b2','team caller') $$,'another account may use a taken name');
 SELECT * FROM finish();
 ROLLBACK;

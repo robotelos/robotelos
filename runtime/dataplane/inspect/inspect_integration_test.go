@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/inspect"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // world seeds two accounts with one conversation each, and returns a reader as the application.
@@ -67,7 +67,7 @@ func TestAConversationIsCountedWithItsGoalsRunsRemindersWaitsAndCommands(t *test
 		"runs": 3, "runs_running": 1, "runs_completed": 1, "runs_paused": 0, "runs_cancelled": 1,
 		"goals": 2, "goals_proposed": 0, "goals_active": 0, "goals_blocked": 0, "goals_suspended": 0, "goals_achieved": 1, "goals_abandoned": 1,
 		"reminders": 2, "waits_open": 1, "waits_resolved": 1, "waits_cancelled": 1,
-		"waits_approval_open": 0, "waits_approval_resolved": 0, "waits_approval_cancelled": 1, "plan_revisions": 1,
+		"waits_approval": 1, "waits_approval_open": 0, "waits_approval_resolved": 0, "waits_approval_cancelled": 1, "plan_revisions": 1,
 		"waits_input_open": 1, "waits_input_resolved": 1, "waits_input_cancelled": 0,
 		// which goal is in which state: the refs are those of OpenWorkItems (the order of the runs of the conversation)
 		"goal_g1_achieved": 1, "goal_g2_abandoned": 1,

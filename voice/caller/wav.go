@@ -11,8 +11,8 @@ import (
 
 const wavHeaderSize = 44
 
-// encodeWAV returns a 16-bit PCM RIFF file holding the interleaved samples.
-func encodeWAV(samples []int16, rate, channels int) []byte {
+// EncodeWAV returns a 16-bit PCM RIFF file holding the interleaved samples.
+func EncodeWAV(samples []int16, rate, channels int) []byte {
 	dataSize := len(samples) * 2
 	b := make([]byte, wavHeaderSize+dataSize)
 	copy(b[0:], "RIFF")
@@ -35,7 +35,7 @@ func encodeWAV(samples []int16, rate, channels int) []byte {
 
 // writeWAV writes the samples as one WAV file. os.WriteFile reports write and close errors.
 func writeWAV(path string, samples []int16, rate, channels int) error {
-	if err := os.WriteFile(path, encodeWAV(samples, rate, channels), 0o600); err != nil {
+	if err := os.WriteFile(path, EncodeWAV(samples, rate, channels), 0o600); err != nil {
 		return fmt.Errorf("caller: write %s: %w", path, err)
 	}
 	return nil

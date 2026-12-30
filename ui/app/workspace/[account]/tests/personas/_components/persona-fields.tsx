@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FormMessage } from '~/components/app/form-message';
 import { Card } from '~/components/ui/card';
-import { FormControl, FormField, FormItem, FormLabel } from '~/components/ui/form';
+import { FormControl, FormDescription, FormField, FormItem, FormLabel } from '~/components/ui/form';
 import { Input } from '~/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Textarea } from '~/components/ui/textarea';
@@ -75,11 +75,16 @@ function SelectField({
   label,
   testId,
   options,
+  disabled = false,
+  description,
 }: {
   name: 'scope' | 'language' | 'tone' | 'knowledge_level' | 'emotional_state';
   label: string;
   testId: string;
   options: { value: string; label: string }[];
+  /** A disabled select still holds its value, so the form submits it. */
+  disabled?: boolean;
+  description?: string;
 }) {
   const { control } = useFormContext<PersonaFormValues>();
   return (
@@ -89,7 +94,7 @@ function SelectField({
       render={({ field }) => (
         <FormItem>
           <FormLabel>{label}</FormLabel>
-          <Select value={toSelectValue(field.value ?? '')} onValueChange={(value) => field.onChange(fromSelectValue(value))}>
+          <Select disabled={disabled} value={toSelectValue(field.value ?? '')} onValueChange={(value) => field.onChange(fromSelectValue(value))}>
             <FormControl>
               <SelectTrigger data-test={testId}>
                 <SelectValue />
@@ -103,6 +108,7 @@ function SelectField({
               ))}
             </SelectContent>
           </Select>
+          {description ? <FormDescription>{description}</FormDescription> : null}
           <FormMessage />
         </FormItem>
       )}
@@ -110,8 +116,10 @@ function SelectField({
   );
 }
 
-/** Every field of PersonaSpec, shared by the create and the edit form. Needs the form context of one of them. */
-export function PersonaFields({ newRows }: { newRows: NewRows }) {
+/** Every field of PersonaSpec, shared by the create and the edit form. Needs the form context of one of them. The scope is
+ * fixed once the persona exists (#676), so the edit form passes scopeLocked: the select shows the stored scope and the
+ * form sends it unchanged. */
+export function PersonaFields({ newRows, scopeLocked = false }: { newRows: NewRows; scopeLocked?: boolean }) {
   const { t } = useTranslation('personas');
   const { control } = useFormContext<PersonaFormValues>();
   const translated = (values: readonly string[]) => values.map((value) => ({ value, label: t(value.toLowerCase(), { defaultValue: value }) }));
@@ -145,6 +153,8 @@ export function PersonaFields({ newRows }: { newRows: NewRows }) {
           name="scope"
           label={t('scopeLabel')}
           testId="persona-scope-select"
+          disabled={scopeLocked}
+          description={scopeLocked ? t('scopeFixed', { defaultValue: 'The scope is set when the persona is created. To move it, delete it and create it again.' }) : undefined}
           options={[
             { value: 'team', label: t('scopeTeam') },
             { value: 'personal', label: t('scopePersonal') },

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design: the compatibility kit for the IMS Application Server
 
-> Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630). No case has run yet. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
+> Status: TARGET | 2026-12-16 | Built: the grader with run format version 2 (robotelos/robotelos#630), and the first 16 cases of the catalog as tests against the finished program (`ims/compat`, part of robotelos/robotelos#621). They do not write a graded run yet, so no profile has a result. The owner approved the direction on 2026-12-16 ([Epic #449](https://github.com/robotelos/robotelos/issues/449), robotelos/robotelos#618 to robotelos/robotelos#623). The clauses in section 3 were read in the cited versions. The rest of the catalog still has to be mapped.
 
 ## Distributed controller recovery profile refinement
 
@@ -15,7 +15,7 @@ Extend applicable robotelos/robotelos#622 media/AI contract cases, not the stand
 
 The approved native IMS profile retains SIPGo for SIP signalling and the existing Pion-based `voice/rtp` adapter behind `voice.Transport` for assistant-facing RTP/PCM. RTPengine is a candidate external media anchor and processing backend, controlled by a separate scoped Go NG adapter; it is not a replacement for Pion. Human media forwarding, mixing and supported transcoding belong to the external provider. The native transport `voice/rtp` owns assistant audio packet handling, source validation, pacing, encoding/decoding and conversion to the PCM contract of the voice gateway. Reuse Pion RTP; evaluate standalone RTCP, SDP and SRTP packages only for applicable gaps (secure media remains robotelos/robotelos#613). Do not require Pion WebRTC, ICE, DTLS or LiveKit for native RTP unless a declared transport/security profile needs them.
 
-robotelos/robotelos#619 must exercise the actual existing transport end-to-end through RTPengine, not only an experimental relay. robotelos/robotelos#622 verifies decoded independent audio, sequence/timestamp continuity, pacing, source filtering, consent revocation and cleanup; independent SIPp/raw RTP probes must not rely solely on the same transport implementation. Record codec/transcoding, backend and transport versions, and available RTCP metrics. Separate relay-only latency from transcoding/injection and AI latency. No new in-process media proxy/mixer or parallel voice transport. The [implementation plan](ims-assistant-implementation-plan.md#native-audio-who-does-what) lists the Pion packages and what each is needed for. Keep Asterisk baseline and independent trusted lifecycle; RTPengine promotion remains conditional on PoC and maintained adapter compatibility.
+robotelos/robotelos#619 must exercise the actual existing transport end-to-end through RTPengine, not only an experimental relay. robotelos/robotelos#622 verifies decoded independent audio, sequence/timestamp continuity, pacing, source filtering, consent revocation and cleanup; independent SIPp/raw RTP probes must not rely solely on the same transport implementation. Of these, the cases for consent and revocation are in `voice/mediatest` (`RunParticipation`) and run on a simulated mixer and on Asterisk; RTPengine does not run them yet, and the durable store is not part of them. Record codec/transcoding, backend and transport versions, and available RTCP metrics. Separate relay-only latency from transcoding/injection and AI latency. No new in-process media proxy/mixer or parallel voice transport. The [implementation plan](ims-assistant-implementation-plan.md#native-audio-who-does-what) lists the Pion packages and what each is needed for. Keep Asterisk baseline and independent trusted lifecycle; RTPengine promotion remains conditional on PoC and maintained adapter compatibility.
 
 ## RTPengine qualification refinement — 2026-12-16
 
@@ -98,7 +98,7 @@ A purpose that binds us and is not met is a deviation (below).
 
 ### Known deviations of the product
 
-Found on 2026-12-16 by comparing the code with the text of the standards. The tests still have to show each one. The list is not complete: robotelos/robotelos#620 checks every purpose and adds what is missing.
+Found on 2026-12-16 by comparing the code with the text of the standards. A test has shown four of them: `SIP_CC_PR_MP_RQ_V_002`, `_005`, `_006` and `SIP_CC_PR_MP_RS_V_001`. They are the `deviations` in `ims/compat/catalog/catalog.json`, and each test fails when the product behaves in any other way. For the others a test is still missing. The list is not complete: robotelos/robotelos#620 checks every purpose and adds what is missing.
 
 | Rule | What the AS does | Tracked in |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ Found on 2026-12-16 by comparing the code with the text of the standards. The te
 | RFC 3261 18.2.1: add `received` to the top `Via` when its host is a name or another address than the sender (MUST) | does not add it | robotelos/robotelos#621 |
 | RFC 3261 16.3 item 1: answer a malformed request with an error; leave other malformed headers alone | drops it without an answer, on purpose: a second reader could understand it differently | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.5 and 16.6: forward by the request address when there is no `Route`, and to a strict router (MUST), for example `SIP_CC_PR_MP_RQ_V_007`, `_015` and `_017` | answers 500, and drops an ACK without an answer, on purpose: it sends only to the core that asked (decision D4) | decision needed in robotelos/robotelos#620 |
+| RFC 3261 16.3 item 3 and 18.2.2: send the 483 for a request with `Max-Forwards` 0 to the sender (MUST), `SIP_CC_PR_MP_RQ_V_002` | sends its own answers to the configured address of the core server (decision D4) | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.11: forward a response to the location in the next `Via` (MUST), `SIP_CC_PR_MP_RS_V_001` | sends it to the configured address of the core server that sent the response (decision D4) | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.4 and 16.6 item 2: remove our own `maddr` and parameters that are not allowed from the request address (MUST), `SIP_CC_PR_MP_RQ_V_004`, `_019`, `_034`, `_052` and `SIP_CC_PR_MP_RQ_I_001` to `_004` | passes the address on unchanged if the routes are right, otherwise as in the row on 16.5 | decision needed in robotelos/robotelos#620 |
 | RFC 3261 16.5: answer 404 for a resource of this proxy that does not exist (MUST), `SIP_CC_PR_MP_RQ_V_009`, `_039`, `_057` | does not check this. It answers 500 if the routes are missing or wrong, and passes the request on if they are right. An OPTIONS to its own address gets 200, or 503 while stopping, whatever the user part is | decision needed in robotelos/robotelos#620 |
@@ -127,7 +128,8 @@ The first three are built and tested before Gate B. The others stay visible and 
 | `ai-assistant-participation` | join, speak, leave; approved work goes on after the call (FR-112 to FR-116) | robotelos/robotelos#622, robotelos/robotelos#537 |
 | `ai-security-and-consent` | who may add the assistant, consent, shared and private audience (QR-032) | robotelos/robotelos#622 |
 | `ai-failure-isolation` | a fault of the assistant does not end the human call (QR-030, QR-034) | robotelos/robotelos#622, robotelos/robotelos#606 |
-| `ims-interoperability` | real filter rules, ISC and audio path on a qualified core (QR-033) | robotelos/robotelos#539, robotelos/robotelos#540, robotelos/robotelos#603, robotelos/robotelos#610 |
+| `ims-ordinary-calls` | ordinary calls over a real core with our AS on the way, and also when it fails. Only in the environment `ims-lab`. The [test design](design-ims-test-and-load.md#43-cases-of-ims-ordinary-calls) has the cases | robotelos/robotelos#587 |
+| `ims-interoperability` | builds on `ims-ordinary-calls`: real filter rules, ISC and audio path on a qualified core (QR-033) | robotelos/robotelos#539, robotelos/robotelos#540, robotelos/robotelos#603, robotelos/robotelos#610 |
 
 Optional, and graded only if declared: separate audio streams per speaker, selective injection (only one person hears the assistant), IMS conference, B2BUA, SIPREC, LiveKit and WebRTC.
 
@@ -147,22 +149,24 @@ The catalog is data in the repository with its own version number. Each case has
 - when it applies, and the reason if it does not;
 - what is asserted, and who observes it.
 
+The version number rises when an existing case changes its meaning or goes away. A new case or a new profile alone keeps the number: no older result says less because of it, and in an older file the new cases are missing, so it cannot pass a profile that requires them.
+
 ### Verdicts
 
 | Outcome of a case | Meaning | In a gate |
 | --- | --- | --- |
 | pass | observed as required | counts |
 | fail | observed differently | never passes. Only exception: exactly a listed deviation in a restricted verdict (section 4) |
-| open | ran, but the result cannot be explained yet | never passes |
+| open | ran, but the result cannot be explained yet, or there is no rule for it yet | never passes and never fails: the verdict is incomplete |
 | missing | no evidence | never passes if mandatory |
 | blocked | could not run, with the reason | never passes if mandatory |
 | not applicable | the catalog says why | left out |
 
-Apart from that exception, a failed or open case counts against the verdict even if it is only recommended. Two different results for one case count as failed. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
+Apart from that exception, a failed or open case counts against the verdict even if it is only recommended: a failed one makes it `failed`, an open one `incomplete`. If both occur, it is `failed`. Two different results for one case count as failed if one of them is a failure. Otherwise the worse one stays. An incomplete verdict lists its reasons in `incomplete_because`: `open`, `blocked`, `missing` and `unverified`. The test cannot declare a case as not applicable. Only the catalog can. A case whose source nobody has read yet (`unverified`) keeps the profile from passing.
 
 ### Evidence (robotelos/robotelos#545, robotelos/robotelos#546, robotelos/robotelos#587)
 
-The evidence of the lab still uses version 1. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
+The SIP lab still writes version 1, and the IMS lab writes version 2. Version 2 (robotelos/robotelos#630) is a type of its own with the case IDs and their outcome, the versions of the catalog and of the fixtures and drivers, the environment, the commit and the digests of the tested programs. The digest checks of pull request 487 are reused. A run in the IMS lab also names the core, its full commit and the digest of the lab sources (`ims_run`). Version 1 files stay readable, but cannot earn a verdict for a profile of this kit. Evidence never contains SIP text, audio or secrets.
 
 ## 6. Where the tests run
 

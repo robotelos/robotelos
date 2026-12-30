@@ -37,6 +37,7 @@ fault-artifacts/
 /site/go.mod
 /site/go.sum
 /site/.hugo-module-lock/
+/site/assets/js/mermaid.min.js
 
 # Run directories of stress, load and soak runs (docs/architecture/stress-test-plan.md, 8.3)
 stress-runs/
@@ -63,5 +64,9 @@ docs/private/
 .vscode/
 .DS_Store
 Thumbs.db
+__pycache__/
 .claude/settings.local.json
 /apps/console/console
+
+# Evidence of IMS lab runs (deploy/ims-lab)
+/deploy/ims-lab/results/

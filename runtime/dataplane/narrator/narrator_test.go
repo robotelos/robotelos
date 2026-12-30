@@ -218,6 +218,32 @@ func TestGuardNamesWhatIsWrongWithoutDecidingWhatToDo(t *testing.T) {
 	}
 }
 
+// The address of a page that a fact gave is copied as it is: a part of it that looks like a fact id is none, and it does not count towards
+// the length of the text. Any other address is judged like the rest of the text.
+func TestAnAddressFromAFactIsCopiedAsItIs(t *testing.T) {
+	long := "https://www.example.com/sport/f1/news?a=1&b=2&t=" + strings.Repeat("x", 240)
+	facts := []Fact{{ID: "f1", Kind: KindUserMessage, Data: map[string]any{"text": "What is new?"}}, {ID: "f2", Kind: KindGoalAchieved, Data: map[string]any{
+		"outputs": map[string]any{"pages": []any{map[string]any{"url": long}, map[string]any{"url": long + "/2"}, map[string]any{"url": long + "/3"}, map[string]any{"url": long + "/4"}}},
+	}}}
+	say := func(text string) error {
+		raw, _ := json.Marshal(map[string]any{"text": text, "asserts": []map[string]string{{"kind": AssertGoalAchieved, "fact": "f2"}}})
+		_, err := Decode(raw, facts)
+		return err
+	}
+	if err := say("The pages say: news. " + long + "/2, " + long + ", " + long + "/3 and " + long + "/4."); err != nil {
+		t.Error(err)
+	}
+	for name, text := range map[string]string{
+		"another address": "See https://other.example.com/f1/news",
+		"the id itself":   "As f1 says: " + long,
+		"too long":        long + strings.Repeat(" a", MaxTextRunes/2+1),
+	} {
+		if say(text) == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
 // A fact id is a handle for the system ("f1"); a person must not be told it. The narrator knows
 // which ids it gave, so it can refuse the text that names one as a word of its own.
 func TestAMessageThatNamesAFactIdIsRejected(t *testing.T) {
@@ -251,5 +277,25 @@ func TestAMessageThatNamesAFactIdIsRejected(t *testing.T) {
 	}
 	if got := Guard("The id is f1."); len(got) != 0 {
 		t.Errorf("without the facts it cannot know: %v", got)
+	}
+}
+
+// A kept thing whose values are not shown is still told apart by what made it (robotelos/robotelos#1010).
+func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Reserves a table.", "stays": []map[string]any{{"what": "Reserves a table at a restaurant.", "details": map[string]any{}}},
+	}})
+	if !ok || !strings.Contains(text, "stays and is not cancelled: Reserves a table at a restaurant.") {
+		t.Errorf("the kept thing is not named: %q", text)
+	}
+}
+
+// A question about doing one thing again names what else still stands, so that nobody takes it for a question about all of it.
+func TestTheFallbackNamesWhatStillStands(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Reserves a table.", "reported_undone": true, "still_stands": []any{map[string]any{"what": "Books a taxi.", "details": map[string]any{"time": "18:30"}}},
+	}})
+	if !ok || !strings.Contains(text, "This still stands: 18:30.") || strings.Contains(text, "is not cancelled") {
+		t.Errorf("what still stands is not named: %q", text)
 	}
 }

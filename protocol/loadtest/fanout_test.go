@@ -103,7 +103,9 @@ func inProcess(t *testing.T, wrap func(n int, c transport.Conn) transport.Conn) 
 	var n atomic.Int64
 	return func(dctx context.Context) (*client.Client, error) {
 		a, z := transport.Pipe()
-		go func() { _ = srv.Serve(ctx, z, server.Principal{ID: "par_l", Account: "acct_l", Display: "L"}) }()
+		go func() {
+			_ = srv.Serve(ctx, z, server.Principal{ID: "par_l", Account: "acct_l", Display: "L", Via: server.ViaDirect})
+		}()
 		conn := a
 		if wrap != nil {
 			conn = wrap(int(n.Add(1))-1, a)

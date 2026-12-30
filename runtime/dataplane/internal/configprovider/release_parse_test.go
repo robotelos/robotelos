@@ -17,12 +17,14 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/configprovider"
 )
 
+// The release is a goal_task one: its second tool names no server, so the control plane does not publish it for the
+// react strategy, and the reader is the same for both strategies.
 func TestParseReadsToolsWithTheirServerAndSkillsWithTheirPermits(t *testing.T) {
 	maxSteps := 7
 	a, err := releases.Compile(releases.Source{
 		Agent: releases.AgentInfo{ID: "a1", Name: "support"}, Version: 1,
 		Spec: releases.Spec{
-			Strategy: "react", MaxSteps: &maxSteps,
+			Strategy: "goal_task", MaxSteps: &maxSteps,
 			RuntimeBehavior: map[string]any{"mcpToolExecution": map[string]any{"callTimeoutMs": 1500}},
 		},
 		Model: releases.ModelRef{VersionID: "m1", Provider: "openai", Model: "gpt-test"},
@@ -224,11 +226,13 @@ func TestEarlierReleasesWithoutTheseKeysParse(t *testing.T) {
 	}
 }
 
-// The control plane writes no skill name or description today: Compile writes "metadata":{} for every skill.
+// A skill without metadata, as Compile writes it when its source carries none ("metadata":{}), and as releases compiled
+// before the control plane put the skill's name and description into the metadata (task 26) carry it, is readable. The
+// release is a goal_task one: the control plane no longer publishes a react release with a nameless skill.
 func TestASkillAsReleasesAreWrittenTodayIsReadable(t *testing.T) {
 	a, err := releases.Compile(releases.Source{
 		Agent: releases.AgentInfo{ID: "a1", Name: "support"}, Version: 1,
-		Spec:   releases.Spec{Strategy: "react"},
+		Spec:   releases.Spec{Strategy: "goal_task"},
 		Model:  releases.ModelRef{VersionID: "m1", Provider: "openai", Model: "gpt-test"},
 		Skills: []releases.SkillRef{{VersionID: "k1", Content: "Do it."}},
 	})
@@ -260,5 +264,39 @@ func TestAMistypedSkillMetadataIsListed(t *testing.T) {
 		if !slices.Equal(cfg.Unreadable, []string{path}) {
 			t.Errorf("metadata %s: unreadable = %q, want %s", metadata, cfg.Unreadable, path)
 		}
+	}
+}
+
+// What a release says about how long a question stays open is read by the rule the control plane checked it by; a value that rule refuses
+// is listed and not guessed.
+func TestTheQuestionLimitComesFromTheRelease(t *testing.T) {
+	const path = "settings.runtimeBehavior.questions.maxOpenSeconds"
+	for setting, want := range map[string]time.Duration{
+		`"runtimeBehavior":{"questions":{"maxOpenSeconds":7200}}`: 2 * time.Hour,
+		`"runtimeBehavior":{}`: 0,
+	} {
+		if cfg := withSetting(t, setting); cfg.QuestionLimit != want || len(cfg.Unreadable) != 0 {
+			t.Errorf("%s = %v, unreadable %v", setting, cfg.QuestionLimit, cfg.Unreadable)
+		}
+	}
+	if cfg := withSetting(t, `"runtimeBehavior":{"questions":{"maxOpenSeconds":-1}}`); cfg.QuestionLimit != 0 || !slices.Equal(cfg.Unreadable, []string{path}) {
+		t.Errorf("a negative limit = %v, unreadable %v", cfg.QuestionLimit, cfg.Unreadable)
+	}
+}
+
+// What a release says about the rate of new goals is read by the rule the control plane checked it by; a value that rule refuses is
+// listed and not guessed (ADR 0065 decision 6).
+func TestTheRateOfNewGoalsComesFromTheRelease(t *testing.T) {
+	const path = "settings.runtimeBehavior.goals.admissionsPerMinute"
+	for setting, want := range map[string]int{
+		`"runtimeBehavior":{"goals":{"admissionsPerMinute":3}}`: 3,
+		`"runtimeBehavior":{}`: 0,
+	} {
+		if cfg := withSetting(t, setting); cfg.AdmissionsPerMinute != want || len(cfg.Unreadable) != 0 {
+			t.Errorf("%s = %v, unreadable %v", setting, cfg.AdmissionsPerMinute, cfg.Unreadable)
+		}
+	}
+	if cfg := withSetting(t, `"runtimeBehavior":{"goals":{"admissionsPerMinute":500}}`); cfg.AdmissionsPerMinute != 0 || !slices.Equal(cfg.Unreadable, []string{path}) {
+		t.Errorf("a rate above the bound = %v, unreadable %v", cfg.AdmissionsPerMinute, cfg.Unreadable)
 	}
 }

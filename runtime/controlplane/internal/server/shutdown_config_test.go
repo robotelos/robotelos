@@ -20,6 +20,7 @@ func TestShutdownBoundsDefaultToTheApprovedNumbers(t *testing.T) {
 	want := ShutdownBounds{
 		AccountsHTTP: 10 * time.Second, NativeGRPC: 8 * time.Second, Close: 5 * time.Second,
 		FleetsGRPC: 10 * time.Second, FleetsHTTP: 10 * time.Second, Telemetry: 5 * time.Second,
+		ExecutionsGRPC: 10 * time.Second, ExecutionsHTTP: 10 * time.Second,
 		ReadinessDelay: 3 * time.Second, GracePeriod: 45 * time.Second,
 	}
 	if b != want {
@@ -31,6 +32,7 @@ func TestShutdownBoundsTakeTheEnvironment(t *testing.T) {
 	b, err := loadShutdownBounds(env(map[string]string{
 		ShutdownAccountsHTTPVar: "3s", ShutdownNativeGRPCVar: "2s", ShutdownCloseVar: "1500ms",
 		ShutdownFleetsGRPCVar: "4s", ShutdownFleetsHTTPVar: "6s", ShutdownTelemetryVar: "7s",
+		ShutdownExecutionsGRPCVar: "2500ms", ShutdownExecutionsHTTPVar: "3500ms",
 		ShutdownReadinessDelayVar: "1500ms", TerminationGracePeriodVar: "60",
 	}), []string{RoleAccounts, RoleFleets})
 	if err != nil {
@@ -39,6 +41,7 @@ func TestShutdownBoundsTakeTheEnvironment(t *testing.T) {
 	want := ShutdownBounds{
 		AccountsHTTP: 3 * time.Second, NativeGRPC: 2 * time.Second, Close: 1500 * time.Millisecond,
 		FleetsGRPC: 4 * time.Second, FleetsHTTP: 6 * time.Second, Telemetry: 7 * time.Second,
+		ExecutionsGRPC: 2500 * time.Millisecond, ExecutionsHTTP: 3500 * time.Millisecond,
 		ReadinessDelay: 1500 * time.Millisecond, GracePeriod: 60 * time.Second,
 	}
 	if b != want {
@@ -50,6 +53,7 @@ func TestShutdownBoundsRefuseZeroNegativeTooSmallAndGarbage(t *testing.T) {
 	bounds := []string{
 		ShutdownAccountsHTTPVar, ShutdownNativeGRPCVar, ShutdownCloseVar,
 		ShutdownFleetsGRPCVar, ShutdownFleetsHTTPVar, ShutdownTelemetryVar,
+		ShutdownExecutionsGRPCVar, ShutdownExecutionsHTTPVar,
 	}
 	for _, name := range bounds {
 		for _, value := range []string{"0s", "-1s", "50ms", "ten"} {
@@ -136,18 +140,30 @@ func TestShutdownBoundsRefuseABudgetOverTheGracePeriod(t *testing.T) {
 	}
 }
 
-// The executions role stops its gRPC server within a fixed 10 s and then closes: its budget counts both.
+// The executions role stops its HTTP server, then its gRPC server, then closes its store, one after the other: its
+// budget counts all three, and both server bounds are settings.
 func TestShutdownBoundsCountTheExecutionsRoleStop(t *testing.T) {
 	b, err := loadShutdownBounds(env(nil), []string{RoleExecutions})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := b.roleBound(RoleExecutions), executionsGRPCBound+b.Close; got != want || executionsGRPCBound != 10*time.Second {
-		t.Fatalf("executions role bound = %s, want 10s plus the close bound (%s)", got, want)
+	if got := b.roleBound(RoleExecutions); got != 25*time.Second {
+		t.Fatalf("executions role bound = %s, want 10s HTTP + 10s gRPC + 5s close", got)
 	}
-	// 10 + 5 + telemetry 5 + margin 10 = 30 fits 30 but not 29.
-	if _, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "29"}), []string{RoleExecutions}); err == nil {
-		t.Fatal("a grace period of 29s accepted the executions budget of 30s")
+	b, err = loadShutdownBounds(env(map[string]string{ShutdownExecutionsGRPCVar: "2s", ShutdownExecutionsHTTPVar: "3s", ShutdownCloseVar: "1s"}), []string{RoleExecutions})
+	if err != nil || b.roleBound(RoleExecutions) != 6*time.Second {
+		t.Fatalf("executions role bound = %s, %v; want 2s + 3s + 1s", b.roleBound(RoleExecutions), err)
+	}
+	// 10 + 10 + 5 + telemetry 5 + margin 10 = 40 fits 40 but not 39, so a grace period of 30 to 39, which fitted the
+	// old budget of 30 s, is now refused for a process that runs the executions role.
+	if _, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: "40"}), []string{RoleExecutions}); err != nil {
+		t.Fatalf("a grace period of 40s refused the executions budget of 40s: %v", err)
+	}
+	for _, grace := range []string{"30", "39"} {
+		_, err := loadShutdownBounds(env(map[string]string{TerminationGracePeriodVar: grace}), []string{RoleExecutions})
+		if err == nil || !strings.Contains(err.Error(), RoleExecutions) {
+			t.Fatalf("a grace period of %ss: got %v, want a refusal naming the executions role", grace, err)
+		}
 	}
 }
 
@@ -167,12 +183,14 @@ func TestBuildAcceptsTheShutdownBoundsFromTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "control.yaml")
 	content := ShutdownTelemetryVar + ": 3s\n" + ShutdownAccountsHTTPVar + ": 9s\n" + ShutdownNativeGRPCVar + ": 7s\n" +
 		ShutdownFleetsGRPCVar + ": 9s\n" + ShutdownFleetsHTTPVar + ": 9s\n" + ShutdownCloseVar + ": 4s\n" +
+		ShutdownExecutionsGRPCVar + ": 6s\n" + ShutdownExecutionsHTTPVar + ": 7s\n" +
 		ShutdownReadinessDelayVar + ": 2s\n" + TerminationGracePeriodVar + ": 50\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, b, err := build(env(map[string]string{"ROBOTELOS_CONTROLPLANE_CONFIG_FILE": path}), quiet())
-	if err != nil || b.Telemetry != 3*time.Second || b.GracePeriod != 50*time.Second || b.ReadinessDelay != 2*time.Second {
+	if err != nil || b.Telemetry != 3*time.Second || b.GracePeriod != 50*time.Second || b.ReadinessDelay != 2*time.Second ||
+		b.ExecutionsGRPC != 6*time.Second || b.ExecutionsHTTP != 7*time.Second {
 		t.Fatalf("build = %+v, %v; want the bounds of the file", b, err)
 	}
 }
@@ -213,5 +231,19 @@ func TestRunReturnsTheConfiguredTelemetryBoundOnANormalStop(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("Run did not stop")
+	}
+}
+
+// The accounts role awaits the stop of its in-process Control API gRPC server under the close bound, so that stop's own
+// bound must be strictly shorter and never 0 (0 would mean the gateway's default, which could exceed the close bound).
+func TestControlAPIStopBoundIsStrictlyShorterThanTheCloseBound(t *testing.T) {
+	for _, c := range []struct{ close, want time.Duration }{
+		{minShutdownBound, 90 * time.Millisecond},
+		{5 * time.Second, 4500 * time.Millisecond},
+		{30 * time.Second, 29 * time.Second},
+	} {
+		if got := controlAPIStopBound(c.close); got != c.want || got <= 0 || got >= c.close {
+			t.Errorf("controlAPIStopBound(%s) = %s, want %s", c.close, got, c.want)
+		}
 	}
 }

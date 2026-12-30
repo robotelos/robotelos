@@ -474,7 +474,7 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 	if err := VerifyDigest([]byte(it.Artifact), it.Digest); err != nil {
 		return fail("Degraded", "the artifact does not match its digest; the previous release stays active")
 	}
-	strategy, err := ReleaseStrategy(it.SchemaVersion, []byte(it.Artifact))
+	strategy, err := ReleaseStrategyIn(it.Environment, it.SchemaVersion, []byte(it.Artifact))
 	if err != nil {
 		return fail("Blocked", err.Error())
 	}
@@ -483,7 +483,7 @@ func (a *Agent) activate(ctx context.Context, it Item) Applied {
 	}
 	// A candidate that cannot be served never takes the stable release down with it: the agent
 	// activates the stable release alone and reports Degraded, with the reason.
-	candidateProblem := checkCandidate(it.Candidate)
+	candidateProblem := checkCandidate(it.Environment, it.Candidate)
 	if _, ok := a.rt.(CandidateRuntime); !ok && it.Candidate != nil && candidateProblem == "" {
 		candidateProblem = "this runtime cannot serve a candidate"
 	}
@@ -541,14 +541,14 @@ func verifyRevisions(it Item) string {
 }
 
 // checkCandidate says why a candidate cannot be served, or returns "" when it can.
-func checkCandidate(c *Candidate) string {
+func checkCandidate(environment string, c *Candidate) string {
 	if c == nil {
 		return ""
 	}
 	if err := VerifyDigest([]byte(c.Artifact), c.Digest); err != nil {
 		return "the candidate does not match its digest"
 	}
-	strategy, err := ReleaseStrategy(c.SchemaVersion, []byte(c.Artifact))
+	strategy, err := ReleaseStrategyIn(environment, c.SchemaVersion, []byte(c.Artifact))
 	if err != nil {
 		return err.Error()
 	}

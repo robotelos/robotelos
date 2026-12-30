@@ -81,7 +81,11 @@ func TestHelpExitsZeroOnStdoutAndDocumentsTheEnvironment(t *testing.T) {
 		{[]string{"help", "roles"}, []string{"--role", "ROBOTELOS_ROLE_PASSWORD_"}},
 		{[]string{"fleets", "--help"}, []string{"--fleet", "name=NAME,class=CLASS,hash=HASH[,id=UUID]", "ROBOTELOS_DATABASE_URL"}},
 		{[]string{"dev-grants", "--help"}, []string{"ROBOTELOS_ENVIRONMENT", "development", "ROBOTELOS_DATABASE_URL"}},
-		{[]string{"--help"}, []string{"robotelos-migrate fleets", "robotelos-migrate dev-grants"}},
+		{[]string{"--help"}, []string{"robotelos-migrate fleets", "robotelos-migrate dev-grants", "robotelos-migrate rotate-participation-epoch --yes"}},
+		{[]string{"rotate-participation-epoch", "--help"}, []string{
+			"--yes", "ROBOTELOS_DATABASE_URL", "After a restore", "After a failover",
+			"old primary", "robotelos-migrate up", "gateway", "robotelos-control-plane rotate-epoch",
+		}},
 	} {
 		r := runCLI(t, nil, c.args...)
 		if r.code != 0 || r.stderr != "" || !strings.Contains(r.stdout, "Usage:") {
@@ -138,6 +142,7 @@ func TestExtraArgumentsAreUsageErrors(t *testing.T) {
 		{"roles", "--role", "a=b", "extra"},
 		{"fleets", "--fleet", "name=a,class=nonprod,hash=h", "extra"},
 		{"dev-grants", "extra"},
+		{"rotate-participation-epoch", "--yes", "extra"},
 	} {
 		wantUsage(t, runCLI(t, vars, args...), args, "usage")
 	}
@@ -182,6 +187,11 @@ func TestEachArgumentCheckIsAUsageError(t *testing.T) {
 		{noURL, []string{"fleets", "--fleet", "name=a,class=nonprod,hash=h"}, "ROBOTELOS_DATABASE_URL is required"},
 		{map[string]string{"ROBOTELOS_ENVIRONMENT": "development"}, []string{"dev-grants"}, "ROBOTELOS_DATABASE_URL is required"},
 		{map[string]string{"ROBOTELOS_ENVIRONMENT": "development", "ROBOTELOS_DATABASE_URL": "::not a url"}, []string{"dev-grants"}, "not a valid PostgreSQL connection string"},
+		{nil, []string{"rotate-participation-epoch"}, "re-run with --yes to confirm"},
+		{url, []string{"rotate-participation-epoch"}, "re-run with --yes to confirm"},
+		{url, []string{"rotate-participation-epoch", "--yes=false"}, "re-run with --yes to confirm"},
+		{noURL, []string{"rotate-participation-epoch", "--yes"}, "ROBOTELOS_DATABASE_URL is required"},
+		{url, []string{"rotate-participation-epoch", "--yes"}, "not a valid PostgreSQL connection string"},
 		{nil, []string{"new", "create_things"}, "name the chain"},
 		{nil, []string{"new", "billing", "create_things"}, "unknown chain billing"},
 		{withDir, []string{"new", "data", "create_things"}, "not both"},

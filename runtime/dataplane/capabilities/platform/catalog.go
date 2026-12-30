@@ -284,9 +284,14 @@ func (o Operation) def(md protoreflect.MethodDescriptor) (taskplanner.Capability
 		schema["required"] = required
 	}
 	def := taskplanner.CapabilityDef{
-		ID: o.ID, Version: cmp.Or(o.Version, "1"), Description: o.Description, InputSchema: schema,
-		Outputs: append([]string(nil), o.Outputs...), Kind: taskplanner.KindQuery, RetrySafe: true,
-		Outcome: &taskplanner.Outcome{Field: o.Outputs[0], Op: goals.OpExists},
+		ID: o.ID, Version: cmp.Or(o.Version, "1"), Description: o.Description,
+		Kind:  taskplanner.KindQuery,
+		Input: taskplanner.Input{InputSchema: schema},
+		Result: taskplanner.Result{
+			Outputs: append([]string(nil), o.Outputs...),
+			Outcome: &taskplanner.Outcome{Field: o.Outputs[0], Op: goals.OpExists},
+		},
+		Rules: taskplanner.Rules{RetrySafe: true},
 	}
 	if o.Type != "" {
 		port := taskplanner.PortType{Type: o.Type, Of: []string{o.About}}
@@ -306,7 +311,7 @@ func (o Operation) def(md protoreflect.MethodDescriptor) (taskplanner.Capability
 	if o.Write {
 		// The Control API has no command id for these, so a repeat after an unknown outcome could do it twice: not retry-safe. The person is
 		// asked first, and the version they saw is the fence.
-		def.Kind, def.RetrySafe, def.RequiresApproval = taskplanner.KindAction, false, true
+		def.Kind, def.RetrySafe, def.Approval = taskplanner.KindAction, false, taskplanner.AskAlways
 	}
 	return def, nil
 }

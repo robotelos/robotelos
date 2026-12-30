@@ -75,6 +75,9 @@ type Session struct {
 	// interrupts or drops it.
 	BargeIn bool
 
+	// presence adds up the time people were in the call (see Length).
+	presence presence
+
 	choicesMu    sync.Mutex // serializes reading and setting the open choices (refreshChoices); taken before mu
 	mu           sync.Mutex // see bargein.go
 	epoch        uint64
@@ -100,8 +103,9 @@ const (
 
 // watchPeople closes gone when nobody has come within joinTimeout, or when the last person has
 // been away for grace. It tells the playout when the last person leaves and when somebody is back,
-// so that what plays while nobody listens is not counted as heard.
-func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}, po *playout) {
+// so that what plays while nobody listens is not counted as heard, and adds the time people were
+// in the call to p.
+func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time.Duration, gone chan<- struct{}, po *playout, p *presence) {
 	timer := time.NewTimer(joinTimeout)
 	defer timer.Stop()
 	seen := false
@@ -115,9 +119,11 @@ func watchPeople(ctx context.Context, people <-chan int, grace, joinTimeout time
 				return
 			case n > 0:
 				seen = true
+				p.enter(time.Now())
 				timer.Stop()
 				po.back()
 			case seen:
+				p.leave(time.Now())
 				timer.Reset(grace)
 				po.left(time.Now())
 			}
@@ -185,8 +191,12 @@ func (s *Session) Run(ctx context.Context) error {
 		if joinTimeout <= 0 {
 			joinTimeout = DefaultJoinTimeout
 		}
-		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone, po) })
+		wg.Go(func() { watchPeople(ctx, pr.People(), grace, joinTimeout, gone, po, &s.presence) })
+	} else {
+		// A call that does not report its people has a person in it from the join until the end.
+		s.presence.enter(time.Now())
 	}
+	defer func() { s.presence.leave(time.Now()) }()
 	fail := make(chan error, 4)
 	report := func(err error) {
 		select {
@@ -328,6 +338,8 @@ func (s *Session) Run(ctx context.Context) error {
 		log.Info("voice: nobody is in the call any more, ending the session")
 	case result = <-fail:
 	}
+	// The call is over from here: what winds down afterwards, and a session that does not wind down, is not time a person was in it.
+	s.presence.leave(time.Now())
 	cancel()
 	// The messages the call ended get their markers after the writers stopped, on a context of their own with one limit of heardWait for
 	// all of them: the session's is cancelled, and the conversation stays open until Run returns.
@@ -338,4 +350,42 @@ func (s *Session) Run(ctx context.Context) error {
 	s.settleEnded(played, log)
 	marks.flush(endCtx)
 	return result
+}
+
+// Length is the time people were in the call: from a person coming to the last one leaving, the time nobody was in it not counted,
+// and the grace that waited for a return not counted. It is zero for a call nobody joined. It is final once Run has returned.
+func (s *Session) Length() time.Duration { return s.presence.total(time.Now()) }
+
+// presence adds up intervals in which at least one person was in the call.
+type presence struct {
+	mu    sync.Mutex
+	since time.Time // zero when nobody is in the call
+	sum   time.Duration
+}
+
+func (p *presence) enter(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.since.IsZero() {
+		p.since = now
+	}
+}
+
+func (p *presence) leave(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.since.IsZero() {
+		p.sum += now.Sub(p.since)
+		p.since = time.Time{}
+	}
+}
+
+// total is the time so far: an interval that is still open counts up to now, so a call can be measured while it runs.
+func (p *presence) total(now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.since.IsZero() && now.After(p.since) {
+		return p.sum + now.Sub(p.since)
+	}
+	return p.sum
 }

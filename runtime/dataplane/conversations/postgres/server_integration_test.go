@@ -20,10 +20,10 @@ import (
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/transport"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
+var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
 
 // newServer starts a protocol server on a store. Two servers on stores that
 // share one database stand in for two replicas.
@@ -129,7 +129,7 @@ func TestReceiptRecoveryAuthorizationOnPostgres(t *testing.T) {
 	srv := newServer(t, st)
 	t.Cleanup(srv.Close)
 	owner := connectAs(t, srv, alice)
-	bob := connectAs(t, srv, server.Principal{ID: "par_bob", Account: alice.Account, Display: "Bob"})
+	bob := connectAs(t, srv, server.Principal{ID: "par_bob", Account: alice.Account, Display: "Bob", Via: server.ViaDirect})
 
 	created, err := owner.CreateGroup(tctx(t), "receipt-auth-create", "receipt auth", "mock")
 	if err != nil || created.Disposition != protocol.Accepted {
@@ -197,8 +197,8 @@ func TestCreateReceiptIdempotencyIsAccountScopedOnPostgres(t *testing.T) {
 	assertReceiptIdempotencyIndexes(t, st)
 	srv := newServer(t, st)
 	t.Cleanup(srv.Close)
-	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared"}
-	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared"}
+	principalA := server.Principal{ID: "par_shared", Account: "acct_a", Display: "Shared", Via: server.ViaDirect}
+	principalB := server.Principal{ID: "par_shared", Account: "acct_b", Display: "Shared", Via: server.ViaDirect}
 	a := connectAs(t, srv, principalA)
 	b := connectAs(t, srv, principalB)
 	const commandID = "same-create-command"

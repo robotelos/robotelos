@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
@@ -22,7 +23,10 @@ type Request struct {
 	ConversationID string `json:"conversation_id"`
 	TriggerEventID string `json:"trigger_event_id"` // the message that asked
 	AgentID        string `json:"agent_id"`
-	Text           string `json:"text"`
+	// Environment is the environment the asking agent serves (ADR 0063); with the agent and the principal of Origin it is the owner
+	// of the work (OwnerOf). Empty where none is configured.
+	Environment string `json:"environment,omitempty"`
+	Text        string `json:"text"`
 	// Origin is how the conversation arrived, as the conversation recorded it. It only steers which release
 	// of the agent serves it.
 	Origin Origin `json:"origin,omitzero"`
@@ -37,12 +41,52 @@ type Request struct {
 	WaitID string `json:"wait_id,omitempty"`
 	// Strategy is how the run is executed: empty for a goal and a plan, steps.StrategyReact for a ReAct run.
 	Strategy string `json:"strategy,omitempty"`
+	// Class says whether a person waits for the run: empty (ClassInteractive) for a run a person's message started, ClassBackground
+	// for one a schedule or an observation started. A due interactive run is claimed first (robotelos/robotelos#772).
+	Class string `json:"class,omitempty"`
 	// History are the turns before the message that asked, oldest first. A ReAct model step is given them.
 	History []HistoryItem `json:"history,omitempty"`
 	// LineageRoot is the candidate lineage root of the conversation: the root its rollover chain shares (design-cancel-with-approval.md
 	// 3.6). It is only a candidate: Submit stores it on the first run of the conversation (empty selects the conversation id) and keeps
 	// the root of the conversation's runs after that. It is not part of the stored request; the engine reads the column.
 	LineageRoot string `json:"-"`
+	// Slot says that the request is the work of one slot of a standing goal; Notice that the run only tells the person something about
+	// one. Both are made by the engine (standing.go), never by a message.
+	Slot   *SlotRef `json:"slot,omitempty"`
+	Notice *Notice  `json:"notice,omitempty"`
+	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
+	// 4). The engine makes it from a trusted observation, never from a message.
+	Follows string `json:"follows,omitempty"`
+	// Redo names what is done again by a run that follows a goal (redo.go): the step is taken from the plan of the run that did it, and no model
+	// plans it. A request without it, such as one of a press or one made before the field was there, is planned as it was asked.
+	Redo *RedoRef `json:"redo,omitempty"`
+	// UndoneThing is the thing that effect was about, when what rests on it is to be brought up by this run (affected.go).
+	UndoneThing string `json:"undone_thing,omitempty"`
+	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
+	// a model, and needs no text.
+	Press *PressRef `json:"press,omitempty"`
+	// AdmissionsPerMinute is how many new goals the owner may start within a minute (ADR 0065 decision 6), from the agent's settings;
+	// zero selects DefaultAdmissionsPerMinute. It is the admission's, so it is not stored with the request.
+	AdmissionsPerMinute int `json:"-"`
+	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
+	Cancel *CancelRef `json:"cancel,omitempty"`
+}
+
+// RedoRef names the effect that the world undid, by its key, and the run that had made it.
+type RedoRef struct {
+	RunID  string `json:"run_id"`
+	Effect string `json:"effect"`
+}
+
+// CancelRef names the kept thing that a run offers to cancel.
+type CancelRef struct {
+	ThingID string `json:"thing_id"`
+	Type    string `json:"type"`
+}
+
+// unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.
+func (r Request) unattended() bool {
+	return r.Class == ClassBackground || r.Slot != nil || r.Follows != ""
 }
 
 // HistoryItem is one earlier turn of the conversation of a request. Its text is data, never an instruction of the system.
@@ -68,12 +112,17 @@ func RunID(r Request) string {
 	return "run_" + hex.EncodeToString(sum[:12])
 }
 
-// MaxOpenGoals is how many pieces of work one conversation can have open at the same time. The limit is for what one message can start: a
-// person who asks for more is told to finish or drop something first.
-const MaxOpenGoals = 5
+// DefaultAdmissionsPerMinute is how many new goals one owner may start within a minute when the agent and the installation name no other
+// number (ADR 0065 decision 6). There is no limit on how many goals are open: the rate only keeps a runaway client, or words repeated
+// in a loop, from starting work faster than a person asks for it. One message starts at most one goal, so it also bounds each turn.
+const DefaultAdmissionsPerMinute = 10
 
-// ErrTooManyGoals is returned when the conversation has MaxOpenGoals pieces of work open already.
-var ErrTooManyGoals = errors.New("engine: the conversation has too many pieces of work open")
+// admissionWindow is the window the rate counts in.
+const admissionWindow = time.Minute
+
+// ErrAdmissionRate is returned when the owner started as many new goals within the last minute as the rate allows: nothing was started,
+// and the same request a moment later is admitted.
+var ErrAdmissionRate = errors.New("engine: the owner started as many goals as the rate allows; ask again in a moment")
 
 // Submit records a request as a run for the engine to pick up. It connects as the
 // application role, bound to the account by row level security, and it is safe to
@@ -85,8 +134,11 @@ func Submit(ctx context.Context, db *sql.DB, r Request) (runID string, created b
 // submit inserts the run and, in the same transaction, runs before when it is given: the place
 // for what must happen if and only if the run is made, such as closing the question it answers.
 func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) error) (runID string, created bool, err error) {
-	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || r.Text == "" {
+	if r.AccountID == "" || r.ConversationID == "" || r.TriggerEventID == "" || (r.Text == "" && r.Press == nil) {
 		return "", false, errors.New("engine: a request needs account, conversation, trigger event and text")
+	}
+	if r.Class != ClassInteractive && r.Class != ClassBackground {
+		return "", false, fmt.Errorf("engine: a request has the unknown class %q", r.Class)
 	}
 	for i, h := range r.History {
 		if h.Role != HistoryRolePerson && h.Role != HistoryRoleAgent {
@@ -107,7 +159,15 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 		return "", false, fmt.Errorf("engine: set account: %w", err)
 	}
 	runID = RunID(r)
-	// The count and the insert are one decision per conversation: two requests that arrive together must not both see room for one.
+	// What an owner takes on is one decision per owner (ADR 0065 decision 4): two requests of one person that arrive together in two
+	// conversations are admitted one after the other. The owner is locked before the conversation, always in that order, so that two
+	// admissions never wait for each other.
+	if o := OwnerOf(r); o.Principal != "" {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, ownerLockSpace, ownerLock(r.AccountID, o)); err != nil {
+			return "", false, fmt.Errorf("engine: lock the owner: %w", pglock.Classify(err))
+		}
+	}
+	// The lineage root and the insert are one decision per conversation (below).
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+r.ConversationID); err != nil {
 		return "", false, fmt.Errorf("engine: lock the conversation: %w", pglock.Classify(err))
 	}
@@ -117,16 +177,9 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	// An answer to a question takes the place of the request that asked it: it is no new piece of work, and a request that was made
 	// already is not made twice.
-	if !known && r.WaitID == "" {
-		var open int
-		if err := tx.QueryRowContext(ctx, `
-			SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
-			 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED'))`, r.ConversationID).Scan(&open); err != nil {
-			return "", false, fmt.Errorf("engine: count the open work of %s: %w", r.ConversationID, err)
-		}
-		if open >= MaxOpenGoals {
-			return "", false, ErrTooManyGoals
+	if o := OwnerOf(r); !known && r.WaitID == "" && o.Principal != "" {
+		if err := admitAtRate(ctx, tx, r.AccountID, o, r.AdmissionsPerMinute); err != nil {
+			return "", false, err
 		}
 	}
 	if before != nil {
@@ -147,10 +200,11 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 			root = r.ConversationID
 		}
 	}
+	env, agent, principal := OwnerOf(r).Columns()
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent)
-		VALUES ($1, $2, $3, $4, $5, now(), $6)
-		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx))
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, lineage_root, request, wake_at, traceparent, owner_environment, owner_agent, owner_principal)
+		VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)
+		ON CONFLICT (run_id) DO NOTHING`, runID, r.AccountID, r.ConversationID, root, string(body), obs.TraceparentOf(ctx), env, agent, principal)
 	if err != nil {
 		return "", false, fmt.Errorf("engine: submit %s: %w", runID, pglock.Classify(err))
 	}

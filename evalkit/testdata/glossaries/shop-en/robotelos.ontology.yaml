@@ -1,0 +1,54 @@
+# Relations of a glossary that `robotelos-eval glossary` measures with, in the format of the Apache Ossie ontology
+# (https://github.com/apache/ossie/blob/main/ontology/ontology.md). They belong to the dataset glossary.json and not to the product.
+version: 0.3.0.dev0
+name: robotelos_eval_shop_en
+concepts:
+  - name: a_customer
+    type: EntityType
+    relationships:
+      - name: gets
+        roles: [{ concept: house_credit }]
+        verbalizes: ["{a_customer} gets {house_credit}"]
+  - name: guardian
+    type: EntityType
+    relationships:
+      - name: looks_after
+        roles: [{ concept: a_customer }]
+        verbalizes: ["{guardian} looks after {a_customer}"]
+  - name: house_credit
+    type: EntityType
+    relationships:
+      - name: approved_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{house_credit} has to be approved by {partner}"]
+  - name: partner
+    type: EntityType
+  - name: express_order
+    type: EntityType
+    relationships:
+      - name: placed_by
+        roles: [{ concept: a_customer }]
+        verbalizes: ["{express_order} can only be placed by {a_customer}"]
+      - name: gets
+        roles: [{ concept: green_ticket }]
+        verbalizes: ["{express_order} gets {green_ticket}"]
+  - name: green_ticket
+    type: EntityType
+  - name: depot
+    type: EntityType
+    relationships:
+      - name: run_by
+        roles: [{ concept: guardian }]
+        verbalizes: ["{depot} is run by {guardian}"]
+  - name: blue_list
+    type: EntityType
+    relationships:
+      - name: kept_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{blue_list} is kept by {partner}"]
+  - name: quiet_day
+    type: EntityType
+    relationships:
+      - name: set_by
+        roles: [{ concept: partner }]
+        verbalizes: ["{quiet_day} is set by {partner}"]

@@ -30,7 +30,7 @@ Native multimodal interaction connects text, real-time voice, files and artifact
 
 ## Objectives and evidence
 
-The [requirements wiki](https://arc.robotelos.dev/goals/) records measurable objectives, their beneficiaries, baselines and horizons. In addition to existing durability, synchronization, tenant isolation, voice and self-hosting objectives, the direction includes outcome achievement, proactive concerns, lifecycle productivity, cost-efficient scale, extensibility and continuous evaluation. Numerical targets are agreed after baselines and release priorities are established.
+The [requirements specification](/goals/) records measurable objectives, their beneficiaries, baselines and horizons. In addition to existing durability, synchronization, tenant isolation, voice and self-hosting objectives, the direction includes outcome achievement, proactive concerns, lifecycle productivity, cost-efficient scale, extensibility and continuous evaluation. Numerical targets are agreed after baselines and release priorities are established.
 
 ## What Robotelos should guarantee
 
@@ -38,12 +38,12 @@ The [requirements wiki](https://arc.robotelos.dev/goals/) records measurable obj
 2. **An approval covers exactly what was shown.** If the details change, the old approval no longer applies.
 3. **Work survives interruptions.** A crash, a restart or a closed app does not cancel a booking that is already in progress. It resumes, and it never repeats an external action without checking first.
 4. **Uncertainty is visible.** If the outcome of an action is unknown, the person sees "uncertain, checking" with the next step. It is never hidden in a log.
-5. **Cancelling means a defined scope.** "Cancel everything for this evening" stops what has not started, checks what is in progress, and reverses what can be reversed, in the right order. The person sees what was cancelled, what is still active, and what carries a fee.
+5. **Cancelling means a defined scope.** "Cancel everything for this evening" first leads to a question: what should stop, and which bookings should be cancelled, at what cost. Cancelling a booking needs its own yes. The assistant then stops the work the person ended, checks what is in progress, and cancels the bookings the person chose, where the provider allows it, in the right order. The person sees what was cancelled, what is still active, and what carries a fee.
 6. **Authority is explicit.** An assistant that recommends a restaurant does not get permission to spend the person's money. Who may act, and for whom, is always recorded.
 
 ## Delivery direction
 
-Build on the current durable conversational foundation, then extend goal supervision and authorized proactive activation, multimodal interaction, evaluation and portable deployment incrementally. Existing ADRs and release quality gates remain authoritative; these strategic goals are not a release schedule. See [current status](/docs/overview/status/) and the [architecture wiki](https://arc.robotelos.dev/).
+Build on the current durable conversational foundation, then extend goal supervision and authorized proactive activation, multimodal interaction, evaluation and portable deployment incrementally. Existing ADRs and release quality gates remain authoritative; these strategic goals are not a release schedule. See [current status](/docs/overview/status/) and the [architecture and requirements](/architecture/).
 
 ## What we are not promising
 

@@ -29,7 +29,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretintake"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/secretstore"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
 )
 
 // Action is the audit action of an issued grant.

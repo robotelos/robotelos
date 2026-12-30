@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/internal/obs"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 // A paused run is counted by who it waits for, revisable or operator, and the class is a bounded attribute (ADR 0028,

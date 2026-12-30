@@ -113,13 +113,24 @@ func (f *fakeARI) seen() []string {
 	return append([]string(nil), f.requests...)
 }
 
+// labRecord is a record with short times, so that a removal does not take long. They are no proven values for Asterisk, and they
+// are not the agreed ones for the lab, which are 5 s and 5 s.
+func labRecord(t *testing.T) *participation.Memory {
+	t.Helper()
+	record, err := participation.NewMemory(participation.Timing{Command: 2 * time.Second, Settle: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
 func announcedActivation(t *testing.T) (*participation.Session, participation.Request, *participation.Activation) {
 	t.Helper()
 	scope := participation.Scope{
 		Call: "humans", Owner: participation.Subject{Tenant: "acct", Principal: "owner"},
 		Other: participation.Subject{Tenant: "guests", Principal: "other"}, Agent: "mock", Audience: "shared",
 	}
-	s, err := participation.New(t.Context(), scope, time.Minute, 4)
+	s, err := participation.New(t.Context(), scope, labRecord(t), "lab", time.Minute, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +141,7 @@ func announcedActivation(t *testing.T) (*participation.Session, participation.Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := participation.Request{ID: "activation", Scope: scope, ConsentRevision: revision}
+	req := participation.Request{ID: "activation", Scope: scope, Grant: "grant", ConsentRevision: revision}
 	a, _, err := s.Reserve(scope.Owner, req)
 	if err != nil {
 		t.Fatal(err)
@@ -142,15 +153,17 @@ func announcedActivation(t *testing.T) (*participation.Session, participation.Re
 }
 
 func TestAllocationAfterDefiniteCreateFailureDeletesNothingAndFreesTheCall(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		status      int
 		destination netip.AddrPort
-		requests    int
+		created     bool
 	}{
-		"HTTP 400":         {status: http.StatusBadRequest, destination: labPeer, requests: 1},
+		"HTTP 400":         {status: http.StatusBadRequest, destination: labPeer, created: true},
 		"local validation": {status: http.StatusOK, destination: netip.MustParseAddrPort("224.0.0.1:20000")},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each one waits for the settle time
 			ari := &fakeARI{create: tc.status, channels: map[string]bool{}}
 			server := httptest.NewServer(ari)
 			t.Cleanup(server.Close)
@@ -165,8 +178,13 @@ func TestAllocationAfterDefiniteCreateFailureDeletesNothingAndFreesTheCall(t *te
 			if err == nil || !notCreated(err) || errors.Is(err, participation.ErrCleanupUnconfirmed) {
 				t.Fatalf("definite failure: %v", err)
 			}
-			if got := ari.seen(); len(got) != tc.requests {
-				t.Fatalf("ARI requests %v, want only %d create", got, tc.requests)
+			// The record asks once, after the settle time, whether the channel is there.
+			want := []string{"GET /ari/channels/" + a.ResourceID()}
+			if tc.created {
+				want = slices.Insert(want, 0, "POST /ari/channels/externalMedia")
+			}
+			if got := ari.seen(); !slices.Equal(got, want) {
+				t.Fatalf("ARI requests %v, want %v", got, want)
 			}
 			if a.State() != participation.Ended {
 				t.Fatalf("state %s", a.State())

@@ -26,8 +26,11 @@ func (c catalog) List() []CapabilityDef {
 }
 
 var testCatalog = catalog{
-	"restaurant.reserve": {ID: "restaurant.reserve", Version: "1", Outputs: []string{"status", "reservation_id"}, RetrySafe: true},
-	"calendar.add":       {ID: "calendar.add", Version: "2", Outputs: []string{"event_id"}, RetrySafe: true},
+	"restaurant.reserve": {
+		ID: "restaurant.reserve", Version: "1", Outputs: []string{"status", "reservation_id"}, RetrySafe: true,
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{"time": map[string]any{"type": "string"}, "party_size": map[string]any{"type": "integer"}}},
+	},
+	"calendar.add": {ID: "calendar.add", Version: "2", Outputs: []string{"event_id"}, RetrySafe: true},
 }
 
 const good = `{
@@ -134,12 +137,12 @@ type recordingPolicy struct {
 	deny  string
 }
 
-func (p *recordingPolicy) Authorize(_ context.Context, account, capability string) error {
-	p.asked = append(p.asked, account+":"+capability)
-	if capability == p.deny {
-		return ErrNotAuthorized
+func (p *recordingPolicy) Authorize(_ context.Context, q Question) (Ruling, error) {
+	p.asked = append(p.asked, q.Account+":"+q.Capability)
+	if q.Capability == p.deny {
+		return Ruling{}, ErrNotAuthorized
 	}
-	return nil
+	return Ruling{}, nil
 }
 
 func TestAdmitAsksThePolicyOncePerCapabilityAndPinsVersions(t *testing.T) {

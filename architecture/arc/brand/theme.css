@@ -1,0 +1,58 @@
+/* Robotelos colours for the Systems42 dashboard.
+   Overrides the dashboard's theme tokens (static/style.css) with the palette of
+   the robotelos design system (design/robotelos-design-system/tokens/robotelos.css
+   in robotelos/robotelos): midnight, violet, periwinkle, teal, off-white.
+   Appended to style.css by .github/workflows/pages.yml; later :root rules win. */
+:root {
+  --font-text: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: #0B1020;
+  --bg-soft: #11172B;
+  --card: #171D32;
+  --card-2: #1D2440;
+  --line: #303A51;
+  --ink: #F4F5F9;
+  --ink-soft: #B5BED2;
+  --ink-dim: #8A96B2;
+  --accent: #A5B4FC;
+  --accent-2: #14B8A6;
+  --violet: #6558D3;
+  --danger: #FDA4AF;
+  --topbar-bg: rgba(11,16,32,.72);
+  --graph-bg: #0A0F1E;
+  --graph-glow: #171D32;
+  --on-accent: #0B1020;
+  --tint-ink: #DDE2FE;
+  --on-plate: #0B1020;
+  --area-req: #14B8A6;
+  --area-arc: #A5B4FC;
+  --area-fuse: #8B80E8;
+  --tint-req: rgba(20,184,166,.14);
+  --tint-arc: rgba(165,180,252,.14);
+  --on-area: #0B1020;
+}
+:root[data-theme="light"] {
+  --font-text: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bg: #F4F5F9;
+  --bg-soft: #ECEEF5;
+  --card: #FFFFFF;
+  --card-2: #EEECFC;
+  --line: #CBD5E1;
+  --ink: #0B1020;
+  --ink-soft: #475569;
+  --ink-dim: #526178;
+  --accent: #5144B8;
+  --accent-2: #087F73;
+  --violet: #6558D3;
+  --danger: #B42339;
+  --topbar-bg: rgba(244,245,249,.8);
+  --graph-bg: #F8F8FC;
+  --graph-glow: #EEECFC;
+  --on-accent: #FFFFFF;
+  --tint-ink: #3A2F94;
+  --area-req: #087F73;
+  --area-arc: #5144B8;
+  --area-fuse: #6558D3;
+  --tint-req: rgba(8,127,115,.11);
+  --tint-arc: rgba(81,68,184,.10);
+  --on-area: #FFFFFF;
+}

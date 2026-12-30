@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"github.com/robotelos/robotelos/internal/version"
-	"github.com/robotelos/robotelos/runtime/app/mcpserver"
+	"github.com/robotelos/robotelos/mcpserver"
 )
 
 const envDoc = `The variables start with ROBOTELOS_MCP_ and are documented in docs/architecture/mcp-clients.md.`

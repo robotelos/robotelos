@@ -19,6 +19,8 @@ glossary of [../README.md](../README.md), section 2. The status classes in the t
 
 Do not start from a `DESIGN-*` note, a study or a session note. They are inputs to the documents above; the table in section 6 says which of them still hold.
 
+For shared principal-scoped concierge definitions and dynamic personalization, see the [proposed plan](../principal-aware-concierge-plan.md) (robotelos/robotelos#640). It reuses the existing engine, identity and release mechanisms; the contract and incompatible changes require ADR review.
+
 ## 2. What exists and what is target
 
 | Part | What exists (verified 2026-11-25) | Target | Authority |
@@ -27,7 +29,7 @@ Do not start from a `DESIGN-*` note, a study or a session note. They are inputs 
 | Engine and Operation ledger | `runtime/dataplane/engine`; tables `robotelos_engine_runs`, `robotelos_engine_operations`, `robotelos_engine_waits`, `robotelos_engine_commands`; outcome `UNKNOWN` (`engine/types.go`). | Unchanged; `react` maps onto the same ledger without a new engine table. | ADR 0002, ADR 0024 |
 | `goal_task` path | Goal Manager (`runtime/dataplane/internal/goals`, `goalagent`), Task Planner (`runtime/dataplane/planning/taskplanner`), Behavior Tree (`runtime/dataplane/internal/planning/behavior`), interaction and narrator (`runtime/dataplane/interaction`, `narrator`), composed by `runtime/dataplane/compose`. The gateway serves the goal agent by default (`ROBOTELOS_GATEWAY_AGENT=goal`, `runtime/dataplane/gateway/config.go`). | Deterministic planning with typed ports and progressive disclosure, measured before each change. | ADR 0027, [DESIGN-DETERMINISTIC-PLANNING.md](DESIGN-DETERMINISTIC-PLANNING.md) |
 | Capabilities | Go literals compiled into the engine: `runtime/dataplane/capabilities` (`registry.go`, `platform`, `reservation`, `sandbox`, `agentauthoring`). No capability resource exists in the Control API (no proto under `api/proto/robotelos/controlplane/v1` defines one). | First a list of capability ids in the release (`goal_task` only), later the Capability control-plane resource. | ADR 0019 |
-| `react` path | Nothing that runs. The resources it will use exist on the control plane: skills, MCP servers and their tools, and their pins in the release (`skills-slice.md`, `mcp-servers-slice.md` in the parent folder); an MCP client exists (`runtime/controlplane/mcpclient`). No step executor package exists. | A model loop with Skills and MCP tools on the Operation ledger, run by an in-process step executor. | ADR 0020, 0021, 0024, [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) |
+| `react` path | Nothing that runs. The resources it will use exist on the control plane: skills, MCP servers and their tools, and their pins in the release (`skills-slice.md`, `mcp-servers-slice.md` in the parent folder); an MCP client exists (`runtime/internal/mcpclient`). No step executor package exists. | A model loop with Skills and MCP tools on the Operation ledger, run by an in-process step executor. | ADR 0020, 0021, 0024, [REACT-STRATEGY-PLAN.md](REACT-STRATEGY-PLAN.md) |
 | Execution and sandbox providers | `engine.Provider` (`Invoke`, `Lookup`) and `hosts.ExecutionHost` with the Agent Substrate adapter (`runtime/dataplane/internal/execution/hosts`). `harness/` is a prototype runner with `Start` and `Inspect`. | These two abstractions and no third; WebAssembly through wazero for pure functions, later. | ADR 0022 |
 | Release and rollout | Compiled release, schema version 4 (`releases.SchemaVersion`), `releasestore`, service `AgentRollouts`. | The release pins everything a run may use, for either strategy. | ADR 0013, ADR 0018 |
 | Visibility and addressing | Not checked for this page; see the `Implemented` line of ADR 0023. | `public` and `internal` agents carried to the data plane; tenant isolation by token. | ADR 0023 |
@@ -113,7 +115,7 @@ How to pick the next task:
 6. Measurement comes before optimisation: a task that claims fewer calls, fewer tokens or a better pass rate needs its baseline first ([`../measurement-design.md`](../measurement-design.md)).
 7. One task, one small vertical slice, one change.
 
-Scenario ids come from three schemes: S1 to S50 (the scenario catalog, `runtime/internal/catalog`, defined in section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md)) and `DET-…` (part 2 of the same file). Name the scheme when you cite a scenario.
+Scenario ids come from three schemes: S1 to S50 (the scenario catalog, `evalkit/internal/catalog`, defined in section 7 of [`../goal-planner-behavior-plan.md`](../goal-planner-behavior-plan.md)), A to R and X (part 1 of [ROBOTELOS-AGENT-E2E-SCENARIOS.md](ROBOTELOS-AGENT-E2E-SCENARIOS.md)) and `DET-…` (part 2 of the same file). Name the scheme when you cite a scenario.
 
 ## 6. All documents of this folder
 

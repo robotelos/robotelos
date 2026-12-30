@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 // A question that a run asks before it has a plan is the question of the person who started the run (issue 410): only that person
@@ -62,7 +62,7 @@ func (r *responderRig) ask(trigger, by string) Wait {
 		r.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := r.e.openInputWait(r.ctx, tx, &st, json.RawMessage(`{"ask":[{"field":"time"}]}`)); err != nil {
+	if err := r.e.openInputWait(r.ctx, tx, &st, json.RawMessage(`{"ask":[{"field":"time"}]}`), DefaultInputTTL); err != nil {
 		r.t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

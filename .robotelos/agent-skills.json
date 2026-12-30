@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "bundleVersion": "1.2.2",
+  "profiles": [
+    "claude-code",
+    "codex",
+    "copilot"
+  ],
+  "files": [
+    {
+      "path": ".agents/skills/robotelos-issue-workflow/SKILL.md",
+      "sha256": "4e29037f8b6568dac3e43d1783ba44b0eb44d1edd3e30163fa7e36d0ab774dcd",
+      "kind": "skill",
+      "created": true
+    },
+    {
+      "path": ".claude/skills/robotelos-issue-workflow/SKILL.md",
+      "sha256": "4e29037f8b6568dac3e43d1783ba44b0eb44d1edd3e30163fa7e36d0ab774dcd",
+      "kind": "skill",
+      "created": true
+    },
+    {
+      "path": ".github/copilot-instructions.md",
+      "sha256": "5095dda16040883a5e1b74b59eb20152869ce9dce1d0fb67ce5647369afa5b5a",
+      "kind": "instruction-block",
+      "created": true
+    },
+    {
+      "path": ".github/skills/robotelos-issue-workflow/SKILL.md",
+      "sha256": "4e29037f8b6568dac3e43d1783ba44b0eb44d1edd3e30163fa7e36d0ab774dcd",
+      "kind": "skill",
+      "created": true
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "c9ff7771d263c6cbb6805be0a4a3483dac3223a81cb00745abf2d7b16181b661",
+      "kind": "instruction-block"
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha256": "3ae2a3d6275da2e1fe7c194276201160b2dbdf4b9f5caa962caeaa65a8977620",
+      "kind": "instruction-block"
+    }
+  ]
+}

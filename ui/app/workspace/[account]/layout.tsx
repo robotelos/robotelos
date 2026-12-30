@@ -40,7 +40,7 @@ export default async function WorkspaceLayout({
     getRootTheme(),
   ]);
 
-  const areas = Object.values(buildWorkspaceAreas(account));
+  const areas = Object.values(buildWorkspaceAreas(account, workspace.current?.permissions ?? []));
   // The sidebar reopens in the state the person left it, stored in the sidebar_state cookie.
   const defaultOpen = sidebarStartsOpen(
     jar.get('sidebar_state')?.value,

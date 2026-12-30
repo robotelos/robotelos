@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/robotelos/robotelos/runtime/dataplane/foreign"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/goals"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
 )
@@ -58,7 +59,10 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 	if made >= most {
 		return false, nil
 	}
-	stepOp := func(i int) (op, bool) { o, ok := st.Ops[opKeyFor(st.Plan, "cap:"+planSteps[i].Key)]; return o, ok }
+	stepOp := func(i int) (op, bool) {
+		o, ok := st.Ops[st.current(opKeyFor(st.Plan, "cap:"+planSteps[i].Key))]
+		return o, ok
+	}
 
 	// The current milestone: the plan if no step has started; else the last finished step, if
 	// the next step has not started.
@@ -77,7 +81,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 		// no step is reported as done with a next one. A set that recovered from a refused branch is no failed unit.
 		for i := n - 2; i >= 0; i-- { // the last step is reported by the result, not as progress
 			done, ok := stepOp(i)
-			if !ok || done.State != steps.StateSucceeded {
+			if !ok || done.State != steps.StateSucceeded || st.notDone(done) {
 				continue
 			}
 			if _, nextStarted := stepOp(i + 1); nextStarted {
@@ -85,7 +89,7 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 			}
 			outputs := map[string]any{}
 			if fs, err := factsFor(st.Plan, done, done.Result); err == nil {
-				for name, raw := range fs {
+				for name, raw := range e.withoutInternal(st.Plan, fs) {
 					var v any
 					if json.Unmarshal(raw, &v) == nil {
 						outputs[name] = v
@@ -94,6 +98,9 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 			}
 			milestone = fmt.Sprintf("step%d", i+1)
 			data := map[string]any{"step": planSteps[i].Key, "index": i + 1, "total": n, "outputs": outputs, "next": planSteps[i+1].Key}
+			if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
+				data[foreign.OwnWords] = own
+			}
 			if dates := e.saidDates(st, planSteps[i:i+1]); len(dates) > 0 {
 				data["dates"] = dates
 			}

@@ -32,10 +32,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/dataplane/fleetsecrets"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/jwks"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 const intakeDataMigrations = "../../db/data/migrations"
@@ -179,22 +180,22 @@ func TestBuildIntakeWiresTheIssuerAndTheRefresh(t *testing.T) {
 	login, _ := intakeLogin(t, adminURL, "", "robotelos_secret_intake")
 	first, second := newJWKSKey(t, "first"), newJWKSKey(t, "second")
 	var rotated atomic.Bool
-	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	keys := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if rotated.Load() {
 			_, _ = w.Write(jwksOf(first, second))
 			return
 		}
 		_, _ = w.Write(jwksOf(first))
 	}))
-	t.Cleanup(jwks.Close)
+	t.Cleanup(keys.Close)
 	kp, err := fleetsecrets.NewFileKeyProviderFromKey(bytes.Repeat([]byte{9}, 32), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const issuer = "not-the-default-issuer"
 	fleet := uuid.NewString()
-	cfg := IntakeConfig{JWKSURL: jwks.URL, FleetID: fleet, FleetClass: "nonprod", DatabaseURL: login, Issuer: issuer, Keys: kp}
-	h, closeIntake, err := buildIntake(t.Context(), cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), intakegrant.WithMinRefresh(time.Millisecond))
+	cfg := IntakeConfig{JWKSURL: keys.URL, FleetID: fleet, FleetClass: "nonprod", DatabaseURL: login, Issuer: issuer, Keys: kp}
+	h, closeIntake, err := buildIntake(t.Context(), cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), jwks.WithMinRefresh(time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}

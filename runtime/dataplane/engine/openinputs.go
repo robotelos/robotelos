@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -25,8 +26,8 @@ const reportOpenInput = "r/ask/open"
 
 // openTaskInputs opens one obligation for each step that has an ask, and the report that tells the person, in the decision that
 // adopts the plan. Every step that lacks a value waits from then on; the report tells only the first round (rounds.go), and said is
-// what that round asks. A question that the step had open from an earlier run of the conversation is superseded: a step has one.
-func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, asks []taskplanner.Ask, said map[string]any, when taskplanner.When, answer json.RawMessage) error {
+// what that round asks. lives is how long the question of each step stays open; one that is not in it has the usual time. A question that the step had open from an earlier run of the conversation is superseded: a step has one.
+func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, asks []taskplanner.Ask, said map[string]any, when taskplanner.When, answer json.RawMessage, usual time.Duration, lives map[string]time.Duration) error {
 	byStep := map[string][]taskplanner.Ask{}
 	for _, a := range asks {
 		if a.Step != "" {
@@ -34,7 +35,6 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 		}
 	}
 	steps, rounds := askRounds(asks)
-	ttl := e.inputTTL()
 	request := taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers)
 	// Only the principal that started the run may answer, as for an approval: the run goes on under that principal's
 	// authority, and an answer must not steer what is done with it. A run without a principal has no one to name, and its question is
@@ -56,6 +56,10 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 		}
 		// A question of a later round lives one more time for each round before it: round 1 lapses first, so the run cannot lapse in
 		// the gap between the last answer of an earlier round and the telling of the next (openNextRound renews it then).
+		life := usual * time.Duration(rounds[step])
+		if own, ok := lives[step]; ok && (rounds[step] == 1 || own > life) {
+			life = own
+		}
 		id := taskWaitID(st.ID, step)
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
@@ -67,7 +71,7 @@ func (e *Engine) openTaskInputs(ctx context.Context, tx *sql.Tx, st *runState, a
 			INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key, version, responders)
 			VALUES ($1, $2, $3, $4, 'INPUT', $5, $6, $7, now() + $8 * interval '1 second', $9, 1, $10::text[])
 			ON CONFLICT (wait_id) DO NOTHING`,
-			id, st.Account, st.Conversation, st.ID, request, string(payload), st.Request.Asked+1, int64(ttl/time.Second)*int64(rounds[step]), step, responders); err != nil {
+			id, st.Account, st.Conversation, st.ID, request, string(payload), st.Request.Asked+1, int64(math.Ceil(life.Seconds())), step, responders); err != nil {
 			return fmt.Errorf("engine: open the question of %s: %w", step, err)
 		}
 	}
@@ -100,16 +104,17 @@ func (e *Engine) fieldDescription(capability, field string) string {
 // loadOpenInputs reads the steps of the run that wait for input.
 func (e *Engine) loadOpenInputs(ctx context.Context, st *runState) error {
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT task_key, status, expires_at FROM robotelos_engine_waits
+		SELECT task_key, status, expires_at, wait_id, untold_since IS NOT NULL FROM robotelos_engine_waits
 		 WHERE run_id = $1 AND kind = 'INPUT' AND status IN ('OPEN', 'EXPIRED') AND task_key <> ''`, st.ID)
 	if err != nil {
 		return fmt.Errorf("engine: read the open questions of %s: %w", st.ID, err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var step, status string
+		var step, status, wait string
 		var until time.Time
-		if err := rows.Scan(&step, &status, &until); err != nil {
+		var untold bool
+		if err := rows.Scan(&step, &status, &until, &wait, &untold); err != nil {
 			return fmt.Errorf("engine: scan an open question: %w", err)
 		}
 		if status == waitExpired {
@@ -117,9 +122,9 @@ func (e *Engine) loadOpenInputs(ctx context.Context, st *runState) error {
 			continue
 		}
 		if st.OpenInputs == nil {
-			st.OpenInputs, st.InputUntil = map[string]bool{}, map[string]time.Time{}
+			st.OpenInputs, st.InputUntil, st.InputWait, st.InputUntold = map[string]bool{}, map[string]time.Time{}, map[string]string{}, map[string]bool{}
 		}
-		st.OpenInputs[step], st.InputUntil[step] = true, until
+		st.OpenInputs[step], st.InputUntil[step], st.InputWait[step], st.InputUntold[step] = true, until, wait, untold
 	}
 	return rows.Err()
 }

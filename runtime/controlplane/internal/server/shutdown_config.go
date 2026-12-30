@@ -23,6 +23,10 @@ const (
 	ShutdownFleetsGRPCVar = "ROBOTELOS_SHUTDOWN_FLEETS_GRPC_TIMEOUT"
 	// ShutdownFleetsHTTPVar bounds the shutdown of the fleets HTTP endpoint.
 	ShutdownFleetsHTTPVar = "ROBOTELOS_SHUTDOWN_FLEETS_HTTP_TIMEOUT"
+	// ShutdownExecutionsGRPCVar bounds the graceful stop of the executions Runtime gRPC server; then it is stopped hard.
+	ShutdownExecutionsGRPCVar = "ROBOTELOS_SHUTDOWN_EXECUTIONS_GRPC_TIMEOUT"
+	// ShutdownExecutionsHTTPVar bounds the shutdown of the executions liveness HTTP server.
+	ShutdownExecutionsHTTPVar = "ROBOTELOS_SHUTDOWN_EXECUTIONS_HTTP_TIMEOUT"
 	// ShutdownTelemetryVar bounds the telemetry flush after all roles stopped.
 	ShutdownTelemetryVar = "ROBOTELOS_SHUTDOWN_TELEMETRY_TIMEOUT"
 	// TerminationGracePeriodVar is the pod's terminationGracePeriodSeconds, a whole number of seconds. The chart sets
@@ -46,12 +50,14 @@ const (
 
 // ShutdownBounds are the time limits of the stop sequence of the control plane process.
 type ShutdownBounds struct {
-	AccountsHTTP time.Duration
-	NativeGRPC   time.Duration
-	Close        time.Duration
-	FleetsGRPC   time.Duration
-	FleetsHTTP   time.Duration
-	Telemetry    time.Duration
+	AccountsHTTP   time.Duration
+	NativeGRPC     time.Duration
+	Close          time.Duration
+	FleetsGRPC     time.Duration
+	FleetsHTTP     time.Duration
+	ExecutionsGRPC time.Duration
+	ExecutionsHTTP time.Duration
+	Telemetry      time.Duration
 	// ReadinessDelay is the drain pause of the accounts role before its HTTP Shutdown; 0 means none.
 	ReadinessDelay time.Duration
 	GracePeriod    time.Duration
@@ -75,6 +81,8 @@ func loadShutdownBounds(getenv func(string) string, roleNames []string) (Shutdow
 		{ShutdownCloseVar, &b.Close, 5 * time.Second, false},
 		{ShutdownFleetsGRPCVar, &b.FleetsGRPC, 10 * time.Second, false},
 		{ShutdownFleetsHTTPVar, &b.FleetsHTTP, 10 * time.Second, false},
+		{ShutdownExecutionsGRPCVar, &b.ExecutionsGRPC, 10 * time.Second, false},
+		{ShutdownExecutionsHTTPVar, &b.ExecutionsHTTP, 10 * time.Second, false},
 		{ShutdownTelemetryVar, &b.Telemetry, DefaultTelemetryFlush, false},
 		{ShutdownReadinessDelayVar, &b.ReadinessDelay, 3 * time.Second, true},
 	} {
@@ -130,7 +138,7 @@ func (b ShutdownBounds) roleBound(name string) time.Duration {
 	case RoleFleets:
 		return b.FleetsGRPC + b.FleetsHTTP + b.Close
 	case RoleExecutions:
-		return executionsGRPCBound + b.Close
+		return b.ExecutionsHTTP + b.ExecutionsGRPC + b.Close
 	default:
 		return b.Close
 	}

@@ -29,7 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 )
 
 // ErrApprovalRequired means the tool needs an explicit confirmation that the caller did not give.

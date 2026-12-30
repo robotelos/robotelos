@@ -8,17 +8,47 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'architecture/arc/**'
+      - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
+      - 'architecture/arc-history-index.tsv'
+      - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/legacy-public-additions.tsv'
+      - 'architecture/legacy-route-mapping.tsv'
+      - 'architecture/backlog/**'
+      - 'docs/adr/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'architecture/arc/**'
+      - 'architecture/arc/wiki/**'
+      - 'architecture/arc/_system/metamodel/**'
+      - 'architecture/arc/_system/anchors/**'
+      - 'architecture/arc-history-index.tsv'
+      - 'architecture/legacy-public-inventory.tsv'
+      - 'architecture/legacy-public-additions.tsv'
+      - 'architecture/legacy-route-mapping.tsv'
+      - 'architecture/backlog/**'
+      - 'docs/adr/**'
+      - 'cmd/robotelos-arc/**'
+      - 'internal/arcspec/**'
       - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/site.yaml'
   workflow_dispatch:
+  schedule:
+  # The backlog page shows the issues of the last build, so build once a day.
+  - cron: '17 4 * * *'
 permissions:
   contents: read
+  issues: read
 env:
   # Keep in sync with module.hugoVersion.min in site/hugo.yaml.
   HUGO_VERSION: 0.170.0
@@ -38,6 +68,10 @@ jobs:
         # Hugo fetches Docsy as a Hugo module with the Go toolchain.
         go-version-file: 'go.mod'
         cache: false
+    - name: Verify the architecture metamodel, pages, decisions and captured originals
+      run: |
+        GOWORK=off go run ./cmd/robotelos-arc --root . lint
+        GOWORK=off go test ./internal/arcspec/... ./cmd/robotelos-arc
     - name: Setup Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
@@ -64,6 +98,47 @@ jobs:
     - name: Lint documentation structure
       working-directory: site
       run: node scripts/docs-lint.mjs
+    - name: Verify architecture navigation under a Pages path
+      working-directory: site
+      run: |
+        bash build.sh build --environment production --minify --gc --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-navigation.sh /robotelos/
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
+        node scripts/mermaid-check.mjs public
+        node scripts/legacy-architecture-check.mjs public
+        node scripts/search-index-check.test.mjs
+        node scripts/search-index-check.mjs public
+    - name: Verify the offline Hugo backlog fixture
+      working-directory: site
+      env:
+        ROBOTELOS_ARC_BACKLOG_SNAPSHOT: architecture/backlog/v1/fixtures/issue-trace-592-779-791.json
+        ROBOTELOS_ARC_BACKLOG_AS_OF: "2026-12-31T12:00:00Z"
+      run: |
+        fixture_output="$(mktemp -d "$RUNNER_TEMP/arc-backlog.XXXXXX")"
+        bash build.sh build --environment production --minify --destination "$fixture_output" --baseURL https://example.github.io/robotelos/
+        bash scripts/assert-architecture-publication.sh "$fixture_output"
+        page="$fixture_output/product/backlog/index.html"
+        grep -Fq 'https://github.com/robotelos/robotelos/issues/791' "$page"
+        grep -Fq 'Synthetic fixture' "$page"
+        grep -Fq 'Verification unavailable' "$page"
+        grep -Fq 'Stale snapshot' "$page"
+        # A requirement that an issue names links back to that issue.
+        requirement=("$fixture_output"/functional-requirements/FR-148-*/index.html)
+        grep -Fq 'https://github.com/robotelos/robotelos/issues/592' "${requirement[0]}"
+        node scripts/link-check.mjs "$fixture_output"
+    - name: Read the public issues
+      # The site build itself reads only this file and makes no request.
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        snapshot="$RUNNER_TEMP/issue-snapshot.json"
+        GOWORK=off go run ./cmd/robotelos-arc --root . issue snapshot --repo robotelos/robotelos > "$snapshot"
+        jq -r '"\(.issues | length) issues in \(.completeness.pageCount) pages, \([.issues[] | select(.trace)] | length) with a trace block"' "$snapshot"
+        {
+          echo "ROBOTELOS_ARC_BACKLOG_SNAPSHOT=$snapshot"
+          echo "ROBOTELOS_ARC_BACKLOG_AS_OF=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        } >> "$GITHUB_ENV"
     - name: Configure Pages
       id: pages
       if: github.event_name != 'pull_request'
@@ -73,6 +148,31 @@ jobs:
       env:
         BASE_URL: ${{ steps.pages.outputs.base_url }}
       run: bash build.sh build --environment production --minify --gc ${BASE_URL:+--baseURL "${BASE_URL}/"}
+    - name: Verify architecture publication allowlist
+      working-directory: site
+      run: |
+        bash scripts/test-architecture-publication.sh
+        bash scripts/assert-architecture-publication.sh public
+    - name: Verify legacy routes and internal links
+      working-directory: site
+      run: |
+        node scripts/lib/base-path.test.mjs
+        node scripts/lib/html-tags.test.mjs
+        node scripts/legacy-architecture-check.test.mjs
+        node scripts/legacy-architecture-check.mjs public
+        node scripts/search-index-check.test.mjs
+        node scripts/docs-redirect-check.mjs public
+        node scripts/link-check.mjs public
+        node scripts/mermaid-check.mjs public
+        node scripts/search-index-check.mjs public
+        grep -Fq 'Epics with their features and stories' public/product/backlog/index.html
+        # No page may name the temporary content directory of build.sh.
+        if grep -rlF '.hugo-content.' public; then exit 1; fi
+    - name: Open every architecture page in a browser
+      working-directory: site
+      env:
+        CHROMIUM_PATH: /usr/bin/google-chrome
+      run: node scripts/architecture-browser-check.mjs public
     - name: Verify published OpenAPI document
       working-directory: site
       run: test -s public/openapi/controlplane.v1.json

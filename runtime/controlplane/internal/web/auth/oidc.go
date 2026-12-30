@@ -63,17 +63,22 @@ type Config struct {
 	// until the ctx of Handler ends: a role that drains after its stop signal still answers the Control API's REST
 	// routes, and stops that server after its HTTP Shutdown. Without it the ctx of Handler stops it.
 	Serving context.Context
+	// ServingStopBound bounds the stop of that in-process gRPC server once Serving ends: it drains for most of the
+	// bound, then is stopped hard (shutdown.StopGRPC). 0 means DefaultServingStopBound; a negative bound is refused. A
+	// role that awaits the stop under a close deadline sets it shorter than that deadline.
+	ServingStopBound time.Duration
 }
 
 // Handler discovers and validates the configured OIDC provider and returns
-// the browser auth routes. The database must already have the web identity
+// the browser auth routes, and a channel that is closed once the in-process Control API gRPC server behind them has
+// stopped (within Config.ServingStopBound of the end of Config.Serving). The database must already have the web identity
 // migration applied and the pool must use a restricted application role.
-func Handler(ctx context.Context, cfg Config, pool *pgxpool.Pool, accountService *accounts.Service, logger *slog.Logger) (http.Handler, error) {
+func Handler(ctx context.Context, cfg Config, pool *pgxpool.Pool, accountService *accounts.Service, logger *slog.Logger) (http.Handler, <-chan struct{}, error) {
 	if pool == nil {
-		return nil, errors.New("PostgreSQL pool is required")
+		return nil, nil, errors.New("PostgreSQL pool is required")
 	}
 	if accountService == nil {
-		return nil, errors.New("account service is required")
+		return nil, nil, errors.New("account service is required")
 	}
 	store := pgxstore.NewWithConfig(pool, pgxstore.Config{TableName: "robotelos_web_sessions"})
 	return newHandler(ctx, cfg, store, accountService, accountService, logger)
@@ -85,37 +90,37 @@ type identityProvisioner interface {
 }
 
 // newHandler builds the routes on an injected session store and identity provisioner, so tests need no database.
-func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService *accounts.Service, identities identityProvisioner, logger *slog.Logger) (http.Handler, error) {
+func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService *accounts.Service, identities identityProvisioner, logger *slog.Logger) (http.Handler, <-chan struct{}, error) {
 	if strings.TrimSpace(cfg.Issuer) == "" || cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.RedirectURL == "" {
-		return nil, errors.New("OIDC issuer, client ID, client secret, and redirect URL are required")
+		return nil, nil, errors.New("OIDC issuer, client ID, client secret, and redirect URL are required")
 	}
 	if store == nil {
-		return nil, errors.New("session store is required")
+		return nil, nil, errors.New("session store is required")
 	}
 	serving := cfg.Serving
 	if serving == nil {
 		serving = ctx
 	}
 	if accountService == nil {
-		return nil, errors.New("account service is required")
+		return nil, nil, errors.New("account service is required")
 	}
 	redirect, err := url.Parse(cfg.RedirectURL)
 	if err != nil || redirect.Host == "" || redirect.Path != "/auth/callback" {
-		return nil, errors.New("OIDC redirect URL must be an absolute URL ending in /auth/callback")
+		return nil, nil, errors.New("OIDC redirect URL must be an absolute URL ending in /auth/callback")
 	}
 	localHTTP := redirect.Scheme == "http" && (redirect.Hostname() == "localhost" || redirect.Hostname() == "127.0.0.1")
 	if redirect.Scheme != "https" && !localHTTP {
-		return nil, errors.New("OIDC redirect URL must use HTTPS (HTTP is allowed only on localhost for development)")
+		return nil, nil, errors.New("OIDC redirect URL must use HTTPS (HTTP is allowed only on localhost for development)")
 	}
 	if redirect.Scheme == "https" && !cfg.CookieSecure {
-		return nil, errors.New("secure session cookies are required when the OIDC redirect uses HTTPS")
+		return nil, nil, errors.New("secure session cookies are required when the OIDC redirect uses HTTPS")
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("discover OIDC issuer: %w", err)
+		return nil, nil, fmt.Errorf("discover OIDC issuer: %w", err)
 	}
 	oauth := oauth2.Config{
 		ClientID:     cfg.ClientID,
@@ -144,15 +149,15 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 		Signer: cfg.ProtocolSigner, Secret: cfg.ProtocolJWTSecret, Fleets: cfg.ProtocolFleets, Issuer: cfg.ProtocolJWTIssuer, Audience: cfg.ProtocolJWTAudience,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("configure conversation access: %w", err)
+		return nil, nil, fmt.Errorf("configure conversation access: %w", err)
 	}
 	accountAPI, err := accountapi.New(accountService, logger, accountapi.WithConversationAccess(conversationTokens))
 	if err != nil {
-		return nil, fmt.Errorf("configure account Control API: %w", err)
+		return nil, nil, fmt.Errorf("configure account Control API: %w", err)
 	}
-	controlMux, err := newControlGateway(ctx, serving, sessions, cfg.CookieSecure, accountAPI, logger, cfg.Extensions...)
+	controlMux, stopped, err := newControlGateway(ctx, serving, cfg.ServingStopBound, sessions, cfg.CookieSecure, accountAPI, logger, cfg.Extensions...)
 	if err != nil {
-		return nil, fmt.Errorf("configure account Control API gateway: %w", err)
+		return nil, nil, fmt.Errorf("configure account Control API gateway: %w", err)
 	}
 	mux.Handle("/api/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && !requestFromSameOrigin(r, redirect) {
@@ -258,7 +263,7 @@ func newHandler(ctx context.Context, cfg Config, store scs.Store, accountService
 		}
 		redirectToNext(w, r, r.FormValue("next"))
 	})
-	return sessions.LoadAndSave(mux), nil
+	return sessions.LoadAndSave(mux), stopped, nil
 }
 
 func requestFromSameOrigin(r *http.Request, redirect *url.URL) bool {

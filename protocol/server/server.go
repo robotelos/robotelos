@@ -8,6 +8,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/memstore"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/telemetry"
+	usageorigin "github.com/robotelos/robotelos/protocol/usage"
 )
 
 // Agent is the port behind which an agent runs. The server calls Reply after a
@@ -45,6 +47,9 @@ type AgentSpec struct {
 	// TurnTimeout limits each call into the agent during a turn. Zero selects the
 	// server's Config.TurnTimeout; a negative value sets no limit.
 	TurnTimeout time.Duration
+	// Personal says that each verified principal has one assistant of this agent with one conversation (ADR 0063): every direct
+	// conversation a principal starts with it is that one.
+	Personal bool
 }
 
 // Principal is the authenticated identity of a connection. ID becomes the
@@ -58,6 +63,9 @@ type Principal struct {
 	// overwritten. They are recorded on the conversations the connection starts.
 	Channel     string
 	CallerClass string
+	// Via is the path the person came by: ViaDirect, or ViaGateway of the credential that acts for them. Only the
+	// server's authentication sets it, never a token. Empty means unknown and is never treated as direct.
+	Via string
 	// Claims are the string claims of a verified token that the authenticator was told to keep
 	// (JWTConfig.LabelClaims). They are never read from an unverified token. Nil when none.
 	Claims map[string]string
@@ -67,9 +75,16 @@ type Principal struct {
 	ExpiresAt time.Time
 }
 
-// SameIdentity reports whether both credentials represent the same account and subject.
+// ViaDirect is the path of a person who presents their own credential.
+const ViaDirect = "direct"
+
+// ViaGateway is the path of an end user for whom a gateway credential acts. The prefix keeps a credential whose id is
+// "direct" apart from a direct login.
+func ViaGateway(credentialID string) string { return "gateway:" + credentialID }
+
+// SameIdentity reports whether both credentials represent the same account and subject, by the same path.
 func (p Principal) SameIdentity(other Principal) bool {
-	return p.ID == other.ID && p.Account == other.Account
+	return p.ID == other.ID && p.Account == other.Account && p.Via == other.Via
 }
 
 // Config configures a Server.
@@ -81,9 +96,11 @@ type Config struct {
 	// account, because two of those places run inside a store transaction and the caller's
 	// account must never decide which agent an id names. Nil means only Agents exist.
 	Resolve func(agentID string) (AgentSpec, bool)
-	Limits  protocol.Limits // zero value selects protocol.DefaultLimits
-	Now     func() time.Time
-	Logger  *slog.Logger
+	// Environment is the environment this server serves; it is part of an assistant's identity (ADR 0063 decision 2).
+	Environment string
+	Limits      protocol.Limits // zero value selects protocol.DefaultLimits
+	Now         func() time.Time
+	Logger      *slog.Logger
 	// StrictCapabilities follows the proposal to the letter (section 9.2, rule 1): what a client
 	// does not report it cannot do, so a client that says nothing about widgets is sent the plain
 	// text only. The default is the older behaviour: such a client is sent everything.
@@ -138,6 +155,10 @@ type Config struct {
 	// read the history of one. Nil selects ExponentialBackoff from TurnPoll up to 30 seconds with
 	// 20 percent jitter; the wait is forgotten at the first success.
 	Backoff Backoff
+	// TrafficClass names the class of the model calls a turn makes ("live", ...: protocol/usage). The server puts the
+	// origin of each attempt, with this class, into the context of the agent, and the models record usage under it.
+	// Nil, or an empty answer, sets no origin: the calls are then counted as unattributed, never as live.
+	TrafficClass func(t *store.Turn) string
 	// MaxTurnAttempts is how many times a turn may be claimed before it ends as a
 	// failed outcome. Zero selects 3.
 	MaxTurnAttempts int
@@ -168,7 +189,8 @@ type Config struct {
 	// Zero selects 60 seconds.
 	PresenceLease time.Duration
 
-	// Reauthenticate checks the token of a refresh_auth request. It must return the
+	// Reauthenticate checks the token of a refresh_auth request, with auth.Reauthenticate or
+	// auth.Admission.Reauthenticate. It must return the
 	// same principal ID as the connection's; a different one is refused. Nil means
 	// connections cannot be refreshed and end when their token expires.
 	Reauthenticate func(ctx context.Context, token string) (Principal, error)
@@ -187,6 +209,8 @@ type Server struct {
 	log     *slog.Logger
 	ttl     time.Duration
 	store   store.Store
+	// environment is Config.Environment.
+	environment string
 	// strictCaps: a client that reports nothing about widgets is sent the plain text (Config.StrictCapabilities).
 	strictCaps bool
 
@@ -204,6 +228,7 @@ type Server struct {
 	processQueue    *budget.ConnectionQueue
 	feedLinger      time.Duration
 	maxAttempts     int
+	trafficClass    func(t *store.Turn) string
 	maxReleases     int
 	turnTimeout     time.Duration
 
@@ -241,7 +266,8 @@ func New(cfg Config) (*Server, error) {
 		ttl:     cfg.ObligationTTL,
 		store:   cfg.Store,
 
-		strictCaps: cfg.StrictCapabilities,
+		environment: cfg.Environment,
+		strictCaps:  cfg.StrictCapabilities,
 	}
 	if s.store == nil {
 		s.store = memstore.New()
@@ -250,6 +276,7 @@ func New(cfg Config) (*Server, error) {
 	s.tracer = telemetry.Tracer(cfg.TracerProvider)
 	s.workerID = protocol.NewID("srv")
 	s.turnLease, s.turnPoll, s.maxAttempts = cfg.TurnLease, cfg.TurnPoll, cfg.MaxTurnAttempts
+	s.trafficClass = cfg.TrafficClass
 	if s.turnLease <= 0 {
 		s.turnLease = 30 * time.Second
 	}
@@ -441,9 +468,19 @@ func (s *Server) Limits() protocol.Limits { return s.limits }
 type draft struct {
 	typ       string
 	sender    string
+	via       string // set by appendAs; empty for an event of an agent
 	stateKey  *string
 	content   any
 	relations []protocol.Relation
+}
+
+// appendAs appends the events that the command of the person p causes: p is the sender of each of them, and each says by
+// which path p came.
+func (s *Server) appendAs(tx store.Tx, convID string, p Principal, commandID string, drafts []draft) ([]store.StoredEvent, error) {
+	for i := range drafts {
+		drafts[i].sender, drafts[i].via = p.ID, p.Via
+	}
+	return s.appendDrafts(tx, convID, p.ID, commandID, drafts)
 }
 
 // appendDrafts turns drafts into events (ids, time, size limit) and appends
@@ -467,6 +504,7 @@ func (s *Server) appendDrafts(tx store.Tx, convID, origin, commandID string, dra
 			Content:        raw,
 			StateKey:       d.stateKey,
 			Relations:      d.relations,
+			Via:            d.via,
 		})
 	}
 	stored, err := tx.Append(origin, commandID, events)
@@ -498,6 +536,7 @@ func asText(ev protocol.Event) protocol.Event {
 		return ev
 	}
 	sc.Messages = []json.RawMessage{}
+	sc.Actions = nil // no button to press in text
 	sc.Format = protocol.SurfaceFormatText
 	b, err := json.Marshal(sc)
 	if err != nil {
@@ -508,11 +547,28 @@ func asText(ev protocol.Event) protocol.Event {
 }
 
 // eventFor returns the event as one reader sees it: the sender of the
-// command that produced it gets the command_id echo in unsigned.
+// command that produced it gets the command_id echo in unsigned, and nobody
+// gets the paths, which name the operator's gateway credentials.
 func eventFor(st store.StoredEvent, reader string) protocol.Event {
-	ev := st.Event
+	ev := withoutPaths(st.Event)
 	if st.CommandID != "" && st.Origin == reader {
 		ev.Unsigned = &protocol.Unsigned{CommandID: st.CommandID}
+	}
+	return ev
+}
+
+func withoutPaths(ev protocol.Event) protocol.Event {
+	ev.Via = ""
+	if ev.Type != protocol.TypeParticipant || !bytes.Contains(ev.Content, []byte(`"owner_via"`)) {
+		return ev
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(ev.Content, &fields) != nil {
+		return ev // not an object: it holds no such field
+	}
+	delete(fields, "owner_via")
+	if b, err := json.Marshal(fields); err == nil {
+		ev.Content = b
 	}
 	return ev
 }
@@ -621,6 +677,7 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		trace.WithAttributes(turnAttrs...))
 	// Whatever calls a model with this context, or one derived from it, is counted for this turn.
 	ctx, usage := telemetry.WithModelUsage(ctx)
+	ctx = s.withUsageOrigin(ctx, t)
 	called := false // the agent was asked
 	started := time.Now()
 	outcome := "abandoned" // until a result is committed
@@ -668,6 +725,14 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		// leave the turn alone, so its lease expires and it is claimed again.
 		hist, choices, unh, hrd, herr := s.readHistory(ctx, t)
 		history, unheard, heard = hist, unh, hrd
+		// The press that caused the turn, if one did, is read the same way: a read that fails is no failure of the agent's.
+		var (
+			pr      protocol.Event
+			pressed bool
+		)
+		if herr == nil && t.Kind != store.TurnResume {
+			pr, pressed, herr = s.pressOf(ctx, t)
+		}
 		if herr != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("could not read the history of a turn; giving it back to the queue", "turn", t.ID, "error", herr)
@@ -691,6 +756,13 @@ func (s *Server) runTurn(owner string, t *store.Turn) (released bool) {
 		turn, err = s.callAgent(actx, spec, t, func(ctx context.Context) (protocol.AgentTurn, error) {
 			if t.Kind == store.TurnResume && t.Resume != nil {
 				return spec.Agent.Resume(ctx, history, t.Resume.Request, t.Resume.Approved)
+			}
+			if pressed {
+				presser, ok := spec.Agent.(Presser)
+				if !ok {
+					return protocol.AgentTurn{}, fmt.Errorf("agent %s takes no presses", spec.ID)
+				}
+				return presser.Press(ctx, history, pr)
 			}
 			return spec.Agent.Reply(ctx, history)
 		})
@@ -891,7 +963,7 @@ func (s *Server) readHistory(ctx context.Context, t *store.Turn) ([]protocol.Eve
 			choices, unheard, heard = nil, nil, nil
 			if t.Kind == store.TurnReply && len(history) > 0 {
 				trigger := history[len(history)-1]
-				choices = s.openChoicesFor(r, trigger.Sender)
+				choices = s.openChoicesFor(r, t.ParticipantID, trigger.Sender)
 				if spoken(trigger) {
 					unheard = s.unheardChoicesFor(r, t.ParticipantID, trigger)
 				}
@@ -967,4 +1039,19 @@ func (s *Server) commitTurn(tx store.Tx, convID string, spec AgentSpec, particip
 		return "", fmt.Errorf("commit turn: the store returned %d events for one", len(stored))
 	}
 	return stored[0].Event.EventID, nil
+}
+
+// withUsageOrigin says where the model calls of this attempt come from, when the server knows the class of the turn.
+func (s *Server) withUsageOrigin(ctx context.Context, t *store.Turn) context.Context {
+	if s.trafficClass == nil || t.AccountID == "" {
+		return ctx
+	}
+	class := s.trafficClass(t)
+	if class == "" {
+		return ctx
+	}
+	return usageorigin.WithOrigin(ctx, &usageorigin.Origin{
+		AccountID: t.AccountID, ConversationID: t.ConversationID, TurnID: t.ID, Attempt: t.Attempts,
+		AgentID: t.AgentID, MemberID: t.Subject, TrafficClass: class,
+	})
 }

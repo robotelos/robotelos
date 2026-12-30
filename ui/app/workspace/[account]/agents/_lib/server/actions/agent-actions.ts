@@ -17,7 +17,7 @@ const refreshList = (account: string) => revalidatePath(createWorkspaceAccountPa
 
 /**
  * Deletes the agent with its draft, and its releases. The delete names the version of the agent it was
- * decided on: the one read here, as the CLI does (`robotelos agent delete`), so an agent that is changed between the
+ * decided on: the one read here, as the CLI does (`robotelos delete agent`), so an agent that is changed between the
  * read and the delete is not removed unseen.
  */
 export async function deleteAgentAction(account: string, input: { id: string }) {

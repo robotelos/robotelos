@@ -132,12 +132,30 @@ test("clearing a field clears it", async ({ page, baseURL }) => {
   expect(after.tone).toBe("Direct");
 });
 
-test("the scope can be changed on edit", async ({ page, baseURL }) => {
+test("the scope cannot be changed on edit, and saving another field keeps it", async ({ page, baseURL }) => {
   const personas = api(page, baseURL);
-  const seeded = await personas.create(accountId, fullSpec(`scope-${unique()}`));
+  for (const scope of ["team", "personal"]) {
+    const seeded = await personas.create(accountId, { ...fullSpec(`scope-${scope}-${unique()}`), scope });
+    const form = new PersonaFormObject(page);
+    await form.openEdit(accountId, seeded.id);
+    await expect(page.getByTestId("persona-scope-select")).toBeDisabled();
+    await expect(page.getByTestId("persona-scope-select")).toContainText(scope === "team" ? "Team" : "Personal");
+    await expect(page.getByText("The scope is set when the persona is created. To move it, delete it and create it again.")).toBeVisible();
+    await form.fill("persona-description-input", "Saved with the scope locked");
+    await form.save();
+    const after = await personas.get(accountId, seeded.id);
+    expect(after).toMatchObject({ scope, description: "Saved with the scope locked", version: seeded.version + 1 });
+  }
+});
+
+test("a taken name shows the server's message and creates nothing", async ({ page, baseURL }) => {
+  const personas = api(page, baseURL);
+  const name = `caller-${unique()}`;
+  await personas.create(accountId, fullSpec(name));
   const form = new PersonaFormObject(page);
-  await form.openEdit(accountId, seeded.id);
-  await form.choose("persona-scope-select", "Personal");
-  await form.save();
-  expect((await personas.get(accountId, seeded.id)).scope).toBe("personal");
+  await form.openNew(accountId);
+  await form.fill("persona-name-input", name);
+  await page.getByTestId("persona-form-submit").click({ timeout: 15_000 });
+  await expect(page.getByText("a persona with that name or identity already exists").first()).toBeVisible({ timeout: 30_000 });
+  expect(await personas.countNamed(accountId, name)).toBe(1);
 });

@@ -25,6 +25,18 @@ func testRun() Run {
 	return run
 }
 
+// labRun is the same run, made in the IMS lab.
+func labRun() Run {
+	run := testRun()
+	run.Environment = IMSLab
+	run.IMSRun = &IMSRun{
+		Core:             "core-1",
+		CoreCommit:       strings.Repeat("c", 40),
+		LabSourcesSHA256: "sha256:" + strings.Repeat("d", 64),
+	}
+	return run
+}
+
 func TestReadRunKeepsAValidRun(t *testing.T) {
 	run := testRun()
 	run.Cases["options"] = Result{Outcome: Open, Reason: "not explained yet"}
@@ -88,6 +100,45 @@ func TestInvalidRunIsRefused(t *testing.T) {
 	}
 }
 
+func TestIMSRunBelongsToTheEnvironment(t *testing.T) {
+	in := func(environment Environment) func(*Run) {
+		return func(r *Run) { r.Environment = environment }
+	}
+	for _, test := range []struct {
+		name   string
+		change func(*Run)
+		want   string // empty for a valid run
+	}{
+		{"lab", func(*Run) {}, ""},
+		{"operator", in(Operator), ""},
+		{"operator without it", func(r *Run) { r.Environment, r.IMSRun = Operator, nil }, ""},
+		{"lab without it", func(r *Run) { r.IMSRun = nil }, `environment "ims-lab" needs ims_run`},
+		{"standalone", in(Standalone), `environment "standalone" must not have ims_run`},
+		{"native lab", in(NativeLab), `environment "native-lab" must not have ims_run`},
+		{"core", func(r *Run) { r.IMSRun.Core = "Core 1" }, `invalid ims_run core "Core 1"`},
+		{"latest", func(r *Run) { r.IMSRun.CoreCommit = "latest" }, `invalid ims_run core_commit "latest"`},
+		{"version", func(r *Run) { r.IMSRun.CoreCommit = "6.1.2" }, `invalid ims_run core_commit "6.1.2"`},
+		{"short commit", func(r *Run) { r.IMSRun.CoreCommit = "ccccccc" }, `invalid ims_run core_commit "ccccccc"`},
+		{"digest", func(r *Run) { r.IMSRun.LabSourcesSHA256 = strings.Repeat("d", 64) }, "invalid ims_run lab_sources_sha256"},
+		{"operator with a wrong one", func(r *Run) { r.Environment, r.IMSRun.CoreCommit = Operator, "latest" }, `invalid ims_run core_commit "latest"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			run := labRun()
+			test.change(&run)
+			got, err := ReadRun(strings.NewReader(encode(t, run)))
+			if test.want != "" {
+				wantError(t, err, test.want)
+				_, err = GradeProfile(run, testCatalog(), "proxy")
+				wantError(t, err, test.want)
+				return
+			}
+			if err != nil || encode(t, got) != encode(t, run) {
+				t.Errorf("ReadRun = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 // In memory a missing commit or digest is an empty string and missing cases are nil.
 func TestGradeProfileRefusesAnIncompleteRun(t *testing.T) {
 	for _, test := range []struct {
@@ -98,6 +149,7 @@ func TestGradeProfileRefusesAnIncompleteRun(t *testing.T) {
 		{"no commit", func(r *Run) { r.Info.Commit = "" }, `invalid commit ""`},
 		{"no digest", func(r *Run) { r.Info.ProgramSHA256 = "" }, `invalid program_sha256 ""`},
 		{"no cases", func(r *Run) { r.Cases = nil }, "cases are missing"},
+		{"empty ims_run", func(r *Run) { r.Environment, r.IMSRun = IMSLab, &IMSRun{} }, `invalid ims_run core ""`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			run := testRun()

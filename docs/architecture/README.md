@@ -8,11 +8,17 @@ The entry point for work on the agent platform is [robotelos-agent/README.md](ro
 
 ## 1. Current work
 
+Strategic carrier communications extension (proposed, not a prerequisite for the current IMS epic): [carrier multimedia communication strategy](carrier-multimedia-communication-strategy.md). Existing native IMS and principal-aware concierge decisions remain in force.
+
 | Line of work | Start at |
 |---|---|
 | Agent platform: the strategies `goal_task` and `react`, capabilities, planning, measurement | [robotelos-agent/README.md](robotelos-agent/README.md) |
+| Principal-aware shared concierge definitions | [principal-aware-concierge-plan.md](principal-aware-concierge-plan.md) |
 | Web UI status and open tasks | [web-ui-status.md](web-ui-status.md) |
 | Conversation protocol backlog | [protocol-slices.md](protocol-slices.md) |
+| GitHub-authoritative issue plans and resumable agent workflows | [issue-plan-state.md](issue-plan-state.md) |
+| Repository-local coding-agent skill installation and recovery | [agent-skill-installation.md](agent-skill-installation.md) |
+| GitHub backlog traceability and templates | [github-backlog-traceability.md](github-backlog-traceability.md) |
 | Releases, snapshots, published images and charts, local installation | [release-and-publishing-plan.md](release-and-publishing-plan.md) |
 
 ## 2. Glossary
@@ -43,7 +49,7 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 | **Strategy** | How a run decides its next step. A scalar value of the agent spec and the release: `goal_task` or `react`. The two are separate and stay comparable on the same tasks (ADR 0020). | The Control API and the release compiler accept both values (`runtime/controlplane/agents/agents.go`, `releases/compile.go`). Only `goal_task` runs: the fleet agent refuses any other strategy as "not wired for execution" (`fleet/agent.go`). |
 | **Capability** | A semantic unit of work with a typed contract (inputs, outputs, effect class) that the Task Planner of `goal_task` selects and the engine runs through an Execution Provider. Capabilities belong to `goal_task` only; `react` never sees them. | Go literals in `runtime/dataplane/capabilities` (`registry.go` and the sub-packages). Target: a control-plane resource and a list of capability ids in the release (ADR 0019). |
 | **Skill** | Versioned instruction text that may narrow the tools of a run. It is not code and not a capability. | Control-plane resources `skills`, `skill_versions`, `skill_version_tools`; service `Skills` (`api/proto/robotelos/controlplane/v1/skills.proto`); [skills-slice.md](skills-slice.md). |
-| **Tool** | A function of an MCP server that a model can call. MCP servers are control-plane resources. In `react` the model calls tools directly; in `goal_task` a capability may be implemented by a tool through that path's own binding. | Resources `mcp_servers`, `mcp_tools` and their versions; service `McpServers`; client `runtime/controlplane/mcpclient`; [mcp-servers-slice.md](mcp-servers-slice.md). Calling tools inside a run is not built (see [robotelos-agent/README.md](robotelos-agent/README.md)). |
+| **Tool** | A function of an MCP server that a model can call. MCP servers are control-plane resources. In `react` the model calls tools directly; in `goal_task` a capability may be implemented by a tool through that path's own binding. | Resources `mcp_servers`, `mcp_tools` and their versions; service `McpServers`; client `runtime/internal/mcpclient`; [mcp-servers-slice.md](mcp-servers-slice.md). Calling tools inside a run is not built (see [robotelos-agent/README.md](robotelos-agent/README.md)). |
 | **Release** | The immutable, compiled form of one agent version, addressed by digest, that the data plane serves. It pins the strategy and every resolved resource. | `releases.SchemaVersion = 4` (`runtime/controlplane/releases/compile.go`); package `releasestore`; ADR 0013. |
 | **AgentRelease** | A numbered, immutable release of an agent: one message with id, number, status, digest, publish time and, on a single get, the compiled artifact. Not the same as **Release** above, the compiled artifact alone. | CURRENT in the API, CLI and MCP (MA-DECL-33); the web UI `ui/` follows. Database tables, audit actions, event names and permission scopes keep the word `version`. |
 | **Rollout** | The desired state "this agent runs this version in this environment", including a candidate next to the stable release. | Service `AgentRollouts` (`api/proto/robotelos/controlplane/v1/platform.proto`); ADR 0018; [canary-and-blue-green-plan.md](canary-and-blue-green-plan.md). |
@@ -64,7 +70,7 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 
 | Word | Meanings, and which one to write |
 |---|---|
-| **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `runtime/internal/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
+| **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `evalkit/internal/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
 | **SDK** | (a) The protocol SDKs (client, server, test, conformance): [sdk-strategy.md](sdk-strategy.md). (b) The agent authoring contract (AgentSpec, manifest, CLI): [robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md). (c) The directory `agent-sdk/`: not a supported surface (`execution-sdk/` was removed 2026-11-27); see [../README.md](../README.md), "Legacy scaffolding". |
 | **MCP** and **RoboCoP** | MCP is the Model Context Protocol. It appears in three roles: Robotelos as an MCP server ([mcp-clients.md](mcp-clients.md)), MCP servers as resources ([mcp-servers-slice.md](mcp-servers-slice.md)), MCP tools at run time (`react`). RoboCoP is the Robotelos Conversation Protocol ([protocol-v1-proposal.md](protocol-v1-proposal.md)); newer text also says "Robotelos Conversation API". |
 | **PRD** | [../PRD.md](../PRD.md) is the product PRD (it ends at section 12). [hybrid-control-plane-prd.md](hybrid-control-plane-prd.md) is the control plane PRD; ADR 0014 and ADR 0017 mean this one when they cite "PRD section 13" or "section 18". [robotelos-agent/ROBOTELOS-AGENT-PRD.md](robotelos-agent/ROBOTELOS-AGENT-PRD.md) is the agent platform PRD. Always name the file. |
@@ -106,7 +112,7 @@ Banners were first set on 2026-11-25. For documents whose class came from the do
 
 1. Each concept has one authoritative document, listed in [../README.md](../README.md), "Where each concept is decided". Other documents link to it and do not restate it.
 2. The order of precedence when documents disagree: code and tests (for what exists) > Accepted ADRs (for decisions) > the `TARGET` document of the area > `PLAN` documents > everything else. `PROPOSED` and `HISTORICAL` documents never win.
-3. Decisions live in `docs/adr/`. A design document may explain a decision; it links to the ADR for the decision itself. [robotelos-agent/ROBOTELOS-AGENT-ADRS.md](robotelos-agent/ROBOTELOS-AGENT-ADRS.md) is an index of the older `ADR-MA-*` ids, which stay stable because code and an applied migration cite them.
+3. Decisions live in `docs/adr/`. An ADR starts with the section `## In short`: the problem, the options and the decision in plain words. A new ADR also needs its entry in the architecture specification: `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`. The site generates the page of the decision from the ADR, and `robotelos-arc lint` fails when the entry or the section is missing. A design document may explain a decision; it links to the ADR for the decision itself. [robotelos-agent/ROBOTELOS-AGENT-ADRS.md](robotelos-agent/ROBOTELOS-AGENT-ADRS.md) is an index of the older `ADR-MA-*` ids, which stay stable because code and an applied migration cite them.
 4. Status of the agent platform lives in one ledger, [robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md](robotelos-agent/ROBOTELOS-AGENT-PROGRESS.md). Measured numbers of models and the delivery path live in [measurement-design.md](measurement-design.md). Other documents cite the row id.
 5. Every statement about the implementation names a path, a test or a ledger row, or it is marked as target, proposal or open question. A plan is never evidence.
 6. `site/content/docs/` is the public documentation. Where it differs from `docs/`, `docs/` is right until the site is updated.

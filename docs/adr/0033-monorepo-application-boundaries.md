@@ -3,6 +3,17 @@
 - **Status:** Accepted
 - **Implemented:** See [the migration plan](../architecture/monorepo-migration.md).
 
+## In short
+
+**Problem.** Entry points were spread across folders, and the internal package boundary didn't separate servers from clients, so applications could import each other.
+
+**Options.**
+
+- Several Go modules
+- One module with entry points under `cmd/` and checked boundaries
+
+**Decision.** One Go module, with every product binary under `cmd/`. Control plane, data plane, fleet agent, operator, MCP server and CLI stay independently buildable, and the web UI and site keep their own builds.
+
 ## Context
 
 The application entry points are spread across `runtime/cmd` and `operator/cmd`.
@@ -26,7 +37,7 @@ through the migration.
 
 The CLI, MCP server, and UI use the Control API for management. The release CLI
 (`cmd/robotelos`, no build tags) links no server code. `robotelos dev up`
-supervises the released server binaries, and database administration lives in
+supervises the released server binaries (decided 2026-12-27, not built: `dev up` is to run published images pinned by digest and keeps the binaries as an option, see the amendment of 2026-12-27 in [ADR 0037](0037-release-versioning-and-publishing.md); the CLI still links no server code), and database administration lives in
 `robotelos-migrate` and `robotelos-control-plane rotate-epoch --yes`. The one
 exception is the `test` command's engine link (evalkit e2e and e2ecli to
 `runtime/dataplane/models` to the engine), kept for `v0.1.0` by decision and

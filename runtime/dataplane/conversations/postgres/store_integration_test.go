@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,15 +17,26 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/server/storetest"
 	"github.com/robotelos/robotelos/runtime/internal/migrate"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-// schemaDB is a private schema with every migration applied (see pgtest).
+// schemaDB is a private database with every migration applied (see pgtest). Every
+// connection of a test must come from its URLs: base is another database.
 type schemaDB struct{ pgtest.Schema }
 
 func baseURL(t *testing.T) string { return pgtest.BaseURL(t) }
 
+// newSchema clones the migrated template database (pgtest.NewDatabase) instead of
+// applying every migration again, which made the package slow. The schema name is the
+// same in every clone; isolation is the database.
 func newSchema(t *testing.T, base string) schemaDB {
+	t.Helper()
+	return schemaDB{pgtest.NewDatabase(t, base, pgtest.MigrationsDir(t))}
+}
+
+// newMigratedSchema applies every migration in a private schema, for the test of the
+// migration runner, which must see a schema that the migrations built.
+func newMigratedSchema(t *testing.T, base string) schemaDB {
 	t.Helper()
 	return schemaDB{pgtest.NewSchema(t, base, pgtest.MigrationsDir(t))}
 }
@@ -88,6 +100,21 @@ func TestLockTimeoutFailsAWaiterInsteadOfBlocking(t *testing.T) {
 	}
 }
 
+// A context can end at any point of the read of the head, also between two statements, where the driver reports a broken connection and not
+// the context. The waiter gets the end of its context all the same.
+func TestWaitEndsWithItsContextWhereverTheReadIs(t *testing.T) {
+	st := newSchemaStore(t, baseURL(t))
+	storetest.Seed(t, st, "conv_wait_end")
+	for i := range 600 {
+		ctx, cancel := context.WithTimeout(store.WithAccount(t.Context(), storetest.Account), time.Duration(i%200)*10*time.Microsecond)
+		err := st.Wait(ctx, "conv_wait_end", 1<<40)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("wait %d ended with %v, want the end of its context", i, err)
+		}
+	}
+}
+
 // A create without an account fails closed, before anything reaches the database.
 func TestCreateNeedsAnAccount(t *testing.T) {
 	st := newSchema(t, baseURL(t)).newStore(t)
@@ -101,7 +128,7 @@ func TestCreateNeedsAnAccount(t *testing.T) {
 // migration, and two runners at once take turns.
 func TestMigrationRunner(t *testing.T) {
 	base := baseURL(t)
-	sd := newSchema(t, base) // applies all migrations once
+	sd := newMigratedSchema(t, base) // applies all migrations once
 	db := openDB(t, sd.Admin, 10)
 	ctx := context.Background()
 

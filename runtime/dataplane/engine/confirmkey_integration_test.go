@@ -73,7 +73,7 @@ func TestTheKeyOfAGuessIsTheSameFromThePlannerAndFromTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.e.decide(r.ctx, &st, func(tx *sql.Tx) error {
-		return r.e.openTaskInputs(r.ctx, tx, &st, asks, needsInput(taskplanner.Decision{Asks: asks}, r.e.cfg.Catalog), taskplanner.When{Zone: "UTC"}, nil)
+		return r.e.openTaskInputs(r.ctx, tx, &st, asks, needsInput(taskplanner.Decision{Asks: asks}, r.e.cfg.Catalog), taskplanner.When{Zone: "UTC"}, nil, DefaultInputTTL, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}

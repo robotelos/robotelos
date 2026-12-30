@@ -154,7 +154,13 @@ func TestValidationRefusesAnIncompleteSource(t *testing.T) {
 		"duplicate skill":      func(s *releases.Source) { s.Skills[1].VersionID = s.Skills[0].VersionID },
 		"tool without name":    func(s *releases.Source) { s.Tools[0].Definition = map[string]any{} },
 		"temperature too high": func(s *releases.Source) { v := 3.0; s.Spec.Temperature = &v },
-		"negative max steps":   func(s *releases.Source) { v := -1; s.Spec.MaxSteps = &v },
+		"a question limit in words": func(s *releases.Source) {
+			s.Spec.RuntimeBehavior = map[string]any{"questions": map[string]any{"maxOpenSeconds": "two days"}}
+		},
+		"a rate of new goals in words": func(s *releases.Source) {
+			s.Spec.RuntimeBehavior = map[string]any{"goals": map[string]any{"admissionsPerMinute": "many"}}
+		},
+		"negative max steps": func(s *releases.Source) { v := -1; s.Spec.MaxSteps = &v },
 	}
 	for name, change := range cases {
 		src := baseSource()
@@ -247,6 +253,10 @@ func randomString(rng *rand.Rand) string {
 func TestTheFleetSupportsExactlyTheSchemaTheCompilerWrites(t *testing.T) {
 	if fleet.SupportedSchemaVersion != releases.SchemaVersion {
 		t.Fatalf("fleet supports schema %d, the compiler writes %d", fleet.SupportedSchemaVersion, releases.SchemaVersion)
+	}
+	// A release with capabilities is the one exception: nothing executes them yet, so no fleet may take it.
+	if fleet.SupportedSchemaVersion >= releases.CapabilitySchemaVersion {
+		t.Fatalf("fleet supports schema %d, but nothing executes the capabilities of schema %d", fleet.SupportedSchemaVersion, releases.CapabilitySchemaVersion)
 	}
 	a := mustCompile(t, baseSource())
 	if err := fleet.VerifyDigest(a.Bytes, a.Digest); err != nil {

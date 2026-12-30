@@ -60,10 +60,13 @@ const (
 	ReasonUserToken     = "user_token"
 	// ReasonReleaseInactive is a call whose release is not active, or cannot be confirmed active, when it
 	// would be sent. ReasonNotSent is a call that failed before its tools/call was sent: the connection was
-	// not found or could not be opened. The engine settles all four; a call is never sent again.
+	// not found or could not be opened. The engine settles these; a call is never sent again.
 	ReasonReleaseInactive = "release_inactive"
 	ReasonNotSent         = "not_sent"
-	StopInternal          = "INTERNAL"
+	// ReasonReleaseCheckUnavailable is a call whose release could not be checked: the checker failed on every try
+	// within the step. Nothing was sent.
+	ReasonReleaseCheckUnavailable = "release_check_unavailable"
+	StopInternal                  = "INTERNAL"
 )
 
 // Request is what a strategy wants to happen next.

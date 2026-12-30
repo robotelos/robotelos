@@ -1,0 +1,6 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* The fields of a page, one paragraph each: "**Name:** value". */ -}}
+<div class="arc-facts">{{ .Inner | .Page.RenderString (dict "display" "block") | replaceRE `:</strong>` `</strong>` | safeHTML }}</div>

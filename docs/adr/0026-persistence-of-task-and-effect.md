@@ -3,9 +3,21 @@
 - **Status:** Accepted, 2026-11-25. The project owner delegated the decision to the architect (consolidation decision O6: "the architect decides", on evidence). The owner may reverse it; the conditions under which it must be revisited are listed in the decision.
 - **Implemented:** yes for the decision itself (it is the state of the code). No for the read model and the gaps of decision 5; they are listed as tasks. Checked against the code on 2026-11-25 (read, not run).
 - **Date:** 2026-11-25
+- **See also:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29), decisions 4 and 9: goals are found, kept and erased by owner.
 - **Scope:** Where the identities **Task** and **Effect** of `docs/PRD.md` section 3.1 live in the data database, and what serves the reads that customers, the UI, audit and retention need. Not the Goal (it has tables), not the engine's logic (ADR 0002), not the shape of a customer-facing read API.
 - **Depends on:** ADR 0002 (one Operation ledger, fenced decisions), ADR 0004 (retention and erasure; **Proposed**, not accepted), ADR 0013 (data database), ADR 0020 (two strategies on one ledger).
 - **Evidence:** read on 2026-11-25, nothing executed: `db/migrations/20261113130000_goals_and_engine.sql`, `20261118120000_engine_waits.sql`, `20261118130000_engine_commands.sql`, `20261118140000_app_reads_goals.sql`, `20261119120000_engine_replan.sql`, `20261119140000_inspect_operations.sql`, `20261113120900_retention_purge.sql`; `runtime/dataplane/engine/{engine.go,types.go,provider_outcome.go,workitems.go}`; `runtime/dataplane/inspect/inspect.go`; `runtime/internal/retention/retention.go`; `runtime/internal/{tasks,effects}/doc.go` (removed 2026-11-27); `docs/architecture/robotelos-agent/DESIGN-TASK-CONTRACT.md` (verified fact 6). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
+
+## In short
+
+**Problem.** The PRD names Task and Effect as identities with their own lifecycles, while [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md) says one Operation ledger replaces all effect records. The two were never mapped onto each other.
+
+**Options.**
+
+- Own tables for tasks and effects
+- Derive both from the plan and the ledger
+
+**Decision.** Task and Effect get no tables. A task is a step of an admitted plan, with its state derived from the plan and the run's Operations. An effect is a capability Operation and its outcome. The identities stay distinct by key, not by table.
 
 ## Context
 
@@ -47,7 +59,7 @@ The Operation key of a capability step is `c/<first 8 characters of the step ide
    - c. *Evidence reference.* `ProviderOutcome.EvidenceReference` is required for an `APPLIED` outcome and is then dropped: nothing stores it. An effect cannot be traced to its receipt from the ledger alone.
    - d. *History of an effect.* The ledger holds the latest state and the attempt count of an Operation, one row updated in place. It does not hold each transition.
 
-6. **Revisit this decision when one of these becomes true**, and then add the narrowest table that answers it, written in the engine's fenced transaction or built from the ledger, never as an independent authority:
+6. **Revisit this decision when one of these becomes true**, and then add the narrowest table that answers it, written in the engine's fenced transaction or built from the ledger, never as an independent authority (one exception: the [amendment of 2026-12-16](#amendment-2026-12-16)):
    - a requirement needs tasks or effects listed or filtered **across conversations** of an account (for example every `UNKNOWN` effect of the last 30 days) and the query over the ledger misses a measured latency target at the target volume;
    - a Task gains a lifecycle that one run does not cover: a delegated child task that outlives its parent's run, a task that several runs work on, or task-scoped facts (`robotelos_facts` already allows the scope kind `task`, unused);
    - an Effect gains a lifecycle that one Operation does not cover: compensation, reconciliation by a later run, or an external resource that several Operations create and change and that needs its own identity (PRD 5.3: "external resources have their own identities");
@@ -109,3 +121,9 @@ T4 is additive and may be built now. Migration order if the owner later opens T1
 2. Whether the purge of engine rows (T1) keeps a skeleton for a metadata retention class (ADR 0004 decision 2) is undecided there and therefore here.
 3. The account-wide effect list (first revisit condition) has no requirement and no latency target; both are needed before a projection table is designed.
 4. T1 deletes engine rows of an expired conversation. The owner's instruction of 2026-11-22 says "Do not delete data or add destructive cleanup/migration behavior". T1 is retention under ADR 0004 and not a migration that drops data, but it needs the owner's explicit agreement before it is built. **Ruled on 2026-11-25 (B3): not now.** T1 stays an owner gate; the rule is stated once in `db/AGENTS.md`; ADR 0004 stays Proposed.
+
+## Amendment (2026-12-16)
+
+The tables `robotelos_participation_calls` and `robotelos_participations` (robotelos/robotelos#533, migration `db/migrations/20261216200418_participation_store.sql`) are an exception from decision 6. An assistant in a running phone call has no engine run, so its records can neither be written in the engine's transaction nor be built from the ledger.
+
+They are the authority for who owns the assistant's part in a call and for what was asked of the media server for it, and for nothing else. They never record an effect of a goal: that stays in the Operation ledger. Nothing uses them yet. A third table, `robotelos_participation_write_offs`, keeps who wrote an activation off by hand (migration `20261224120000_participation_write_offs.sql`); it is an audit record of an operator, not an effect. The rules are in [design-durable-participation.md](../architecture/design-durable-participation.md).

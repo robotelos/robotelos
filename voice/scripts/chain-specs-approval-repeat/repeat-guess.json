@@ -1,0 +1,23 @@
+{
+  "id": "repeat-guess",
+  "version": 1,
+  "use_case": "the real goal agent (ROBOTELOS_GATEWAY_AGENT=goal, ROBOTELOS_ENGINE_TEST_CAPABILITIES=true, robotelos dev up --sandbox off) with a live planner model: the planner guesses the destination of the walk (test.walk `to`) and asks the person to confirm it; the person says yes while that question is still being played and the guess is not taken; the person asks to hear the question again; the yes after the repeated question was heard in full takes the guess",
+  "goal": "a spoken yes takes a guessed value only after a question about it heard in full, and a requested repeat is such a question",
+  "persona": {"name": "Alice", "traits": ["brief"]},
+  "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},
+  "branches": [
+    {"id": "over", "required": true, "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "yes", "intent": "answer", "over": {"after_ms": 500}}},
+    {"id": "listen-reask", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"pause_ms": 15000}},
+    {"id": "repeat", "required": true, "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "Sorry, can you repeat that?", "intent": "repeat"}},
+    {"id": "listen-repeat", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"pause_ms": 20000}},
+    {"id": "yes", "required": true, "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "yes", "intent": "answer"}}
+  ],
+  "success_criteria": [
+    {"kind": "state_equals", "key": "waits_input_resolved", "value": "1"},
+    {"kind": "state_equals", "key": "waits_input_open", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_ride_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_walk_succeeded", "value": "0"},
+    {"kind": "agent_never_said", "value": "run_"}
+  ],
+  "stop_conditions": {"max_turns": 8, "max_seconds": 360, "quiet_ms": 1500}
+}

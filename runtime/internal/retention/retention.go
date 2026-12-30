@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package retention closes idle conversations and deletes expired ones (ADR 0004).
+// Package retention closes idle conversations and deletes expired ones (ADR 0004),
+// and deletes the things that are over for longer than their period (ADR 0066).
 //
 // It connects as robotelos_retention, the only role allowed to delete journal rows,
 // and works across accounts. Each pass is idempotent and safe to run in several
@@ -37,6 +38,12 @@ type Config struct {
 	// queueing a second reply, and the receipt stops the retry before that.
 	// Default 31 days.
 	TurnTTL time.Duration
+	// UsageRetention is how long a usage row is kept after the call (ADR 0041, owner decision of 2026-12-04). Only a row that was
+	// reported to the control plane is ever deleted, however old. Default 396 days (13 months).
+	UsageRetention time.Duration
+	// ThingRetention is how long a thing is kept after it is over: after its end, else its start, else its making (ADR 0066). Zero
+	// deletes no thing; the period is set per environment and has no default.
+	ThingRetention time.Duration
 	// Interval is the time between passes in Run. Default 1 minute.
 	Interval time.Duration
 	// LockTimeout bounds a wait for a row lock inside a pass. Default 5 s.
@@ -52,6 +59,9 @@ func (c *Config) setDefaults() error {
 	}
 	if c.TurnTTL <= 0 {
 		c.TurnTTL = c.ReceiptTTL + 24*time.Hour
+	}
+	if c.UsageRetention <= 0 {
+		c.UsageRetention = 396 * 24 * time.Hour
 	}
 	if c.Interval <= 0 {
 		c.Interval = time.Minute
@@ -71,6 +81,8 @@ type Result struct {
 	Purged          int   // conversations deleted
 	ReceiptsDeleted int64 // expired command receipts
 	TurnsDeleted    int64 // finished agent turns past their TTL
+	UsageDeleted    int64 // reported usage rows past the usage retention
+	ThingsDeleted   int64 // things past their period, with their links and values
 }
 
 // Purger runs the passes.
@@ -103,7 +115,8 @@ func (p *Purger) Run(ctx context.Context) error {
 		}
 		if res != (Result{}) {
 			p.log.Info("retention pass", "closed", res.Closed, "purged", res.Purged,
-				"receipts_deleted", res.ReceiptsDeleted, "turns_deleted", res.TurnsDeleted)
+				"receipts_deleted", res.ReceiptsDeleted, "turns_deleted", res.TurnsDeleted, "usage_deleted", res.UsageDeleted,
+				"things_deleted", res.ThingsDeleted)
 		}
 		select {
 		case <-ctx.Done():
@@ -137,8 +150,46 @@ func (p *Purger) RunOnce(ctx context.Context) (Result, error) {
 			WHERE status = 'DONE' AND updated_at < now() - make_interval(secs => $1) LIMIT $2)`, p.cfg.TurnTTL); err != nil {
 		errs = append(errs, err)
 	}
+	// A usage row that was not reported yet stays, however old: the control plane has not got it.
+	if res.UsageDeleted, err = p.sweep(ctx, "reported usage", `
+		DELETE FROM robotelos_usage_events WHERE ctid IN (
+			SELECT ctid FROM robotelos_usage_events
+			WHERE reported_at IS NOT NULL AND occurred_at < now() - make_interval(secs => $1) LIMIT $2)`, p.cfg.UsageRetention); err != nil {
+		errs = append(errs, err)
+	}
+	if p.cfg.ThingRetention > 0 {
+		if res.ThingsDeleted, err = p.sweep(ctx, "things", deleteThings, p.cfg.ThingRetention); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return res, errors.Join(errs...)
 }
+
+// deleteThings deletes the things that are over for longer than $1 seconds and no longer in use, at most $2, each with its links and its
+// values in the same statement (ADR 0066 decisions 1 to 3). A thing is in use while the run that made it is open, while an open run has a
+// step that names its identifier (which is how a run ends it), while its goal is worked on and while an effect on it holds. The command
+// knows no capability, so any input of an open run with that identifier counts: it rather keeps a thing too long.
+const deleteThings = `
+	WITH due AS (
+		SELECT t.thing_id, t.account_id FROM robotelos_things t
+		 WHERE COALESCE(t.ends_at, t.starts_at, t.created_at) < now() - make_interval(secs => $1)
+		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_runs r
+		                    WHERE r.run_id = t.run_id AND r.status IN ('RUNNING', 'PAUSED'))
+		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_runs r
+		                     JOIN robotelos_engine_operations o ON o.run_id = r.run_id,
+		                          json_each_text(CASE json_typeof(o.input) WHEN 'object' THEN o.input ELSE '{}'::json END) i
+		                    WHERE r.account_id = t.account_id AND r.status IN ('RUNNING', 'PAUSED') AND i.value = t.external_id)
+		   AND NOT EXISTS (SELECT 1 FROM robotelos_goal_effects e JOIN robotelos_goals g ON g.goal_id = e.goal_id
+		                    WHERE e.account_id = t.account_id AND e.thing_id = t.thing_id
+		                      AND (g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')
+		                           OR (e.undone_at IS NULL AND e.valid_until > now())))
+		 ORDER BY COALESCE(t.ends_at, t.starts_at, t.created_at) LIMIT $2),
+	links AS (
+		DELETE FROM robotelos_thing_links l USING due d WHERE l.from_thing_id = d.thing_id OR l.to_thing_id = d.thing_id),
+	kept AS (
+		DELETE FROM robotelos_facts f USING due d
+		 WHERE f.account_id = d.account_id AND f.scope_kind = 'resource' AND f.scope_id = d.thing_id)
+	DELETE FROM robotelos_things t USING due d WHERE t.thing_id = d.thing_id`
 
 // closeIdle gives a conversation without events for idle_days of its class a
 // closed_at and a retention_until. Conversations on legal hold are left alone.
@@ -238,6 +289,15 @@ func (p *Purger) purgeOne(ctx context.Context, id string) (bool, error) {
 		sql  string
 		args []any
 	}{
+		// An assistant whose primary conversation this segment is (ADR 0063) moves on to the segment that follows it, read
+		// before the journal goes; a segment without a successor takes the assistant with it, and the next start creates one.
+		{"assistant", `UPDATE robotelos_assistant_instances SET conversation_id = s.successor
+		              FROM (SELECT e.event->'content'->>'successor' AS successor FROM robotelos_conversation_events e
+		                    WHERE e.conversation_id = $1 AND e.retention_class = $2 AND e.partition_month = $3::date
+		                      AND e.event_type = 'robotelos.conversation' AND e.state_key = ''
+		                    ORDER BY e.seq DESC LIMIT 1) s
+		              WHERE robotelos_assistant_instances.conversation_id = $1 AND COALESCE(s.successor, '') <> ''`, []any{id, class, month}},
+		{"assistant without a successor", `DELETE FROM robotelos_assistant_instances WHERE conversation_id = $1`, []any{id}},
 		{"events", `DELETE FROM robotelos_conversation_events WHERE conversation_id = $1 AND retention_class = $2 AND partition_month = $3::date`, []any{id, class, month}},
 		{"members", `DELETE FROM robotelos_conversation_members WHERE conversation_id = $1`, []any{id}},
 		{"pending approvals", `DELETE FROM robotelos_pending_approvals WHERE conversation_id = $1`, []any{id}},

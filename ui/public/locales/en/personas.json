@@ -81,6 +81,7 @@
   "characteristics": "Characteristics",
   "voiceAndSpeech": "Voice and Speech",
   "scopeLabel": "Scope",
+  "scopeFixed": "The scope is set when the persona is created. To move it, delete it and create it again.",
   "scopeTeam": "Team",
   "scopePersonal": "Personal",
   "unspecified": "Unspecified",

@@ -25,6 +25,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
+	"github.com/robotelos/robotelos/runtime/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
@@ -42,6 +43,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
 )
@@ -59,14 +61,20 @@ type Services struct {
 	// Models is the first of the authoring services: the resources an agent is built from, edited by people through
 	// the web UI, the CLI and MCP. Every authoring service is listed in package authoring, and the CLI and the MCP
 	// adapter must offer every one of its RPCs. CredentialLinks issues the one-time links of its credential intake.
-	Models          *models.Service
-	Prompts         *prompts.Service
-	Skills          *skills.Service
-	McpServers      *mcpservers.Service
-	TestFixtures    *testfixtures.Service
-	Channels        *channels.Service
-	PlatformAdmin   *platformadmin.Service
-	VoiceCatalog    *voicecatalog.Service
+	Models        *models.Service
+	Prompts       *prompts.Service
+	Skills        *skills.Service
+	McpServers    *mcpservers.Service
+	TestFixtures  *testfixtures.Service
+	Channels      *channels.Service
+	PlatformAdmin *platformadmin.Service
+	VoiceCatalog  *voicecatalog.Service
+	// Billing lets an account see its plan and change it. Optional.
+	Billing *billing.Subscriptions
+	// Usage answers what an account has used of its allowance and lets a platform administrator set the allowance.
+	Usage *usage.Service
+	// Plans is the plan catalog; only a platform administrator may manage it (ADR 0041, slice S2).
+	Plans           *billing.Service
 	CredentialLinks CredentialLinks
 	// Secrets revokes secret versions and reports their state; IntakeGrants issues the signed intake grants. Either one
 	// registers the Secrets API; the RPCs of the missing one are refused.
@@ -134,6 +142,16 @@ func (s Services) Register(server *grpc.Server) {
 	if s.VoiceCatalog != nil {
 		controlplanev1.RegisterVoiceCatalogServer(server, &voiceCatalogServer{svc: s.VoiceCatalog, log: s.Logger})
 	}
+	if s.Billing != nil {
+		controlplanev1.RegisterBillingServer(server, &billingServer{svc: s.Billing, log: s.Logger})
+	}
+	if s.Usage != nil {
+		controlplanev1.RegisterUsageServer(server, &usageServer{svc: s.Usage, log: s.Logger})
+		controlplanev1.RegisterUsageAdminServer(server, &usageAdminServer{svc: s.Usage, log: s.Logger})
+	}
+	if s.Plans != nil {
+		controlplanev1.RegisterPlanAdminServer(server, &planAdminServer{svc: s.Plans, log: s.Logger})
+	}
 	if s.Secrets != nil || s.IntakeGrants != nil {
 		controlplanev1.RegisterSecretsServer(server, &secretsServer{svc: s.Secrets, grants: s.IntakeGrants, log: s.Logger})
 	}
@@ -184,6 +202,15 @@ func (s Services) RegisterGateway(ctx context.Context, mux *runtime.ServeMux, co
 	}
 	if s.VoiceCatalog != nil {
 		registers = append(registers, controlplanev1.RegisterVoiceCatalogHandler)
+	}
+	if s.Billing != nil {
+		registers = append(registers, controlplanev1.RegisterBillingHandler)
+	}
+	if s.Usage != nil {
+		registers = append(registers, controlplanev1.RegisterUsageHandler, controlplanev1.RegisterUsageAdminHandler)
+	}
+	if s.Plans != nil {
+		registers = append(registers, controlplanev1.RegisterPlanAdminHandler)
 	}
 	if s.Secrets != nil || s.IntakeGrants != nil {
 		registers = append(registers, controlplanev1.RegisterSecretsHandler)
@@ -238,6 +265,12 @@ func toStatus(ctx context.Context, log *slog.Logger, op string, err error) error
 		return conflictStatus(err)
 	case errors.Is(err, core.ErrFailedPrecondition):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, billing.ErrUnavailable):
+		log.WarnContext(ctx, "control API operation: the plan catalog is unavailable", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the plans are not available right now; try again shortly")
+	case errors.Is(err, usage.ErrUnavailable):
+		log.WarnContext(ctx, "control API operation: the metering service is unavailable", "operation", op, "error", err)
+		return status.Error(codes.Unavailable, "the usage figures are not available right now; try again shortly")
 	case errors.Is(err, pglock.ErrLockTimeout):
 		// Another session held a lock past the bound. Nothing was applied, so the caller may retry.
 		log.WarnContext(ctx, "control API operation waited too long for a lock", "operation", op, "error", err)

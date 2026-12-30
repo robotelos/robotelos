@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "story",
+  "trace": {
+    "functionalRequirements": ["FR-148"],
+    "decisionRecords": ["ADR-MA-009"]
+  }
+}

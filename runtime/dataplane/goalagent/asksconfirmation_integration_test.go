@@ -16,7 +16,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/interaction"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
-	"github.com/robotelos/robotelos/runtime/internal/scenarios"
+	"github.com/robotelos/robotelos/runtime/internal/suites/scenarios"
 )
 
 // Issue #522, part 3a, against the database: the goal agent's reply that asks a guessed value again carries the key of the guess only

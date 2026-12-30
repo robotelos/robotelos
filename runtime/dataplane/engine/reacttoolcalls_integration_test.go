@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 const toolCalls = "robotelos.react.tool.calls"

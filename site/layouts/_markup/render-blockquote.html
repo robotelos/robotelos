@@ -1,0 +1,15 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* "> [!note] Title" is a callout. */ -}}
+{{- if eq .Type "alert" -}}
+<div class="callout-note callout-note--{{ .AlertType }}">
+  <p class="callout-note__title">{{ with .AlertTitle }}{{ . }}{{ else }}{{ .AlertType | title }}{{ end }}</p>
+  {{ .Text }}
+</div>
+{{- else -}}
+<blockquote{{ range $name, $value := .Attributes }}{{ if $value }} {{ $name }}="{{ $value }}"{{ end }}{{ end }}>
+{{ .Text }}
+</blockquote>
+{{- end }}

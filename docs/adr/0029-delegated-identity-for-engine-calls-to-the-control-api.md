@@ -1,5 +1,7 @@
 # ADR 0029: Delegated identity for engine calls to the Control API, and claim-based Control API tokens
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: decision 2 (no refresh token is stored) does not hold for a member's own connection to a third party, whose token is kept in the fleet store. Nothing changes for calls to the Control API.
+
 - **Status:** Accepted. Approved by the project owner on 2026-11-22 as ADR-MA-009 (design first), with its follow-up decisions of the same day. Recorded as a numbered ADR on 2026-11-25 without a change of content.
 - **Implemented:** partly. See "Implemented and open". Checked against the code on 2026-11-25 (read, not run).
 - **Date:** 2026-11-22 (decisions); 2026-11-25 (this record)
@@ -7,6 +9,20 @@
 - **Depends on:** ADR 0002 (the engine is the Broker), ADR 0005 and ADR 0016 (keys), ADR 0007 (identity; Robotelos stores no credentials), ADR 0012 (Control API).
 - **Carries:** ADR-MA-009. The full original text, the earlier version's evidence and the dated implementation notes stay in the history section of [`ROBOTELOS-AGENT-ADRS.md`](../architecture/robotelos-agent/ROBOTELOS-AGENT-ADRS.md); code and one applied migration cite the id `ADR-MA-009`, which remains valid as an alias of this ADR.
 - **Evidence:** read on 2026-11-25, nothing executed: `runtime/internal/domain/delegation/` (`delegation.go`, `keyfile.go`), `runtime/controlplane/internal/apiaccess/apiaccess.go`, `runtime/internal/controlplane/scopes/scopes.go`, `runtime/controlplane/internal/signingkeys/` (and `openbao/`), `runtime/controlplane/internal/server/native.go` (`ROBOTELOS_API_DELEGATION_PUBLIC_KEY`, `ROBOTELOS_API_DELEGATION_KEYS_FILE`), `runtime/dataplane/engine_role.go` (`ROBOTELOS_ENGINE_CONTROLAPI_ADDR`), `runtime/dataplane/capabilities/agentauthoring/provider.go` (`Connect`, `UserIDOf`), `db/control/migrations/20261122180000_claimed_role.sql`, `api/proto/robotelos/controlplane/v1/accounts.proto` (`IssueApiToken`). The proofs named below are rows of `ROBOTELOS-AGENT-PROGRESS.md`; they were not re-run.
+
+## In short
+
+**Problem.** A run outlives the session that started it. Acting with the user's session token would either stop legitimate work or let work continue with authority the person no longer has.
+
+**Options.**
+
+- Reuse the reconnecting client's token
+- Store the user's token or refresh token
+- An unbounded execution identity
+- The identity provider's impersonation
+- A delegated identity checked again at use
+
+**Decision.** A durable run never treats an earlier session as a permanent grant. The engine calls the Control API with a delegated identity scoped to the actor, account and grant, which the authorization boundary checks again at each use.
 
 ## Context
 

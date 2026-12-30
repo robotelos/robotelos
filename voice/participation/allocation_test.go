@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -31,11 +32,11 @@ func (f *allocationInventory) Remove(_ context.Context, id string) error {
 func reserveForAllocation(t *testing.T) (*Session, Request, *Activation) {
 	t.Helper()
 	scope := binding()
-	s, err := New(t.Context(), scope, time.Minute, 2)
+	s, err := New(t.Context(), scope, newMemory(t), "lab", time.Minute, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{ID: "assistant", Scope: scope, ConsentRevision: allowBoth(t, s, scope)}
+	req := Request{ID: "assistant", Scope: scope, Grant: "grant", ConsentRevision: allowBoth(t, s, scope)}
 	a, fresh, err := s.Reserve(scope.Owner, req)
 	if err != nil || !fresh {
 		t.Fatalf("reserve: fresh=%t err=%v", fresh, err)
@@ -69,12 +70,19 @@ func TestAllocationRequiresAnnouncementAndCannotRunTwice(t *testing.T) {
 }
 
 func TestLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testing.T) {
+	synctest.Test(t, testLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved)
+}
+
+func testLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testing.T) {
+	t.Helper()
 	s, req, a := reserveForAllocation(t)
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
 	inventory := &allocationInventory{}
-	err := a.AllocateResource(t.Context(), inventory, func(context.Context, string) error {
+	cleanup, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := a.AllocateResource(cleanup, inventory, func(context.Context, string) error {
 		return context.DeadlineExceeded
 	})
 	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrCleanupUnconfirmed) {
@@ -85,7 +93,7 @@ func TestLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testin
 	if _, _, err := s.Reserve(req.Scope.Owner, next); !errors.Is(err, ErrBusy) {
 		t.Fatalf("negative lookup released an uncertain reservation: %v", err)
 	}
-	if inventory.removes != 0 || a.State() != Closing {
+	if inventory.removes != 1 || a.State() != Closing {
 		t.Fatalf("before late commit: removes=%d state=%s", inventory.removes, a.State())
 	}
 
@@ -93,7 +101,7 @@ func TestLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testin
 	if err := a.Remove(t.Context(), inventory); err != nil {
 		t.Fatal(err)
 	}
-	if inventory.removes != 1 || inventory.present || a.State() != Ended {
+	if inventory.removes != 2 || inventory.present || a.State() != Ended {
 		t.Fatalf("late commit cleanup: removes=%d present=%t state=%s", inventory.removes, inventory.present, a.State())
 	}
 	for _, id := range inventory.ids {
@@ -107,13 +115,18 @@ func TestLostAllocationReplyKeepsReservationUntilLateResourceIsRemoved(t *testin
 }
 
 func TestRemovalDuringAllocationCancelsAndWaitsForProvider(t *testing.T) {
+	synctest.Test(t, testRemovalDuringAllocationCancelsAndWaitsForProvider)
+}
+
+func testRemovalDuringAllocationCancelsAndWaitsForProvider(t *testing.T) {
+	t.Helper()
 	_, _, a := reserveForAllocation(t)
 	if err := a.ConfirmAnnouncement(); err != nil {
 		t.Fatal(err)
 	}
 	inventory := &allocationInventory{}
 	err := a.AllocateResource(t.Context(), inventory, func(ctx context.Context, _ string) error {
-		if _, openErr := a.OpenMedia(); !errors.Is(openErr, ErrBusy) {
+		if _, openErr := openMedia(a); !errors.Is(openErr, ErrBusy) {
 			t.Fatalf("media opened during allocation: %v", openErr)
 		}
 		if removeErr := a.Remove(t.Context(), inventory); !errors.Is(removeErr, ErrBusy) {

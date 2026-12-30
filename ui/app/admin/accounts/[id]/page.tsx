@@ -9,7 +9,7 @@ import { withI18n } from "~/lib/i18n/with-i18n";
 
 import { AdminGuard } from "../../_components/admin-guard";
 import { AdminAccountPage } from "../_components/admin-account-page";
-import { loadAdminAccount } from "../_lib/server/admin-accounts-api";
+import { loadAdminAccount, loadAdminAllowance } from "../_lib/server/admin-accounts-api";
 
 type RouteProps = { params: Promise<{ id: string }> };
 
@@ -37,11 +37,11 @@ export async function generateMetadata({ params }: RouteProps) {
 
 async function AdminAccountDetail({ params }: RouteProps) {
   const { id } = await params;
-  const loaded = await fetchAccountOrNotFound(id);
+  const [loaded, allowance] = await Promise.all([fetchAccountOrNotFound(id), loadAdminAllowance(id)]);
 
   return (
     <div className="flex flex-col space-y-4">
-      <AdminAccountPage account={loaded.account} members={loaded.members} />
+      <AdminAccountPage account={loaded.account} members={loaded.members} allowance={allowance} />
     </div>
   );
 }

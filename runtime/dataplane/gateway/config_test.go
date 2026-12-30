@@ -192,34 +192,35 @@ func TestLoadTokens(t *testing.T) {
 		return p
 	}
 	good := write("good.json", `{"tokens":{"a-long-secret":{"id":"par_a","account":"acct_1","display":"A"}}}`)
-	tokens, err := LoadTokens(good)
-	if err != nil || tokens["a-long-secret"].Account != "acct_1" {
+	tokens, err := loadTokens(good)
+	if err != nil || tokens.principals["a-long-secret"].Account != "acct_1" {
 		t.Fatalf("good file: %+v %v", tokens, err)
 	}
 	for name, text := range map[string]string{
-		"empty":       `{"tokens":{}}`,
-		"short token": `{"tokens":{"x":{"id":"par_a","account":"acct_1"}}}`,
-		"no account":  `{"tokens":{"a-long-secret":{"id":"par_a"}}}`,
-		"unknown key": `{"tokens":{"a-long-secret":{"id":"par_a","account":"a","role":"admin"}}}`,
-		"not json":    `tokens`,
+		"empty":                 `{"tokens":{}}`,
+		"short token":           `{"tokens":{"x":{"id":"par_a","account":"acct_1"}}}`,
+		"no account":            `{"tokens":{"a-long-secret":{"id":"par_a"}}}`,
+		"unknown key":           `{"tokens":{"a-long-secret":{"id":"par_a","account":"a","role":"admin"}}}`,
+		"not json":              `tokens`,
+		"mark is not a boolean": `{"tokens":{"a-long-secret":{"id":"par_a","account":"a","gateway":"yes"}}}`,
+		"client list":           `{"tokens":{"a-long-secret":{"id":"par_a","account":"a","gateway":true,"identity_clients":["shop"]}}}`,
+		"marked on one token":   `{"tokens":{"a-long-secret":{"id":"par_a","account":"a","gateway":true},"another-secret":{"id":"par_a","account":"a"}}}`,
 	} {
-		if _, err := LoadTokens(write(name+".json", text)); err == nil {
+		if _, err := loadTokens(write(name+".json", text)); err == nil {
 			t.Errorf("%s: the file must be refused", name)
 		}
 	}
-	if _, err := LoadTokens(filepath.Join(dir, "missing.json")); err == nil {
+	if _, err := loadTokens(filepath.Join(dir, "missing.json")); err == nil {
 		t.Error("a missing file must be an error")
 	}
 }
 
-// RequiredSchemaVersion must be the newest migration, or the gateway would start
-// on a schema that lacks something it uses.
-func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
-	engine, err := filepath.Glob(repo.Path(t, "db", "migrations", "*.sql"))
-	control, err2 := filepath.Glob(repo.Path(t, "db", "control", "migrations", "*.sql"))
-	files := append(engine, control...)
-	if err != nil || err2 != nil || len(engine) == 0 || len(control) == 0 {
-		t.Fatalf("migrations: %v %v %v %v", files, err, err2, len(control))
+// newestVersion is the version of the newest file in the chain directory under db.
+func newestVersion(t *testing.T, chain ...string) string {
+	t.Helper()
+	files, err := filepath.Glob(repo.Path(t, append(append([]string{"db"}, chain...), "*.sql")...))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("migrations of %v: %v %v", chain, files, err)
 	}
 	re := regexp.MustCompile(`^(\d{14})_`)
 	var versions []string
@@ -229,8 +230,23 @@ func TestRequiredSchemaVersionIsTheNewestMigration(t *testing.T) {
 		}
 	}
 	sort.Strings(versions)
-	if got := versions[len(versions)-1]; got != RequiredSchemaVersion {
-		t.Fatalf("RequiredSchemaVersion is %s but the newest migration is %s: update gateway.RequiredSchemaVersion", RequiredSchemaVersion, got)
+	return versions[len(versions)-1]
+}
+
+// RequiredSchemaVersion must be the newest migration of the engine chain, or the gateway would start on a schema that
+// lacks something it uses. Its database is the data database, which holds the engine chain and the data chain and no
+// control chain; the newest control migration says nothing about it.
+func TestRequiredSchemaVersionIsTheNewestEngineMigration(t *testing.T) {
+	if got := newestVersion(t, "migrations"); got != RequiredSchemaVersion {
+		t.Fatalf("RequiredSchemaVersion is %s but the newest engine migration is %s: update gateway.RequiredSchemaVersion", RequiredSchemaVersion, got)
+	}
+}
+
+// RequiredDataSchemaVersion must be the newest migration of the data chain: the gateway's data pool refuses a database
+// that has not recorded it.
+func TestRequiredDataSchemaVersionIsTheNewestDataMigration(t *testing.T) {
+	if got := newestVersion(t, "data", "migrations"); got != RequiredDataSchemaVersion {
+		t.Fatalf("RequiredDataSchemaVersion is %s but the newest data migration is %s: update gateway.RequiredDataSchemaVersion", RequiredDataSchemaVersion, got)
 	}
 }
 
@@ -265,17 +281,17 @@ func TestAuthenticatorAcceptsBothKindsOfToken(t *testing.T) {
 	if err := os.WriteFile(tokens, []byte(`{"tokens":{"dev-token-1":{"id":"par_dev","account":"acct_dev"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet, TokensFile: tokens}).Authenticator()
+	a, err := (Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet, TokensFile: tokens}).Admission()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := a.Authenticate(t.Context(), "dev-token-1"); err != nil || p.ID != "par_dev" {
+	if p, err := a.Admit(t.Context(), []string{"Bearer dev-token-1"}, nil); err != nil || p.ID != "par_dev" {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if _, err := a.Authenticate(t.Context(), "not-a-token"); err == nil {
+	if _, err := a.Admit(t.Context(), []string{"Bearer not-a-token"}, nil); err == nil {
 		t.Fatal("an unknown token must be refused")
 	}
-	if _, err := (Config{}).Authenticator(); err == nil {
+	if _, err := (Config{}).Admission(); err == nil {
 		t.Fatal("no providers must be an error")
 	}
 }
@@ -455,23 +471,6 @@ func TestTheEndUserIdentityNeedsJWTAuthenticationAndNamedClaims(t *testing.T) {
 	}
 }
 
-func TestIdentityAuthenticationIsOffUnlessClaimsAreNamed(t *testing.T) {
-	dir := t.TempDir()
-	secret := filepath.Join(dir, "secret")
-	if err := os.WriteFile(secret, []byte("0123456789abcdef0123456789abcdef\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	base := Config{JWTSecretFile: secret, JWTIssuer: "i", JWTAudience: "a", Environment: "dev", FleetID: gatewayFleet}
-	if id, err := base.IdentityAuthenticator(); err != nil || id != nil {
-		t.Fatalf("without label claims: %v, %v; want none", id, err)
-	}
-	base.JWTLabelClaims = []string{"tier"}
-	id, err := base.IdentityAuthenticator()
-	if err != nil || id == nil {
-		t.Fatalf("with label claims: %v, %v", id, err)
-	}
-}
-
 // The gateway's agent is the goal agent unless the mock is asked for by name. A gateway
 // without the models of the goal agent does not start; it does not fall back to the mock.
 func TestTheGoalAgentIsTheDefaultAndNeedsItsModels(t *testing.T) {
@@ -596,7 +595,7 @@ func TestDataURLNeedsAnEnvironmentAndTheGoalAgent(t *testing.T) {
 	}
 	e["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "dev"
 	cfg, err := LoadConfig(env(e))
-	if err != nil || cfg.DataDatabaseURL != dataURL+"?lock_timeout=10000" || cfg.Environment != "dev" {
+	if err != nil || cfg.DataDatabaseURL != dataURL+"?idle_in_transaction_session_timeout=10000&lock_timeout=10000" || cfg.Environment != "dev" {
 		t.Fatalf("valid: %+v %v", cfg, err)
 	}
 	e["ROBOTELOS_GATEWAY_AGENT"] = "mock"
@@ -678,6 +677,70 @@ func TestBooleanSettingsAreTrimmedAndEmptyMeansTheDefault(t *testing.T) {
 			if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), name) {
 				t.Errorf("%s=%q: err = %v; want a refusal that names the variable", name, v, err)
 			}
+		}
+	}
+}
+
+// The signed observation ingress (ADR 0052 decision 3) is off unless a keys file is named.
+func TestTheObservationIngressIsOffUnlessAKeysFileIsNamed(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.ObservationKeysFile != "" {
+		t.Fatalf("it is off by default: %q %v", cfg.ObservationKeysFile, err)
+	}
+	m := valid()
+	m["ROBOTELOS_GATEWAY_OBSERVATION_KEYS_FILE"] = "/run/secrets/observation-keys.json"
+	if cfg, err = LoadConfig(env(m)); err != nil || cfg.ObservationKeysFile != "/run/secrets/observation-keys.json" {
+		t.Errorf("%q %v", cfg.ObservationKeysFile, err)
+	}
+}
+
+// ADR 0063, robotelos/robotelos#593: the personal agents are named by id, and they need the environment, which is part of an assistant.
+func TestPersonalAgentsAreNamedAndNeedTheEnvironment(t *testing.T) {
+	m := valid()
+	m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+	m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = " concierge , 6f1c2b8e-0000-4000-8000-000000000001"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.personal("concierge") || !cfg.personal("6f1c2b8e-0000-4000-8000-000000000001") || cfg.personal("mock") {
+		t.Errorf("personal agents %q", cfg.PersonalAgents)
+	}
+	if cfg, err := LoadConfig(env(valid())); err != nil || len(cfg.PersonalAgents) != 0 {
+		t.Errorf("unset: %q, %v; want none", cfg.PersonalAgents, err)
+	}
+	for name, change := range map[string]func(map[string]string){
+		"an empty id":        func(m map[string]string) { m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge,," },
+		"no environment set": func(m map[string]string) { delete(m, "ROBOTELOS_GATEWAY_ENVIRONMENT") },
+	} {
+		m := valid()
+		m["ROBOTELOS_GATEWAY_ENVIRONMENT"] = "stg"
+		m["ROBOTELOS_GATEWAY_PERSONAL_AGENTS"] = "concierge"
+		change(m)
+		if _, err := LoadConfig(env(m)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_PERSONAL_AGENTS") {
+			t.Errorf("%s: %v; want a refusal that names the variable", name, err)
+		}
+	}
+}
+
+// The installation's rate of new goals per person (ADR 0065 decision 6) is a whole number from 1 to 120; unset leaves the engine's default.
+func TestTheRateOfNewGoalsIsReadWithinItsBounds(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.GoalAdmissionsPerMinute != 0 {
+		t.Fatalf("unset: %d %v", cfg.GoalAdmissionsPerMinute, err)
+	}
+	for v, want := range map[string]int{"1": 1, "30": 30, "120": 120} {
+		e := valid()
+		e["ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE"] = v
+		if cfg, err := LoadConfig(env(e)); err != nil || cfg.GoalAdmissionsPerMinute != want {
+			t.Errorf("%s: %d %v", v, cfg.GoalAdmissionsPerMinute, err)
+		}
+	}
+	for _, v := range []string{"0", "121", "-3", "ten", "2.5"} {
+		e := valid()
+		e["ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE"] = v
+		if _, err := LoadConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE") {
+			t.Errorf("%s was taken: %v", v, err)
 		}
 	}
 }

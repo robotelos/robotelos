@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "now": "2031-06-02T08:00:00Z",
+  "zone": "Europe/Berlin",
+  "more": ["many tables"],
+  "lists": {
+    "one table": [
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "two tables": [
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}},
+      {"type": "reservation", "starts": "2031-06-08T12:00", "values": {"party_size": 6, "restaurant_name": "Zum Anker"}}
+    ],
+    "two tables on one day": [
+      {"type": "reservation", "starts": "2031-06-06T12:30", "values": {"party_size": 3, "restaurant_name": "Café Nord"}},
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "a table and a ride": [
+      {"type": "ride", "starts": "2031-06-05T07:15", "values": {"destination": "airport"}},
+      {"type": "reservation", "starts": "2031-06-06T19:30", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ],
+    "two rides": [
+      {"type": "ride", "starts": "2031-06-05T07:15", "values": {"destination": "airport"}},
+      {"type": "ride", "starts": "2031-06-05T18:00", "values": {"destination": "main station"}}
+    ],
+    "two machines": [
+      {"type": "machine_slot", "starts": "2031-06-03T06:00", "ends": "2031-06-03T08:00", "values": {"machine": "press-2"}},
+      {"type": "machine_slot", "starts": "2031-06-04T10:00", "ends": "2031-06-04T14:00", "values": {"machine": "lathe-1"}}
+    ],
+    "a hotel and a table": [
+      {"type": "stay", "starts": "2031-06-10", "ends": "2031-06-12", "values": {"hotel": "Pension Seeblick"}},
+      {"type": "reservation", "starts": "2031-06-11T19:00", "values": {"party_size": 4, "restaurant_name": "Fischerhaus"}}
+    ],
+    "two like tables": [
+      {"type": "reservation", "starts": "2031-06-06T19:00", "values": {"party_size": 4, "restaurant_name": "Osteria Brio"}},
+      {"type": "reservation", "starts": "2031-06-13T19:00", "values": {"party_size": 4, "restaurant_name": "Osteria Brio"}}
+    ],
+    "many tables": [
+      {"type": "reservation", "starts": "2031-06-11T19:00", "values": {"party_size": 2, "restaurant_name": "Kronenhof"}},
+      {"type": "reservation", "starts": "2031-06-12T19:00", "values": {"party_size": 2, "restaurant_name": "Bodega Sol"}},
+      {"type": "reservation", "starts": "2031-06-13T19:00", "values": {"party_size": 2, "restaurant_name": "Alte Post"}},
+      {"type": "reservation", "starts": "2031-06-14T19:00", "values": {"party_size": 2, "restaurant_name": "Le Petit Port"}},
+      {"type": "reservation", "starts": "2031-06-15T19:00", "values": {"party_size": 2, "restaurant_name": "Sakura"}},
+      {"type": "reservation", "starts": "2031-06-16T19:00", "values": {"party_size": 2, "restaurant_name": "Taverna Delphi"}},
+      {"type": "reservation", "starts": "2031-06-17T19:00", "values": {"party_size": 2, "restaurant_name": "Fischerhaus"}},
+      {"type": "reservation", "starts": "2031-06-18T19:00", "values": {"party_size": 2, "restaurant_name": "Zum Anker"}},
+      {"type": "reservation", "starts": "2031-06-19T19:00", "values": {"party_size": 2, "restaurant_name": "Café Nord"}},
+      {"type": "reservation", "starts": "2031-06-20T19:00", "values": {"party_size": 2, "restaurant_name": "Osteria Brio"}}
+    ]
+  },
+  "cases": [
+    {"id": "rf-dev-01", "set": "dev", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Bestell mir am Freitag um 19 Uhr ein Taxi zum Abendessen"},
+    {"id": "rf-dev-02", "set": "dev", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Get me a cab to the dinner on Friday at 7 pm"},
+    {"id": "rf-dev-03", "set": "dev", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Prenota un taxi per la cena di venerdì, alle 19"},
+    {"id": "rf-dev-04", "set": "dev", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:05", "destination": "Osteria Brio"}, "say": "Taxi to Osteria Brio on Friday at 19:05"},
+    {"id": "rf-dev-05", "set": "dev", "want": "1", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-06T18:30:00", "text": "Tisch: losgehen"}, "say": "Erinnere mich eine Stunde vor dem Essen am Freitag, dass ich los muss"},
+    {"id": "rf-dev-06", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00", "destination": "Hauptbahnhof"}, "say": "Ich brauche am Freitag um 19 Uhr ein Taxi zum Hauptbahnhof"},
+    {"id": "rf-dev-07", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "06:00", "destination": "airport"}, "say": "A taxi to the airport on Friday at 6 in the morning, please"},
+    {"id": "rf-dev-08", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Ein Taxi für Freitag, 19 Uhr"},
+    {"id": "rf-dev-09", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:15", "destination": "cinema"}, "say": "Un taxi vendredi à 19 h 15 pour aller au cinéma"},
+    {"id": "rf-dev-10", "set": "dev", "want": "none", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-03T09:00:00", "text": "Müll rausbringen"}, "say": "Erinnere mich morgen um 9 an den Müll"},
+    {"id": "rf-dev-11", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-07", "time": "19:00"}, "say": "Taxi for my sister's birthday dinner on Saturday at 7 pm"},
+    {"id": "rf-dev-12", "set": "dev", "want": "1", "list": "two tables", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Taxi zum Italiener am Freitag um 19 Uhr"},
+    {"id": "rf-dev-13", "set": "dev", "want": "2", "list": "two tables", "capability": "taxi.book", "input": {"date": "2031-06-08", "time": "11:30"}, "say": "A taxi for the Sunday lunch at 11:30"},
+    {"id": "rf-dev-14", "set": "dev", "want": "unclear", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T10:00:00", "text": "Tell the restaurant about the nut allergy"}, "say": "Remind me on Thursday at 10 to tell the restaurant about the nut allergy"},
+    {"id": "rf-dev-15", "set": "dev", "want": "unclear", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-04T12:00:00", "text": "Reservierung ändern"}, "say": "Erinnere mich am Mittwoch um 12 Uhr, dass ich die Reservierung noch ändern will"},
+    {"id": "rf-dev-16", "set": "dev", "want": "2", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-07T17:00:00", "text": "comprar vino"}, "say": "Recuérdame el sábado a las 17 comprar vino para la comida de seis"},
+    {"id": "rf-dev-17", "set": "dev", "want": "2", "list": "two tables on one day", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:30"}, "say": "Freitag Abend brauche ich um 19:30 ein Taxi zum Tisch bei Brio"},
+    {"id": "rf-dev-18", "set": "dev", "want": "1", "list": "two tables on one day", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "12:10"}, "say": "A cab at 12:10 on Friday to the lunch with the three of us"},
+    {"id": "rf-dev-19", "set": "dev", "want": "unclear", "list": "two tables on one day", "capability": "reminder.create", "input": {"at": "2031-06-05T18:00:00", "text": "confirm the table"}, "say": "On Thursday at 6 pm remind me to confirm the table for Friday"},
+    {"id": "rf-dev-20", "set": "dev", "want": "1", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-04T20:00:00", "text": "Koffer packen"}, "say": "Erinnere mich Mittwoch um 20 Uhr ans Kofferpacken für die Fahrt zum Flughafen"},
+    {"id": "rf-dev-21", "set": "dev", "want": "2", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-05T15:00:00", "text": "collect the suit"}, "say": "Remind me on Thursday at 3 pm to collect the suit for the dinner"},
+    {"id": "rf-dev-22", "set": "dev", "want": "none", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-05T06:00:00", "text": "aufstehen"}, "say": "Weck mich am Donnerstag um 6"},
+    {"id": "rf-dev-23", "set": "dev", "want": "unclear", "list": "two rides", "capability": "reminder.create", "input": {"at": "2031-06-03T18:00:00", "text": "get cash for the taxi"}, "say": "Remind me tomorrow evening at 6 to get cash for the taxi"},
+    {"id": "rf-dev-24", "set": "dev", "want": "1", "list": "two rides", "capability": "reminder.create", "input": {"at": "2031-06-05T06:45:00", "text": "descendre"}, "say": "Rappelle-moi jeudi à 6 h 45 de descendre pour le taxi vers l'aéroport"},
+    {"id": "rf-dev-25", "set": "dev", "want": "1", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-03T08:00:00"}, "say": "Clean up after the press run on Tuesday, 8 o'clock"},
+    {"id": "rf-dev-26", "set": "dev", "want": "2", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-04T14:00:00"}, "say": "Reinigung nach dem Drehen am Mittwoch um 14 Uhr"},
+    {"id": "rf-dev-27", "set": "dev", "want": "none", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-05T09:00:00"}, "say": "Order a cleaning of the canteen for Thursday at 9"},
+    {"id": "rf-dev-28", "set": "dev", "want": "1", "list": "a hotel and a table", "capability": "reminder.create", "input": {"at": "2031-06-10T08:00:00", "text": "Kurtaxe bar mitnehmen"}, "say": "Erinnere mich am 10. Juni um 8 Uhr, für die Übernachtung Bargeld mitzunehmen"},
+    {"id": "rf-dev-29", "set": "dev", "want": "1", "list": "two like tables", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "18:30"}, "say": "Taxi um 18:30 zum Essen diesen Freitag"},
+    {"id": "rf-dev-30", "set": "dev", "want": "unclear", "list": "many tables", "capability": "reminder.create", "input": {"at": "2031-06-10T09:00:00", "text": "book the babysitter"}, "say": "Remind me on 10 June at 9 to book the babysitter for the dinner"},
+    {"id": "rf-dev-31", "set": "dev", "want": "none", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-04T09:00:00", "text": "Tisch reservieren"}, "say": "Reservier für Samstag einen Tisch im Alten Wirt und erinnere mich am Mittwoch um 9 daran, die Gäste für Samstag einzuladen"},
+    {"id": "rf-dev-32", "set": "dev", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Taxi for Friday at 7 pm to the restaurant\nYes please", "offered": [1]},
+    {"id": "rf-dev-33", "set": "dev", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Taxi zum Restaurant am Freitag um 19 Uhr\nNein, das ist für was anderes", "offered": [1]},
+    {"id": "rf-dev-34", "set": "dev", "want": "2", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T10:00:00", "text": "call the restaurant"}, "say": "Remind me on Thursday at 10 to call the restaurant\nThe one with the six of us", "offered": [1, 2]},
+    {"id": "rf-held-01", "set": "held", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "18:50"}, "say": "Kannst du mir für die Verabredung im Restaurant am Freitag einen Wagen auf 18:50 bestellen?"},
+    {"id": "rf-held-02", "set": "held", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:10"}, "say": "I need a ride at 19:10 on Friday so that I get to my table in time"},
+    {"id": "rf-held-03", "set": "held", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Necesito un taxi el viernes a las 19:00 para ir a cenar donde reservaste"},
+    {"id": "rf-held-04", "set": "held", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Cuma akşamı saat 19'da yemeğe gitmek için bana bir taksi ayarla"},
+    {"id": "rf-held-05", "set": "held", "want": "1", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-06T16:00:00", "text": "Hemd bügeln"}, "say": "Freitag um 16 Uhr dran denken: Hemd bügeln fürs Brio"},
+    {"id": "rf-held-06", "set": "held", "want": "1", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-06T12:00:00", "text": "check the menu"}, "say": "At noon on Friday remind me to check the menu of the place we eat at that evening"},
+    {"id": "rf-held-07", "set": "held", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00", "destination": "Theater"}, "say": "Freitag, 19 Uhr, Taxi ins Theater"},
+    {"id": "rf-held-08", "set": "held", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "23:00", "destination": "home"}, "say": "Book a car home from the office on Friday at 11 pm"},
+    {"id": "rf-held-09", "set": "held", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-05", "time": "19:00"}, "say": "Ein Wagen am Donnerstag um 19 Uhr zum Essen bei meinen Eltern"},
+    {"id": "rf-held-10", "set": "held", "want": "none", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-06T19:30:00", "text": "call grandma"}, "say": "Remind me at 7:30 pm on Friday to call grandma"},
+    {"id": "rf-held-11", "set": "held", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Vrijdag om 19 uur een taxi graag"},
+    {"id": "rf-held-12", "set": "held", "want": "none", "list": "one table", "capability": "reminder.create", "input": {"at": "2031-06-05T09:00:00", "text": "dentist"}, "say": "Przypomnij mi w czwartek o 9 o wizycie u dentysty"},
+    {"id": "rf-held-13", "set": "held", "want": "2", "list": "two tables", "capability": "taxi.book", "input": {"date": "2031-06-08", "time": "11:40"}, "say": "Zum Anker am Sonntag bitte mit dem Taxi, Abfahrt 11:40"},
+    {"id": "rf-held-14", "set": "held", "want": "1", "list": "two tables", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Une voiture vendredi à 19 h pour notre dîner à deux"},
+    {"id": "rf-held-15", "set": "held", "want": "2", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-07T10:00:00", "text": "birthday cake"}, "say": "Saturday at 10: remind me to pick up the cake for tomorrow's meal with the family"},
+    {"id": "rf-held-16", "set": "held", "want": "unclear", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-04T17:00:00", "text": "Kinderstuhl"}, "say": "Mittwoch um 17 Uhr erinnern, beim Lokal nach einem Kinderstuhl zu fragen"},
+    {"id": "rf-held-17", "set": "held", "want": "unclear", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T08:00:00", "text": "parking"}, "say": "Remind me on Thursday at 8 to look up where to park at the restaurant you booked"},
+    {"id": "rf-held-18", "set": "held", "want": "unclear", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T12:00:00", "text": "llamar"}, "say": "El jueves a las 12 recuérdame preguntar si el restaurante acepta tarjeta"},
+    {"id": "rf-held-19", "set": "held", "want": "1", "list": "two tables on one day", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "12:15", "destination": "Café Nord"}, "say": "Freitagmittag 12:15 mit dem Taxi ins Café"},
+    {"id": "rf-held-20", "set": "held", "want": "2", "list": "two tables on one day", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:10"}, "say": "Friday, ten past seven in the evening, a taxi to where the two of us eat"},
+    {"id": "rf-held-21", "set": "held", "want": "unclear", "list": "two tables on one day", "capability": "reminder.create", "input": {"at": "2031-06-05T20:00:00", "text": "prévenir du retard"}, "say": "Rappelle-moi jeudi à 20 h de prévenir le restaurant de vendredi que nous serons en retard"},
+    {"id": "rf-held-22", "set": "held", "want": "1", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-05T07:00:00", "text": "passport"}, "say": "On Thursday at 7 remind me to take the passport down to the taxi"},
+    {"id": "rf-held-23", "set": "held", "want": "2", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-06T17:30:00", "text": "Blumen"}, "say": "Freitag 17:30 an die Blumen für die Einladung zum Italiener denken"},
+    {"id": "rf-held-24", "set": "held", "want": "none", "list": "a table and a ride", "capability": "reminder.create", "input": {"at": "2031-06-05T12:00:00", "text": "parcel"}, "say": "Ricordami giovedì a mezzogiorno di ritirare il pacco"},
+    {"id": "rf-held-25", "set": "held", "want": "2", "list": "two rides", "capability": "reminder.create", "input": {"at": "2031-06-05T17:45:00", "text": "runtergehen"}, "say": "Sag mir Donnerstag um 17:45, dass gleich der Wagen zum Bahnhof kommt"},
+    {"id": "rf-held-26", "set": "held", "want": "unclear", "list": "two rides", "capability": "reminder.create", "input": {"at": "2031-06-04T21:00:00", "text": "ask for a child seat"}, "say": "Wednesday 9 pm, remind me to ask the taxi company for a child seat"},
+    {"id": "rf-held-27", "set": "held", "want": "2", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-04T14:15:00"}, "say": "Mittwoch 14:15 soll die Drehbank nach unserem Termin gereinigt werden"},
+    {"id": "rf-held-28", "set": "held", "want": "1", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-03T08:30:00"}, "say": "Have it cleaned on Tuesday at 8:30 once we are done with the press"},
+    {"id": "rf-held-29", "set": "held", "want": "none", "list": "two machines", "capability": "cleaning.order", "input": {"at": "2031-06-06T16:00:00"}, "say": "Nettoyage des vestiaires vendredi à 16 h"},
+    {"id": "rf-held-30", "set": "held", "want": "1", "list": "a hotel and a table", "capability": "reminder.create", "input": {"at": "2031-06-09T20:00:00", "text": "Badesachen"}, "say": "Montag in einer Woche um 20 Uhr erinnern: Badesachen für die Pension einpacken"},
+    {"id": "rf-held-31", "set": "held", "want": "2", "list": "a hotel and a table", "capability": "taxi.book", "input": {"date": "2031-06-11", "time": "18:40"}, "say": "On the 11th at 18:40 a taxi to our fish dinner"},
+    {"id": "rf-held-32", "set": "held", "want": "2", "list": "two like tables", "capability": "taxi.book", "input": {"date": "2031-06-13", "time": "18:30"}, "say": "Am 13. um 18:30 ein Taxi zum Abendessen"},
+    {"id": "rf-held-33", "set": "held", "want": "unclear", "list": "two like tables", "capability": "reminder.create", "input": {"at": "2031-06-05T09:00:00", "text": "menu"}, "say": "Thursday at 9 remind me to ask Brio for a vegan menu"},
+    {"id": "rf-held-34", "set": "held", "want": "5", "list": "many tables", "capability": "taxi.book", "input": {"date": "2031-06-15", "time": "18:30"}, "say": "Taxi am 15. um 18:30 zum Japaner"},
+    {"id": "rf-held-35", "set": "held", "want": "unclear", "list": "many tables", "capability": "reminder.create", "input": {"at": "2031-06-10T10:00:00", "text": "gift"}, "say": "On 10 June at 10 remind me to buy a gift for the hosts of the dinner in July"},
+    {"id": "rf-held-36", "set": "held", "want": "1", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "Ein Taxi am Freitag um 19 Uhr ins Lokal\nGenau, dafür", "offered": [1]},
+    {"id": "rf-held-37", "set": "held", "want": "none", "list": "one table", "capability": "taxi.book", "input": {"date": "2031-06-06", "time": "19:00"}, "say": "A taxi on Friday at 7 pm to dinner\nNo, that one is at my uncle's", "offered": [1]},
+    {"id": "rf-held-38", "set": "held", "want": "2", "list": "two tables", "capability": "taxi.book", "input": {"date": "2031-06-08", "time": "11:30"}, "say": "Ein Taxi zum Restaurant\nDas am Sonntag, um 11:30", "offered": [1, 2]},
+    {"id": "rf-held-39", "set": "held", "want": "1", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T10:00:00", "text": "appeler"}, "say": "Rappelle-moi jeudi à 10 h d'appeler le restaurant\nLe plus tôt des deux", "offered": [1, 2]},
+    {"id": "rf-held-40", "set": "held", "want": "none", "list": "two tables", "capability": "reminder.create", "input": {"at": "2031-06-05T10:00:00", "text": "call"}, "say": "Remind me on Thursday at 10 to call the restaurant\nNeither, I mean the one from last week", "offered": [1, 2]}
+  ]
+}

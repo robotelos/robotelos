@@ -49,6 +49,9 @@ type PauseRequest struct {
 	By string
 	// RunID names the work the wish is about. Empty: the only piece of work it can be about; with several, ErrAmbiguous and nothing is recorded.
 	RunID string
+	// Owner is the owner of the principal that said it (ADR 0065): the wish can be about the owner's work in any conversation. Zero: the
+	// work of the conversation only.
+	Owner Owner
 }
 
 // PauseReceipt says which command was recorded and for which run.
@@ -101,7 +104,7 @@ func requestPause(ctx context.Context, db *sql.DB, r PauseRequest, kind, goalSta
 		return PauseReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
 	// The work that is in the state the wish needs, and that nobody has asked to stop.
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, withStatus(goalStatus))
+	item, err := resolveWork(ctx, tx, scope{r.AccountID, r.ConversationID, r.Owner}, r.RunID, withStatus(goalStatus))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return PauseReceipt{}, none
@@ -236,12 +239,18 @@ func (e *Engine) whileSuspended(ctx context.Context, st *runState) (bool, error)
 			return e.lapseInputs(ctx, st)
 		}
 	}
+	if hasTimer(st) {
+		// A timer that falls due while the work waits is closed: left open, its time in the past would wake the run again and again. The
+		// go-on wakes the run, which then parks anew.
+		return false, e.resolveDueTimers(ctx, st)
+	}
 	return false, nil
 }
 
-// PausedWork returns the work of the conversation that waits because the person asked it to, or nil: the run is going on, its goal is
-// suspended and nobody has asked to stop it. It connects as the application role, bound to the account by row level security.
-func PausedWork(ctx context.Context, db *sql.DB, account, conversation string) (*Work, error) {
+// PausedWork returns the latest work that waits because the person asked it to, or nil: the run is going on, its goal is suspended and
+// nobody has asked to stop it. The work is of the conversation or, for an owner, the owner's in any conversation (ADR 0065). It connects
+// as the application role, bound to the account by row level security.
+func PausedWork(ctx context.Context, db *sql.DB, account, conversation string, owner Owner) (*Work, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("engine: begin the read of the paused work: %w", err)
@@ -251,11 +260,12 @@ func PausedWork(ctx context.Context, db *sql.DB, account, conversation string) (
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
 	var w Work
+	in, args := scope{account, conversation, owner}.runs("r", 1)
 	err = tx.QueryRowContext(ctx, `
 		SELECT r.run_id, g.objective FROM robotelos_engine_runs r JOIN robotelos_goals g ON g.goal_id = r.goal_id
-		 WHERE r.conversation_id = $1 AND r.status = 'RUNNING' AND g.status = 'SUSPENDED'
+		 WHERE `+in+` AND r.status = 'RUNNING' AND g.status = 'SUSPENDED'
 		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = r.run_id AND c.status = 'PENDING' AND c.kind IN ('ABANDON', 'RESUME'))
-		 ORDER BY r.created_at DESC LIMIT 1`, conversation).Scan(&w.RunID, &w.Objective)
+		 ORDER BY r.created_at DESC LIMIT 1`, args...).Scan(&w.RunID, &w.Objective)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

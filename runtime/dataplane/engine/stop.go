@@ -25,6 +25,13 @@ const (
 	stopInternal   = "INTERNAL"
 	stopDeclined   = "DECLINED"
 	stopExpired    = "EXPIRED"
+	// stopWatchEnded: a watch reached its horizon without its condition. stopUnobservable: a watch could not read its source (observe.go).
+	stopWatchEnded = "WATCH_ENDED"
+	// stopMissed: a wait that says "skip" was woken late (observe.go).
+	stopMissed       = "MISSED"
+	stopUnobservable = "UNOBSERVABLE"
+	// stopFrozen: the value of a watch did not change in as many readings as the step allowed, so the source is not live.
+	stopFrozen = "FROZEN"
 	// A step that names a booking by reference was refused before anything was written (resolve.go): no booking matches, or several do.
 	// The run ends CANCELLED, so that nothing holds back a booking after it.
 	stopBookingUnknown   = "BOOKING_UNKNOWN"
@@ -36,8 +43,25 @@ const (
 	stopHeldByOther = "HELD_BY_OTHER"
 	// stopChanged: a fact the work rested on changed and the rest could not be planned again without leaving out part of the goal.
 	stopChanged = "CHANGED"
+	// stopCapabilityChanged: a capability was no longer what the plan was made for when its step was to be sent (fire.go).
+	stopCapabilityChanged = "CAPABILITY_CHANGED"
+	// stopApprovalWithdrawn: the allowance that approved a step was revoked, is over, or does not cover what is to be sent (allowance.go).
+	stopApprovalWithdrawn = "APPROVAL_WITHDRAWN"
 	// stopUnmet: the steps of the plan were carried out and the goal's criteria were not met (robotelos/robotelos#293).
 	stopUnmet = "UNMET"
+	// stopNothingFound: the steps were carried out and a search found nothing that fits (nothingfound.go).
+	stopNothingFound = "NOTHING_FOUND"
+	// stopUnanswered: a request was not answered in the time it had (later.go). It may still be confirmed.
+	stopUnanswered = "UNANSWERED"
+	// stopDisputed and stopCancelledWait: what was asked for was cancelled meanwhile (later.go).
+	stopDisputed      = "DISPUTED"
+	stopCancelledWait = "CANCELLED_WAIT"
+	// stopTermsChanged and stopNothingToCancel: a cancel refused too early is not sent again (again.go).
+	stopTermsChanged    = "TERMS_CHANGED"
+	stopNothingToCancel = "NOTHING_TO_CANCEL"
+	// stopUndoneWork: what the work had arranged was undone by the other side before the goal was reached (effects.go, robotelos#1006).
+	stopUndoneWork = "UNDONE"
+	// stopBudgetSpent (budget.go): the run used up its model calls.
 )
 
 // stopReportRoot is the key prefix of the report of a stopped run. There is one per reason and plan
@@ -59,7 +83,7 @@ func stopReportKey(st *runState, why string) string {
 // revisableStop says whether a run that stops for this reason is revisable: it stopped for a business reason that a revised plan
 // could take up, and not for an operator (robotelos/robotelos#293). The person who started it can resume it by a change of its plan (step). It holds only when all of these do:
 //   - the run is a goal_task run with a plan, and no stop of the person was applied to it;
-//   - the reason is a refusal (stopRefused) or criteria that were not met (stopUnmet); the pause code alone is not enough,
+//   - the reason is a refusal (stopRefused) or criteria that were not met (stopUnmet, stopNothingFound); the pause code alone is not enough,
 //     because operation_failed is also raised as an internal stop;
 //   - the report of this stop was delivered (SUCCEEDED), so the mark is never set before the person was told;
 //   - every failed Operation that is not a progress line is a capability step of the plan (c/) that was refused with evidence that
@@ -68,7 +92,8 @@ func stopReportKey(st *runState, why string) string {
 //   - no capability step is UNKNOWN or DISPATCHING, or AUTHORIZED after an attempt: no effect is in doubt;
 //   - no question (INPUT) or approval of the run is open: the questions of a plan are opened when the plan is adopted, the person cannot
 //     answer a paused run (OpenObligations reads RUNNING runs only), and a resumed run would end at once when the question lapsed
-//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal.
+//     (input_expired). The limit: a plan with a later INPUT step is not revisable after an earlier refusal, unless that step is a
+//     handoff, whose question is opened only when it is reached.
 func revisableStop(st *runState, why string) bool {
 	if st == nil || st.Plan == nil || st.Request.Strategy == steps.StrategyReact || st.Abandon != nil {
 		return false
@@ -81,7 +106,7 @@ func revisableStop(st *runState, why string) bool {
 			return false
 		}
 	}
-	if why != stopRefused && why != stopUnmet {
+	if why != stopRefused && why != stopUnmet && why != stopNothingFound && why != stopUnobservable && why != stopFrozen {
 		return false
 	}
 	if rep, ok := st.Ops[stopReportKey(st, why)]; !ok || rep.State != steps.StateSucceeded {
@@ -109,7 +134,7 @@ func revisableStop(st *runState, why string) bool {
 			}
 		}
 	}
-	return why == stopUnmet || refused > 0
+	return why == stopUnmet || why == stopNothingFound || refused > 0
 }
 
 // stop ends a run that cannot go on, and first tells the person. A run that pauses in silence is a
@@ -129,9 +154,15 @@ func (e *Engine) stop(ctx context.Context, st *runState, code, reason, why strin
 // have been done; for a goal_task run that went on past a refusal, the steps it passed over (skipped, robotelos/robotelos#49), whatever
 // the reason of the stop. extra is added last and wins over a key of the same name.
 func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra map[string]any) map[string]any {
+	open := e.openRequests(st)
 	data := map[string]any{
 		"objective": e.objectiveOf(ctx, st), "reason": why, "effects": e.effectsOf(st),
-		"uncertain": e.unreadableOf(st),
+		"uncertain": append(e.unreadableOf(st), open...),
+	}
+	for _, request := range open {
+		if _, ok := request["cancel"]; ok {
+			data["canCancel"] = true // a cancel is offered, at the terms each request names
+		}
 	}
 	maps.Copy(data, e.stopSkipped(st))
 	maps.Copy(data, extra)
@@ -140,6 +171,14 @@ func (e *Engine) stopData(ctx context.Context, st *runState, why string, extra m
 
 // stopWith is stop with more data for the report (the facts of the bookings a reference matched).
 func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why string, extra map[string]any) (bool, error) {
+	// The code is part of the report, so that what ended the run can be read from the run's own record and not only from telemetry.
+	extra = maps.Clone(extra)
+	if extra == nil {
+		extra = map[string]any{}
+	}
+	if _, set := extra["code"]; !set {
+		extra["code"] = code
+	}
 	key := stopReportKey(st, why)
 	rep, made := st.Ops[key]
 	switch {
@@ -153,9 +192,9 @@ func (e *Engine) stopWith(ctx context.Context, st *runState, code, reason, why s
 	case rep.State == steps.StateAuthorized || rep.State == steps.StateDispatching || rep.State == steps.StateUnknown:
 		return true, e.advanceOp(ctx, st, rep)
 	}
-	if why == stopDeclined || why == stopExpired || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
-		why == stopHeldByOther {
-		// The person decided, or did not answer: the run ends, it is not paused for someone to look at.
+	if why == stopDeclined || why == stopExpired || why == stopWatchEnded || why == stopMissed || why == stopBookingUnknown || why == stopBookingAmbiguous || why == stopBookingChanged ||
+		why == stopHeldByOther || why == stopBudgetSpent {
+		// The person decided, or did not answer, or the run used up its budget: the run ends, it is not paused for someone to look at.
 		return true, e.cancelAfterStop(ctx, st, strings.ToLower(why))
 	}
 	// The mark is decided here, after the report: a report that failed is not SUCCEEDED, so the run is not revisable (and the step

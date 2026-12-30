@@ -14,8 +14,9 @@ import (
 // DefaultModelTimeout is the limit of one model call when Config.ModelTimeout is zero.
 const DefaultModelTimeout = 60 * time.Second
 
-// shutdownGrace is how long an answer that arrived may still take to be recorded after shutdown.
-const shutdownGrace = 5 * time.Second
+// DefaultAnswerGrace is how long an answer that arrived may still take to be recorded after shutdown when
+// Config.AnswerGrace is zero.
+const DefaultAnswerGrace = 5 * time.Second
 
 // modelError names a call that ended at the model timeout. A shutdown (ctx) and a person's stop
 // (callCtx) are looked at first: the context of the model call reports them too.
@@ -40,7 +41,7 @@ func (r *modelRetry) Error() string {
 
 // recordModelCall records the outcome of a model call. An answer that arrived is paid for and is
 // saved even when the engine shuts down: recording has no limit of its own until ctx ends, and
-// shutdownGrace after that. A call that failed because of the shutdown is not recorded: the next
+// Config.AnswerGrace after that. A call that failed because of the shutdown is not recorded: the next
 // claim finds it DISPATCHING and asks again. A recorded failure that was not refused and has attempts
 // left returns a *modelRetry.
 func (e *Engine) recordModelCall(ctx context.Context, st *runState, o op, attempt int, result json.RawMessage, callErr error, refused bool) error {
@@ -55,7 +56,7 @@ func (e *Engine) recordModelCall(ctx context.Context, st *runState, o op, attemp
 	}
 	recCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(shutdownGrace, cancel) })
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(e.cfg.AnswerGrace, cancel) })
 	defer stop()
 	err := e.record(recCtx, st, o, attempt, result, nil, false)
 	if err != nil && ctx.Err() != nil {

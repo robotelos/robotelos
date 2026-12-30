@@ -6,7 +6,7 @@ aliases:
   - /docs/get-started/quickstart/
 ---
 
-This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Go 1.27 and Docker. When you have talked to the built-in agent, [create your own](/docs/getting-started/create-your-first-agent/): in the console, with `robotelos apply -f`, or by asking Claude.
+This guide gets a complete Robotelos instance running on your machine and shows you how to talk to it. You need Docker, and Go 1.27 to build from source. To skip the build, see [Install from published artifacts](/docs/getting-started/install/). When you have talked to the built-in agent, [create your own](/docs/getting-started/create-your-first-agent/): in the console, with `robotelos apply -f`, or by asking Claude.
 
 ## Step 1: Get the tools
 
@@ -35,7 +35,7 @@ The command checks Docker, the configuration folder and the ports Robotelos uses
 ./robotelos dev up
 ```
 
-This starts a PostgreSQL database in Docker, applies the database setup, and starts the gateway with a built-in mock agent. Leave this terminal open. The gateway is listening on:
+This starts a PostgreSQL database in Docker, applies the database setup, and starts the gateway with a built-in mock agent. It also starts sign-in: the control plane with its own database and a Keycloak container with one user, `dev`. Its password is in `~/.robotelos/dev/credentials/dev-user-password`; the command prints that path, never the password, and the command to sign in from the CLI. The `dev` user administers the platform. Keycloak is made again at each start, so sign in again after a restart. If you only want to chat, add `--no-control-plane`. Leave this terminal open. The gateway is listening on:
 
 - `127.0.0.1:8787` for HTTP and WebSocket
 - `127.0.0.1:8788` for gRPC
@@ -68,7 +68,7 @@ The agent asks for your approval before it runs the command.
 
 ## Step 5: Stop, and clean up
 
-Press Ctrl-C in the first terminal to stop the gateway. The database keeps running, so the next `dev up` is quick. To stop the database too:
+Press Ctrl-C in the first terminal to stop the gateway and the control plane. The PostgreSQL containers and the Keycloak container keep running, and the databases keep their data, so the next `dev up` is quick. To remove these containers:
 
 ```bash
 ./robotelos dev down

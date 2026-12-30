@@ -25,8 +25,12 @@ spec:
           env:
             - {name: ROBOTELOS_DATAPLANE_ROLES, value: "engine"}
             # The shutdown bounds and the grace period they must fit; the engine checks the budget at start.
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT, value: {{ required "shutdown.runTimeout must be set (a Go duration such as 10s)" .Values.shutdown.runTimeout | quote }}}
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT, value: {{ required "shutdown.releaseTimeout must be set (a Go duration such as 5s)" .Values.shutdown.releaseTimeout | quote }}}
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_HEALTH_TIMEOUT, value: {{ required "shutdown.healthTimeout must be set (a Go duration such as 5s)" .Values.shutdown.healthTimeout | quote }}}
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT, value: {{ required "shutdown.progressTimeout must be set (a Go duration such as 10s)" .Values.shutdown.progressTimeout | quote }}}
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT, value: {{ required "shutdown.closeTimeout must be set (a Go duration such as 10s)" .Values.shutdown.closeTimeout | quote }}}
+            - {name: ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ required "telemetry.shutdownTimeout must be set (a Go duration such as 5s)" .Values.telemetry.shutdownTimeout | quote }}}
             - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ required "terminationGracePeriodSeconds must be set" .Values.terminationGracePeriodSeconds | quote }}}
           envFrom: {{- toYaml $engine.envFrom | nindent 12 }}
           securityContext:

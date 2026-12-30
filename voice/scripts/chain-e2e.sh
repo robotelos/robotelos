@@ -14,6 +14,8 @@
 #                                     against a running stack, to measure its failure rate
 #   voice/scripts/chain-e2e.sh unheard [--k 10]  run only the unheard-answer specs (chain-specs-unheard) against a running
 #                                     stack, by voice with ROBOTELOS_VOICE_BARGE_IN=off; extra arguments go to the runner
+#   voice/scripts/chain-e2e.sh addressed   run only the specs of a call of two people (chain-specs-addressed, see
+#                                     addressed_must_fail) against a running stack; part of run in the verbatim profile
 #
 # The barge-in specs (chain-specs-bargein) run in the verbatim profile only: by text, by voice with ROBOTELOS_VOICE_BARGE_IN=on
 # (must pass) and by voice with ROBOTELOS_VOICE_BARGE_IN=off (interrupt and typed must fail on agent_quiet_within_ms only, stop and
@@ -39,9 +41,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })"
 root="$(cd "$here/../.." && pwd -W 2>/dev/null || pwd)"
 export MSYS_NO_PATHCONV=1
-net=robotelos-chain-net
+# CHAIN_NET, CHAIN_NAME, CHAIN_LK_NAME, CHAIN_IMAGE and CHAIN_PORT_<container port> let a second stack run next to the default one
+# (own network, container names and host ports). Inside the network the containers keep the aliases robotelos-chain and
+# robotelos-chain-lk, so the addresses of chain-run.sh and --voice-robotelos-url stay. The defaults are the stack of CI.
+net="${CHAIN_NET:-robotelos-chain-net}"
+name="${CHAIN_NAME:-robotelos-chain}" lk="${CHAIN_LK_NAME:-robotelos-chain-lk}" image="${CHAIN_IMAGE:-golang:1.25-bookworm}"
+p8788="${CHAIN_PORT_8788:-8788}" p8789="${CHAIN_PORT_8789:-8789}" p8091="${CHAIN_PORT_8091:-8091}" p8093="${CHAIN_PORT_8093:-8093}" p8094="${CHAIN_PORT_8094:-8094}"
+
 export ROBOTELOS_E2E_TOKEN=chain-token ROBOTELOS_E2E_CALLER_TOKEN=caller-token
-common=(--url ws://127.0.0.1:8788/v1/ws --transport ws --agent mock --quiet 2s --first-wait 30s --environment "${CHAIN_ENV:-local}")
+common=(--url ws://127.0.0.1:$p8788/v1/ws --transport ws --agent mock --quiet 2s --first-wait 30s --environment "${CHAIN_ENV:-local}")
 tmp="$(cd "${TMPDIR:-/tmp}" && { pwd -W 2>/dev/null || pwd; })"
 
 up() {
@@ -55,40 +63,40 @@ up() {
     fi
   done
   docker network create "$net" >/dev/null 2>&1 || true
-  docker rm -f robotelos-chain-lk robotelos-chain >/dev/null 2>&1 || true
-  docker run -d --name robotelos-chain-lk --network "$net" livekit/livekit-server:v1.8.4 --dev --bind 0.0.0.0 >/dev/null
-  docker run -d --name robotelos-chain --network "$net" -p 127.0.0.1:8788:8788 -p 127.0.0.1:8789:8789 -p 127.0.0.1:8091:8091 \
-    -p 127.0.0.1:8093:8093 -p 127.0.0.1:8094:8094 \
+  docker rm -f "$lk" "$name" >/dev/null 2>&1 || true
+  docker run -d --name "$lk" --network "$net" --network-alias robotelos-chain-lk livekit/livekit-server:v1.8.4 --dev --bind 0.0.0.0 >/dev/null
+  docker run -d --name "$name" --network "$net" --network-alias robotelos-chain -p "127.0.0.1:$p8788:8788" -p "127.0.0.1:$p8789:8789" \
+    -p "127.0.0.1:$p8091:8091" -p "127.0.0.1:$p8093:8093" -p "127.0.0.1:$p8094:8094" \
     -v "$root:/src" -v robotelos-voice-gomod:/go/pkg/mod -e GOTOOLCHAIN=auto -e CHAIN_PROFILE="${CHAIN_PROFILE:-verbatim}" \
     -e ROBOTELOS_VOICE_SPEACHES_URL -e ROBOTELOS_VOICE_STT_LANGUAGE -e ROBOTELOS_VOICE_QUIET_MS -e ROBOTELOS_EXTRA_URL \
-    golang:1.25-bookworm bash /src/voice/scripts/chain-run.sh >/dev/null
+    "$image" bash /src/voice/scripts/chain-run.sh >/dev/null
   local deadline=$((SECONDS + 480))
-  until docker logs robotelos-chain 2>&1 | grep -q 'chain ready'; do
-    if (( SECONDS > deadline )); then docker logs robotelos-chain; echo "the chain did not come up" >&2; exit 1; fi
-    if ! docker ps -q --filter name=robotelos-chain | grep -q .; then docker logs robotelos-chain; echo "the chain stopped" >&2; exit 1; fi
+  until docker logs "$name" 2>&1 | grep -q 'chain ready'; do
+    if (( SECONDS > deadline )); then docker logs "$name"; echo "the chain did not come up" >&2; exit 1; fi
+    if ! docker ps -q --filter "name=^/?$name\$" | grep -q .; then docker logs "$name"; echo "the chain stopped" >&2; exit 1; fi
     sleep 3
   done
   sleep 3
 }
 
 down() {
-  docker rm -f robotelos-chain robotelos-chain-lk >/dev/null 2>&1 || true
+  docker rm -f "$name" "$lk" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 
-e2e() { (cd "$root" && go run ./runtime/cmd/robotelos-e2e "$@"); }
+e2e() { (cd "$root" && go run ./evalkit/cmd/robotelos-e2e "$@"); }
 
 # The barge-in specs by voice against one of the extra pairs: bargein_voice <caller port> <report file>.
 bargein_voice() {
   rm -f "$2"
-  e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url "http://127.0.0.1:$1" --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
+  e2e "${common[@]}" --url "ws://127.0.0.1:$p8789/v1/ws" --channel voice --caller-url "http://127.0.0.1:$1" --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
     --listen 10s --specs "$here/chain-specs-bargein" --out "$2"
 }
 
 # The unheard-answer specs (chain-specs-unheard) by voice against the ROBOTELOS_VOICE_BARGE_IN=off pair (caller :8094, the late mock
 # server :8789): every spec must pass. Extra arguments go to the runner, for example --k 10.
 unheard_voice() {
-  e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url http://127.0.0.1:8094 --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
+  e2e "${common[@]}" --url "ws://127.0.0.1:$p8789/v1/ws" --channel voice --caller-url "http://127.0.0.1:$p8094" --voice-robotelos-url ws://robotelos-chain:8789/v1/ws \
     --listen 10s --specs "$here/chain-specs-unheard" "$@"
 }
 
@@ -99,7 +107,7 @@ quiet_of() { grep -o '"quiet_after_onset_ms": *[0-9.]*' "$1" 2>/dev/null || echo
 # run that could not be made proves nothing and fails the chain.
 bargein_off_must_fail() {
   local out code=0
-  out="$(bargein_voice 8094 "$tmp/robotelos-chain-bargein-off.json")" || code=$?
+  out="$(bargein_voice "$p8094" "$tmp/robotelos-chain-bargein-off.json")" || code=$?
   printf '%s
 ' "$out"
   quiet_of "$tmp/robotelos-chain-bargein-off.json"
@@ -134,8 +142,60 @@ bargein_off_must_fail() {
   return 1
 }
 
+# The specs of robotelos/robotelos#712 (chain-specs-addressed) by voice over a real call of two people: the voice caller lets the
+# other person join the room (caller.RoomCall). Today every line on the call is the agent's, so the result must be the takes-all world
+# of addressedTable in evalkit/e2e/addressed_test.go (a test there holds the lines of want below equal to it): every
+# negative fails on exactly those criteria and on nothing else, alone passes. A wrong verdict, another finding, a missing or unknown
+# spec, an error line (a line of the other person that was not heard is one), a criterion not checked or a run that could not be made
+# fails the chain.
+addressed_must_fail() {
+  local out code=0
+  out="$(e2e "${common[@]}" --channel voice --caller-url "http://127.0.0.1:$p8091" --voice-robotelos-url ws://robotelos-chain:8788/v1/ws \
+    --listen 10s --specs "$here/chain-specs-addressed" --out "$tmp/robotelos-chain-addressed.json")" || code=$?
+  printf '%s\n' "$out"
+  if printf '%s\n' "$out" | tr -d '\r' | awk '
+    BEGIN {
+      want["side-talk"] = "agent_messages_at_most user_messages"
+      want["other-person"] = "agent_messages_at_most answers_recorded obligation_open user_messages"
+      want["follow-up"] = "agent_messages_at_most user_messages"
+      want["near-miss"] = "agent_messages_at_most user_messages"
+      want["alone"] = ""
+    }
+    /^        / {
+      if (!(spec in want)) { bad = 1; next }
+      line = substr($0, 9); kind = line; sub(/:.*/, "", kind)
+      if (kind == "error" || kind == "note" || kind ~ / /) { bad = 1; next }
+      if (!((spec, kind) in got)) { got[spec, kind] = 1; kinds[spec] = kinds[spec] " " kind }
+      next
+    }
+    / runs passed, / {
+      spec = $2
+      if (!(spec in want) || (spec in seen)) { bad = 1; spec = ""; next }
+      verdict = (want[spec] == "") ? "PASS" : "FAIL"
+      passed = (want[spec] == "") ? 1 : 0
+      if ($1 != verdict || $0 !~ (" " passed " of 1 runs passed, 0 criteria not checked, ")) bad = 1
+      seen[spec] = 1
+      next
+    }
+    { spec = "" }
+    END {
+      for (s in want) {
+        if (!(s in seen)) { bad = 1; continue }
+        n = split(kinds[s], k, " "); m = split(want[s], w, " ")
+        if (n != m) bad = 1
+        for (i = 1; i <= m; i++) if (!((s, w[i]) in got)) bad = 1
+      }
+      exit bad
+    }'; then
+    echo 'as expected: alone passed, every other addressed spec failed on exactly the criteria of the takes-all world'
+    return 0
+  fi
+  echo "the addressed specs must give the takes-all world of addressedTable: alone passes, the others fail on exactly their criteria (exit $code)" >&2
+  return 1
+}
+
 run() {
-  local voice=(--channel voice --caller-url http://127.0.0.1:8091 --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s)
+  local voice=(--channel voice --caller-url "http://127.0.0.1:$p8091" --voice-robotelos-url ws://robotelos-chain:8788/v1/ws --listen 10s)
   # The thresholds of the environment (CHAIN_ENV, default local) are in budgets.json: a run over a ceiling fails. local is a laptop on a CPU
   # with local speech models; stg is what a cloud setup is held to. The stg numbers come from the research guide of the plan and are not measured.
   voice+=(--budgets "$here/budgets.json")
@@ -150,14 +210,16 @@ run() {
   e2e "${common[@]}" "${voice[@]}" --specs "$here/chain-specs" --baseline "$tmp/robotelos-chain-text.json" || status=1
   if [ "${CHAIN_PROFILE:-verbatim}" = verbatim ]; then
     echo '--- barge-in: text'
-    e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --specs "$here/chain-specs-bargein" || status=1
+    e2e "${common[@]}" --url "ws://127.0.0.1:$p8789/v1/ws" --specs "$here/chain-specs-bargein" || status=1
     echo '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=on'
-    bargein_voice 8093 "$tmp/robotelos-chain-bargein-on.json" || status=1
+    bargein_voice "$p8093" "$tmp/robotelos-chain-bargein-on.json" || status=1
     quiet_of "$tmp/robotelos-chain-bargein-on.json"
     echo '--- barge-in: voice with ROBOTELOS_VOICE_BARGE_IN=off, the control'
     bargein_off_must_fail || status=1
     echo '--- unheard answers: voice with ROBOTELOS_VOICE_BARGE_IN=off, every spec must pass'
     unheard_voice || status=1
+    echo '--- addressed speech: a call of two people by voice, the takes-all world of today'
+    addressed_must_fail || status=1
   fi
   return $status
 }
@@ -179,7 +241,7 @@ stop_repeat() {
   cp "$here/chain-specs-bargein/stop.json" "$d/"
   specs="$d"
   if command -v cygpath >/dev/null 2>&1; then specs="$(cygpath -m "$d")"; fi
-  e2e "${common[@]}" --url ws://127.0.0.1:8789/v1/ws --channel voice --caller-url http://127.0.0.1:8093 \
+  e2e "${common[@]}" --url "ws://127.0.0.1:$p8789/v1/ws" --channel voice --caller-url "http://127.0.0.1:$p8093" \
     --voice-robotelos-url ws://robotelos-chain:8789/v1/ws --listen 10s --specs "$specs" --k "$k"
 }
 
@@ -190,5 +252,6 @@ case "${1:-all}" in
   all) trap down EXIT; up; run ;;
   stop-repeat) stop_repeat "${2:-30}" ;;
   unheard) shift; unheard_voice "$@" ;;
-  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]|unheard [runner arguments]]" >&2; exit 2 ;;
+  addressed) addressed_must_fail ;;
+  *) echo "usage: $0 [up|run|down|all|stop-repeat [K]|unheard [runner arguments]|addressed]" >&2; exit 2 ;;
 esac

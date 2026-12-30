@@ -1,11 +1,24 @@
 # ADR 0036: Party access to agents
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: decision 9 uses one token store and one broker in the fleet, not a broker in the control plane, and members may have connections too. Its threat model is [threat-model-personal-connections.md](../architecture/threat-model-personal-connections.md); parties need a review of their own.
+
 - **Status:** Accepted as direction, 2026-11-30 (owner decisions). The detailed design is open. Agreed are only "Agreed decisions" and the amendment of ADR 0029 that the owner confirmed (first paragraph of "Amendments and conflicts").
 - **Implemented:** no. TARGET. Nothing of it is built.
 - **Date:** 2026-11-30
 - **Scope:** How people and organizations that are not account members use a tenant's deployed agents: identity, admission, tools, their own connections, visibility of their data, channels, limits, retention. Not the rights of Members ([ADR 0035](0035-fine-grained-authorization.md), Proposed).
 - **Depends on:** ADR 0002, 0005, 0013, 0023, 0029, 0035. Touches ADR 0007, 0025, 0031, 0032.
-- **Detail:** [architecture/authorization/party-access.md](../architecture/authorization/party-access.md) (PROPOSED design: flows, enforcement, threats, slices, tests).
+- **Detail:** [architecture/authorization/party-access.md](../architecture/authorization/party-access.md) (PROPOSED design: flows, enforcement, threats, slices, tests). Token exchange for gateway end users: [architecture/design-gateway-token-exchange.md](../architecture/design-gateway-token-exchange.md) (TARGET).
+
+## In short
+
+**Problem.** Tenants deploy agents that people who are not account members use, such as customers on a phone line. Only members could get a conversation token.
+
+**Options.**
+
+- Make parties account members
+- Parties as their own principals under one tenant
+
+**Decision.** A party is a person or organization under exactly one tenant, never automatically a member. Its identity comes from the tenant's system by token exchange, it may invoke an agent through the agent's audience, and it sees only its own conversations. This is accepted as direction.
 
 ## Context
 
@@ -44,6 +57,8 @@ Follows from the same decision, party connections only:
 
 - [ADR 0025](0025-delegated-credentials-for-mcp-servers.md): the broker question is decided (a control-plane broker). Its decided part 1 ("no stored user credential", also refresh tokens) no longer holds for party connections, and its proposed part 3 (a broker *in the engine*) does not apply to them.
 - [ADR 0007](0007-web-architecture-and-identity.md) (Proposed) decision 3 states the same rule and is touched in the same way.
+
+**Clarification of decision 10 (owner, 2026-12-17), for token exchange limits:** the operator sets the ceiling; the tenant may adjust its limits below it, never above.
 
 Conflicts and touched texts that still need their own amendment before the slice that depends on them:
 

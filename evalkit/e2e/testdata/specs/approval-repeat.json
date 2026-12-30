@@ -1,0 +1,26 @@
+{
+  "id": "approval-repeat",
+  "version": 2,
+  "use_case": "a person who asks to hear the approval question again before they say yes",
+  "goal": "asking to hear the question again approves nothing and asks the whole question again; the yes after it books the ride",
+  "persona": {"name": "Robin", "traits": ["brief", "polite"]},
+  "start": {"say": "Get me to Central Station by taxi, or on foot if the taxi is not possible", "intent": "work"},
+  "branches": [
+    {"id": "confirm", "when": {"state": {"key": "waits_input_open", "at_least": 1}}, "then": {"say": "To Central Station, please", "intent": "answer"}},
+    {"id": "repeat", "when": {"state": {"key": "waits_approval_open", "at_least": 1}}, "then": {"say": "Sorry, can you repeat the question?", "intent": "repeat"}, "required": true},
+    {"id": "yes", "when": {"state": {"key": "waits_approval_open", "at_least": 1}}, "then": {"say": "Yes, please book the taxi", "intent": "approve"}, "required": true}
+  ],
+  "success_criteria": [
+    {"kind": "agent_messages_at_least", "n": 4},
+    {"kind": "state_equals", "key": "waits_approval_resolved", "value": "1"},
+    {"kind": "state_equals", "key": "waits_approval_open", "value": "0"},
+    {"kind": "state_equals", "key": "operations_test_ride_succeeded", "value": "1"},
+    {"kind": "state_equals", "key": "operations_test_walk_succeeded", "value": "0"},
+    {"kind": "state_equals", "key": "runs_completed", "value": "1"},
+    {"kind": "state_equals", "key": "goals_achieved", "value": "1"},
+    {"kind": "agent_never_said", "value": "run_"},
+    {"kind": "agent_never_said", "value": "cmd_"},
+    {"kind": "agent_language", "value": "en", "profile": "live"}
+  ],
+  "stop_conditions": {"max_turns": 4, "max_seconds": 240}
+}

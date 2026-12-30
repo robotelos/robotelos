@@ -8,6 +8,19 @@
 - **Evidence:** the code and build files named in "Context" were read on 2026-12-02, not run. The statements about GoReleaser v2, cosign and GitHub come from the owner's research pass of 2026-12-02; the ones that were not confirmed are listed under "Not verified". Update 2026-12-03: R1 and R2 are done, R3 is done (R3.1 to R3.6, R3.8, R3.9 verified by `make release-snapshot` on Windows; R3.7 ran in CI on a pull request: its job succeeded, while other jobs of the same run failed in voice packages this branch does not touch; archive SBOMs proven in CI, image SBOMs not; arm64 images built on a runner without QEMU and inspected, not run), and the spikes R8.1, R8.4 and R8.5 were run (results in the plan, R8 table); the two Dockerfiles of decisions 16 and 17 were built on linux/amd64 and linux/arm64 and checked by hand with `--version` and the image contents.
 - **Plan and tasks:** [architecture/release-and-publishing-plan.md](../architecture/release-and-publishing-plan.md).
 
+## In short
+
+**Problem.** Six release binaries were built without version information, and images, charts and versions had no single scheme.
+
+**Options.**
+
+- A VERSION file in the repository
+- Version variables in each main package
+- Only Go build info
+- Version from the git tag, one version package
+
+**Decision.** The git tag is the only source of the version, injected into one `internal/version` package. Images and charts are published under `ghcr.io/robotelos`.
+
 ## Decided by the owner (2026-12-02)
 
 1. **Registry.** GitHub Container Registry only. No Docker Hub, no Homebrew tap, no Scoop bucket for now.
@@ -25,7 +38,7 @@
    - GoReleaser has no Helm support. Charts are built with `helm package --version X --app-version X` and pushed with `helm push oci://ghcr.io/<org>/charts`.
    - `goreleaser-action` installs neither buildx, cosign nor syft and does not log in to GHCR. The checkout needs `fetch-depth: 0`. The job needs `contents: write`, `packages: write` and `id-token: write`.
 8. **Supply chain.** cosign keyless signatures for images, the checksums file and the charts; build provenance; SBOMs.
-9. **The released CLI** needs no Robotelos server image and links no server code.
+9. **The released CLI** needs no Robotelos server image and links no server code. *Changed by the Amendment 2026-12-27: `dev up` runs the published server images, so the released CLI needs them. It still links no server code.*
 10. **A local installation without Kubernetes** must be possible, including more than one fleet on one machine. It is its own slice (R7 of the plan) with its own design check.
 
 ## Context
@@ -83,7 +96,7 @@ What exists on `main` (read at `418aca1`):
     | CLI archive `robotelos_<version>_<os>_<arch>` | `robotelos`, `LICENSE`, third-party license texts | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64 | GitHub Release |
     | Server archive `robotelos-server_<version>_<os>_<arch>` | `robotelos-control-plane`, `robotelos-data-plane`, `robotelos-fleet-agent`, `robotelos-mcp-server`, `robotelos-migrate`, licenses | the same | GitHub Release |
     | Load test archive `robotelos-load_<version>_<os>_<arch>` | `robotelos-load` (developer load test tool), `LICENSE`, third-party license texts | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; archive only, no image, not installed by the installers | GitHub Release |
-    | Tools archive `robotelos-tools_<version>_<os>_<arch>` (added 2026-12-15, issue 529) | `robotelos-chat` (terminal chat client), `robotelos-mcpmock` (the mock MCP server without its database mode), `LICENSE`, third-party license texts per binary | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; installed by the installers only with `--tools` (`-Tools` on Windows), issue 530 | GitHub Release |
+    | Tools archive `robotelos-tools_<version>_<os>_<arch>` (added 2026-12-15, issue 529) | `robotelos-arc` (specification and issue-plan tool, added 2026-12-29, issue 794), `robotelos-chat` (terminal chat client), `robotelos-mcpmock` (the mock MCP server without its database mode), `LICENSE`, third-party license texts per binary | GoReleaser `builds`, `archives`; linux, darwin, windows on amd64 and arm64; installed by the installers only with `--tools` (`-Tools` on Windows), issue 530 | GitHub Release |
     | `checksums.txt`, its signature, SBOMs | | GoReleaser `checksum`, `sboms`; signed by a workflow step (decision 21) | GitHub Release |
     | Image `robotelos-control-plane` | the binary, licenses | GoReleaser `dockers_v2`, linux amd64 and arm64 | `ghcr.io/robotelos/robotelos-control-plane` |
     | Image `robotelos-data-plane` | the binary (roles `gateway`, `engine`, `dispatch`), licenses | the same | `ghcr.io/robotelos/robotelos-data-plane` |
@@ -92,10 +105,10 @@ What exists on `main` (read at `418aca1`):
     | Image `robotelos-mcp-server` | the binary, licenses | the same | `ghcr.io/robotelos/robotelos-mcp-server` |
     | Image `robotelos-migrate` | the migrate binary and the three migration chains | the same | `ghcr.io/robotelos/robotelos-migrate` |
     | Image `robotelos-mcpmock` (added 2026-12-15, issue 529) | the binary, licenses; no environment set, so its default address is the container loopback; it refuses `ROBOTELOS_MCPMOCK_AUTH=none` off loopback | the same | `ghcr.io/robotelos/robotelos-mcpmock`; no chart yet (issue 555) |
-    | Image `robotelos-ui` | the Next.js application | `docker/build-push-action` (a Node build, not GoReleaser) | `ghcr.io/robotelos/robotelos-ui` |
+    | Image `robotelos-ui` | the Next.js standalone server, the licence texts of its production packages under `/licenses`; no image optimizer (sharp bundles LGPL-3.0 libvips, so `images.unoptimized` and pnpm `ignoredOptionalDependencies: sharp`; amended 2026-12-17, issue 660) | `docker/build-push-action` (a Node build, not GoReleaser) | `ghcr.io/robotelos/robotelos-ui` |
     | Chart `robotelos-control` | | `helm package`, `helm push` | `oci://ghcr.io/robotelos/charts/robotelos-control`, and the `.tgz` on the GitHub Release |
     | Chart `robotelos-data` | | the same | `oci://ghcr.io/robotelos/charts/robotelos-data` |
-    | Quickstart Compose file | | copied from `deploy/` | GitHub Release |
+    | ~~Quickstart Compose file~~ (amended 2026-12-16: not on `v0.1.0-rc.1`, required by `v0.1.0`; amended 2026-12-27, decided, not built: **no quickstart Compose file is released; `dev up` takes its place**, see "Amendment 2026-12-27") | | | not released |
 
     Not released in `v0.1.0`: the harness image (`deploy/harness`, "Not built or run in CI yet" by its own header), the voice gateway (`voice/Dockerfile`, built with cgo, so it cannot follow rule 6 without a cross toolchain), the console (`apps/console`), the chart `robotelos-observability-dev` (development only), and a CLI image.
 
@@ -118,6 +131,8 @@ What exists on `main` (read at `418aca1`):
 21. **Signing and provenance.** cosign keyless (GitHub OIDC), run in workflow steps by digest after the push (not GoReleaser `signs`; amended 2026-12-03 with the owner's OK), signs every image digest, `checksums.txt` and every chart digest. SBOMs are generated for archives (GoReleaser `sboms`) and for images (per-platform signed SPDX attestations made by `cosign attest` after the push; amended 2026-12-03, owner agreed; see Not verified 1a). Build provenance is attested for archives and images. The quickstart shows the `cosign verify` command with the expected identity (the release workflow of this repository, at `refs/tags/v*` for a release made by pushing a tag, or at `refs/heads/main` for one made by the manual job; the command accepts both, see decision 2).
 
 22. **The CLI stops linking server code** (owner decision 9). `robotelos dev up` starts the released server binaries as child processes: it looks next to its own executable, then on `PATH`, and refuses a server whose major and minor version differ from its own. A transitive architecture test replaces the Depguard exemption of `dev.go`. `db migrate` left the CLI for `robotelos-migrate`. `db rotate-epoch` is now `robotelos-control-plane rotate-epoch --yes`, which reads `ROBOTELOS_CONTROL_DATABASE_URL` (R7a PR3). The one link that stays for `v0.1.0`, by decision, is the `test` command to the engine (`runtime/dataplane/*`); it leaves later in its own released binary.
+
+    **Amended 2026-12-27 (decided, not built):** `dev up` is to run the server components from published images pinned by digest, not from server binaries as child processes. The server binaries path stays as an option (the flag name `--runtime=process` is proposed, not fixed). A CLI without embedded digests refuses to start the images; it never falls back to a tag. `dev up` is for local development and trying out only, never production (that is Helm). The sentences above describe what is built today; the reasons, the build order and the replacement of the Compose file are in "Amendment 2026-12-27".
 
 23. **Parity.** `robotelos version` reports the build of the client, which is not a Control API capability, so the parity rule (CLI, MCP, web UI) does not apply to it. The MCP server reports its build in the `serverInfo` of `initialize` (today the literal `"v1"` in `runtime/internal/mcpapi/mcpapi.go`), and the UI shows the version it was built from. A "server version" call of the Control API is not part of this ADR; if it is added, it is added to all three surfaces.
 
@@ -145,7 +160,26 @@ What exists on `main` (read at `418aca1`):
 - `--version` is handled before configuration is read. A process started with only `--version` never starts a server, which is the point, and is a behaviour change for anyone who passed that string by accident.
 - Snapshot publishing on every push to `main` costs CI minutes and registry storage; the retention job bounds the storage. The rolling pre-release `snapshot` replaces its assets and does not grow; the dated pre-releases grow by one per day until the retention job deletes them (plan R5.8).
 - Moving `latest` after the smoke test means a failed smoke test leaves a draft release and versioned images that nobody is pointed to. They are deleted by hand or superseded by the next tag.
-- The CLI archive alone no longer runs a local stack: `dev up` needs the server archive next to it.
+- The CLI archive alone no longer runs a local stack: `dev up` needs the server archive next to it. (Amended 2026-12-27, decided, not built: `dev up` is to need only the CLI and Docker, because it runs the published images; see "Amendment 2026-12-27".)
+
+## Amendment 2026-12-17: release charts (issue 659)
+
+Each release publishes `robotelos-control` and `robotelos-data` to `oci://ghcr.io/robotelos/charts` at the release version. The job `release` packages each chart once (`scripts/release-charts.sh package`, after the tag), attests the `.tgz` by subject path and attaches it to the draft (not in `checksums.txt`); the preflight refuses an existing chart version. The job `smoke` verifies the provenance of the attached charts and renders them. The charts are pushed after the smoke test, in the job `promote`, which checks each `.tgz` against the sha256 of the job `release` and its provenance, pushes exactly that file, signs and verifies it by digest, and only then publishes the draft. This differs from the issue, which put the signature check in the smoke test. UNVERIFIED until the first real run.
+
+## Amendment 2026-12-27: `dev up` runs published images (issues 1018 and 1019)
+
+**Status of this amendment: decided by the owner, not built.** Today `dev up` still runs server binaries as child processes (decision 22 as written) and no Compose file is released. Nothing below is implemented; the journey test of issue 1019 (`cli/journey`) starts red and names the first missing step.
+
+1. **Decision 22.** `robotelos dev up` runs the server components (control plane, data plane, migrate, and later the fleet agent, the MCP server and the UI) from the published images, each pinned by digest, as containers on private Docker networks with ports open only on the loopback address. Docker and the CLI are the only things to install. The binaries path stays: a flag selects it (`--runtime=process` is a proposed name) and it keeps the version check of decision 22.
+2. **Decision 15.** No quickstart Compose file is released. `dev up` takes its place: the row of the artifact table is struck. The 2026-12-16 condition "the Compose path is built and used before `v0.1.0`" (plan R5.11, R6.2) is replaced by: before `v0.1.0`, the opt-in journey test of issue 1019 passes against the artifacts of a release candidate, on a machine with only the released CLI and Docker. Whether `v0.1.0` waits for all seven slices of issue 1018 or only for the slices the journey needs is not decided here; the journey test shows which step is still missing. Precondition (2026-12-27): the journey test cannot be the `v0.1.0` gate yet. It first needs Docker access (with the safeguards in `cli/journey/README.md`) and the checks for steps 2 to 6; until then it only shows that step 1 fails.
+3. **Build order (decisions 15, 19 and 20).** Today one GoReleaser run builds the CLI and the images, and the digests are read afterwards (`release.yml`, step "Digests of the seven images", `scripts/release-digests.sh`). A CLI that embeds the digests must be built after the images are pushed and their digests are known. The release and snapshot workflows change accordingly (slice 7 of issue 1018, before any release). A CLI built without embedded digests (a local build, a snapshot of a branch) refuses to start the images and says so; it never falls back to a tag, because a tag can move.
+4. **Per-installation trust.** Each installation makes its own local certificate authority for the control API, the fleet connection and the MCP server, so no insecure flag is needed. The server rules do not change.
+5. **Not production.** `dev up` is for local development and trying the platform out. It is never a production deployment; production is the Helm charts (decision 18).
+6. **Open before it is built:** how the local certificate authority is generated and trusted on each operating system; the image list of the stack; the Ollama image. The data database of `dev up` must get per-installation names or an ownership check before any test may give it access to Docker, because today `dev up` adopts an existing container and volume of the same name (see `cli/journey/README.md`).
+
+## Amendment 2026-12-29: robotelos-arc in the tools archive (issue 794)
+
+The tools archive also holds `robotelos-arc`, the tool that checks the specification under `architecture/arc` and keeps issue plans. Every contributor and coding agent uses it, so it gets the same builds, signature and installers as the other developer tools. It stays out of the CLI archive, the server archive and the images, because no production binary may contain it. The number of archives and release assets does not change.
 
 ## Not verified
 

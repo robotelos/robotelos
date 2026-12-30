@@ -21,10 +21,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	"github.com/robotelos/robotelos/internal/netaddr"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/agentauthoring"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
-	"github.com/robotelos/robotelos/runtime/internal/platform/netaddr"
 )
 
 // Provider runs the capabilities of the catalog. It calls the Control API method of the operation through a client connection, for the

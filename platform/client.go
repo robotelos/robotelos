@@ -28,13 +28,16 @@ type Options struct {
 	CAFile string
 }
 
-// Client calls the four services of the Platform API.
+// Client calls the services of the Platform API.
 type Client struct {
 	conn        *grpc.ClientConn
 	Agents      controlplanev1.AgentsClient
 	Deployments controlplanev1.DeploymentsClient
 	Promotions  controlplanev1.PromotionsClient
 	Fleets      controlplanev1.FleetsClient
+	// Usage reads what an account has used of its allowance; UsageAdmin sets the allowance (platform administrators).
+	Usage      controlplanev1.UsageClient
+	UsageAdmin controlplanev1.UsageAdminClient
 }
 
 type bearer struct {
@@ -89,6 +92,7 @@ func Dial(o Options) (*Client, error) {
 	return &Client{
 		conn: conn, Agents: controlplanev1.NewAgentsClient(conn), Deployments: controlplanev1.NewDeploymentsClient(conn),
 		Promotions: controlplanev1.NewPromotionsClient(conn), Fleets: controlplanev1.NewFleetsClient(conn),
+		Usage: controlplanev1.NewUsageClient(conn), UsageAdmin: controlplanev1.NewUsageAdminClient(conn),
 	}, nil
 }
 

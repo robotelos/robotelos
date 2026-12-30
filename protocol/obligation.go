@@ -223,6 +223,9 @@ type SurfaceContent struct {
 	// AnchorEventID is the event the surface belongs to (what caused it), so a
 	// client can show the surface next to that message.
 	AnchorEventID string `json:"anchor_event_id,omitempty"`
+	// Actions are the ids that the surface's buttons may send with CmdSurfaceAction (ADR 0054). Empty for the surface of an obligation,
+	// whose buttons answer it.
+	Actions []string `json:"actions,omitempty"`
 }
 
 // Obligation returns the current state of an obligation in the view.

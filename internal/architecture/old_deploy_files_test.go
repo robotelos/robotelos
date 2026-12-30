@@ -49,7 +49,6 @@ var retiredReferences = []string{
 // The list is exact; add nothing to it to make a check pass.
 var historicalRecords = []string{
 	"docs/adr/",
-	"docs/archive/",
 	"docs/architecture/release-and-publishing-plan.md",
 }
 
@@ -193,6 +192,9 @@ func TestNothingReferencesRetiredDeployFiles(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
 		if err != nil || bytes.IndexByte(data, 0) >= 0 {
 			continue // deleted in the working tree, or binary
+		}
+		if matchesPinnedArchive(f, data, importedADRArchive, importedADRArchiveDigest) {
+			continue
 		}
 		for _, ref := range retiredReferences {
 			if refersTo(data, ref) {

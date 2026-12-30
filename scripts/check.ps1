@@ -23,7 +23,7 @@ if (-not $Go) {
 $commands = if ($Target -eq 'check') { @('fmt', 'build', 'binaries', 'test', 'vet', 'lint') } else { @($Target) }
 foreach ($command in $commands) {
     if ($command -eq 'binaries') {
-        # The nine binaries of make binaries into dist/, stamped like make binaries: the values come from the same program
+        # The ten binaries of make binaries into dist/, stamped like make binaries: the values come from the same program
         # (scripts/buildversion), so the rule of ADR 0037 exists once. Make's binary-% is the twin of this loop.
         Write-Host '== go build cmd/* into dist/ with the computed version =='
         $fields = @{}
@@ -37,7 +37,7 @@ foreach ($command in $commands) {
         $pkg = 'github.com/robotelos/robotelos/internal/version'
         $ldflags = "-X $pkg.Version=$($fields['VERSION']) -X $pkg.Commit=$($fields['COMMIT']) -X $pkg.TreeState=$($fields['TREE_STATE']) -X $pkg.Date=$($fields['DATE'])"
         $exe = if ($IsWindows -or $env:OS -eq 'Windows_NT') { '.exe' } else { '' }
-        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-ims-as') {
+        foreach ($name in 'robotelos', 'robotelos-control-plane', 'robotelos-data-plane', 'robotelos-fleet-agent', 'robotelos-operator', 'robotelos-mcp-server', 'robotelos-arc', 'robotelos-chat', 'robotelos-mcpmock', 'robotelos-participation', 'robotelos-ims-as') {
             & $Go build -mod=readonly -trimpath -ldflags $ldflags -o "dist/$name$exe" "./cmd/$name"
             if ($LASTEXITCODE -ne 0) {
                 throw "go build of $name failed with exit code $LASTEXITCODE"
@@ -84,6 +84,19 @@ foreach ($command in $commands) {
         # The tag devtools brings in the sandbox of the local stack; the release run above never compiled those files.
         Write-Host "== go $command -tags devtools ./... =="
         & $Go $command -tags devtools ./...
+        if ($command -eq 'vet' -and $LASTEXITCODE -eq 0) {
+            # The calls of the IMS lab have the tag imslab and need Linux.
+            Write-Host '== go vet -tags imslab ./ims/lab/... (GOOS=linux) =='
+            $before = $env:GOOS, $env:CGO_ENABLED
+            $env:GOOS, $env:CGO_ENABLED = 'linux', '0'
+            try { & $Go vet -tags imslab ./ims/lab/... } finally { $env:GOOS, $env:CGO_ENABLED = $before }
+            # The opt-in journey test of dev up has the tag devupjourney; it is compiled here and never run.
+            # A failure of the vet above must not be overwritten by this one.
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host '== go vet -tags devupjourney ./cli/journey/... =='
+                & $Go vet -tags devupjourney ./cli/journey/...
+            }
+        }
     }
     if ($LASTEXITCODE -ne 0) {
         throw "$command failed with exit code $LASTEXITCODE"

@@ -38,3 +38,38 @@ spec:
       ports:
         - {port: {{ int .Values.intake.port }}, protocol: TCP}
 {{- end }}
+{{- with .Values.engine.mcp }}{{ if .enabled }}
+---
+{{- $v := $.Values }}
+{{- if not $v.engine.enabled }}{{ fail "engine.mcp.enabled needs engine.enabled" }}{{ end }}
+{{- if not $v.gateway.enabled }}{{ fail "engine.mcp.enabled needs gateway.enabled: the engine of this chart is the development engine" }}{{ end }}
+{{- if $v.engine.envFrom }}{{ fail "engine.mcp.enabled is not supported with engine.envFrom: set the ROBOTELOS_ENGINE_MCP_ settings and a NetworkPolicy yourself" }}{{ end }}
+{{- /* With externalConfig the chart does not use gateway.environment (gateway.yaml), so it cannot tell development. */}}
+{{- if $v.gateway.externalConfig }}{{ fail "engine.mcp.enabled cannot be used with gateway.externalConfig: the chart cannot tell that it is a development installation" }}{{ end }}
+{{- if ne $v.gateway.environment "dev" }}{{ fail "engine.mcp.enabled is for development only: gateway.environment must be dev" }}{{ end }}
+{{- if not .targets }}{{ fail "engine.mcp.targets is required with engine.mcp.enabled: the origins the engine may call" }}{{ end }}
+{{- $np := .networkPolicy }}
+{{- range $kind := list "databaseEgress" "modelEgress" "serverEgress" }}
+{{- if not (index $np $kind) }}{{ fail (printf "engine.mcp.networkPolicy.%s is required with engine.mcp.enabled" $kind) }}{{ end }}
+{{- end }}
+{{- if and $v.profiling.enabled (not $np.extraEgress) }}{{ fail "engine.mcp.networkPolicy.extraEgress is required with profiling.enabled: the sidecar sends the profiles to Pyroscope" }}{{ end }}
+{{- $rules := list (dict "kind" "dnsEgress" "rule" $np.dnsEgress) }}
+{{- range $kind := list "databaseEgress" "modelEgress" "serverEgress" "extraEgress" }}
+{{- range (index $np $kind) }}{{ $rules = append $rules (dict "kind" $kind "rule" .) }}{{ end }}
+{{- end }}
+{{- range $rules }}{{ include "robotelos.closedEgressRule" . }}{{ end }}
+# The engine's pod sends to DNS and to the rules of engine.mcp.networkPolicy alone. A NetworkPolicy filters addresses, not
+# names, and takes effect only where the network plugin enforces it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: robotelos-engine-egress
+  labels: {{- include "robotelos.labels" $ | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {app: robotelos-engine}}
+  policyTypes: [Egress]
+  egress:
+    {{- range $rules }}
+    - {{ toYaml .rule | nindent 6 | trim }}
+    {{- end }}
+{{- end }}{{ end }}

@@ -186,7 +186,7 @@ func TestConnectionLimitAnswersTheNewcomerWithTheReason(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(srv.Close)
-		alice, bob := Principal{ID: "par_a", Account: "acct"}, Principal{ID: "par_b", Account: "acct"}
+		alice, bob := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, Principal{ID: "par_b", Account: "acct", Via: ViaDirect}
 		c1, err := dial(t, srv, alice)
 		if err != nil {
 			t.Fatal(err)
@@ -217,7 +217,7 @@ func TestSubscriptionLimitPerConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(srv.Close)
-		c, err := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		c, err := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,11 +268,11 @@ func TestOneFloodingPrincipalDoesNotStarveAnother(t *testing.T) {
 			}
 			t.Cleanup(srv.Close)
 			ctx := context.Background()
-			a, err := dial(t, srv, Principal{ID: "par_flood", Account: "acct"})
+			a, err := dial(t, srv, Principal{ID: "par_flood", Account: "acct", Via: ViaDirect})
 			if err != nil {
 				t.Fatal(err)
 			}
-			b, err := dial(t, srv, Principal{ID: "par_calm", Account: "acct"})
+			b, err := dial(t, srv, Principal{ID: "par_calm", Account: "acct", Via: ViaDirect})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -330,7 +330,7 @@ func TestRateLimitIsPerPrincipalAndTheWaitIsTrue(t *testing.T) {
 		}
 		t.Cleanup(srv.Close)
 		ctx := context.Background()
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		one, _ := dial(t, srv, p)
 		two, _ := dial(t, srv, p) // a second connection of the same principal
 		n := 0
@@ -382,7 +382,7 @@ func TestRefusalsAreCountedByReason(t *testing.T) {
 		}
 		t.Cleanup(srv.Close)
 		ctx := context.Background()
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		c, err := dial(t, srv, p)
 		if err != nil {
 			t.Fatal(err)
@@ -438,11 +438,11 @@ func TestTheSameIDInAnotherAccountIsAnotherPrincipal(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(srv.Close)
-		one, err := dial(t, srv, Principal{ID: "par_a", Account: "acct_1"})
+		one, err := dial(t, srv, Principal{ID: "par_a", Account: "acct_1", Via: ViaDirect})
 		if err != nil {
 			t.Fatal(err)
 		}
-		two, err := dial(t, srv, Principal{ID: "par_a", Account: "acct_2"})
+		two, err := dial(t, srv, Principal{ID: "par_a", Account: "acct_2", Via: ViaDirect})
 		if err != nil {
 			t.Fatalf("the same ID in another account shares the connection limit: %v", err)
 		}
@@ -473,5 +473,25 @@ func BenchmarkAdmitAndRelease(b *testing.B) {
 	for b.Loop() {
 		l.admit("acct\x00par_a")
 		l.release("acct\x00par_a")
+	}
+}
+
+// With room for one connection, the second is answered with the reason and a message, every time.
+func TestSecondConnectionOverALimitOfOneGetsTheReason(t *testing.T) {
+	srv, err := New(limitCfg(func(c *Config) { c.MaxConnectionsPerPrincipal = 1 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
+	if _, err := dial(t, srv, p); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		_, err := dial(t, srv, p)
+		pe, ok := errors.AsType[*protocol.Error](err)
+		if !ok || pe.Code != protocol.CodeLimitExceeded || pe.Message == "" {
+			t.Fatalf("second connection %d: %v, want limit_exceeded with a message", i, err)
+		}
 	}
 }

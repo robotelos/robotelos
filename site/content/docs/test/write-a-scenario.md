@@ -18,6 +18,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `goal` | yes | One line: what the user wants to have happened. |
 | `persona` | by convention (not validated) | Who the user is: a `name`, and optionally `traits` and other descriptive fields. |
 | `persona_ref` | no | A path into a `personas/` folder beside the spec file, such as `personas/hesitant.json`. It replaces `persona` as a whole. See [Personas](/docs/test/personas/). |
+| `call` | no | A phone call of two people that the assistant joins. See [A call of two people](#a-call-of-two-people). |
 | `start` | yes | The first thing the user does. |
 | `branches` | no | Follow-ups that fire once when their condition holds. |
 | `success_criteria` | yes | At least one check. |
@@ -26,7 +27,7 @@ The reader of a spec is strict. It rejects unknown fields and any data after the
 | `end` | no | `"on_goal"` ends the run early. Needs a `user` block and a goal that can be read: an expected effect with a count or `min` above 0, or a required `state_equals` check. Absent: the run goes to its limits. See [End a run when its goal is met](#end-a-run-when-its-goal-is-met). |
 | `user` | no | A simulated user in place of `branches`. |
 
-Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `runtime/internal/evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
+Other optional fields exist: `derived_from`, `customer`, `modifiers`, `fixtures` and `expected_agent_drafts`. They are defined in `evalkit/evals/spec.go`. The field `invariants` is refused, because none is built.
 
 ### What the user does
 
@@ -85,6 +86,29 @@ Without `end`, the run goes to its limits, as before.
 ### A user block
 
 `user` replaces `branches`: a spec has one or the other. Its `mode` is `model` or `reactive`, but only `model` runs today: a spec with a reactive user is read and then refused as unrunnable. It holds a `goal`, `facts` (each with an `id` and a `value`; a reactive user also needs `say` wordings) and `approvals` (`about`, `answer`, optionally `say`). `max_turns` is at most 40. A spec with a `user` block needs `--inspect-url`, and mode `model` needs `--user-model`. See [Run against a real agent](/docs/test/real-agent/).
+
+### A call of two people
+
+With a `call` block the user of the spec is on the phone with a second person. They talk, both hear a notice, and the assistant joins. Then the conversation of the spec runs. At the end the assistant is sent away, and the two people finish their call.
+
+```json
+"call": {
+  "other": {"name": "Bob", "tts_voice": "am_michael"},
+  "before": [
+    {"by": "other", "say": "Shall we bring in the assistant?"},
+    {"by": "user", "say": "Yes, that is fine with me."}
+  ],
+  "notice": "The assistant is joining this call.",
+  "after": [{"by": "other", "say": "Great, see you at dinner."}]
+}
+```
+
+- `other.name` and `notice` are required. `by` is `user` or `other`.
+- `before` has at most 10 lines and `after` at most 4. The time for `before` and the notice counts in `max_seconds`.
+- A spec with this block has no `hangup` or `rejoin` step.
+- The block needs `--channel voice` and a voice caller that can play two people. Another caller gives a technical error. Over text only the conversation runs, and the report says so.
+
+Use names whose spelling can be heard. A recognizer cannot know whether a spoken "café" has an accent.
 
 ## Step 1: Write the spec
 
@@ -163,16 +187,16 @@ Now lint the shipped greeting spec:
 PowerShell:
 
 ```powershell
-.\robotelos.exe test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
+.\robotelos.exe test lint evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
 bash:
 
 ```bash
-./robotelos test lint runtime/internal/evalkit/e2e/testdata/specs/chat-greeting.json
+./robotelos test lint evalkit/e2e/testdata/specs/chat-greeting.json
 ```
 
-This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `runtime/internal/evalkit/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
+This exits 1 and reports `no_positive_check` for the `scripted` and the `live` profile, then `1 specs, 2 issues`. That is expected: `chat-greeting.json` is a known weak spec, listed as debt in `evalkit/e2e/spec_lint_test.go`. It says "nothing should happen", and no required criterion asks the agent for something it must have done. Your `echo-hello.json` fixes that with `agent_said`. When you write a spec that expects nothing to happen, expect this finding too.
 
 ## Step 3: Run it
 
@@ -192,7 +216,7 @@ echo $?
 
 Expect a `PASS` line for `echo-hello` and exit code `0`. To see a failure, change `hello there` in the `agent_said` check to a text the mock never says, and run again. The spec's line shows `FAIL`, a line under it names the failed criterion, and the exit code is `1`.
 
-For a spec that books something, copy `runtime/internal/evalkit/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
+For a spec that books something, copy `evalkit/e2e/testdata/specs/reserve-table-en.json`. It checks counters and an `expected_effects` entry, and lints clean. It needs the goal agent: see [Run against a real agent](/docs/test/real-agent/).
 
 ## Run a set from the catalog
 
@@ -201,16 +225,16 @@ The catalog is a manifest of scenarios. Each entry has an `id`, a `mechanism`, a
 PowerShell:
 
 ```powershell
-.\robotelos.exe test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+.\robotelos.exe test run --catalog evalkit/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
 bash:
 
 ```bash
-./robotelos test run --catalog runtime/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
+./robotelos test run --catalog evalkit/internal/catalog/testdata/catalog.json --tier smoke --url http://127.0.0.1:8787 --agent concierge --profile live --inspect-url http://127.0.0.1:8787
 ```
 
-Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `runtime/internal`). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.
+Give `--catalog` and `--tier` together, and do not combine them with a folder. `smoke` is the quick set and `full` is everything built. `--catalog-root` changes the folder the paths are relative to (default `.`, the repository root). The tier's specs include goal-agent scenarios such as `work-reminder-en`, so run it against the goal agent as in [Run against a real agent](/docs/test/real-agent/), not the mock.
 
 ## Next steps
 

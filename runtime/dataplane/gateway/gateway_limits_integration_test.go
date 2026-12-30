@@ -15,7 +15,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/client"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func connectAs(t *testing.T, g *Gateway, token string) (*client.Client, error) {
@@ -63,8 +63,10 @@ func TestGatewayEnforcesTheLimitsPerPrincipal(t *testing.T) {
 	if _, err := connectAs(t, g, "alice-secret-token"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connectAs(t, g, "alice-secret-token"); codeOf(err) != protocol.CodeLimitExceeded {
-		t.Fatalf("the third connection of one principal: %v, want limit_exceeded", err)
+	_, err = connectAs(t, g, "alice-secret-token")
+	var refused *protocol.Error
+	if !errors.As(err, &refused) || refused.Code != protocol.CodeLimitExceeded || refused.Message == "" {
+		t.Fatalf("the third connection of one principal: %v, want limit_exceeded with a message", err)
 	}
 	bob, err := connectAs(t, g, "bob-secret-token")
 	if err != nil {

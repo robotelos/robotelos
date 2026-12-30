@@ -5,9 +5,11 @@ package rtp
 
 import "math/bits"
 
-// G.711 mu-law represents the biased magnitude with a three-bit segment and
+// EncodePCMU encodes one 16-bit sample as G.711 mu-law, the 8 kHz codec of RTP payload type 0.
+//
+// It represents the biased magnitude with a three-bit segment and
 // four-bit quantization index. RTP carries the complemented octet.
-func encode(sample int16) byte {
+func EncodePCMU(sample int16) byte {
 	magnitude := int(sample)
 	sign := 0
 	if magnitude < 0 {
@@ -18,7 +20,8 @@ func encode(sample int16) byte {
 	return ^byte(sign | segment<<4 | (magnitude>>(segment+3))&15)
 }
 
-func decode(value byte) int16 {
+// DecodePCMU decodes one octet of G.711 mu-law.
+func DecodePCMU(value byte) int16 {
 	value = ^value
 	segment := (value >> 4) & 7
 	magnitude := ((int(value&15)<<3)+132)<<segment - 132

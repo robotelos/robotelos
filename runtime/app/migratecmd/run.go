@@ -107,7 +107,7 @@ func runUp(ctx context.Context, env Env, chain string, dryRun bool, lockTimeout 
 			pending = append(pending, e.Migration)
 		}
 	}
-	if err := refuseMixedLedger(env.FS, env.Getenv(dirEnv) == "", migrations, before); err != nil {
+	if err := refuseMixedLedger(env.FS, env.Getenv(dirEnv) == "", chain, before); err != nil {
 		return err
 	}
 	if dryRun {
@@ -175,6 +175,13 @@ func runStatus(ctx context.Context, env Env, chain, format string) error {
 	if err != nil {
 		return err
 	}
+	// Without the check, status would show the five versions that the control chain and the data chain share as
+	// changed files of the wrong chain.
+	if env.Getenv(dirEnv) == "" {
+		if err := refuseMixedChains(env.FS, chain, report); err != nil {
+			return err
+		}
+	}
 	if format == "json" {
 		out := statusJSON{Entries: []statusEntryJSON{}, Orphans: []string{}}
 		for _, e := range report.Entries {
@@ -218,6 +225,17 @@ func runRepair(ctx context.Context, env Env, chain, version, status string, conf
 	}
 	defer cancel()
 	defer func() { _ = store.Close() }()
+	// A repair of the wrong chain would record or forget a version that another chain owns: the control chain and
+	// the data chain share version numbers.
+	if env.Getenv(dirEnv) == "" {
+		report, err := store.InspectMigrations(ctx, migrations)
+		if err != nil {
+			return err
+		}
+		if err := refuseMixedChains(env.FS, chain, report); err != nil {
+			return err
+		}
+	}
 	if err := store.Repair(ctx, migrations, version, repairStatus, migrate.WithLockTimeout(lockTimeout)); err != nil {
 		return err
 	}

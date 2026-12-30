@@ -15,7 +15,7 @@ import (
 	"github.com/robotelos/robotelos/protocol"
 	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 type fixture struct {
@@ -167,6 +167,64 @@ func TestSweepsDeleteOldReceiptsAndFinishedTurnsOnly(t *testing.T) {
 	}
 }
 
+func (f fixture) usageRow(t *testing.T, key, age string, reported bool) {
+	t.Helper()
+	reportedAt := "NULL"
+	if reported {
+		reportedAt = "now()"
+	}
+	f.exec(t, `INSERT INTO robotelos_usage_events (source_key, account_id, occurred_at, provider, model, traffic_class, status, reported_at)
+		VALUES ($1, 'acct', now() - interval '`+age+`', 'p', 'm', 'live', 'ok', `+reportedAt+`)`, key)
+}
+
+// An old row that the control plane never got stays: deleting it would lose usage for ever.
+func TestUsageRowsAreDeletedOnlyWhenOldAndReported(t *testing.T) {
+	f := newFixture(t, Config{UsageRetention: 24 * time.Hour, BatchSize: 2})
+	for _, k := range []string{"old1", "old2", "old3"} {
+		f.usageRow(t, k, "3 days", true)
+	}
+	f.usageRow(t, "old-unreported", "3 days", false)
+	f.usageRow(t, "recent-reported", "1 hour", true)
+
+	res, err := f.p.RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.UsageDeleted != 3 {
+		t.Fatalf("deleted %d usage rows, want the 3 old reported ones (%+v)", res.UsageDeleted, res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_usage_events WHERE source_key IN ('old-unreported', 'recent-reported')`); n != 2 {
+		t.Fatalf("an unreported or a recent row was deleted: %d of 2 left", n)
+	}
+}
+
+// Two passes at once must not fail, and each row goes once.
+func TestTwoUsagePassesAtOnceDeleteEachRowOnce(t *testing.T) {
+	f := newFixture(t, Config{UsageRetention: time.Hour, BatchSize: 5})
+	for i := 0; i < 12; i++ {
+		f.usageRow(t, "k"+string(rune('a'+i)), "3 days", true)
+	}
+	results := make(chan Result, 2)
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			res, err := f.p.RunOnce(context.Background())
+			results <- res
+			errs <- err
+		}()
+	}
+	var total int64
+	for i := 0; i < 2; i++ {
+		total += (<-results).UsageDeleted
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if total != 12 || f.count(t, `SELECT count(*) FROM robotelos_usage_events`) != 0 {
+		t.Fatalf("two passes deleted %d rows, want 12 once each", total)
+	}
+}
+
 func TestNewActivityRestartsTheRetentionClock(t *testing.T) {
 	f := newFixture(t, Config{})
 	st := postgres.New(pgtest.OpenDB(t, f.sch.App, 8))
@@ -190,5 +248,33 @@ func TestNewActivityRestartsTheRetentionClock(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM robotelos_conversations WHERE conversation_id = 'live' AND closed_at IS NULL AND retention_until IS NULL`); n != 1 {
 		t.Fatal("a new event must clear closed_at and retention_until")
+	}
+}
+
+// An assistant (ADR 0063) whose primary conversation is a purged segment moves on to the segment that follows it; one whose
+// conversation has no successor is forgotten, so that the next start creates a new conversation (robotelos/robotelos#593).
+func TestAPurgedSegmentHandsTheAssistantToItsSuccessor(t *testing.T) {
+	f := newFixture(t, Config{})
+	expired := `now(), now() - interval '1 day', now() - interval '1 hour', false`
+	f.conversation(t, "old-segment", expired)
+	f.exec(t, `INSERT INTO robotelos_conversation_events (conversation_id, seq, retention_class, partition_month, account_id, event_id, event_type, state_key, event)
+		VALUES ('old-segment', 2, 'content-30d', `+thisMonth+`, 'acct', 'e2', 'robotelos.conversation', '',
+		        '{"type":"robotelos.conversation","state_key":"","content":{"kind":"direct","successor":"new-segment"}}')`)
+	f.conversation(t, "new-segment", `now(), NULL, NULL, false`)
+	f.conversation(t, "alone", expired)
+	f.exec(t, `INSERT INTO robotelos_assistant_instances (account_id, environment, agent_id, principal, conversation_id) VALUES
+		('acct', 'prod', 'assistant', 'alice', 'old-segment'), ('acct', 'prod', 'assistant', 'bob', 'alone'), ('acct', 'prod', 'assistant', 'carol', 'new-segment')`)
+
+	if res, err := f.p.RunOnce(context.Background()); err != nil || res.Purged != 2 {
+		t.Fatalf("purged %+v, %v; want the two expired conversations", res, err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'alice' AND conversation_id = 'new-segment'`); n != 1 {
+		t.Error("Alice's assistant did not move on to the successor of its purged segment")
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'bob'`); n != 0 {
+		t.Error("Bob's assistant still names a conversation that is gone and has no successor")
+	}
+	if n := f.count(t, `SELECT count(*) FROM robotelos_assistant_instances WHERE principal = 'carol' AND conversation_id = 'new-segment'`); n != 1 {
+		t.Error("Carol's assistant, whose conversation was kept, changed")
 	}
 }

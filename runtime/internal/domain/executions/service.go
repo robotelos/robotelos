@@ -17,7 +17,7 @@ import (
 
 	"github.com/robotelos/robotelos/api/robotelos/execution"
 	runtimev1 "github.com/robotelos/robotelos/api/robotelos/runtime/v1"
-	"github.com/robotelos/robotelos/runtime/internal/admission"
+	"github.com/robotelos/robotelos/runtime/internal/domain/admission"
 	"github.com/robotelos/robotelos/runtime/internal/persistence"
 )
 

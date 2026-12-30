@@ -20,9 +20,10 @@ import (
 
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
+	"github.com/robotelos/robotelos/runtime/dataplane/fleetsecrets"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/intake"
-	"github.com/robotelos/robotelos/runtime/internal/fleetsecrets"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/jwks"
 )
 
 // The environment variables of the intake role (docs/architecture/design-secrets.md, section 4; deploy/gateway/README.md).
@@ -198,7 +199,7 @@ func checkIntakeRole(ctx context.Context, pool *pgxpool.Pool) error {
 
 // buildIntake opens the pool of the intake login, checks the login, and builds the handler. The returned function closes the pool.
 // fetchOpts configure the key fetcher (the tests shorten its refresh gap).
-func buildIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger, fetchOpts ...intakegrant.FetcherOption) (http.Handler, func(), error) {
+func buildIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger, fetchOpts ...jwks.FetcherOption) (http.Handler, func(), error) {
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		return nil, nil, errors.New("intake database: the URL is not valid")
@@ -223,7 +224,7 @@ func buildIntake(ctx context.Context, cfg IntakeConfig, logger *slog.Logger, fet
 		pool.Close()
 		return nil, nil, fmt.Errorf("intake store: %w", err)
 	}
-	fetcher, err := intakegrant.NewFetcher(cfg.JWKSURL, fetchOpts...)
+	fetcher, err := jwks.NewFetcher(cfg.JWKSURL, fetchOpts...)
 	if err != nil {
 		pool.Close()
 		return nil, nil, fmt.Errorf("intake keys: %w", err)

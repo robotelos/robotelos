@@ -45,9 +45,10 @@ func (w WorkItem) Amendable() bool {
 	return (w.Status == "ACTIVE" || w.Status == "PAUSED" && w.Revisable) && w.Planned
 }
 
-// OpenWorkItems lists the work of the conversation that has not ended, oldest first. It connects as the application role, bound to the
-// account by row level security.
-func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string) ([]WorkItem, error) {
+// OpenWorkItems lists the work that has not ended and that a person's words in the conversation can be about, oldest first: the work of
+// the conversation and, for an owner, the owner's work in every other conversation (ADR 0065). It connects as the application role,
+// bound to the account by row level security.
+func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string, owner Owner) ([]WorkItem, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("engine: begin the read of the work items: %w", err)
@@ -56,7 +57,7 @@ func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('robotelos.account_id', $1, true)`, account); err != nil {
 		return nil, fmt.Errorf("engine: set account: %w", err)
 	}
-	items, err := openWorkItems(ctx, tx, conversation)
+	items, err := openWorkItems(ctx, tx, scope{account: account, conversation: conversation, owner: owner})
 	out := items[:0]
 	for _, it := range items {
 		if it.Status != "FINISHING" {
@@ -66,20 +67,22 @@ func OpenWorkItems(ctx context.Context, db *sql.DB, account, conversation string
 	return out, err
 }
 
-// openWorkItems numbers every run of the conversation, ended or not, so that a ref is stable and is never reused, and keeps those that are
-// open.
-func openWorkItems(ctx context.Context, tx *sql.Tx, conversation string) ([]WorkItem, error) {
+// openWorkItems numbers every run of the scope, ended or not, oldest first, and keeps those that are open. A ref names one run as long
+// as the scope stays the same: a person who joins or leaves the conversation, or old work that gets its owner (FillOwners), changes
+// which runs are numbered. Every read of one turn numbers the same way, and a ref is resolved within the turn that read it.
+func openWorkItems(ctx context.Context, tx *sql.Tx, s scope) ([]WorkItem, error) {
+	in, args := s.runs("r", 1)
 	rows, err := tx.QueryContext(ctx, `
 		SELECT n.run_id, n.rank, n.status, n.request, coalesce(g.objective, ''), coalesce(g.status, ''), n.planned, n.revisable
-		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, revisable, row_number() OVER (ORDER BY created_at, run_id) AS rank
-		          FROM robotelos_engine_runs WHERE conversation_id = $1) n
+		  FROM (SELECT run_id, goal_id, status, request::text AS request, plan IS NOT NULL AS planned, revisable, `+leftBehind("r")+` AS left_behind, row_number() OVER (ORDER BY created_at, run_id) AS rank
+		          FROM robotelos_engine_runs r WHERE `+in+`) n
 		  LEFT JOIN robotelos_goals g ON g.goal_id = n.goal_id
-		 WHERE n.status IN ('RUNNING', 'PAUSED')
+		 WHERE n.status IN ('RUNNING', 'PAUSED') AND NOT n.left_behind
 		   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED', 'ACHIEVED'))
 		   AND NOT EXISTS (SELECT 1 FROM robotelos_engine_commands c WHERE c.run_id = n.run_id AND c.kind = 'ABANDON')
-		 ORDER BY n.rank`, conversation)
+		 ORDER BY n.rank`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("engine: read the work items of %s: %w", conversation, err)
+		return nil, fmt.Errorf("engine: read the work items of %s: %w", s.conversation, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []WorkItem
@@ -142,9 +145,9 @@ func withStatus(status string) func(WorkItem) bool {
 	return func(w WorkItem) bool { return w.Status == status }
 }
 
-// resolveWork picks the run a wish is about from the open work of the conversation (pickWork).
-func resolveWork(ctx context.Context, tx *sql.Tx, conversation, named string, allowed func(WorkItem) bool) (WorkItem, error) {
-	items, err := openWorkItems(ctx, tx, conversation)
+// resolveWork picks the run a wish is about from the open work of the scope (pickWork).
+func resolveWork(ctx context.Context, tx *sql.Tx, s scope, named string, allowed func(WorkItem) bool) (WorkItem, error) {
+	items, err := openWorkItems(ctx, tx, s)
 	if err != nil {
 		return WorkItem{}, err
 	}

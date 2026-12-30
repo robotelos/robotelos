@@ -84,7 +84,7 @@ export function EditPersonaForm({ persona }: EditPersonaFormProps) {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((values) => handleSubmit(values, false))} className="space-y-4">
-        <PersonaFields newRows={newRows} />
+        <PersonaFields newRows={newRows} scopeLocked />
 
         {conflict ? (
           <div

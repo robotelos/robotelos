@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
@@ -35,11 +36,15 @@ type Provider struct {
 	capability string
 	baseURL    string
 	client     *http.Client
+	source     string
+	// requests says that the other side may take a request and answer it later (TakingRequests).
+	requests bool
 }
 
 var (
 	_ engine.Provider        = (*Provider)(nil)
 	_ engine.OutcomeProvider = (*Provider)(nil)
+	_ engine.Sourced         = (*Provider)(nil)
 )
 
 // New creates the reservation provider of the table: NewFor with restaurant.reserve.
@@ -64,8 +69,24 @@ func NewFor(capability, endpoint string, client *http.Client) (*Provider, error)
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &Provider{capability: capability, baseURL: strings.TrimRight(endpoint, "/"), client: client}, nil
+	return &Provider{
+		capability: capability, baseURL: strings.TrimRight(endpoint, "/"), client: client,
+		source: strings.ToLower(parsed.Host) + parsed.EscapedPath(),
+	}, nil
 }
+
+// TakingRequests returns the provider for another side that may take a booking and answer it later (ADR 0061): a result "requested" with the
+// reservation is then an outcome. For any other provider such an answer stays unknown.
+func (p *Provider) TakingRequests() *Provider {
+	q := *p
+	q.requests = true
+	return &q
+}
+
+// Source implements engine.Sourced: the host and the path of the remote server, without the scheme and without a login that the address
+// may hold. The capabilities served by one address share it, so a booking and its cancel are of one source. At another address the same
+// provider is another source: its earlier bookings stay things of the old one.
+func (p *Provider) Source() string { return p.source }
 
 type receipt struct {
 	Capability     string          `json:"capability"`
@@ -112,7 +133,7 @@ func (p *Provider) Invoke(ctx context.Context, call engine.Call) (json.RawMessag
 	if err := p.bindReceipt(got, call); err != nil {
 		return nil, err
 	}
-	if !validResultFor(p.capability, got.Result) {
+	if !p.valid(got.Result) {
 		return nil, errors.New("reservation provider: receipt has no confirmed reservation reference")
 	}
 	return got.Result, nil
@@ -159,7 +180,7 @@ func (p *Provider) Lookup(ctx context.Context, call engine.Call) (json.RawMessag
 	if err := p.bindReceipt(got, call); err != nil {
 		return nil, false, err
 	}
-	if !validResultFor(p.capability, got.Result) {
+	if !p.valid(got.Result) {
 		return nil, false, errors.New("reservation provider: lookup has no confirmed reservation reference")
 	}
 	return got.Result, true, nil
@@ -208,18 +229,38 @@ func (p *Provider) bindReceipt(got receipt, call engine.Call) error {
 // validResult is validResultFor a booking.
 func validResult(raw json.RawMessage) bool { return validResultFor(engineReservationCapability, raw) }
 
-// validResultFor says whether a result shows what the capability promises: a booking is confirmed, a cancel is cancelled, and both name the
-// reservation.
+// validResultFor says whether a result shows what the capability promises: a booking is confirmed, a cancel is cancelled, a reading of a
+// booking says one of the ways it can stand, and all name the reservation.
 func validResultFor(capability string, raw json.RawMessage) bool {
-	want := "confirmed"
-	if capability == capabilities.RestaurantCancel {
-		want = "cancelled"
+	switch capability {
+	case capabilities.RestaurantCancel:
+		return standsAs(raw, "cancelled")
+	case capabilities.RestaurantStatus:
+		return standsAs(raw, "requested", "confirmed", "declined", "cancelled", "cancel_requested")
 	}
+	return standsAs(raw, "confirmed")
+}
+
+// valid is validResultFor, and takes a request as an outcome where the other side takes requests.
+func (p *Provider) valid(raw json.RawMessage) bool {
+	if validResultFor(p.capability, raw) {
+		return true
+	}
+	// A booking is taken as "requested", a cancel as "cancel_requested": the reading of a booking says either.
+	taken := "requested"
+	if p.capability == capabilities.RestaurantCancel {
+		taken = "cancel_requested"
+	}
+	return p.requests && standsAs(raw, taken)
+}
+
+// standsAs says whether the result names a reservation and one of the statuses.
+func standsAs(raw json.RawMessage, statuses ...string) bool {
 	var result struct {
 		Status        string `json:"status"`
 		ReservationID string `json:"reservation_id"`
 	}
-	return json.Unmarshal(raw, &result) == nil && result.Status == want && strings.TrimSpace(result.ReservationID) != ""
+	return json.Unmarshal(raw, &result) == nil && slices.Contains(statuses, result.Status) && strings.TrimSpace(result.ReservationID) != ""
 }
 
 func decodeReceipt(reader io.Reader, into *receipt) error {

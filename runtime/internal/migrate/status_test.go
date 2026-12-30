@@ -32,6 +32,10 @@ func TestCompareClassifiesPendingAppliedChangedAndOrphans(t *testing.T) {
 	if len(r.Orphans) != 1 || r.Orphans[0] != "20990101000000" {
 		t.Fatalf("orphans: %v", r.Orphans)
 	}
+	// Recorded keeps every recorded version with its checksum, also the orphans: two chains can share a version.
+	if len(r.Recorded) != 3 || r.Recorded["20990101000000"] != "ghost" || r.Recorded["20261113120100"] != "old" {
+		t.Fatalf("recorded: %v", r.Recorded)
+	}
 }
 
 func TestCompareWithNothingApplied(t *testing.T) {

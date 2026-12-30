@@ -1,7 +1,7 @@
 # The mock MCP server (robotelos-mcpmock)
 
 `robotelos-mcpmock` stands in for a customer's MCP server in tests. It serves the six built-in tools of
-`runtime/internal/mcpmock` (`echo`, `add`, `list-personas`, `fail`, `slow`, `big`) on `/mcp` (Streamable HTTP) and
+`mcpmock` (`echo`, `add`, `list-personas`, `fail`, `slow`, `big`) on `/mcp` (Streamable HTTP) and
 `/sse` (SSE), with `/health`. It adds the authentication a customer's server has, TLS off loopback, and extra tools and
 answers from a fixture file. Issue robotelos/robotelos#528.
 
@@ -9,8 +9,8 @@ It is **test tooling, not a production MCP server**. It has no database mode: th
 `runtime/cmd/mcpmock`, which is never released (a test in `internal/architecture` checks that the released binary links
 no database code). It is released (issue 529, see "Download" below); the installers install it with `--tools` (`-Tools` on Windows; issue 530), see "Download".
 
-Code: `cmd/robotelos-mcpmock` (main), `runtime/app/mcpmock` (configuration, authentication, fixture file),
-`runtime/internal/mcpmock` (the server).
+Code: `cmd/robotelos-mcpmock` (main), `mcpmock/app` (configuration, authentication, fixture file),
+`mcpmock` (the server).
 
 ## Download
 

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/e2e"
-	"github.com/robotelos/robotelos/runtime/internal/evalkit/evals"
+	"github.com/robotelos/robotelos/evalkit/e2e"
+	"github.com/robotelos/robotelos/evalkit/evals"
 )
 
 // TestLiveGoalSpecsOverTextAndVoice uses one corpus and one real-model data plane.

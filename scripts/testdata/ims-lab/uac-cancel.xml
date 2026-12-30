@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- A CANCEL needs the branch of its INVITE. The P-CSCF drops another one without an answer. -->
+<scenario name="Caller who cancels while it rings">
+  <send retrans="500">
+    <![CDATA[
+INVITE sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=z9hG4bK[pid]-invite;rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=caller-[pid]
+To: <sip:[to_impu]>
+Call-ID: [call_id]
+CSeq: 1 INVITE
+Contact: <sip:fixture@[local_ip]:[local_port]>
+Route: [service_route]
+P-Preferred-Identity: <sip:[from_impu]>
+Content-Type: application/sdp
+Content-Length: [len]
+
+v=0
+o=- 1 1 IN IP4 [local_ip]
+s=IMS lab
+c=IN IP4 [local_ip]
+t=0 0
+m=audio 40000 RTP/AVP 0
+a=rtpmap:0 PCMU/8000
+
+    ]]>
+  </send>
+  <recv response="100" timeout="5000"/>
+  <recv response="180" timeout="10000"/>
+  <send retrans="500">
+    <![CDATA[
+CANCEL sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=z9hG4bK[pid]-invite;rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=caller-[pid]
+To: <sip:[to_impu]>
+Call-ID: [call_id]
+CSeq: 1 CANCEL
+Route: [service_route]
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv response="200" timeout="5000"/>
+  <recv response="487" timeout="5000"/>
+  <send>
+    <![CDATA[
+ACK sip:[to_impu] SIP/2.0
+Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=z9hG4bK[pid]-invite;rport
+Max-Forwards: 70
+From: <sip:[from_impu]>;tag=caller-[pid]
+[last_To:]
+Call-ID: [call_id]
+CSeq: 1 ACK
+Route: [service_route]
+Content-Length: 0
+
+    ]]>
+  </send>
+</scenario>

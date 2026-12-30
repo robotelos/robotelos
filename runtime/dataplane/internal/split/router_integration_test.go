@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/fleet"
 	"github.com/robotelos/robotelos/releasestore"
 	"github.com/robotelos/robotelos/runtime/dataplane/internal/split"
-	"github.com/robotelos/robotelos/runtime/internal/controlplane/platformtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/platformtest"
 )
 
 func TestMain(m *testing.M) { os.Exit(platformtest.Run(m)) }
@@ -253,5 +253,138 @@ func TestRoutingRefusesInvalidInputWithoutPinning(t *testing.T) {
 	}
 	if n := r.pins(t); n != 0 {
 		t.Fatalf("%d pins after refused requests", n)
+	}
+}
+
+// ADR 0063 decision 1 (robotelos/robotelos#593): a conversation of a personal agent follows the eligible release. A new stable
+// release and a rollback reach it at its next call, while an ordinary conversation started at the same time keeps its first pin.
+// A stopped agent leaves it without a release, not on its old one.
+func TestAConversationThatFollowsMovesWithThePointer(t *testing.T) {
+	r := newRig(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	follows := func() (split.Choice, error) {
+		return r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{ID: "assistant", Attributes: split.Attributes{Follows: true}})
+	}
+	first, err := follows()
+	if err != nil || first.Release.Artifact != `{"v":1}` || !first.Follows {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	ordinary := r.route(t, "dev", "ordinary")
+	fix := r.item("dev", 2, `{"v":2}`)
+	if err := r.writer.Activate(ctx, fix, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A later call that does not say it follows still does: the pin says so.
+	if got := r.route(t, "dev", "assistant"); got.Release.Artifact != `{"v":2}` || !got.Follows {
+		t.Fatalf("after a new stable release: %+v, want the fix", got)
+	}
+	if got := r.route(t, "dev", "ordinary"); got.Release.ReleaseID != ordinary.Release.ReleaseID {
+		t.Fatalf("an ordinary conversation moved: %+v", got)
+	}
+	if err := r.writer.Activate(ctx, r.item("dev", 3, `{"v":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := follows(); err != nil || got.Release.Artifact != `{"v":1}` {
+		t.Fatalf("after a rollback: %+v, %v", got, err)
+	}
+	var stored string
+	if err := r.db.Admin.QueryRow(ctx, `SELECT release_id::text FROM conversation_releases WHERE account_id = $1 AND conversation_id = 'assistant'`, r.acct).Scan(&stored); err != nil || stored != first.Release.ReleaseID {
+		t.Fatalf("the pin is %q, %v; want the first release, written once", stored, err)
+	}
+	if err := r.writer.Unload(ctx, fix.Key()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := follows(); !errors.Is(err, releasestore.ErrNotActive) {
+		t.Fatalf("on a stopped agent: %v, want ErrNotActive", err)
+	}
+}
+
+// Many nodes starting a conversation that follows at once write one pin that follows, and all of them get the same choice.
+func TestStartingAConversationThatFollowsOnManyNodesAtOnceGivesOneChoice(t *testing.T) {
+	r := newRig(t)
+	if err := r.writer.Activate(ctx, r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 50, "")); err != nil {
+		t.Fatal(err)
+	}
+	const nodes = 20
+	got := make([]split.Choice, nodes)
+	var wg sync.WaitGroup
+	for i := range nodes {
+		wg.Go(func() {
+			c, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{ID: "contended", Attributes: split.Attributes{Follows: true}})
+			if err != nil {
+				t.Errorf("node %d: %v", i, err)
+			}
+			got[i] = c
+		})
+	}
+	wg.Wait()
+	for i, c := range got {
+		if c.Release.ReleaseID != got[0].Release.ReleaseID || c.Variant != got[0].Variant || !c.Follows {
+			t.Fatalf("node %d chose %+v, node 0 chose %+v", i, c, got[0])
+		}
+	}
+	var follows int
+	if err := r.db.Admin.QueryRow(ctx, `SELECT count(*) FILTER (WHERE follows) FROM conversation_releases WHERE account_id = $1`, r.acct).Scan(&follows); err != nil || follows != 1 || r.pins(t) != 1 {
+		t.Fatalf("%d pins, %d of them follow (%v); want one that follows", r.pins(t), follows, err)
+	}
+}
+
+// ADR 0063 decision 3: conversations of one cohort that follow, such as the segments of an assistant's conversation, run one
+// variant on a real data database, and the share counts cohorts.
+func TestTheConversationsOfACohortRunOneVariant(t *testing.T) {
+	r := newRig(t)
+	stable, first := r.item("dev", 1, `{"v":1}`), cand(`{"v":2}`, 30, "")
+	if err := r.writer.Activate(ctx, stable, first); err != nil {
+		t.Fatal(err)
+	}
+	const cohorts = 200
+	onCandidate := 0
+	for i := range cohorts {
+		var first split.Variant
+		for seg := range 2 {
+			c, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+				ID: fmt.Sprintf("assistant-%d-segment-%d", i, seg), Attributes: split.Attributes{Follows: true, Cohort: fmt.Sprintf("assistant-%d", i)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seg == 0 {
+				first = c.Variant
+			} else if c.Variant != first {
+				t.Fatalf("assistant %d: the second segment runs %s, the first %s", i, c.Variant, first)
+			}
+		}
+		if first == split.Candidate {
+			onCandidate++
+		}
+	}
+	if onCandidate < 40 || onCandidate > 80 {
+		t.Fatalf("%d of %d assistants on a 30%% candidate", onCandidate, cohorts)
+	}
+	// Raising the share keeps every assistant on the candidate and adds more, at their next call.
+	raised, c := stable, *first
+	raised.Generation, c.Percent = 2, 60
+	if err := r.writer.Activate(ctx, raised, &c); err != nil {
+		t.Fatal(err)
+	}
+	stillOn := 0
+	for i := range cohorts {
+		got, err := r.router.Route(ctx, r.acct, r.agent, "dev", split.Conversation{
+			ID: fmt.Sprintf("assistant-%d-segment-0", i), Attributes: split.Attributes{Cohort: fmt.Sprintf("assistant-%d", i)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Variant == split.Candidate {
+			stillOn++
+		}
+		if split.Bucket(c.ReleaseID, fmt.Sprintf("assistant-%d", i)) < 30 && got.Variant != split.Candidate {
+			t.Fatalf("assistant %d left the candidate when the share rose", i)
+		}
+	}
+	if stillOn <= onCandidate {
+		t.Fatalf("raising the share to 60%% left %d assistants on the candidate, %d before", stillOn, onCandidate)
 	}
 }

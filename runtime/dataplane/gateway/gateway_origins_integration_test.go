@@ -13,7 +13,7 @@ import (
 
 	ws "github.com/coder/websocket"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 func openFrom(t *testing.T, g *Gateway, origin string) error {

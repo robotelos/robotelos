@@ -74,7 +74,7 @@ func (s *Stack) ServeAPI(t testing.TB, addr string) *API {
 	platformapi.Services{
 		Agents: s.Agents, Deploy: s.Deploy, Audit: s.Audit, FleetEvents: s.FleetEvents, AccountFleets: accountFleets, Fleets: fleetSvc, Models: s.Models,
 		Prompts: s.Prompts, Skills: s.Skills, McpServers: s.McpServers, TestFixtures: s.TestFixtures, Channels: s.Channels, VoiceCatalog: s.VoiceCatalog,
-		CredentialLinks: s.Intake, Secrets: s.SecretVersions, IntakeGrants: s.IntakeGrants, Logger: logger,
+		Usage: s.Usage, CredentialLinks: s.Intake, Secrets: s.SecretVersions, IntakeGrants: s.IntakeGrants, Logger: logger,
 	}.Register(server)
 	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
 	if err != nil {

@@ -11,6 +11,10 @@ export interface ApiAccount {
   isPersonalAccount?: boolean;
   accountRole?: string;
   pictureUrl?: string;
+  /** What the caller's role may do in the account, sorted. */
+  permissions?: string[];
+  /** Who uses the account's agents; set at creation, never changes. */
+  kind?: 'members' | 'customers';
 }
 
 export interface ApiMember {

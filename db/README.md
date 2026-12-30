@@ -22,9 +22,9 @@ The migrations were rewritten once, in place, with the Robotelos names (`robotel
 
 A second, smaller exception was made on 2026-12-02: comments in two control-plane migrations (`20261117100001_control_plane_resources.sql` and `20261118150001_permissions.sql`) were reworded once more before the first public release. Only comments changed, not one statement, but the checksum is the hash of the raw file, so a development database migrated since 2026-12-02 is refused by the checksum and must be recreated (delete the `robotelos-postgres` volume). Applied migrations are immutable from now on.
 
-Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
+Every `CREATE ROLE` sits in its own `BEGIN ... EXCEPTION WHEN duplicate_object OR unique_violation` block, because roles are cluster-wide and two chains create `robotelos_app` and `robotelos_engine`. `runtime/internal/suites/migraterace` runs both chains at once twenty times and forces the collision once (`make test-integration`).
 
-Three chains, three sets of pgTAP tests (ADR 0013). Each applies to a database of its own, or all to one when an installation keeps them together (the default of `robotelos-migrate up` is the engine's and the control plane's chains, in version order; `--dir` or `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list).
+Three chains, three sets of pgTAP tests (ADR 0013). A database holds the engine chain with the control chain (one installation with one database; the default of `robotelos-migrate up`), the engine chain with the data chain (the data database, see below), or one chain alone; the control chain and the data chain never share one. `ROBOTELOS_MIGRATIONS_DIR` names one directory or a path list instead of the embedded chains.
 
 | Chain | Directory | Tests | Holds |
 |---|---|---|---|
@@ -44,6 +44,9 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261113120300_agent_turns.sql` | The agent turn queue |
 | `20261213121804_worker_no_bypassrls.sql` | Removes `BYPASSRLS` from `robotelos_worker` (issue #446); the worker reads across accounts through its `worker_*` policies. Alters only while the attribute is set, re-checks after a concurrent change from another database of the cluster, fails if the bypass remains |
 | `20261214095158_engine_operation_usage.sql` | Adds the nullable `usage` column (json) to `robotelos_engine_operations` (issue #464): the tokens the provider reported for a model call, a JSON object only on `kind = 'model'`. No grant to `robotelos_app`; nothing writes it yet |
+| `20261216200418_participation_store.sql` | The store for the assistant's participation in a call (issue #533, slice P1a): `robotelos_participation_store` (the store epoch, one row), `robotelos_participation_calls` (who owns the assistant's part) and `robotelos_participations` (one row per activation), a guard trigger on each of the last two, and the roles `robotelos_participation` (one account at a time) and `robotelos_participation_sweeper` (reads a few columns of all accounts). Nothing uses them yet. pgTAP: `tests/participation.test.sql` |
+| `20261224130000_participation_closing_since.sql` | `robotelos_participations.closing_at` (issue #533, slice P3): since when an activation is `closing`, set once by a trigger of the database when the state becomes `closing` and kept by every later update; a given value is replaced; the sweeper and the operator read it, nobody writes it; no backfill, readers use `COALESCE(closing_at, created_at)`. pgTAP: `tests/participation.test.sql` |
+| `20261217170000_usage_events.sql` | One row per model call, the outbox of tenant usage (ADR 0041): counts and identifiers only, `source_key` as the key, `robotelos_usage_reader` (the fleet agent: select, and update of `reported_at` only), insert-only platform roles, delete by `robotelos_retention` only; pgTAP: `db/tests/usage-events.test.sql` |
 
 **Control plane chain**
 
@@ -72,6 +75,12 @@ A new migration goes in the chain whose tables it changes: `robotelos-migrate ne
 | `20261213130000_names_not_uuid.sql` | No name shaped like a UUID (issue #230): validated CHECKs `agents_name_not_uuid`, `prompts_name_not_uuid`, `skills_name_not_uuid`, `ai_models_name_not_uuid`, `mcp_servers_name_not_uuid`, `fleets_name_not_uuid` and `accounts_slug_not_uuid` (a NULL slug of a personal account passes); the migration first lists every UUID-shaped name (kind, account, name, id) and stops without changing a row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
 | `20261213165949_rollout_connections_revision.sql` | A changed binding reaches an environment through the rollout (issue #448, dev and staging): `agent_rollouts.connections_revision` (bigint, default 0) moves on when an apply names a binding version that differs from what the generation pins for the same release; the guard `robotelos_agent_rollouts_guard` counts it, so the generation moves on; revision kind `rebind` added to `agent_rollout_revisions_kind_valid`; no new grant; pgTAP `db/control/tests/deployment-connections.test.sql` |
 | `20261214095355_pool_names_not_uuid.sql` | No runtime pool name shaped like a UUID (issue #478, the rule of #230): validated CHECK `runtime_pool_intents_name_not_uuid`; the migration first lists every UUID-shaped pool name (fleet, pool name, id, state, DELETING rows included) and stops without changing a row; such a pool is renamed by SQL as the table owner, since `pool delete` does not remove the row; pgTAP: `db/control/tests/names-not-uuid.test.sql` |
+| `20261217063816_persona_account_names.sql` | Persona names unique per account, team and personal alike, and no persona name shaped like a UUID (issue #675, the rules of #227 and #230): `personas_account_name_idx` replaces `personas_team_name_idx` and `personas_personal_name_idx`, validated CHECK `personas_name_not_uuid`; the migration first lists every duplicate (kind, account, name, id, scope, owner) and every UUID-shaped persona name and stops without changing a row; it drops the per-scope indexes on every run. Only the owner can change or rename a personal persona (row level security unchanged). pgTAP: `db/control/tests/test-fixtures.test.sql` and `names-not-uuid.test.sql` |
+| `20261217170100_usage_inbox.sql` | The usage rows a fleet reports, kept until the usage role has forwarded them to the meter and for 35 days after (`usage_inbox`, the source key is the key); the batch number per fleet and agent run, for gap visibility only (`usage_report_state`); a fleet inserts only rows of an account it was granted; pgTAP: `db/control/tests/usage-inbox.test.sql` |
+| `20261217170200_usage_accounts.sql` | `usage.read` for owners and maintainers; `usage_customers` (the customer of an account in the meter and how far its set-up is) and `usage_allowances` (credits per month, a version, a suspension), both the control role's only; a definer function that lists the accounts without a customer; pgTAP: `db/control/tests/usage-accounts.test.sql` |
+| `20261217170300_usage_inbox_quarantine.sql` | `usage_inbox.rejections` and its index: a row that the meter or the rating refuses ten times is quarantined and no longer forwarded. |
+| `20261217170400_usage_multipliers.sql` | `usage_multipliers`: the credits per token of each provider and model (default one per thousand), read by the usage role on every pass. |
+| `20261217170500_billing_permissions.sql` | `billing.read` (owners, maintainers) and `billing.manage` (owners): the plan page and plan changes (ADR 0041, S3); the control role may delete an allowance row; pgTAP: `db/control/tests/billing-permissions.test.sql` |
 
 ### Commands
 
@@ -120,13 +129,34 @@ clears a stamp left unchanged), `effective_revision` on `conversation_releases`,
 (insert only, the first usable revision per agent and environment, set by a trigger on `serving_releases`; only the writer
 has a right on it). Apply it before the binaries that use it. pgTAP: `tests/data/effective-revisions.test.sql`.
 
-The conversation and engine tables stay in the engine chain; a data database applies the engine chain and this one. `robotelos-migrate up data` applies it to the data database; the gateway's
-schema check still knows the main chain only. The Test SDK creates a real second database for it (`platformtest.NewDataDB`).
+**One data database, two chains (robotelos/robotelos#677, 2026-12-17).** The conversation and engine tables stay in the
+engine chain; the data database (`robotelos_data` in the charts) applies the engine chain and this one, in one ledger. The
+gateway, the engine and the fleet agent share it. Apply them by name, in either order: `robotelos-migrate up engine` and
+`robotelos-migrate up data` (or `ROBOTELOS_MIGRATIONS_DIR=/migrations/app:/migrations/data`, as the gateway's init
+container does; the fleet agent's applies `/migrations/data` alone and leaves the engine rows alone). The engine chain shares
+no version with the data chain or the control chain.
+
+**The control chain and the data chain never share a database.** They share five versions (`20261118190000`,
+`20261118200000`, `20261118210000`, `20261118220000`, `20261118230000`), and the ledger is keyed by version. With the
+embedded chains, `up`, `status` and `repair` refuse any selection that would bring both into one ledger, before they change
+anything, and the refusal names these versions. A ledger row belongs to the chain whose file has its version **and** its
+checksum, so a data row is never taken for a control row. `up` without a chain (engine and control) is refused on a data
+database; `up data` is refused on an engine and control database. With `ROBOTELOS_MIGRATIONS_DIR` only the checksum
+protects the ledger: a shared version with another file's checksum is refused as a changed file.
+
+The gateway's check asks whether its versions are **recorded**, not whether the newest recorded version is high enough: the
+newest engine migration on its database (`RequiredSchemaVersion`) and, on its data pool, the newest data migration
+(`RequiredDataSchemaVersion`); tests pin both to the newest file of their chain. The data pool reads the ledger with the
+`SELECT` that the engine chain grants to `robotelos_app`; the data chain grants none, so a database with the data chain alone
+is refused at start, by name, and no right was added for it. Each role holds on each table of the shared database exactly
+what it holds where that table's chain is alone (`runtime/app/migratecmd/union_rights_integration_test.go`). The Test SDK
+creates the shared database with `platformtest.NewSharedDataDB` and a data-only one with `platformtest.NewDataDB`.
 
 ## Roles and tenants
 
 - `robotelos_app` is neither the table owner nor allowed to bypass row level security. It sets `robotelos.account_id` for each transaction (`set_config(..., true)`), and the policies filter every conversation table on it. The journal and the receipts are append-only for this role.
 - `robotelos_worker` claims queued work across accounts and can reach nothing but the queue. It has no `BYPASSRLS` (migration `20261213121804`): its own policies (`worker_select`, `worker_update`, `worker_insert`) open the turn queue, the executions, their events and the dispatch outbox across accounts.
+- `robotelos_participation`, `robotelos_participation_sweeper` and `robotelos_participation_operator` are for the assistant's participation in a call (migrations `20261216200418`, `20261224120000` and `20261224130000`, issue #533). Only `robotelos-participation` uses the first two, for the sweep, the search for leftovers and their metrics, and nothing deploys it yet: no image, no chart. No process lets an assistant in. All three have no login, no `BYPASSRLS` and no right on any other table except the version table of the migrations. `robotelos_participation` works for one account at a time, as `robotelos_app` does: it reads and inserts, updates only the columns that may change, and deletes nothing. A policy keeps it from writing `written_off`. `robotelos_participation_sweeper` reads a few columns of all accounts (among them `closing_at`, since when an activation is closing, which a trigger sets and nobody writes) and writes nothing. `robotelos_participation_operator` is for a person who writes off an activation whose media server is gone for good: it sees all accounts but only activations that are not `ended`, never the principal, agent, audience or grant, and it inserts into `robotelos_participation_write_offs`, whose trigger writes the activation off. Nobody can update or delete a record. The login of the session is kept in the record as the proof, so each person gets a login of their own: `robotelos-migrate roles --role jane_op=robotelos_participation_operator`. Each role gets a login of its own, and no login is a member of two of them. The rules of the tables and their limits are in `docs/architecture/design-durable-participation.md`, section 3.
 - A deployment creates login roles as members: `CREATE ROLE svc_gateway LOGIN PASSWORD '...' IN ROLE robotelos_app;` and `CREATE ROLE svc_engine LOGIN PASSWORD '...' IN ROLE robotelos_worker;`. Migrations run as an owner role that applications never use.
 - The design and its limits are in `docs/architecture/rls-multitenancy.md`.
 

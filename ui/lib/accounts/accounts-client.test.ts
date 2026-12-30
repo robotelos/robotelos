@@ -39,6 +39,24 @@ describe('accounts-client', () => {
     post.mockReset();
   });
 
+  it('creates an account with the kind and returns the one the server set', async () => {
+    post.mockResolvedValue({
+      data: { id: 'team-1', name: 'Shop', accountRole: 'owner', kind: 'customers' },
+      response: { ok: true },
+    });
+    const { createAccount } = await import('./accounts-client');
+    const account = await createAccount('Shop', 'customers');
+    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Shop', kind: 'customers' } });
+    expect(account.kind).toBe('customers');
+  });
+
+  it('leaves the kind out when none is chosen, so the server default applies', async () => {
+    post.mockResolvedValue({ data: { id: 'team-2', name: 'Docs' }, response: { ok: true } });
+    const { createAccount } = await import('./accounts-client');
+    await createAccount('Docs');
+    expect(post).toHaveBeenCalledWith('/api/v1/accounts', { body: { name: 'Docs' } });
+  });
+
   it("asks for a conversation token for one environment and fleet, always naming both", async () => {
     post.mockResolvedValue({
       data: { accessToken: "jwt", expiresAt: "2026-12-13T12:05:00Z", participantId: "par_1", accountId: "acct-1" },

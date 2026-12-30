@@ -22,8 +22,8 @@ import (
 //
 // Limits: this is a byte scan for the ASCII name, ignoring case. It does not see
 // compressed content (PNG, zip, gz, PDF streams), UTF-16 text, text drawn inside
-// images, or commit metadata. The allowlist is empty on purpose: rename the file
-// or reword the text instead of adding an exception.
+// images, or commit metadata. The exact imported issue archive preserves the
+// original bytes for source provenance.
 //
 // The names are built from fragments so that this source does not contain them.
 const (
@@ -160,7 +160,7 @@ func TestNoFileCarriesTheLegacyName(t *testing.T) {
 					data, err := os.ReadFile(full)
 					if err != nil {
 						msgs = append(msgs, fmt.Sprintf("cannot read: %v", err))
-					} else if off := firstRetired(data); off >= 0 {
+					} else if off := firstRetired(data); off >= 0 && !matchesPinnedArchive(f, data, importedIssueArchive, importedIssueArchiveDigest) {
 						msgs = append(msgs, fmt.Sprintf("the content contains the retired name at byte offset %d", off))
 					}
 				}

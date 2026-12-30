@@ -22,7 +22,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
 	"github.com/robotelos/robotelos/runtime/dataplane/react"
 	"github.com/robotelos/robotelos/runtime/dataplane/steps"
-	"github.com/robotelos/robotelos/runtime/internal/obs/obstest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/obstest"
 )
 
 func textAnswer(text string) map[string]any {
@@ -437,19 +437,6 @@ func TestTextAndToolRequestsComeBackTogether(t *testing.T) {
 	}
 }
 
-func TestAnUnregisteredToolOrBadInputStillFailsAStepThatOffersTools(t *testing.T) {
-	for name, call := range map[string]map[string]any{
-		"unregistered": {"name": "delete_all", "arguments": map[string]any{}},
-		"bad input":    {"name": "add_entry", "arguments": map[string]any{"title": 5}},
-	} {
-		server := newToolServer(t, toolCallAnswer("", call))
-		_, err := openReAct(t, server).ReAct().Step(context.Background(), engine.StepRequest{Agent: releasedAgent(), Text: "hi", Step: 1})
-		if err == nil || errors.Is(err, engine.ErrRefused) {
-			t.Errorf("%s: %v, want a failure of the call that the engine repeats", name, err)
-		}
-	}
-}
-
 func TestAFinalStepReturnsRequestsOfTheModelUnvalidated(t *testing.T) {
 	server := newToolServer(t, toolCallAnswer("Here is the answer.", map[string]any{"name": "delete_all", "arguments": map[string]any{"x": 1}}, addEntryCall("a")))
 	got, err := openReAct(t, server).ReAct().Step(context.Background(), engine.StepRequest{Agent: releasedAgent(), Text: "hi", Step: 3, Final: true})
@@ -558,22 +545,6 @@ func TestAnErrorResultIsMarkedAsAnError(t *testing.T) {
 	msgs := messagesOf(t, server.lastBody(t))
 	if got := msgs[len(msgs)-1]["content"]; got != `{"error":"no such calendar","is_error":true}` && got != `{"is_error":true,"error":"no such calendar"}` {
 		t.Errorf("the error is rendered as %v", got)
-	}
-}
-
-func TestAToolResultThatCannotBeReplayedRefusesTheStep(t *testing.T) {
-	missing := result("c1", 1, 0, "ok")
-	missing.Input = nil
-	invalid := result("c1", 1, 0, "ok")
-	invalid.Input = json.RawMessage(`{"title":5}`)
-	unknown := result("c1", 1, 0, "ok")
-	unknown.Name = "delete_all"
-	for name, r := range map[string]engine.ToolResult{"no input": missing, "input outside the schema": invalid, "tool not in the release": unknown} {
-		server := newToolServer(t, textAnswer("Done."))
-		_, err := openReAct(t, server).ReAct().Step(context.Background(), engine.StepRequest{Agent: releasedAgent(), Text: "hi", Step: 2, ToolResults: []engine.ToolResult{r}})
-		if !errors.Is(err, engine.ErrRefused) || server.requestCount() != 0 {
-			t.Errorf("%s: %v (%d requests)", name, err, server.requestCount())
-		}
 	}
 }
 
@@ -730,5 +701,36 @@ func TestARefusedCallAndACallThatRanShareOneExchange(t *testing.T) {
 	}
 	if strings.Join(roles, ",") != "system,user,assistant,tool,tool" || msgs[4]["content"] != `{"text":"entry added"}` {
 		t.Errorf("roles %v, last %v", roles, msgs[len(msgs)-1])
+	}
+}
+
+func TestAToolResultThatCannotBeReplayedRefusesTheStep(t *testing.T) {
+	notObject := result("c1", 1, 0, "ok")
+	notObject.Input = json.RawMessage(`["x"]`)
+	unknown := result("c1", 1, 0, "ok")
+	unknown.Name = "delete_all"
+	for name, r := range map[string]engine.ToolResult{"arguments that are no object": notObject, "tool not in the release": unknown} {
+		server := newToolServer(t, textAnswer("Done."))
+		_, err := openReAct(t, server).ReAct().Step(context.Background(), engine.StepRequest{Agent: releasedAgent(), Text: "hi", Step: 2, ToolResults: []engine.ToolResult{r}})
+		if !errors.Is(err, engine.ErrRefused) || server.requestCount() != 0 {
+			t.Errorf("%s: %v (%d requests)", name, err, server.requestCount())
+		}
+	}
+}
+
+// A call that was sent is replayed whatever its arguments were, as far as they were one JSON object: the schema
+// was the business of the MCP server. No arguments and null are the empty object.
+func TestAToolResultWhoseArgumentsBrokeTheSchemaIsStillReplayed(t *testing.T) {
+	missing := result("c1", 1, 0, "ok")
+	missing.Input = nil
+	null := result("c1", 1, 0, "ok")
+	null.Input = json.RawMessage(`null`)
+	invalid := result("c1", 1, 0, "ok")
+	invalid.Input = json.RawMessage(`{"title":5}`)
+	for name, r := range map[string]engine.ToolResult{"no input": missing, "null": null, "input outside the schema": invalid} {
+		server := newToolServer(t, textAnswer("Done."))
+		if _, err := openReAct(t, server).ReAct().Step(context.Background(), engine.StepRequest{Agent: releasedAgent(), Text: "hi", Step: 2, ToolResults: []engine.ToolResult{r}}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

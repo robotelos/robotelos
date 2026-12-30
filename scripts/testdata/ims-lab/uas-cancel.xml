@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Robotelos contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- The CANCEL has only the last Via entry of the INVITE. The 487 answers the INVITE and needs all of them.
+     SIPp reads only the first header of a name, so the INVITE is kept from its first Via to Max-Forwards. The Record-Route
+     headers in between do no harm in a 487. -->
+<scenario name="Callee who rings until the call is cancelled">
+  <recv request="INVITE" timeout="35000">
+    <action>
+      <ereg regexp="(Via:.*[^[:cntrl:]])[[:cntrl:]]+Max-Forwards:" search_in="msg" check_it="true" assign_to="match,vias"/>
+    </action>
+  </recv>
+  <Reference variables="match"/>
+  <send>
+    <![CDATA[
+SIP/2.0 180 Ringing
+[last_Via:]
+[last_Record-Route:]
+[last_From:]
+[last_To:];tag=callee-[pid]
+[last_Call-ID:]
+[last_CSeq:]
+Contact: <sip:fixture@[local_ip]:[local_port];transport=tcp>
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="CANCEL" timeout="10000"/>
+  <send>
+    <![CDATA[
+SIP/2.0 200 OK
+[last_Via:]
+[last_From:]
+[last_To:];tag=callee-[pid]
+[last_Call-ID:]
+[last_CSeq:]
+Content-Length: 0
+
+    ]]>
+  </send>
+  <send>
+    <![CDATA[
+SIP/2.0 487 Request Terminated
+[$vias]
+[last_From:]
+[last_To:];tag=callee-[pid]
+[last_Call-ID:]
+CSeq: 1 INVITE
+Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="ACK" timeout="5000"/>
+  <!-- A second INVITE after the cancel ends the call with an error. -->
+  <pause milliseconds="1500"/>
+</scenario>

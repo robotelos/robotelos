@@ -13,7 +13,7 @@ import (
 
 // A spoken answer takes a guessed value, or a part of it, only when the person heard the question that asked it in full
 // (robotelos/robotelos#522, part 3b). UnshownGuesses says which fields of an answer take the guess, or a part of it, without the words of
-// the message showing it: a day can never be shown in words, a time is shown when the words write it (taskplanner.TimeShown), and any
+// the message showing it: a day can never be shown in words, a time is shown when the words write it (taskplanner.TimeSaid), and any
 // other value when the words hold it as whole words.
 
 // guessQuestion is a question that offers guess for the field "at" of the format, and asks for a name, read from a payload as the

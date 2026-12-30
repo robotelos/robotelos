@@ -15,7 +15,7 @@ func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
 	const pkg = modulePath + "runtime/dataplane/internal/intake"
 	forbidden := []string{
 		modulePath + "runtime/controlplane",
-		modulePath + "runtime/internal/controlplane",
+		modulePath + "runtime/internal/testsupport/platformtest",
 		modulePath + "runtime/internal/persistence",
 		modulePath + "runtime/internal/migrate",
 		modulePath + "runtime/controlplane/internal/web",
@@ -35,7 +35,7 @@ func TestTheFleetIntakeReachesNoControlPlaneAndNoControlDatabase(t *testing.T) {
 				}
 			}
 		}
-		for _, want := range []string{modulePath + "runtime/internal/intakegrant", modulePath + "runtime/internal/fleetsecrets"} {
+		for _, want := range []string{modulePath + "runtime/internal/domain/intakegrant", modulePath + "runtime/dataplane/fleetsecrets"} {
 			if !have[want] {
 				t.Errorf("%s does not link %s: the check looks at the wrong package", pkg, want)
 			}

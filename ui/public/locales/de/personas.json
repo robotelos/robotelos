@@ -81,6 +81,7 @@
   "characteristics": "Eigenschaften",
   "voiceAndSpeech": "Stimme und Sprechweise",
   "scopeLabel": "Sichtbarkeit",
+  "scopeFixed": "Die Sichtbarkeit wird beim Anlegen festgelegt. Zum Ändern die Persona löschen und neu anlegen.",
   "scopeTeam": "Team",
   "scopePersonal": "Persönlich",
   "unspecified": "Nicht festgelegt",

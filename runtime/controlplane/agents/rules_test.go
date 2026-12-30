@@ -36,9 +36,15 @@ func TestSpecValidation(t *testing.T) {
 		"temperature high":    func(s *Spec) { s.Temperature = new(2.5) },
 		"temperature low":     func(s *Spec) { s.Temperature = new(-0.1) },
 		"zero steps":          func(s *Spec) { s.MaxSteps = new(0) },
-		"zero output tokens":  func(s *Spec) { s.MaxOutputTokens = new(0) },
-		"unknown execution":   func(s *Spec) { s.ExecutionType = "magic" },
-		"unknown strategy":    func(s *Spec) { s.Strategy = "swarm" },
+		"a question limit of zero": func(s *Spec) {
+			s.RuntimeBehavior = map[string]any{"questions": map[string]any{"maxOpenSeconds": 0.0}}
+		},
+		"a rate of new goals of zero": func(s *Spec) {
+			s.RuntimeBehavior = map[string]any{"goals": map[string]any{"admissionsPerMinute": 0.0}}
+		},
+		"zero output tokens": func(s *Spec) { s.MaxOutputTokens = new(0) },
+		"unknown execution":  func(s *Spec) { s.ExecutionType = "magic" },
+		"unknown strategy":   func(s *Spec) { s.Strategy = "swarm" },
 		"conflicting legacy strategy": func(s *Spec) {
 			s.Strategy = "goal_task"
 			s.ExecutionType = "state_machine"

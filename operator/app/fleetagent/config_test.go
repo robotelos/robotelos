@@ -121,13 +121,32 @@ func TestLoadConfigClientCertificate(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUsageDatabase(t *testing.T) {
+	files := map[string]string{"/run/cred": "mfl_secret\n", "/run/usage": "postgres://usage_reader@db.example:5432/robotelos_data?sslmode=require\n", "/run/bad": "mysql://x\n"}
+	m := valid()
+	if cfg, err := loadConfig(env(m), reader(files)); err != nil || cfg.usageDatabaseURL != "" {
+		t.Fatalf("no usage file: %+v, %v; reporting must be off", cfg, err)
+	}
+	m["ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"] = "/run/usage"
+	cfg, err := loadConfig(env(m), reader(files))
+	if err != nil || cfg.usageDatabaseURL != "postgres://usage_reader@db.example:5432/robotelos_data?sslmode=require" {
+		t.Fatalf("a usage database = %+v, %v", cfg, err)
+	}
+	for name, path := range map[string]string{"an unreadable file": "/run/missing", "not a PostgreSQL URL": "/run/bad"} {
+		m["ROBOTELOS_FLEET_USAGE_DATABASE_URL_FILE"] = path
+		if _, err := loadConfig(env(m), reader(files)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestLoadConfigDataDatabase(t *testing.T) {
 	files := map[string]string{"/run/cred": "mfl_secret\n", "/run/dburl": "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require\n"}
 	m := valid()
 	delete(m, "ROBOTELOS_FLEET_RELEASE_DIR")
 	m["ROBOTELOS_FLEET_DATA_DATABASE_URL_FILE"] = "/run/dburl"
 	cfg, err := loadConfig(env(m), reader(files))
-	if err != nil || cfg.dataDatabaseURL != "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require&lock_timeout=10000" || cfg.releaseDir != "" {
+	if err != nil || cfg.dataDatabaseURL != "postgres://robotelos_release_writer@db.example:5432/robotelos_data?sslmode=require&idle_in_transaction_session_timeout=10000&lock_timeout=10000" || cfg.releaseDir != "" {
 		t.Fatalf("a data database in place of a directory = %+v, %v", cfg, err)
 	}
 	m["ROBOTELOS_DB_LOCK_TIMEOUT"] = "2s"
@@ -140,6 +159,18 @@ func TestLoadConfigDataDatabase(t *testing.T) {
 			t.Errorf("bound %q: %v", bad, err)
 		}
 	}
+	m["ROBOTELOS_DB_LOCK_TIMEOUT"] = ""
+	m["ROBOTELOS_DB_IDLE_IN_TRANSACTION_TIMEOUT"] = "3s"
+	if cfg, err := loadConfig(env(m), reader(files)); err != nil || !strings.Contains(cfg.dataDatabaseURL, "idle_in_transaction_session_timeout=3000&") {
+		t.Fatalf("a set idle bound = %q, %v", cfg.dataDatabaseURL, err)
+	}
+	for _, bad := range []string{"0", "500ms", "2h", "garbage"} {
+		m["ROBOTELOS_DB_IDLE_IN_TRANSACTION_TIMEOUT"] = bad
+		if _, err := loadConfig(env(m), reader(files)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_IDLE_IN_TRANSACTION_TIMEOUT") {
+			t.Errorf("idle bound %q: %v", bad, err)
+		}
+	}
+	delete(m, "ROBOTELOS_DB_IDLE_IN_TRANSACTION_TIMEOUT")
 	cases := map[string]struct {
 		mutate func(map[string]string)
 		files  map[string]string

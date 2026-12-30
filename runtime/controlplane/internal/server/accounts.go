@@ -23,6 +23,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/controlplane/agents"
 	"github.com/robotelos/robotelos/runtime/controlplane/bearerauth"
+	"github.com/robotelos/robotelos/runtime/controlplane/billing"
 	"github.com/robotelos/robotelos/runtime/controlplane/core/page"
 	"github.com/robotelos/robotelos/runtime/controlplane/deploy"
 	"github.com/robotelos/robotelos/runtime/controlplane/fleets"
@@ -46,12 +47,13 @@ import (
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/skills"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/voicecatalog"
 	"github.com/robotelos/robotelos/runtime/controlplane/internal/web/auth"
-	"github.com/robotelos/robotelos/runtime/controlplane/mcpclient"
 	"github.com/robotelos/robotelos/runtime/controlplane/models"
 	"github.com/robotelos/robotelos/runtime/controlplane/platformapi"
 	"github.com/robotelos/robotelos/runtime/controlplane/testfixtures"
+	"github.com/robotelos/robotelos/runtime/controlplane/usage"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
-	"github.com/robotelos/robotelos/runtime/internal/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/domain/intakegrant"
+	"github.com/robotelos/robotelos/runtime/internal/mcpclient"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 )
 
@@ -72,7 +74,10 @@ type accountsConfig struct {
 	// that registered themselves; without them the administration page says it is not configured.
 	mcpAdminClientID, mcpAdminSecret string
 	controlDatabaseURL               string
-	voiceProviderBaseURL             string
+	// meterURL and meterTokenFile name the metering service (ROBOTELOS_OPENMETER_URL, ROBOTELOS_OPENMETER_TOKEN_FILE). Without a
+	// meterURL the Usage API is not served.
+	meterURL, meterTokenFile string
+	voiceProviderBaseURL     string
 	// secrets is where credential values live, nil until a store is configured; without it the credential intake is off
 	// and no model reports a credential. publicURL is the address people reach this server at, which the one-time
 	// credential links are built on.
@@ -155,10 +160,16 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 	}
 	// The in-process gRPC server behind the REST gateway serves until this ends, not until ctx ends, so the Control API
 	// keeps answering through the drain pause. A close step ends it: it runs after the HTTP Shutdown on every return
-	// path, and the stop itself runs in a goroutine of the gateway.
+	// path, and awaits the gateway's bounded stop of that server, whose bound is shorter than the close bound.
 	serving, stopServing := context.WithCancel(context.WithoutCancel(ctx))
-	stop.closeStep("Control API in-process gRPC", stopServing)
-	handler, err := auth.Handler(ctx, auth.Config{
+	var servingStopped <-chan struct{}
+	stop.closeStep("Control API in-process gRPC", func() {
+		stopServing()
+		if servingStopped != nil {
+			<-servingStopped
+		}
+	})
+	handler, servingStopped, err := auth.Handler(ctx, auth.Config{
 		Issuer: cfg.issuer, ClientID: cfg.clientID, ClientSecret: cfg.clientSecret,
 		RedirectURL: cfg.redirectURL, CookieSecure: cfg.cookieSecure,
 		ProtocolJWTSecret: cfg.protocolJWTSecret, ProtocolSigner: cfg.conversationSigner(), ProtocolJWTIssuer: cfg.protocolJWTIssuer,
@@ -166,6 +177,8 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 		Extensions: []auth.Extension{extension},
 		Bearer:     bearer,
 		Serving:    serving,
+		// Strictly shorter than the close bound the close step above awaits it under.
+		ServingStopBound: controlAPIStopBound(bounds.Close),
 	}, pool, accountService, logger)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
@@ -216,6 +229,13 @@ func runAccounts(ctx context.Context, cfg accountsConfig, bounds ShutdownBounds,
 	case err := <-errorsCh:
 		return servedErr(err)
 	}
+}
+
+// controlAPIStopBound is the stop bound of the in-process Control API gRPC server: the close bound less a tenth of it,
+// at most 1 s, so the close step that awaits the stop, with the closes of the hop after it, ends within the close bound.
+// The close bound is at least minShutdownBound, so the result is never 0 or negative.
+func controlAPIStopBound(closeBound time.Duration) time.Duration {
+	return closeBound - min(closeBound/10, time.Second)
 }
 
 // drainPause waits delay before the HTTP Shutdown, or less if the server ends on its own first; that result is returned.
@@ -330,6 +350,7 @@ func loadAccountsConfig(getenv func(string) string) (accountsConfig, error) {
 		return accountsConfig{}, err
 	}
 	cfg.controlDatabaseURL = value("ROBOTELOS_CONTROL_DATABASE_URL")
+	cfg.meterURL, cfg.meterTokenFile = value("ROBOTELOS_OPENMETER_URL"), value("ROBOTELOS_OPENMETER_TOKEN_FILE")
 	if cfg.databaseURL, err = pgdsn.DSNFromEnv(getenv, cfg.databaseURL); err != nil {
 		return accountsConfig{}, err
 	}
@@ -496,6 +517,25 @@ func buildPlatform(ctx context.Context, cfg accountsConfig, pool *pgxpool.Pool, 
 		}
 		services.VoiceCatalog = voiceCatalogService
 		services.PlatformAdmin = platformadmin.New(controlPool, func(id string) bool { return admins[id] })
+		if cfg.meterURL != "" {
+			meter, err := newMeterClient(usageConfig{meterURL: cfg.meterURL, tokenFile: cfg.meterTokenFile})
+			if err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, fmt.Errorf("configure the metering client: %w", err)
+			}
+			if services.Usage, err = usage.NewService(pool, controlPool, meter, func(id string) bool { return admins[id] }, usage.WithMeterTimeout(meterTimeout)); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+			if services.Plans, err = billing.NewService(meter, func(id string) bool { return admins[id] }); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+			if services.Billing, err = newBillingService(pool, meter, services.Usage); err != nil {
+				controlPool.Close()
+				return platformapi.Services{}, nil, nil, err
+			}
+		}
 		if cfg.mcpAdminClientID != "" {
 			directory, err := keycloakadmin.New(keycloakadmin.Config{Issuer: cfg.issuer, ClientID: cfg.mcpAdminClientID, ClientSecret: cfg.mcpAdminSecret})
 			if err != nil {

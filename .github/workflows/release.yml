@@ -5,7 +5,8 @@
 # the commit, the check of the protected environment, and the real release job (W7b2a: preflight, the `release`
 # environment, the tag, GoReleaser without --snapshot, signing, provenance), then W7b2b: the job `smoke` (checks the
 # draft, signatures, provenance and images) and the job `promote` (publishes the draft; a stable version also moves
-# X.Y and latest, a release candidate never). The real run ends PUBLISHED when the smoke test passes; when it fails the
+# X.Y and latest, a release candidate never; before publishing it pushes, signs and verifies the two Helm charts, issue
+# 659). The real run ends PUBLISHED when the smoke test passes; when it fails the
 # tag and the draft stay. Every action is pinned by commit; the comment names the version. Nothing of the real release
 # jobs ran yet: the first real run is the first release candidate (plan R5.12).
 name: release
@@ -147,7 +148,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/release-check-environment.sh "$GITHUB_REPOSITORY"
 
-  # The real release (plan R5.7). Order: login -> flags -> preflight -> tag -> GoReleaser -> digests -> signatures ->
+  # The real release (plan R5.7). Order: login -> flags -> preflight -> tag -> chart packages -> GoReleaser -> digests -> signatures ->
   # provenance. It ends with a DRAFT release; the jobs smoke and promote publish it (nobody by hand). A failure after the tag
   # leaves the tag: the next version is used.
   release:
@@ -162,6 +163,7 @@ jobs:
       version: ${{ inputs.version }}
       commit: ${{ github.sha }}
       digests: ${{ steps.digests.outputs.all }}
+      chart_sha256s: ${{ steps.charts.outputs.sha256s }}
     permissions:
       contents: write
       packages: write
@@ -193,6 +195,11 @@ jobs:
       # The same version as license.yml; the GoReleaser hook runs it once per binary.
       - name: Install go-licenses
         run: go install github.com/google/go-licenses/v2@v2.0.1
+      # helm at the version of mise.lock, only helm.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: helm
+          cache: false # no restored tools in a signing job
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # The login comes BEFORE the preflight: its image check trusts a "not found" only from a logged-in docker.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -218,6 +225,20 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             tag -a "v$RELEASE_VERSION" -m "Release v$RELEASE_VERSION" "$GITHUB_SHA"
           git -c "http.extraheader=$header" push origin "refs/tags/v$RELEASE_VERSION"
+      # The two Helm charts (issue 659), packaged exactly once, right after the tag (release-charts.sh package needs the
+      # tag on HEAD and a clean tree) and outside the checkout. Their sha256 go to the jobs smoke and promote; the files
+      # are attached to the draft and attested below. Nothing is pushed to a registry here: the job promote pushes them.
+      - name: Package the Helm charts
+        id: charts
+        run: |
+          set -euo pipefail
+          CHARTS_OUT="$RUNNER_TEMP/charts" bash scripts/release-charts.sh package "$RELEASE_VERSION" > "$RUNNER_TEMP/chart-sha256s.txt"
+          cat "$RUNNER_TEMP/chart-sha256s.txt"
+          {
+            echo "sha256s<<RELEASE_CHARTS_END_OF_DATA"
+            cat "$RUNNER_TEMP/chart-sha256s.txt"
+            echo "RELEASE_CHARTS_END_OF_DATA"
+          } >> "$GITHUB_OUTPUT"
       # From here on a failure may have left a draft release or images; the cleanup step below removes the draft.
       - name: start
         id: start
@@ -270,6 +291,17 @@ jobs:
           set -euo pipefail
           cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
           gh release upload "v$RELEASE_VERSION" dist/checksums.txt.sigstore.json
+      # Not in checksums.txt: the job promote checks each chart against the sha256 output of the step charts.
+      - name: Attach the Helm charts to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release upload "v$RELEASE_VERSION" "$RUNNER_TEMP/charts/robotelos-control-$RELEASE_VERSION.tgz" "$RUNNER_TEMP/charts/robotelos-data-$RELEASE_VERSION.tgz"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/charts/*.tgz
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
@@ -343,6 +375,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # helm at the version of mise.lock, only helm.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: helm
+          cache: false # no restored tools in a signing job
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Smoke test
         env:
@@ -364,6 +401,9 @@ jobs:
     permissions:
       contents: write
       packages: write
+      # The chart step: cosign keyless signing, and gh attestation verify of the attached charts.
+      id-token: write
+      attestations: read
     # Never cancelled midway, and never two promotions at once.
     concurrency:
       group: release-promote
@@ -373,6 +413,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # helm and cosign for the chart step of release-promote.sh (release-charts.sh publish or verify). cosign is not in
+      # mise.toml, so it comes from the same pinned installer as the jobs release and smoke.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: helm
+          cache: false # no restored tools in a signing job
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # release-promote.sh runs go run ./scripts/buildversion (the newest-version check).
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -382,6 +429,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # helm keeps its own registry credentials; the token goes in on stdin.
+      - name: Log helm in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Promote
         env:
           GH_TOKEN: ${{ github.token }}
@@ -389,4 +441,5 @@ jobs:
           RELEASE_VERSION: ${{ needs.release.outputs.version }}
           RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
           IMAGE_DIGESTS: ${{ needs.release.outputs.digests }}
+          CHART_SHA256S: ${{ needs.release.outputs.chart_sha256s }}
         run: bash scripts/release-promote.sh "$GITHUB_REPOSITORY" "$RELEASE_VERSION" "$RELEASE_COMMIT"

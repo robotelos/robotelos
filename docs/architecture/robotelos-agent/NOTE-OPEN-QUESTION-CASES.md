@@ -4,7 +4,7 @@
 
 ## What the files are for
 
-| File (`runtime/internal/evalkit/testdata/`) | Asks |
+| File (`evalkit/testdata/`) | Asks |
 |---|---|
 | `open-question.json` (36 cases) | While a value is asked: is a reply read as an answer, a change, a cancel, a doubt or a new request? |
 | `planner-fallback.json` (14 cases then; 18 since issue #47) | Does the planner write "X, or Y if X is not possible" as alternatives, and "wait for X, then remind me" with an order? |

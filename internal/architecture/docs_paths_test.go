@@ -355,6 +355,8 @@ func looksLikeRepoPath(v string) bool {
 		return false
 	case generatedPaths[v]:
 		return false
+	case strings.HasPrefix(v, "node_modules/"): // installed packages, which git ignores (ui/AGENTS.md is written by next dev)
+		return false
 	}
 	// A first segment with a dot that is not a dot directory is a host name: a Go import path such as github.com/x/y.
 	first, _, _ := strings.Cut(v, "/")
@@ -447,6 +449,10 @@ func TestBacktickPathProblemsFixtures(t *testing.T) {
 				"`github.com/robotelos/robotelos/internal/repo` `$(git merge-base a b)`\n", nil,
 		},
 		{"generated output directory", "AGENTS.md", "`dist/`\n", nil},
+		{
+			"installed packages", "ui/AGENTS.md",
+			"`node_modules/next/dist/docs/` `node_modules/next/dist/server/lib/generate-agent-files.js`\n", nil,
+		},
 		{"no slash is not a path", "AGENTS.md", "`make check` `README.md`\n", nil},
 		{"fenced block is skipped", "AGENTS.md", "```\n`scripts/gone.sh`\n```\n", nil},
 		{"double backtick span", "AGENTS.md", "``scripts/gone.sh``\n", []string{"1:scripts/gone.sh"}},

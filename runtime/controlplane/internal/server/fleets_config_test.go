@@ -299,7 +299,7 @@ func TestExecutionsRefusesABadLockBoundBeforeOpeningTheDatabase(t *testing.T) {
 		t.Run(bad, func(t *testing.T) {
 			t.Setenv("ROBOTELOS_DB_LOCK_TIMEOUT", bad)
 			cfg := config.Config{DatabaseURL: "postgres://u@127.0.0.1:1/db"}
-			err := runExecutions(t.Context(), cfg, slog.New(slog.DiscardHandler))
+			err := runExecutions(t.Context(), cfg, ShutdownBounds{Close: time.Second}, slog.New(slog.DiscardHandler))
 			if err == nil || !strings.Contains(err.Error(), "ROBOTELOS_DB_LOCK_TIMEOUT") {
 				t.Fatalf("got %v, want the bound refused", err)
 			}

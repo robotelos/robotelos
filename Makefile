@@ -8,9 +8,10 @@ GOLANGCI_LINT ?= golangci-lint
 GO_TEST_COVERAGE ?= go run github.com/vladopajic/go-test-coverage/v2@v2.23.0
 GAPS ?= 30
 .DEFAULT_GOAL := test
-APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-chat robotelos-mcpmock robotelos-ims-as
-# robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6).
-IMAGE_BINARIES := $(filter-out robotelos-ims-as,$(APP_BINARIES))
+APP_BINARIES := robotelos robotelos-control-plane robotelos-data-plane robotelos-fleet-agent robotelos-operator robotelos-mcp-server robotelos-arc robotelos-chat robotelos-mcpmock robotelos-participation robotelos-ims-as
+# robotelos-ims-as has no container image yet (docs/architecture/design-ims-application-server.md, section 6). robotelos-participation has
+# none either: nothing deploys it yet (robotelos/robotelos#532).
+IMAGE_BINARIES := $(filter-out robotelos-participation robotelos-ims-as,$(APP_BINARIES))
 DIST_DIR ?= dist
 IMAGE_PREFIX ?= robotelos
 IMAGE_TAG ?= dev
@@ -88,6 +89,7 @@ release-scripts-test:
 	bash scripts/release-sbom_test.sh
 	bash scripts/release-smoke_test.sh
 	bash scripts/release-promote_test.sh
+	bash scripts/release-charts_test.sh
 	bash scripts/snapshot-publish_test.sh
 	bash scripts/snapshot-charts_test.sh
 	bash scripts/chart-registry-check_test.sh
@@ -113,7 +115,8 @@ release-gate-test:
 session-base-check-test:
 	bash scripts/session-base-check_test.sh
 
-# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result (CI job test).
+# Cross-builds every main package of .goreleaser.yaml for every system and architecture and discards the result
+# (CI job release-crossbuild).
 .PHONY: release-crossbuild
 release-crossbuild:
 	bash scripts/release-crossbuild.sh
@@ -152,7 +155,7 @@ ifeq ($(OS),Windows_NT)
 export DOCKER_HOST ?= npipe:////./pipe/docker_engine
 endif
 
-.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-substrate-e2e vet lint coverage coverage-tests coverage-gate coverage-shard-test coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
+.PHONY: openapi3 openapi-check sdk-ts-check sdk-contract test test-integration test-k8s-envtest test-k8s-e2e test-k8s-chaos k8s-chaos-up k8s-e2e-up k8s-e2e-down k8s-install-up k8s-install-verify k8s-install-down test-k8s-install helm-check test-load test-soak demo-control-plane test-telemetry test-telemetry-participation test-substrate-e2e vet lint coverage coverage-tests coverage-gate coverage-shard-test coverage-gaps build generate generate-check check fmt-check docs docs-lint docs-deps docs-serve docs-preview test-faults test-race-control test-fuzz-control
 
 # The root module includes headless console and voice tests. Native media and
 # the desktop entry point have their own build tags.
@@ -162,7 +165,7 @@ test:
 # Integration tests are opt-in because they require Docker or a configured
 # external PostgreSQL instance. ROBOTELOS_TEST_DATABASE_URL overrides Testcontainers.
 test-integration:
-	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/controlplane/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/internal/mcpconn ./runtime/internal/selector ./runtime/app/cli ./runtime/internal/pgtap ./runtime/internal/obs ./runtime/internal/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake -v
+	$(GO) test -tags=integration -count=1 -timeout 40m ./runtime/internal/migrate ./runtime/app/migratecmd ./runtime/internal/suites/migraterace ./runtime/dataplane/gateway ./runtime/dataplane ./runtime/controlplane/internal/server ./runtime/internal/persistence/postgres ./runtime/dataplane/conversations/postgres ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationmetrics ./runtime/participation/participationapp ./runtime/controlplane/accounts ./runtime/controlplane/agents ./runtime/controlplane/deploy ./runtime/controlplane/fleets ./runtime/controlplane/fleetsync ./runtime/controlplane/app ./runtime/controlplane/internal/fleetevents ./runtime/controlplane/internal/reconcile ./runtime/controlplane/platformapi ./runtime/controlplane/models ./runtime/controlplane/internal/prompts ./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/channels ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/secretintake ./runtime/controlplane/internal/intakegrants ./runtime/controlplane/internal/secrets ./runtime/internal/testsupport/platformtest ./runtime/controlplane/internal/e2e ./runtime/dataplane/internal/releasestore ./runtime/dataplane/internal/split ./runtime/dataplane/mcpconn ./runtime/internal/domain/selector ./cli ./runtime/internal/suites/pgtap ./runtime/internal/obs ./runtime/dataplane/fleetsecrets ./runtime/internal/mcpmock/pgfixtures ./runtime/dataplane/internal/intake ./runtime/dataplane/usagestore ./runtime/controlplane/usage ./runtime/controlplane/usage/worker -v
 
 # Kubernetes tests of the control plane, in two layers (see operator/README.md).
 # envtest: a real kube-apiserver and etcd, no nodes, no pods. Downloads the binaries once.
@@ -240,7 +243,8 @@ test-faults:
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
 		-run 'Chaos|Crash|Concurrent|Sigkilled|Frozen|CommitLost|FailedCommit|TerminatedBackends|FaultScenarios' ./runtime/dataplane/conversations/postgres
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) \
-		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/scenarios
+		-run 'TestEngine|TestIdleEngine|TestTwoEngines|TestDecisionOnSuperseded|TestLostAcknowledgementOf|TestRefusedCommitOfTheIntent' ./runtime/internal/suites/scenarios
+	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m -artifacts -outputdir=$(FAULT_ARTIFACTS) ./runtime/dataplane/participationstore ./runtime/participation ./runtime/participation/participationapp
 
 # The services of the web slices under the race detector, with their integration tests on PostgreSQL: the concurrent
 # updates, creates, copies and deletes, and the one-time links. Needs Docker or Podman.
@@ -248,10 +252,11 @@ test-race-control:
 	$(GO) test -tags=integration -race -count=$(COUNT) -timeout 30m ./runtime/controlplane/agents ./runtime/controlplane/models ./runtime/controlplane/internal/prompts \
 		./runtime/controlplane/internal/skills ./runtime/controlplane/internal/mcpservers ./runtime/controlplane/internal/secretintake \
 		./runtime/controlplane/internal/secretstore ./runtime/controlplane/platformapi ./runtime/controlplane/releases \
-		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./runtime/internal/mcpapi ./runtime/controlplane/internal/promptcontract \
+		./runtime/controlplane/apiserver ./runtime/controlplane/core/page ./mcpserver/mcpapi ./runtime/controlplane/internal/promptcontract \
 		./runtime/controlplane/deploy ./runtime/controlplane/internal/reconcile ./runtime/controlplane/fleetsync ./runtime/controlplane/accounts \
 		./runtime/controlplane/internal/channels ./runtime/controlplane/testfixtures ./runtime/controlplane/internal/voicecatalog ./runtime/controlplane/internal/platformadmin \
-		./runtime/controlplane/fleets ./runtime/internal/selector ./runtime/controlplane/internal/platformtest/oracle
+		./runtime/controlplane/fleets ./runtime/internal/domain/selector ./runtime/controlplane/internal/platformtest/oracle \
+		./runtime/controlplane/billing ./runtime/controlplane/usage ./metering/...
 
 # Fuzzing. Go fuzzes exactly one target per package per run, so every target is one entry of FUZZ_TARGETS:
 #   moduleDir:pkg:Name[:tag]
@@ -260,7 +265,7 @@ test-race-control:
 # function of the root module is listed here, with its tag, and that no entry names a missing function.
 #   make test-fuzz-short    every target for FUZZTIME each (default 10s; about 10 minutes in all)
 #   make test-fuzz-long     every target for FUZZTIME_LONG each (default 5m; about 3 hours in all)
-#   make test-fuzz-control  the targets of runtime/internal; make fuzz: the targets of the protocol
+#   make test-fuzz-control  the Control API targets (runtime/controlplane and the selector); make fuzz: the protocol
 # A failure leaves its input under <pkg>/testdata/fuzz/<Name>/ of the package: commit it with the fix.
 # A target with a build tag needs what the tag needs: the tag integration starts PostgreSQL through
 # Testcontainers (Docker or Podman). FUZZ_SKIP_TAGS lists tags whose targets are skipped, with a printed note,
@@ -287,6 +292,7 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/agents:FuzzSamePins \
 	.:runtime/controlplane/agents:FuzzSameSpec \
 	.:runtime/controlplane/apiserver:FuzzGatewayREST \
+	.:metering:FuzzPlanValidate \
 	.:runtime/controlplane/internal/mcpservers:FuzzNormalize \
 	.:runtime/controlplane/internal/mcpservers:FuzzBindingSpec \
 	.:runtime/controlplane/internal/mcpservers:FuzzCheckCredential \
@@ -294,22 +300,26 @@ FUZZ_TARGETS = \
 	.:runtime/controlplane/internal/secretstore:FuzzValidRef \
 	.:runtime/controlplane/internal/secretstore:FuzzPutGet \
 	.:runtime/controlplane/core/page:FuzzBeginNeverPanicsAndRefusesWithAnInvalidArgument \
-	.:ims/isc:FuzzHandlePacket \
+	.:ims/internal/isc:FuzzHandlePacket \
+	.:voice/softphone:FuzzReadReginfo \
+	.:voice/softphone:FuzzReadStun \
 	.:client/promptpatch:FuzzMerge \
 	.:client/skillpatch:FuzzMerge \
 	.:runtime/controlplane/internal/entityname:FuzzDuplicate \
-	.:runtime/internal/evalkit/personas:FuzzApply \
+	.:evalkit/personas:FuzzApply \
 	.:runtime/controlplane/releases:FuzzCompile \
 	.:runtime/controlplane/releases:FuzzCompileSchema3 \
 	.:runtime/controlplane/releases:FuzzVerify \
-	.:runtime/internal/selector:FuzzSelectorSQLMatchesItsArguments \
+	.:runtime/internal/domain/selector:FuzzSelectorSQLMatchesItsArguments \
 	.:runtime/controlplane/internal/e2e:FuzzAgentNameRuleMatchesTheDatabase:integration \
 	.:runtime/controlplane/internal/accountapi:FuzzUpdatePersonalAccountRequest \
 	.:runtime/controlplane/internal/accountapi:FuzzDeletePersonalAccountRequest \
 	.:fleet:FuzzDirRuntimeKeysStayInsideTheDirectory \
 	.:fleet:FuzzIDFromCertificateNeverNamesAFleetItCannotRebuild \
 	.:platform:FuzzCompareAnswersConsistently \
-	.:operator/projector:FuzzSpecFromPool
+	.:operator/projector:FuzzSpecFromPool \
+	.:voice/rtp/jitter:FuzzBuffer \
+	.:voice/rtp/rtcp:FuzzParse
 # $(call fuzz-run,entries,fuzztime): one `go test -fuzz` per entry; stops at the first failure.
 define fuzz-run
 @set -e; for t in $(1); do \
@@ -334,7 +344,7 @@ test-fuzz-long:
 # The Control API targets (28): the selector target and the integration-tagged cp/e2e target are in it, so without Docker run
 # `make test-fuzz-control FUZZ_SKIP_TAGS=integration`.
 test-fuzz-control:
-	$(call fuzz-run,$(filter .:runtime/internal/%,$(FUZZ_TARGETS)),$(FUZZTIME))
+	$(call fuzz-run,$(filter .:runtime/controlplane/% .:runtime/internal/domain/selector:%,$(FUZZ_TARGETS)),$(FUZZTIME))
 # The fuzz targets of the protocol, FUZZTIME each.
 fuzz:
 	$(call fuzz-run,$(filter .:protocol%,$(FUZZ_TARGETS)),$(FUZZTIME))
@@ -343,7 +353,12 @@ fuzz:
 # metrics and logs arrive in a Grafana stack (grafana/otel-lgtm, about 1 GB, takes
 # a minute). Needs Docker or Podman. Opt-in: it is slow and pulls a large image.
 test-telemetry:
-	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/dataplane/gateway -run '^TestTelemetryReachesGrafana$' -v
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/dataplane/gateway -run '^TestTelemetryReachesGrafana$$' -v
+
+# Starts the process robotelos-participation on PostgreSQL with a fake media server
+# and checks its dashboard and its alert rules in the same image. Opt-in as well.
+test-telemetry-participation:
+	$(GO) test -tags="integration telemetry" -count=1 -timeout 15m ./runtime/participation/participationapp -run '^TestTheDashboardAndTheAlarmsAnswerOnARealStack$$' -v
 
 # Requires a live Substrate cluster, a robotelos-harness ActorTemplate, API
 # credentials, and ingress mTLS credentials. See features/local-development.md.
@@ -353,6 +368,8 @@ test-substrate-e2e:
 vet:
 	$(GO) vet ./...
 	$(GO) vet -tags devtools ./...
+	GOOS=linux CGO_ENABLED=0 $(GO) vet -tags imslab ./ims/lab/...
+	$(GO) vet -tags devupjourney ./cli/journey/...
 
 # golangci-lint runs the standard linters (which include the vet analyzers) plus
 # the settings in .golangci.yml. Install it as described in the repository docs.
@@ -420,7 +437,7 @@ hooks:
 COVERAGE_PACKAGES_PER_SHARD ?= 8
 coverage:
 	$(GO) test -tags=integration,devtools -count=1 -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=cover.out ./...
-	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	$(GO) test -count=1 ./cli/internal/devstack ./cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 # CI runs the same tests as `coverage` in COVERAGE_SHARDS parallel jobs (ci.yml, coverage-tests) and checks the
@@ -430,7 +447,7 @@ coverage:
 # zero count there, so it still shows as uncovered after the merge, as in `coverage`.
 COVERAGE_SHARDS ?= 5
 COVERAGE_SHARD ?= 1
-COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/scenarios
+COVERAGE_ALONE ?= github.com/robotelos/robotelos/runtime/internal/suites/scenarios
 COVERAGE_DIR ?= covdata
 coverage-tests:
 	mkdir -p "$(COVERAGE_DIR)"
@@ -443,7 +460,7 @@ coverage-tests:
 # tag, and checks the floors.
 coverage-gate:
 	$(GO) run ./scripts/covermerge --output cover.out $(COVERAGE_DIR)*/cover.out
-	$(GO) test -count=1 ./runtime/internal/devstack ./runtime/app/cli
+	$(GO) test -count=1 ./cli/internal/devstack ./cli
 	GOFLAGS=-tags=integration,devtools $(GO) run ./scripts/coveragegate --tool "$(GO_TEST_COVERAGE)" --profile cover.out --config .testcoverage.yml --packages-per-shard $(COVERAGE_PACKAGES_PER_SHARD)
 
 coverage-shard-test:
@@ -508,7 +525,7 @@ bench-compare:
 .PHONY: voice-check voice-up voice-run voice-down
 voice-check:
 	go -C voice test -count=1 -race . ./agent/... ./caller ./gateway ./inference/...
-	go test -count=1 ./runtime/internal/evalkit/evals ./runtime/internal/evalkit/e2e ./runtime/internal/evalkit/e2ecli ./runtime/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver
+	go test -count=1 ./evalkit/evals ./evalkit/e2e ./evalkit/e2ecli ./evalkit/cmd/robotelos-e2e ./protocol/cmd/robotelos-mockserver ./protocol/answeringagent
 	voice/scripts/chain-e2e.sh all
 voice-up:
 	voice/scripts/chain-e2e.sh up

@@ -1,0 +1,37 @@
+{{- /*
+SPDX-FileCopyrightText: 2026 Robotelos contributors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- /* The groups of the left navigation on the architecture pages, with the markup of
+     sidebar.html. A detail page marks the index page that lists it. */ -}}
+{{- $here := .RelPermalink -}}
+{{- $index := $here -}}
+{{- if eq .Params.arc.page "entity" }}{{ with .Params.arc.crumbs }}{{ $index = partial "lang-url.html" (index (last 1 .) 0).url }}{{ end }}{{ end -}}
+{{- $area := .Params.arc.area | default "" -}}
+{{- $pages := partialCached "architecture/index-pages.html" . -}}
+{{- range (slice
+  (dict "url" "/architecture/" "name" "Overview")
+  (dict "url" "/req42/" "name" "Requirements" "area" "requirements")
+  (dict "url" "/arc42/" "name" "Architecture" "area" "architecture")
+  (dict "url" "/commons/" "name" "Commons" "area" "commons")
+  (dict "url" "/product/backlog/" "name" "Backlog")
+  (dict "url" "/metamodel/" "name" "Metamodel")) }}
+{{- if site.GetPage .url }}
+{{- $url := partial "lang-url.html" .url }}
+{{- if .area }}
+<details class="ms-sb__group"{{ if or (eq .area $area) (not $area) }} open{{ end }}>
+  <summary class="ms-sb__summary">
+    <a href="{{ $url }}" class="ms-sb__heading{{ if eq $url $here }} is-active{{ end }}">{{ .name }}</a>
+    <svg class="ic ms-sb__chevron" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+  </summary>
+  {{- range index $pages .area }}
+  <a href="{{ .RelPermalink }}" class="ms-sb__link{{ if eq .RelPermalink $index }} is-active{{ end }}"{{ if eq .RelPermalink $here }} aria-current="page"{{ end }}>
+    <span>{{ .LinkTitle }}</span>
+  </a>
+  {{- end }}
+</details>
+{{- else }}
+<div class="ms-sb__group"><div class="ms-sb__summary"><a href="{{ $url }}" class="ms-sb__heading{{ if eq $url $here }} is-active{{ end }}"{{ if eq $url $here }} aria-current="page"{{ end }}>{{ .name }}</a></div></div>
+{{- end }}
+{{- end }}
+{{- end }}

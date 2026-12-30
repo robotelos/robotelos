@@ -145,7 +145,7 @@ func newBrowser(t *testing.T, mutate func(*Config)) *browser {
 		mutate(&cfg)
 	}
 	ids := &identities{user: accounts.User{ID: "user-1", Email: "alex@example.test", DisplayName: "Alex Example"}}
-	handler, err := newHandler(context.Background(), cfg, memstore.New(), &accounts.Service{}, ids, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, _, err := newHandler(context.Background(), cfg, memstore.New(), &accounts.Service{}, ids, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}
@@ -438,21 +438,21 @@ func TestHandlerValidatesItsConfiguration(t *testing.T) {
 	} {
 		cfg := valid
 		mutate(&cfg)
-		if _, err := newHandler(context.Background(), cfg, memstore.New(), &accounts.Service{}, ids, logger); err == nil {
+		if _, _, err := newHandler(context.Background(), cfg, memstore.New(), &accounts.Service{}, ids, logger); err == nil {
 			t.Errorf("%s: accepted an invalid configuration", name)
 		}
 	}
-	if _, err := newHandler(context.Background(), valid, memstore.New(), nil, ids, logger); err == nil {
+	if _, _, err := newHandler(context.Background(), valid, memstore.New(), nil, ids, logger); err == nil {
 		t.Error("accepted a missing account service")
 	}
-	if _, err := newHandler(context.Background(), valid, nil, &accounts.Service{}, ids, logger); err == nil {
+	if _, _, err := newHandler(context.Background(), valid, nil, &accounts.Service{}, ids, logger); err == nil {
 		t.Error("accepted a missing session store")
 	}
 	// Handler keeps its own checks before touching the database.
-	if _, err := Handler(context.Background(), valid, nil, &accounts.Service{}, logger); err == nil || !strings.Contains(err.Error(), "pool") {
+	if _, _, err := Handler(context.Background(), valid, nil, &accounts.Service{}, logger); err == nil || !strings.Contains(err.Error(), "pool") {
 		t.Errorf("Handler without a pool: %v", err)
 	}
-	if _, err := Handler(context.Background(), valid, nil, nil, logger); err == nil {
+	if _, _, err := Handler(context.Background(), valid, nil, nil, logger); err == nil {
 		t.Error("Handler accepted a missing pool and account service")
 	}
 }

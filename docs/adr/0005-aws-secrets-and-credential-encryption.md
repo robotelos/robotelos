@@ -7,6 +7,17 @@
 - **Evidence:** `AGENTS.md` (the Broker holds effect credentials; never commit credentials); `docs/architecture/deployment-units.md` (the `engine` unit holds the Broker's credentials, the `gateway` never does); `docs/adr/0004-retention-erasure-and-gdpr.md` (decision 4, KMS envelope encryption per account and per conversation); an earlier architecture review (not published), section 9 (secrets stay out of actors); `runtime/internal/platform/config/config.go` and `runtime/dataplane/internal/execution/hosts/substrate/dial.go` (file-based Substrate credentials, re-read per call); `deploy/gateway/README.md` (static token file, for development and small installations). Precedent in the earlier version repository (not a binding decision): `.supabase-stack/supabase/schemas/26-z-credential-secrets.sql` (why credentials left the database), `packages/infrastructure/crypto/src/kms-data-key-provider.ts`, `sst.config.ts` (Secrets Manager and KMS grants), `tooling/secrets/pull-env.mjs`, `infra/identity/README.md`.
 - **Limits of this draft:** AWS behaviour below is from general knowledge and is **not verified in a running account**. Items marked *verify* are spike questions.
 
+## In short
+
+**Problem.** Robotelos stores tenant credentials (keys and tokens that let an agent act for a customer) and platform secrets (database URLs, provider keys). Whoever can decrypt a tenant credential can act as the customer.
+
+**Options.**
+
+- One secret store for everything
+- Three classes of secret in three stores, with the key authority in AWS KMS
+
+**Decision.** Tenant credentials are stored in PostgreSQL as ciphertext with envelope encryption, keyed by AWS KMS, and only the engine's broker sees the plaintext, for one call. Platform secrets live in AWS Secrets Manager and reach pods through the External Secrets Operator.
+
 ## Context
 
 Robotelos stores and uses credentials of two kinds. **Tenant credentials** (an API key or OAuth token a customer gives us so an agent can act for them) are the most sensitive data the platform holds: whoever can decrypt them can act as the customer. **Platform secrets** are the database URLs, the Substrate token and client certificate, provider keys and the ingress client credentials.
@@ -71,6 +82,6 @@ Two facts are still open and shape the details: whether the workloads run on **E
 
 Not accepted; the decisions above are unchanged until the owner accepts this text. What slice 3b (robotelos/robotelos#193) built, read against the code on 2026-12-09:
 
-- **Revocation is not shredding (decisions 4 and 6).** A revoked tenant credential version keeps its row and its ciphertext in the fleet's data database. Revocation is a row in the insert-only table `fleet_secret_revocations`; the store refuses to open a revoked version and does not count it as present (`runtime/internal/fleetsecrets`). Destroying key material for one version or account stays with the delete and shred slice of `docs/architecture/design-secrets.md`.
+- **Revocation is not shredding (decisions 4 and 6).** A revoked tenant credential version keeps its row and its ciphertext in the fleet's data database. Revocation is a row in the insert-only table `fleet_secret_revocations`; the store refuses to open a revoked version and does not count it as present (`runtime/dataplane/fleetsecrets`). Destroying key material for one version or account stays with the delete and shred slice of `docs/architecture/design-secrets.md`.
 - **The revoke writer never decrypts (decision 6).** The role `robotelos_secret_revoker` may only INSERT into `fleet_secret_revocations`; it cannot read it, cannot read or change the versions, and holds no key provider (`db/data/migrations/20261205100000_fleet_secret_revocations.sql`, `secretrevoke`). Only the engine side still opens a value.
 - **Delivery through files (decision 8).** The fleet agent reads the revoker's database URL from `ROBOTELOS_FLEET_REVOKER_DATABASE_URL_FILE`, a login separate from the release writer.

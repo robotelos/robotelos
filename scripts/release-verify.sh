@@ -132,7 +132,7 @@ else
 	tar -xzf "$tools_archive" -C "$work/tools"
 fi
 [ -f "$work/tools/LICENSE" ] || fail "$tools_archive lacks LICENSE"
-for tool in robotelos-chat robotelos-mcpmock; do
+for tool in robotelos-arc robotelos-chat robotelos-mcpmock; do
 	[ -d "$work/tools/third-party/$tool" ] || fail "$tools_archive lacks third-party/$tool"
 	bin="$work/tools/${exe/robotelos/$tool}"
 	[ -f "$bin" ] || fail "$tools_archive holds no $tool"
@@ -143,7 +143,7 @@ for tool in robotelos-chat robotelos-mcpmock; do
 	esac
 done
 
-# 5d. the mock image refuses to start unauthenticated off loopback (the text of runtime/app/mcpmock/config.go,
+# 5d. the mock image refuses to start unauthenticated off loopback (the text of mcpmock/app/config.go,
 # checkAuth). Bounded: a regressed guard would start the server and docker run would never return.
 ref="ghcr.io/robotelos/robotelos-mcpmock:$tag-amd64"
 cname="release-verify-mcpmock-$$"

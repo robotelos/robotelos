@@ -1,10 +1,25 @@
 # ADR 0007: Web architecture and identity
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: "Robotelos does not store credentials" (decision 3) is about logins. A provider token of a person is stored in the fleet.
+
 - **Status:** Proposed, 2026-11-13. The shape (Go control API, embedded React app, identity through standard OIDC) follows the project owner's direction; the choice of a default identity provider (decision 4) and the open questions at the end are not settled.
 - **Implemented:** partly (2026-11-25). The embedded React app is superseded by ADR 0012. Identity by tokens of an OIDC provider is built (`protocol/server/auth`, service `Accounts`). Decision 4 (a default identity provider) and the open questions were not checked.
 - **Date:** 2026-11-13
 - **Scope:** How the product's web surface (accounts, members, invitations, API keys, agent definitions, the user interface) is built in the open-source repository, and how users are identified. Not the conversation protocol (see the protocol proposal) and not the execution engine (ADR 0002).
 - **Evidence:** a read-only survey of the earlier version (2026-11-13), the project's own `auth` package, and public pages read through a fetch agent: Better Auth and the starter kit's documentation, the Zitadel licence FAQ, the `supabase/auth` and `netlify/gotrue` repositories. Items marked *unverified* come from memory or from material that was not read.
+
+## In short
+
+**Problem.** The old web UI was built on a commercial starter kit and on Supabase, coupled through hundreds of files. That code cannot go into an Apache-2.0 repository, and a paid licence would block contributors and self-hosters.
+
+**Options.**
+
+- Better Auth
+- Zitadel as the only identity provider
+- Keep Supabase
+- A Go control role with a REST API, and an external OIDC identity provider
+
+**Decision.** A Go control role offers a versioned REST API with an OpenAPI description. Identity comes from an external OIDC provider, Keycloak by default, and Robotelos stores no passwords. The web part of this record was later refined by [ADR 0012](0012-react-web-and-go-backend.md).
 
 ## Context
 

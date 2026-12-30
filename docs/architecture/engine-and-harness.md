@@ -74,7 +74,11 @@ development mode without a model, as ADR 0011 describes). The goal agent is buil
 |---|---|
 | `ROBOTELOS_MODELS_OLLAMA_URL` | the model server (Ollama first, ADR 0009) |
 | `ROBOTELOS_MODELS_INTERPRETER`, `ROBOTELOS_MODELS_NARRATOR` | model names for the two fast calls |
+| `ROBOTELOS_MODELS_NUM_CTX` | the context window Ollama is asked for, in tokens (default 16384); the engine role reads it too |
 | `ROBOTELOS_GATEWAY_DATABASE_URL` | already exists (role `robotelos_app`); the agent submits runs with it |
+
+A structured call to Ollama has a limit for the length of its answer, by role (`answerLimits` in `runtime/dataplane/models`). A model that
+does not stop writing is cut off there; the call has failed (`models.ErrEndless`) and is tried again like any other.
 
 **Engine role.** It builds the engine with `compose.Engine` and runs `Engine.Run`:
 
@@ -84,6 +88,7 @@ development mode without a model, as ADR 0011 describes). The goal agent is buil
 | `ROBOTELOS_ENGINE_APP_DATABASE_URL` | a pool as `robotelos_app`, for the report into the conversation (the same store the gateway uses) |
 | `ROBOTELOS_MODELS_PLANNER`, `ROBOTELOS_MODELS_OLLAMA_URL`, `ROBOTELOS_MODELS_NARRATOR` | the models of planning and of the report |
 | `ROBOTELOS_ENGINE_ZONE` | the IANA zone in which times are asked and answered (until the account has one) |
+| `ROBOTELOS_ENGINE_ENVIRONMENT` | `local`, `dev`, `stg` or `prod`; stamped on the usage rows (ADR 0041). Empty or `local` states none |
 | `ROBOTELOS_ENGINE_OWNER` | names the process in the run row; default host name and process id |
 
 Both roles **validate their configuration before they start** and refuse to start with a missing model or database, instead of

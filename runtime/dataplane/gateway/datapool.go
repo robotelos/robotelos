@@ -178,6 +178,8 @@ const releaseAgentCacheSize = 256
 type releaseAgents struct {
 	build func(agentID string) (server.Agent, error)
 	max   int
+	// personal reports whether an agent is personal (ADR 0063); nil: none is.
+	personal func(agentID string) bool
 
 	mu    sync.Mutex
 	order *list.List // front is the most recently used; elements hold *releaseEntry
@@ -215,7 +217,7 @@ func (r *releaseAgents) resolve(id string) (server.AgentSpec, bool) {
 	if err != nil {
 		return server.AgentSpec{}, false
 	}
-	spec := server.AgentSpec{ID: id, Version: "1", Display: "Released agent", Agent: agent}
+	spec := server.AgentSpec{ID: id, Version: "1", Display: "Released agent", Agent: agent, Personal: r.personal != nil && r.personal(id)}
 	r.byID[id] = r.order.PushFront(&releaseEntry{id: id, spec: spec})
 	for r.order.Len() > r.max {
 		last := r.order.Back()
@@ -251,6 +253,7 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	build := func(agentID string) (server.Agent, error) {
 		a, err := releaseagent.New(releaseagent.Config{
 			Admitter: provider, Completer: completer, Conversations: conversations, Environment: cfg.Environment, AgentID: agentID,
+			Personal: cfg.personal(agentID),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("release agent: %w", err)
@@ -261,5 +264,26 @@ func releaseResolver(cfg Config, pool *pgxpool.Pool, completer *models.Models, c
 	if _, err := build(uuid.NewString()); err != nil {
 		return nil, err
 	}
-	return newReleaseAgents(releaseAgentCacheSize, build).resolve, nil
+	r := newReleaseAgents(releaseAgentCacheSize, build)
+	r.personal = cfg.personal
+	return r.resolve, nil
+}
+
+// dataVersionQuery asks whether the ledger recorded RequiredDataSchemaVersion. The version is a constant, not input.
+const dataVersionQuery = `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = '` + RequiredDataSchemaVersion + `')`
+
+// checkDataVersion refuses a data database that has not recorded the newest data migration. It reads the ledger with
+// the right the engine chain grants to robotelos_app; the data chain grants none. A ledger the login cannot read is a
+// refusal, never a skipped check: the data database holds the engine chain and the data chain (ADR 0013).
+func checkDataVersion(ctx context.Context, q rowQuerier) error {
+	var recorded bool
+	if err := q.queryRow(ctx, dataVersionQuery, &recorded); err != nil {
+		return fmt.Errorf("the data database's migration record cannot be read, so the data migration %s cannot be checked; "+
+			"the data database holds the engine chain and the data chain (robotelos-migrate up engine and up data) and the login "+
+			"must be a member of robotelos_app: %w", RequiredDataSchemaVersion, err)
+	}
+	if !recorded {
+		return fmt.Errorf("the data database has not recorded the data migration %s: run robotelos-migrate up data on it first", RequiredDataSchemaVersion)
+	}
+	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/robotelos/robotelos/protocol/mockagent"
 	"github.com/robotelos/robotelos/protocol/server"
@@ -34,15 +35,18 @@ func agents(ctx context.Context, cfg Config, conversations store.Store, appDB *s
 		return nil, nil, fmt.Errorf("open the models of the goal agent: %w", err)
 	}
 	agent, _, err := compose.Agent(compose.AgentConfig{
-		Conversations: conversations, DB: appDB, AgentID: GoalAgentID,
-		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser()},
+		Conversations: conversations, DB: appDB, AgentID: GoalAgentID, Environment: cfg.Environment, AdmissionsPerMinute: cfg.GoalAdmissionsPerMinute,
+		Models:       compose.Models{Interpreter: ms.Interpreter(), Narrator: ms.Narrator(), Chooser: ms.Chooser(), Contacts: ms.Contacts()},
 		Capabilities: capabilityIDs(cfg),
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("build the goal agent: %w", err)
 	}
-	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger)}}, ms, nil
+	return []server.AgentSpec{{ID: GoalAgentID, Version: "1", Display: "Concierge", Agent: guard(agent, logger), Personal: cfg.personal(GoalAgentID)}}, ms, nil
 }
+
+// personal reports whether the configuration makes the agent personal (ADR 0063).
+func (c Config) personal(agentID string) bool { return slices.Contains(c.PersonalAgents, agentID) }
 
 // guard puts a circuit breaker in front of the goal agent. Its models run on a server that can be down;
 // without the breaker every turn waits for that server to fail and adds its call to the load of a server
@@ -57,8 +61,8 @@ func guard(agent server.Agent, logger *slog.Logger) server.Agent {
 	})
 }
 
-// capabilityIDs are the ids the interpreter is shown for orientation: the product's, and agent.create_draft where the
-// deployment offers it.
+// capabilityIDs are the ids the interpreter is shown for orientation until an engine has said what it offers (engine.PublishOffer): the
+// product's, and agent.create_draft where the deployment offers it.
 func capabilityIDs(cfg Config) []string {
 	ids := capabilities.IDs()
 	if cfg.AuthoringCapability {

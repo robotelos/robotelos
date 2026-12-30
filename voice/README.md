@@ -17,7 +17,7 @@ For [epic #449](https://github.com/robotelos/robotelos/issues/449), the in-proce
 | `voice/inference` | LiveKit Inference as `STT` and `TTS` (streaming WebSocket), and `inferencetest`, a fake of the gateway | none |
 | `voice/speaches` | Speaches (local, OpenAI compatible endpoints) as `STT` and `TTS`; STT cuts utterances by loudness | none |
 | `voice/provider` | chooses the speech provider from `ROBOTELOS_VOICE_PROVIDER` | none |
-| `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz` | none |
+| `voice/gateway` | the control API: `POST /v1/sessions`, `DELETE /v1/sessions/{id}`, `GET /healthz`, `GET /readyz`. When the gateway stops (SIGINT or SIGTERM), `/readyz` answers 503 and new sessions get 503. The running sessions are told to end and waited for within one stop timeout, then the server shuts down. With no sessions this happens at once. `/healthz` stays 200. Neither check needs the API token | none |
 | `voice/agent` | the worker side of LiveKit's agent dispatch: registers under an agent name, takes job offers, runs assigned jobs (`agenttest` is a fake of the server's `/agent` endpoint) | none |
 | `voice/caller` | a simulated person on a call for the end to end suite: asks the gateway for a session, joins the room, speaks (speech synthesis), measures the answer; HTTP API and the command `voice-caller` | none (the room is behind `Person`) |
 | `voice/livekit` | the `Transport` on LiveKit (`server-sdk-go`): audio in and out as PCM, captions on the data channel | libopus, libsoxr (cgo) |
@@ -91,7 +91,7 @@ Tests against the real services skip themselves without credentials:
 
 Environment of the gateway: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (required); `ROBOTELOS_VOICE_LIVEKIT_PUBLIC_URL`,
 `ROBOTELOS_VOICE_LIVEKIT_INFERENCE_URL`, `ROBOTELOS_URL`, `ROBOTELOS_TRANSPORT`, `ROBOTELOS_VOICE_LISTEN`, `ROBOTELOS_VOICE_STT_MODEL`, `ROBOTELOS_VOICE_TTS_MODEL`, `ROBOTELOS_VOICE_TTS_VOICE`, `ROBOTELOS_VOICE_QUIET_MS`,
-`ROBOTELOS_VOICE_BARGE_IN` (`on` or `off`, default `off`) (see `voice/app/gatewaycmd/run.go`). Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
+`ROBOTELOS_VOICE_BARGE_IN` (`on` or `off`, default `off`), `VOICE_USAGE_DATABASE_URL` (the data database as the insert-only role `robotelos_voice`; calls of an account are recorded as voice minutes, ADR 0041, in segments every `SegmentEvery` (default one minute) and once more at the end; needs `ROBOTELOS_VOICE_GATEWAY_TOKEN`) and `VOICE_ENVIRONMENT` (dev, stg or prod) (see `voice/app/gatewaycmd/run.go`). A start request names `account_id`, `member_id` and `agent_id` for the usage of the call; without an account the call is not recorded. Environment of the console: `CONSOLE_VOICE_GATEWAY`, `CONSOLE_VOICE_HOST`, `CONSOLE_BIND`.
 
 `ROBOTELOS_VOICE_GATEWAY_TOKEN` is required unless `ROBOTELOS_VOICE_GATEWAY_INSECURE` is true; the same holds for `CALLER_TOKEN` and `CALLER_INSECURE` of
 `voice-caller`. Both switches follow ADR 0047, decision 1 (issue #482): trimmed, then `strconv.ParseBool`; unset, empty
@@ -242,6 +242,32 @@ Known limits (design 3.8 and 3.9):
 - A reply to a message older than the last 256 of the person's own is spoken.
 - A pause that keeps speech back for 10 s without two words ends, and that sound is then ignored.
 - The conversation must be opened with client kind `voice` (the gateway does), else spoken turns count as typed text.
+
+## Scenarios with two people (robotelos/robotelos#712)
+
+A spec with a `call` block is a call of two people: the user and the other person. A line with `"by": "other"` is said by the other
+person; the runner sends `by` in `/say` and nothing else about the line (its label `unaddressed` stays in the runner). The specs of
+`scripts/chain-specs-addressed` run by voice only (over text they are unrunnable) in the step `addressed_must_fail` of
+`scripts/chain-e2e.sh` (`chain-e2e.sh addressed` against a running stack). Today the gateway takes every line on the call, so the step
+expects the takes-all world of `addressedTable` in `evalkit/e2e/addressed_test.go`: each negative fails on exactly its
+criteria, `alone` passes. `chain-e2e.ps1` does not run these specs.
+
+On WebRTC the voice caller (`caller.RoomCall`) starts the gateway session as for one person and lets the other person join the same
+LiveKit room as a second participant, `other-<session>`, with a token of the caller's own LiveKit key. What differs from the phone
+lab (`phonelab`, SIP):
+
+- The assistant is in the room from the start: lines `before` and `after` cannot be said (a call block with them is a 400), and the
+  notice is not spoken.
+- Sending the assistant away (`dismiss`) lets the other person leave and stops the session; the hang-up after it does not stop it again.
+- The other person speaks during the call (the phone lab cannot). Its line counts as delivered only when the user's end received loud
+  audio of it from a participant that is not the agent; else the `say` is a 502 and the run a technical error.
+- The user's end takes only the audio of the participant of kind agent for the agent's speech; the other person's audio is not in the
+  timeline and not in a recording.
+- With the fake recognizer the caller forgets, on a call of two, the queued words that were not heard before it queues the next line
+  and at hang-up, so a line the gateway never transcribed cannot become the user's next utterance.
+
+Not covered: that speech not addressed to the agent does not interrupt it (barge-in by the other person). No spec says the other person
+talks over the agent.
 
 ## Recording test calls (caller side built; runner and CI not built)
 

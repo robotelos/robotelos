@@ -46,10 +46,30 @@ sudo systemctl restart asterisk
 export ROBOTELOS_TEST_ASTERISK_ARI=http://127.0.0.1:8088/ari
 export ROBOTELOS_TEST_ASTERISK_RTP_HOST=127.0.0.1
 export ROBOTELOS_TEST_ASTERISK_SIP="${ROBOTELOS_TEST_ASTERISK_SIP:-127.0.0.1:5068}"
+# The test log names the exact server binary.
+digest="$(sha256sum "$(command -v asterisk)" | cut -d' ' -f1)"
+export ROBOTELOS_TEST_ASTERISK_DIGEST="sha256:$digest"
 export ROBOTELOS_TEST_ASTERISK_ARI_USER=mixer-lab
 export ROBOTELOS_TEST_ASTERISK_ARI_PASSWORD="$password"
 curl --silent --show-error --fail --retry 5 --retry-connrefused --retry-max-time 15 \
   --user "mixer-lab:$password" "$ROBOTELOS_TEST_ASTERISK_ARI/asterisk/info" >/dev/null
 export ROBOTELOS_TEST_TELEPHONY_EVIDENCE="${ROBOTELOS_TEST_TELEPHONY_EVIDENCE:-$RUNNER_TEMP/telephony-evidence.json}"
-go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|SIPCallMixer|NativeGatewayInSIPCall)$' -v -count=1
-go run ./runtime/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"
+test_log="$(mktemp)"
+go test -tags integration ./voice/asterisk -run '^Test(ExternalMediaMixer|ExternalMediaMixerWithNativeTransport|ParticipationOnExternalMediaMixer|MembersShowAnAttachAtOnce|NoSecondAssistantOnTheMixer|TheSearchRemovesALeftoverOnTheMixer|SIPCallMixer|ListNamesOnlyOurAssistantNextToSIPPeople|NativeGatewayInSIPCall)$' -v -count=1 | tee "$test_log"
+# go test also succeeds when a test is skipped or no longer matches the pattern.
+for name in TestExternalMediaMixerWithNativeTransport TestParticipationOnExternalMediaMixer \
+  TestMembersShowAnAttachAtOnce TestNoSecondAssistantOnTheMixer TestTheSearchRemovesALeftoverOnTheMixer \
+  TestListNamesOnlyOurAssistantNextToSIPPeople; do
+  if ! grep -q "^--- PASS: $name " "$test_log"; then
+    echo "$name did not run and pass" >&2
+    exit 1
+  fi
+done
+# The built participation process against this Asterisk. pgtest starts its own PostgreSQL, which needs Docker (the CI host has it).
+process_log="$(mktemp)"
+go test -tags integration ./runtime/participation/participationapp -run '^TestTheProcessCleansUpOnTheRealAsterisk$' -v -count=1 | tee "$process_log"
+if ! grep -q "^--- PASS: TestTheProcessCleansUpOnTheRealAsterisk " "$process_log"; then
+  echo "TestTheProcessCleansUpOnTheRealAsterisk did not run and pass" >&2
+  exit 1
+fi
+go run ./evalkit/cmd/robotelos-e2e telephony --require-admission "$ROBOTELOS_TEST_TELEPHONY_EVIDENCE" | tee "${ROBOTELOS_TEST_TELEPHONY_GRADE:-$RUNNER_TEMP/telephony-grade.json}"

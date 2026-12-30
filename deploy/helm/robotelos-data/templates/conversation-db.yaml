@@ -4,8 +4,8 @@
 {{- if or $devGateway .Values.releaseStore.dev }}
 {{- $ownerSecret := ternary .Values.gateway.databaseSecret .Values.releaseStore.databaseSecret $devGateway }}
 # The development database of the data plane. It is not the control plane's: nothing in this namespace reaches that one.
-# The gateway's database, robotelos, holds the engine's and the control plane's migration sets, because the gateway requires
-# the newest migration of each. Releases are in a database of their own, robotelos_data (ADR 0013).
+# Its database, robotelos_data, holds the engine chain and the data chain (ADR 0013): the gateway, the engine and the fleet
+# agent share it. The control chain is not in it: it shares five versions with the data chain.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -28,13 +28,13 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
             - {name: POSTGRES_USER, value: robotelos}
-            - {name: POSTGRES_DB, value: robotelos}
+            - {name: POSTGRES_DB, value: robotelos_data}
             - name: POSTGRES_PASSWORD
               valueFrom: {secretKeyRef: {name: {{ .Values.devDatabase.ownerSecret | default $ownerSecret }}, key: owner-password}}
           ports:
             - {name: postgres, containerPort: 5432}
           readinessProbe:
-            exec: {command: [pg_isready, -U, robotelos, -d, robotelos]}
+            exec: {command: [pg_isready, -U, robotelos, -d, robotelos_data]}
             periodSeconds: 3
 ---
 apiVersion: v1

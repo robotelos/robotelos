@@ -199,3 +199,15 @@ func TestProjectIgnoresAHeardMarkerWithoutAnnotationRelation(t *testing.T) {
 		t.Fatalf("marker applied through another relation: %+v", got.Messages[0])
 	}
 }
+
+// A widget's action ids reach the projection, so an app knows which buttons it may press; an obligation's surface has none.
+func TestTheProjectionCarriesAWidgetsActions(t *testing.T) {
+	content, _ := json.Marshal(protocol.SurfaceContent{Format: protocol.SurfaceFormatA2UI, Revision: 2, Fallback: []protocol.Part{protocol.TextPart("one")}, Actions: []string{"a1", "a2"}})
+	v := protocol.View{State: map[protocol.StateKey]protocol.Event{
+		{Type: protocol.TypeSurface, Key: "srf_list"}: {Type: protocol.TypeSurface, Content: content},
+	}}
+	c := Project("conv_1", "par_a", v)
+	if len(c.Surfaces) != 1 || c.Surfaces[0].ID != "srf_list" || len(c.Surfaces[0].Actions) != 2 || c.Surfaces[0].Revision != 2 {
+		t.Errorf("surfaces %+v, want srf_list at revision 2 with two actions", c.Surfaces)
+	}
+}

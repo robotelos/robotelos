@@ -7,6 +7,7 @@ import type { Metadata } from 'next';
 
 import { getRootTheme } from '~/lib/root-theme';
 import { cn } from '~/lib/utils';
+import { robotelosVersion } from '~/lib/version';
 
 // Order matters: the shared theme first, then the rules of this app.
 import '../styles/globals.css';
@@ -16,6 +17,8 @@ export const metadata: Metadata = {
   title: 'Robotelos',
   description: 'Your agent workspace',
   icons: { icon: '/favicon.svg' },
+  // <meta name="robotelos-version">: the version the image was built for (lib/version.ts).
+  other: { 'robotelos-version': robotelosVersion },
 };
 
 type RootLayoutProps = Readonly<{ children: ReactNode }>;

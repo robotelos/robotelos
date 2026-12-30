@@ -33,7 +33,8 @@ import (
 	"github.com/robotelos/robotelos/protocol/client"
 )
 
-// Start creates a conversation with an agent and returns it loaded.
+// Start creates a conversation with an agent and returns it loaded. With a personal agent it returns the person's one conversation
+// with it, the same on every device (ADR 0063), and title is used only when that conversation is created.
 func (c *Client) Start(ctx context.Context, agent, title string) (*Conversation, error) {
 	var rcp protocol.Receipt
 	id := protocol.NewID("cmd")
@@ -329,7 +330,16 @@ func (v *Conversation) Send(ctx context.Context, text string, opts ...SendOption
 // SendOption changes how a message is sent.
 type SendOption func(*sendOptions)
 
-type sendOptions struct{ mentions []string }
+type sendOptions struct {
+	mentions []string
+	photos   []protocol.Part
+}
+
+// Photo adds a photo to the message: a JPEG, PNG or WebP picture (ADR 0057 decision 1). The whole message, with the photo base64
+// encoded, stays within the message limit of 1 MiB, so a photo is at most about 750 KiB: scale it down before. The text may then be empty.
+func Photo(mediaType string, image []byte) SendOption {
+	return func(o *sendOptions) { o.photos = append(o.photos, protocol.Part{Raw: image, MediaType: mediaType}) }
+}
 
 // Mention addresses the message to participants by id. In a group, an agent
 // answers only when it is mentioned.
@@ -351,7 +361,15 @@ func (v *Conversation) send(ctx context.Context, text string, opts []SendOption)
 		conv := v.convID()
 		var rcp protocol.Receipt
 		err := v.c.call(ctx, "send", func(ctx context.Context, cl *client.Client) (e error) {
-			rcp, e = cl.SendMessage(ctx, conv, id, text, o.mentions)
+			if len(o.photos) == 0 {
+				rcp, e = cl.SendMessage(ctx, conv, id, text, o.mentions)
+				return e
+			}
+			var parts []protocol.Part
+			if text != "" {
+				parts = append(parts, protocol.TextPart(text))
+			}
+			rcp, e = cl.SendParts(ctx, conv, id, append(parts, o.photos...), o.mentions)
 			return e
 		})
 		if err != nil {
@@ -649,6 +667,67 @@ func (v *Conversation) MarkHeard(ctx context.Context, eventID string, h protocol
 	}
 	if err := accepted(rcp); err != nil {
 		return fmt.Errorf("robotelos: mark heard: %w", err)
+	}
+	return nil
+}
+
+// MarkRead records that the person has read the conversation up to the event eventID (ADR 0053). Every device of theirs sees it, in
+// Projection().ReadUpTo and the Unread flag of each message. The command id is made once, so a retry after a lost response is
+// idempotent; a mark at or before the stored one is accepted and changes nothing.
+func (v *Conversation) MarkRead(ctx context.Context, eventID string) error {
+	id := protocol.NewID("cmd")
+	conv := v.convID()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "mark read", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.MarkRead(ctx, conv, id, eventID)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: mark read: %w", err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: mark read: %w", err)
+	}
+	return nil
+}
+
+// Surfaces lists the widgets of the conversation as they are now, with the actions their buttons may send (ADR 0054), the surfaces of
+// obligations left out: those are answered with Approve, Reject and Choose. An app renders the basic catalog, or shows the fallback.
+func (v *Conversation) Surfaces() []client.Surface {
+	var out []client.Surface
+	for _, s := range v.Projection().Surfaces {
+		if s.ObligationID == "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Act presses the button actionID of the widget surfaceID, at the revision the conversation shows now. The command id is made once, so a
+// retry after a lost response is idempotent. IsStale tells whether the widget had changed since. What the action does is told in the
+// conversation like any other work.
+func (v *Conversation) Act(ctx context.Context, surfaceID, actionID string) error {
+	revision := 0
+	for _, s := range v.Surfaces() {
+		if s.ID == surfaceID {
+			revision = s.Revision
+		}
+	}
+	if revision == 0 {
+		return fmt.Errorf("robotelos: act on %s: no such widget", surfaceID)
+	}
+	id := protocol.NewID("cmd")
+	conv := v.convID()
+	var rcp protocol.Receipt
+	err := v.c.call(ctx, "act", func(ctx context.Context, cl *client.Client) (e error) {
+		rcp, e = cl.SurfaceAction(ctx, conv, id, surfaceID, revision, actionID)
+		return e
+	})
+	if err != nil {
+		return fmt.Errorf("robotelos: act on %s: %w", surfaceID, err)
+	}
+	if err := accepted(rcp); err != nil {
+		return fmt.Errorf("robotelos: act on %s: %w", surfaceID, err)
 	}
 	return nil
 }

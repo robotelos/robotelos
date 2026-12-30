@@ -19,9 +19,15 @@ import (
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/server/serve"
+	"github.com/robotelos/robotelos/protocol/server/store"
 	"github.com/robotelos/robotelos/protocol/transport/httpsse"
+	"github.com/robotelos/robotelos/protocol/usage"
 	"github.com/robotelos/robotelos/runtime/dataplane/conversations/postgres"
+	"github.com/robotelos/robotelos/runtime/dataplane/observeingress"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagegate"
+	"github.com/robotelos/robotelos/runtime/dataplane/usagerecord"
 	"github.com/robotelos/robotelos/runtime/internal/obs"
+	"github.com/robotelos/robotelos/usagestore"
 )
 
 // Gateway is a running gateway.
@@ -33,18 +39,21 @@ type Gateway struct {
 	// DiagAddr is where the profiler listens, empty when it is off.
 	DiagAddr string
 
-	logger   *slog.Logger
-	appDB    *sql.DB
-	workerDB *sql.DB
-	dataPool *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
-	store    *postgres.Store
-	server   *server.Server
-	bus      *postgres.Bus
-	notifier *postgres.Listener
-	listener *serve.Listener
-	diag     *diag.Listener
-	// shutdownClose is the one deadline of all closes after the drain (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
-	shutdownClose time.Duration
+	logger    *slog.Logger
+	appDB     *sql.DB
+	workerDB  *sql.DB
+	dataPool  *pgxpool.Pool // robotelos_data; nil unless ROBOTELOS_GATEWAY_DATA_URL is set
+	stopGate  func()        // stops the loader that keeps the hard stop current
+	usagePool *pgxpool.Pool // the application database, as robotelos_app: where the usage of model calls is written
+	store     *postgres.Store
+	server    *server.Server
+	bus       *postgres.Bus
+	notifier  *postgres.Listener
+	listener  *serve.Listener
+	diag      *diag.Listener
+	// shutdownServer bounds the close of the listeners and the protocol server after the drain
+	// (ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT); shutdownClose the closes after it (ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT).
+	shutdownServer, shutdownClose time.Duration
 }
 
 // Start connects to the database, checks that it is safe to run on, and starts
@@ -54,11 +63,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	if err != nil {
 		return nil, err
 	}
-	authn, err := cfg.Authenticator()
-	if err != nil {
-		return nil, err
-	}
-	identity, err := cfg.IdentityAuthenticator()
+	admission, err := cfg.Admission()
 	if err != nil {
 		return nil, err
 	}
@@ -71,19 +76,41 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		_ = appDB.Close()
 		return nil, fmt.Errorf("worker database: %w", err)
 	}
-	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownClose: cfg.ShutdownClose}
+	g := &Gateway{logger: logger, appDB: appDB, workerDB: workerDB, shutdownServer: cfg.ShutdownServer, shutdownClose: cfg.ShutdownClose}
 	if cfg.DataDatabaseURL != "" {
 		// Fails closed, like the application database: a gateway told to serve released agents that cannot
 		// reach their data does not start.
 		if g.dataPool, err = openDataPool(ctx, cfg.DataDatabaseURL, cfg.MaxConns); err != nil {
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("data database: %w", err)
 		}
 	}
 	if err := g.preflight(ctx, cfg); err != nil {
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
+	// The usage of every model call of a turn is written to the application database (ADR 0041). A gateway that
+	// cannot reach it does not start, like the other pools.
+	if g.usagePool, err = openDataPool(ctx, cfg.DatabaseURL, 4); err != nil {
+		g.abort()
+		return nil, fmt.Errorf("usage database: %w", err)
+	}
+	usageWriter, err := usagestore.NewWriter(g.usagePool)
+	if err != nil {
+		g.abort()
+		return nil, err
+	}
+	cfg.Models.Usage = usagerecord.New(usageWriter, cfg.Models.Telemetry, logger, cfg.Environment)
+	// The hard stop (ADR 0041, S6): the gate refuses a model call of an account or member the control plane named, from a state
+	// the fleet agent keeps in this database. It fails open when the state is missing or old.
+	limitsReader, err := usagestore.NewLimitsReader(g.usagePool)
+	if err != nil {
+		g.abort()
+		return nil, err
+	}
+	gate, stopGate := usagegate.Start(limitsReader, usagegate.DefaultMaxAge, logger)
+	g.stopGate = stopGate
+	cfg.Models.Gate = gate
 
 	g.notifier = postgres.NewListener(cfg.DatabaseURL)
 	g.store = postgres.New(appDB, cfg.devStore.storeOptions(logger,
@@ -95,18 +122,12 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	g.bus = postgres.NewBus(appDB, "", postgres.WithBusListener(g.notifier))
 	specs, ms, err := agents(ctx, cfg, g.store, appDB, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	resolve, err := releaseResolver(cfg, g.dataPool, ms, g.store, logger)
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.server, err = server.New(server.Config{
@@ -117,38 +138,39 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Workers:                    cfg.Workers,
 		TurnLease:                  cfg.TurnLease,
 		MaxTurnAttempts:            cfg.MaxTurnAttempts,
-		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
+		Reauthenticate:             admission.Reauthenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		ProcessQueueBytes: cfg.ProcessQueueBytes,
 		Agents:            specs, Resolve: resolve,
+		Environment: cfg.Environment, // an assistant is one per environment (ADR 0063)
+		// Every turn here runs an agent for its account. A playground or evaluation run is told apart when the
+		// origin map of the plan (U0.11) is done; until then the class is the production one.
+		TrafficClass: func(*store.Turn) string { return usage.ClassLive },
 	})
 	if err != nil {
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	var inspect, a2a func(http.Handler) http.Handler
 	if cfg.Inspect {
-		inspect = inspectRoute(appDB, authn, inspectionIDs(cfg))
+		inspect = inspectRoute(appDB, admission.HTTP, inspectionIDs(cfg))
 	}
 	if cfg.A2A {
-		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+		if a2a, err = a2aRoute(cfg, g.dataPool, admission.HTTP, logger); err != nil {
+			g.abort()
 			return nil, err
 		}
 	}
-	middleware := chain(inspect, a2a)
+	var observations func(http.Handler) http.Handler
+	if cfg.ObservationKeysFile != "" {
+		observations = observationRoute(appDB, &observeingress.FileKeys{Path: cfg.ObservationKeysFile}, logger)
+	}
+	middleware := chain(inspect, a2a, observations)
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
 		SSERouting: routing,
-		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Auth: authn, Identity: identity, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
+		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Admission: admission, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Environment:    cfg.Environment, EffectsMode: cfg.EffectsMode,
 		Ready: func(ctx context.Context) error {
@@ -162,11 +184,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		},
 	})
 	if err != nil {
-		g.server.Close()
-		_ = g.bus.Close()
-		_ = g.store.Close()
-		g.notifier.Close()
-		g.closePools()
+		g.abort()
 		return nil, err
 	}
 	g.WebSocketURL, g.SSEURL, g.GRPCAddr = g.listener.WebSocketURL, g.listener.SSEURL, g.listener.GRPCAddr
@@ -176,12 +194,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 			opts = append(opts, diag.AllowRemote())
 		}
 		if g.diag, err = diag.Start(cfg.DiagAddr, opts...); err != nil {
-			_ = g.listener.Close()
-			g.server.Close()
-			_ = g.bus.Close()
-			_ = g.store.Close()
-			g.notifier.Close()
-			g.closePools()
+			g.abort()
 			return nil, fmt.Errorf("start diagnostics: %w", err)
 		}
 		g.DiagAddr = g.diag.Addr()
@@ -217,28 +230,31 @@ func (g *Gateway) preflight(ctx context.Context, cfg Config) error {
 		if err := checkDataSchema(ctx, q); err != nil {
 			return err
 		}
+		if err := checkDataVersion(ctx, q); err != nil {
+			return err
+		}
 	}
-	var version sql.NullString
-	if err := g.appDB.QueryRowContext(ctx, `SELECT max(version) FROM robotelos_schema_migrations`).Scan(&version); err != nil {
+	var recorded bool
+	if err := g.appDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_schema_migrations WHERE version = $1)`, RequiredSchemaVersion).Scan(&recorded); err != nil {
 		return fmt.Errorf("the database has no migration record (%w): run the migration command first (cmd/robotelos-migrate)", err)
 	}
-	if !version.Valid || version.String < RequiredSchemaVersion {
-		return fmt.Errorf("the database schema is at version %q but the gateway needs %s: run the migration command first (cmd/robotelos-migrate)", version.String, RequiredSchemaVersion)
+	if !recorded {
+		return fmt.Errorf("the database has not recorded the engine migration %s that the gateway needs: run the migration command first (cmd/robotelos-migrate)", RequiredSchemaVersion)
 	}
 	return nil
 }
 
-func (g *Gateway) closePools() {
-	_ = g.appDB.Close()
-	_ = g.workerDB.Close()
-	if g.dataPool != nil {
-		g.dataPool.Close()
-	}
+// abort releases what a failed Start built so far, through the same ordered stop as Close, which skips the parts
+// that were never built. The error of Start is the one returned: a close error is dropped, and a close that does not end
+// in time is logged by name.
+func (g *Gateway) abort() {
+	_ = g.Close()
 }
 
 // Close stops the listeners, lets running agent turns stop (their leases expire
 // and another process continues them), and closes the database, in three ordered
-// groups under the one deadline of ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (see
+// groups: the first under ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT, the others
+// under ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT counted from its end (see
 // stop). A close that does not end in time is logged by name, left behind and
 // returned as an error. Parts that were never built are skipped.
 func (g *Gateway) Close() error {

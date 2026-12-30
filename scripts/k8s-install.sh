@@ -130,17 +130,18 @@ create_grafana_secret() { # kube context
   kubectl --context "$1" create namespace "${obs_ns}" --dry-run=client -o yaml | kubectl --context "$1" apply -f - >/dev/null
   apply_secret "$1" "${obs_ns}" robotelos-grafana-admin admin-password "${password}"
 }
-# The passwords of the gateway's database, made once and kept in .k8s-install.
+# The passwords of the data database robotelos_data (engine and data chains, ADR 0013), which the gateway, the engine
+# and the fleet agent share; made once and kept in .k8s-install.
 create_conversation_db_secret() { # kube context
   local owner app worker engine_pw host=robotelos-conversation-db
   owner="$(credential conversation-db-owner)"; app="$(credential conversation-db-app)"; worker="$(credential conversation-db-worker)"
   engine_pw="$(credential conversation-db-engine)"
   apply_secret "$1" "${data_ns}" robotelos-conversation-db \
-    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos?sslmode=disable" \
-    app-password "${app}" app-url "postgres://svc_gateway:${app}@${host}:5432/robotelos?sslmode=disable" \
+    owner-password "${owner}" owner-url "postgres://robotelos:${owner}@${host}:5432/robotelos_data?sslmode=disable" \
+    app-password "${app}" app-url "postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
     data-url "postgres://svc_gateway:${app}@${host}:5432/robotelos_data?sslmode=disable" \
-    worker-password "${worker}" worker-url "postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos?sslmode=disable" \
-    engine-password "${engine_pw}" engine-url "postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos?sslmode=disable"
+    worker-password "${worker}" worker-url "postgres://svc_gateway_worker:${worker}@${host}:5432/robotelos_data?sslmode=disable" \
+    engine-password "${engine_pw}" engine-url "postgres://svc_engine_role:${engine_pw}@${host}:5432/robotelos_data?sslmode=disable"
 }
 # The fleet agent's data database (releaseStore.dev), on the same development PostgreSQL as the gateway's: in the nonprod
 # cluster the owner is therefore the gateway database's; the prod cluster has passwords of its own. The revoker login
@@ -456,7 +457,7 @@ revoke_check() {
   #   return fmt.Errorf("%w: %s", kind, fmt.Sprintf(format, args...))
   # toStatus (runtime/controlplane/platformapi/platformapi.go:230-235) passes err.Error() as the status message,
   #   return status.Error(codes.NotFound, err.Error()) ... return status.Error(codes.PermissionDenied, err.Error())
-  # and the CLI prints "<code>: <message>" (apiError, runtime/app/cli/api.go:127). Secrets/RevokeSecretVersion is in no
+  # and the CLI prints "<code>: <message>" (apiError, cli/api.go:127). Secrets/RevokeSecretVersion is in no
   # API-token scope (api/scopes), so the CLI sends the identity token and the membership is looked up in the database.
   # Non-member: secrets.Revoke (runtime/controlplane/internal/secrets/secrets.go:108) checks membership first, core.Require:
   #   return Errorf(ErrForbidden, "the caller is not a member of this account")
@@ -586,7 +587,10 @@ up)
   ui_ctx="$(mktemp -d)"; git -C "${ui_source}" archive HEAD | tar -x -C "${ui_ctx}"
   # Named as the chart names it: the release publishes no UI image, and the chart renders one only with ui.enabled.
   ui_image="${registry}/robotelos-ui:${tag}"
-  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t "${ui_image}" "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
+  # ui/Dockerfile requires all three; the page's footer shows VERSION, the labels carry REVISION and CREATED.
+  ui_revision="$(git -C "${ui_source}" rev-parse HEAD)"
+  ui_created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  docker build -q --provenance=false --sbom=false -f "${root}/ui/Dockerfile" --build-arg "VERSION=${tag}" --build-arg "REVISION=${ui_revision}" --build-arg "CREATED=${ui_created}" --build-arg "NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS=${playground_agents}" -t "${ui_image}" "${ui_ctx}" >/dev/null; rm -rf "${ui_ctx}"
   kind load docker-image "${owned_images[@]}" "${ui_image}" --name "${nonprod}" >/dev/null
   kind load docker-image "${owned_images[@]}" --name "${prod}" >/dev/null
   fi
@@ -768,7 +772,7 @@ verify)
   if [ -n "${engine}" ]; then
     say "engine"
     kubectl --context "${ctx_nonprod}" -n "${data_ns}" rollout status deploy/robotelos-engine --timeout=120s >/dev/null || fail "the engine is not ready"
-    ok="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_engine', 'member') FROM pg_roles WHERE rolname = 'svc_engine_role'")"
+    ok="$(kubectl --context "${ctx_nonprod}" -n "${data_ns}" exec robotelos-conversation-db-0 -- psql -X -At -U robotelos robotelos_data -c "SELECT NOT rolsuper AND NOT rolbypassrls AND pg_has_role(rolname, 'robotelos_engine', 'member') FROM pg_roles WHERE rolname = 'svc_engine_role'")"
     [ "${ok}" = t ] || fail "the engine's login svc_engine_role is missing, is no member of robotelos_engine, is superuser or bypasses row level security"
     pass "the engine is ready, and its login is a member of robotelos_engine that is no superuser and does not bypass row level security"
   fi

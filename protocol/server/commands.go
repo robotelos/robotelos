@@ -133,7 +133,7 @@ func (s *Server) executeCommand(ctx context.Context, p Principal, cmd protocol.C
 	switch cmd.Type {
 	case protocol.CmdCreateConversation:
 		return s.createConversation(ctx, p, cmd, digest)
-	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard:
+	case protocol.CmdSubmitMessage, protocol.CmdAnswerObligation, protocol.CmdUpdateParticipant, protocol.CmdMarkHeard, protocol.CmdMarkRead, protocol.CmdSurfaceAction:
 		return s.inConversation(ctx, p, cmd, digest)
 	}
 	return reject(cmd, protocol.CodeInvalidCommand, fmt.Sprintf("unknown command type %q", cmd.Type)), nil
@@ -186,6 +186,10 @@ func (s *Server) inConversation(ctx context.Context, p Principal, cmd protocol.C
 			rcp, err = s.updateParticipant(ctx, tx, p, cmd)
 		case protocol.CmdMarkHeard:
 			rcp, err = s.markHeard(ctx, tx, p, cmd)
+		case protocol.CmdMarkRead:
+			rcp, err = s.markRead(ctx, tx, p, cmd)
+		case protocol.CmdSurfaceAction:
+			rcp, err = s.surfaceAction(ctx, tx, p, cmd)
 		}
 		if err != nil {
 			return err
@@ -288,6 +292,9 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 	default:
 		return reject(cmd, protocol.CodeInvalidCommand, `kind must be "direct" or "group"`), nil
 	}
+	if len(in.Participants) > 0 && p.Via == "" {
+		return reject(cmd, protocol.CodeNotAuthorized, unknownPath), nil
+	}
 	var specs []AgentSpec
 	for _, ref := range in.Participants {
 		spec, ok := s.agent(ref.AgentID)
@@ -297,36 +304,54 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		specs = append(specs, spec)
 	}
 
+	// A personal agent has one conversation with each person (ADR 0063): a direct conversation with it is that one.
+	var primaries store.Primaries
+	if in.Kind == "direct" && specs[0].Personal {
+		var ok bool
+		if primaries, ok = s.store.(store.Primaries); !ok {
+			return reject(cmd, protocol.CodeInvalidCommand, noPrimaries), nil
+		}
+		// A personal agent and its goals are for its person alone. Until the engine checks the path by which its person
+		// comes (design-gateway-end-user-identity.md, section 4), it is reached by a direct login only.
+		if p.CallerClass == CallerGateway {
+			return reject(cmd, protocol.CodeNotAuthorized, "a personal agent is reached by its person, not through a gateway credential"), nil
+		}
+	}
+
 	convID := protocol.NewID("conv")
 	var rcp protocol.Receipt
-	// A conversation belongs to the account of the principal that creates it.
-	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, func(tx store.Tx) error {
+	create := func(tx store.Tx) error {
 		drafts := []draft{
-			{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: protocol.ConversationContent{
+			{typ: protocol.TypeConversation, stateKey: new(""), content: protocol.ConversationContent{
 				Kind: in.Kind, ConversationVersion: protocol.ConversationVersion, Title: in.Title, HomeAccount: p.Account,
 				Channel: p.Channel, CallerClass: p.CallerClass, Labels: maps.Clone(p.Claims),
 			}},
-			{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(p.ID), content: protocol.ParticipantContent{
+			{typ: protocol.TypeParticipant, stateKey: new(p.ID), content: protocol.ParticipantContent{
 				Kind: "member", Role: "owner", Membership: "join", Display: p.Display, Verification: "authenticated",
 			}},
 		}
 		for _, spec := range specs {
 			drafts = append(drafts, draft{
-				typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(protocol.NewID("par")),
+				typ: protocol.TypeParticipant, stateKey: new(protocol.NewID("par")),
 				content: protocol.ParticipantContent{
-					Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID,
+					Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID, OwnerVia: p.Via,
 					Agent: &protocol.AgentRef{AgentID: spec.ID, Version: spec.Version}, Verification: "authenticated",
 				},
 			})
 		}
-		evs, err := s.appendDrafts(tx, convID, p.ID, cmd.CommandID, drafts)
+		evs, err := s.appendAs(tx, convID, p, cmd.CommandID, drafts)
 		if err != nil {
 			return err
 		}
 		rcp = receiptFor(convID, cmd, evs)
 		tx.PutReceipt(key, store.ReceiptRecord{Digest: digest, Receipt: rcp})
 		return nil
-	})
+	}
+	if primaries != nil {
+		return s.createPrimary(ctx, p, cmd, digest, primaries, specs[0], convID, create, &rcp)
+	}
+	// A conversation belongs to the account of the principal that creates it.
+	existing, err := s.store.Create(store.WithAccount(ctx, p.Account), key, convID, create)
 	switch {
 	case err != nil:
 		return commitFailure(cmd, err)
@@ -347,8 +372,8 @@ func (s *Server) submitMessage(ctx context.Context, tx store.Tx, p Principal, cm
 	if perr := s.validateMessage(tx, in); perr != nil {
 		return reject(cmd, perr.Code, perr.Message), nil
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeMessage, sender: p.ID,
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{{
+		typ:       protocol.TypeMessage,
 		content:   protocol.MessageContent{Parts: in.Parts, Mentions: in.Mentions, Modality: modalityOf(ctx)},
 		relations: in.Relations,
 	}})
@@ -366,6 +391,9 @@ func (s *Server) validateMessage(r store.Reader, in protocol.SubmitMessageConten
 	}
 	for i, part := range in.Parts {
 		if err := part.Validate(); err != nil {
+			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
+		}
+		if err := protocol.CheckPhoto(part); err != nil {
 			return bad(protocol.CodeInvalidCommand, fmt.Sprintf("part %d: %v", i, err))
 		}
 	}

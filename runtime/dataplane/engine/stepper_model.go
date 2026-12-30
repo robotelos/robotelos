@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/robotelos/robotelos/protocol/usage"
 )
 
 // dispatchStep asks the step model for an AUTHORIZED model step, as dispatch sends a capability:
@@ -39,7 +41,8 @@ func (e *Engine) dispatchStep(ctx context.Context, st *runState, o op, agent Age
 				err = fmt.Errorf("encode the step result: %w", err)
 			}
 		}
-		return result, false, err
+		// A limit of the account or the member is an answer: asking again is refused again, so it is final.
+		return result, errors.Is(err, usage.ErrLimitReached), err
 	}, e.recordModelCall)
 }
 

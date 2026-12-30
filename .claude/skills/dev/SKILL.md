@@ -25,8 +25,28 @@ this skill sets the order and where a second opinion goes.
    first and preserve changes you did not make.
 3. **Read.** The nearest `AGENTS.md` and the governing document of each file you will change
    (see `architecture-context`). Run independent reads in parallel.
-4. **Plan, then check the plan.** Write the plan in a few lines. For Full weight, show it to the
-   person and wait for approval before the first change.
+4. **Read the canonical plan.** For a GitHub issue, use its versioned managed plan comment as the
+   authority for tasks, dependencies, progress, acceptance status, evidence, blockers and
+   checkpoints. Use `robotelos-arc plan show/next/validate/init` when available. `plan next` is a
+   read-only recovery command for any issue reader; plan mutations still require the managed
+   comment's authorized owner. Persist online state
+   changes through the authenticated CLI and verify the read-back. Keep explicit offline changes
+   in an untracked cache and reconcile them deliberately. Never commit an issue-specific plan or
+   progress checklist by default. For work without an issue, keep a few planning notes in the
+   task context. For Full weight, show the plan to the person and wait for approval before the first
+   change.
+
+   **An issue without a plan** gets one in this order (see `robotelos-issue-workflow`):
+   1. Draft it outside the repository, each task with a description: approach, files and
+      interfaces, tests.
+   2. Have a second agent check the draft (with `agent-stack`: the advisor in mode "Plan check")
+      and improve it until the verdict is OK.
+   3. Show the person the draft (`robotelos-arc plan init ... --dry-run`) and wait for their OK.
+      An agent's verdict does not replace it.
+   4. Only then run `plan init` without `--dry-run`, then `plan publish`.
+
+   When the plan changes materially while building, check it again, ask again and record it with
+   `plan task describe` or `plan task add`.
 5. **Build.** Test first when behaviour changes: write the test, watch it fail, then implement
    (see the project's test-driven rule in memory). Add focused tests for idempotency, retries,
    fencing, cancellation, failure mapping and resource cleanup where they apply.

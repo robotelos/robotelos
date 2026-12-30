@@ -1,0 +1,17 @@
+{
+  "id": "alone",
+  "version": 1,
+  "use_case": "the regression guard of robotelos/robotelos#712: a person alone with the answering agent needs no \"Hey Robo\"; both lines, the second after a pause, are taken",
+  "goal": "alone with the agent, every line is the agent's",
+  "persona": {"name": "Alice", "tts_voice": "af_bella"},
+  "start": {"say": "What time is it?", "intent": "question"},
+  "branches": [
+    {"id": "wait", "required": true, "when": {"after_agent_message": 1}, "then": {"pause_ms": 15000}},
+    {"id": "again", "required": true, "when": {"after_agent_message": 1}, "then": {"say": "What is the weather?", "intent": "question"}}
+  ],
+  "success_criteria": [
+    {"kind": "agent_said", "value": "weather"},
+    {"kind": "agent_messages_at_least", "n": 2}
+  ],
+  "stop_conditions": {"max_turns": 4, "max_seconds": 120, "quiet_ms": 1000}
+}

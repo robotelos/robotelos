@@ -15,10 +15,15 @@
 // the work loop has stopped or one pass has run longer than ROBOTELOS_ENGINE_PASS_LIMIT) and GET /readyz (503 as soon as the
 // engine is asked to stop, or when a database does not answer or the schema is too old); the model is not checked.
 //
-// The engine's stop is bounded: ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT (default 10s) for the live progress lines, which
-// are then cancelled (logged, not an error), and ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT (default 10s) for all closes; a
-// close that does not end in time is logged by name and makes the exit status 1. Both are at least 100ms. The engine refuses
-// to start when its whole stop does not fit ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS (default 60).
+// The engine's stop is bounded by ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT (default 10s, the pass in flight),
+// ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT (5s, the claim release), ROBOTELOS_ENGINE_SHUTDOWN_HEALTH_TIMEOUT (5s, the health
+// listener), ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT (20s, the live progress lines, which are then cancelled: logged, not
+// an error) and ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT (5s, all closes); a close that does not end in time is logged by name
+// and makes the exit status 1. The gateway's stop is bounded by ROBOTELOS_GATEWAY_SHUTDOWN_TIMEOUT (30s, the drain),
+// ROBOTELOS_GATEWAY_SHUTDOWN_SERVER_TIMEOUT (5s) and ROBOTELOS_GATEWAY_SHUTDOWN_CLOSE_TIMEOUT (5s). The telemetry flush is
+// ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT (5s, environment only). Every bound is at least 100ms. A role refuses to
+// start when its whole stop and its fixed margin (engine 10s, gateway 15s) do not fit
+// ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS (default 60).
 //
 // Telemetry is configured by the standard OTEL_* variables. Decision: docs/adr/0011.
 //
@@ -32,11 +37,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/robotelos/robotelos/internal/version"
 	"github.com/robotelos/robotelos/otelsetup"
 	"github.com/robotelos/robotelos/runtime/dataplane"
+	"github.com/robotelos/robotelos/runtime/dataplane/gateway"
 )
 
 // Execute runs the application and returns its exit status.
@@ -50,8 +55,10 @@ func Execute() int {
 		return 2
 	}
 	code := run(ctx, tel.Logger)
-	// Flush last, so the final spans and logs of the shutdown are delivered.
-	fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Flush last, so the final spans and logs of the shutdown are delivered. A wrong bound refused the start in Run and
+	// flushes with the default here; the bound counts in the shutdown budgets of the engine and the gateway.
+	flush, _ := gateway.TelemetryFlush(os.Getenv)
+	fctx, cancel := context.WithTimeout(context.Background(), flush)
 	defer cancel()
 	_ = tel.Shutdown(fctx)
 	return code

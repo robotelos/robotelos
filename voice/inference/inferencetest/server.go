@@ -66,7 +66,9 @@ func NewServer(secret string, script ...string) *Server {
 // Handler serves the speech protocol and, at POST /_script with {"text": "..."}, the way a
 // simulated person tells the recognizer what it is about to say: the words are recognized
 // verbatim for the next phrase, once, before any scripted line. With {"noise": true} instead, that phrase has
-// no words: a final transcript with empty text and no interim one.
+// no words: a final transcript with empty text and no interim one. With {"forget": true} the queued lines that were not heard yet
+// are dropped and the script goes on where it was: a call of two people sends it before each line and at hang-up, so that a line of
+// the other person that the gateway never transcribed cannot become the transcript of the user's next phrase.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_script" {
@@ -79,19 +81,30 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) handleScript(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Text  string `json:"text"`
-		Noise bool   `json:"noise"`
+		Text   string `json:"text"`
+		Noise  bool   `json:"noise"`
+		Forget bool   `json:"forget"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
 	dec.DisallowUnknownFields()
 	ok := r.Method == http.MethodPost && dec.Decode(&b) == nil
-	if b.Noise {
+	switch {
+	case b.Forget:
+		ok = ok && b.Text == "" && !b.Noise
+	case b.Noise:
 		ok = ok && b.Text == ""
-	} else {
+	default:
 		ok = ok && strings.TrimSpace(b.Text) != ""
 	}
 	if !ok {
-		http.Error(w, "POST {\"text\": \"...\"} or {\"noise\": true}", http.StatusBadRequest)
+		http.Error(w, "POST {\"text\": \"...\"}, {\"noise\": true} or {\"forget\": true}", http.StatusBadRequest)
+		return
+	}
+	if b.Forget {
+		s.mu.Lock()
+		s.queue = nil
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	s.queueUtterance(utterance{text: b.Text, noise: b.Noise})

@@ -9,6 +9,19 @@
 - **Evidence:** an independent architecture review (A to D, not published), and
   research on durable engines, streams, AX, Agent Substrate and kagent.
 
+## In short
+
+**Problem.** The earlier TypeScript system had five records describing the progress of the same run (a workflow journal, a tick ledger, an outbox, a harness journal and an operation record), and three documents named the owner of retries differently. Recovery after a crash depended on which of them was right.
+
+**Options.**
+
+- Keep the harness as owner of progression, with three separate durability records
+- Use Temporal or Restate as the workflow engine
+- Use DBOS Go
+- Let a Robotelos engine own progression, with one ledger in PostgreSQL
+
+**Decision.** A Robotelos engine owns progression. It claims a run with a fence epoch, decides the next step and commits state, intents and wake-ups in one PostgreSQL transaction. The harness only runs a bounded step and keeps no authoritative state. One Operation ledger replaces all earlier progress records. Temporal and Restate were rejected because their state lives outside PostgreSQL, so no step could commit atomically with Robotelos data; DBOS was excluded by the owner.
+
 ## Context
 
 ADR 0001 (accepted direction, engine choice open) says the Harness owns one AgentRun's
@@ -132,3 +145,14 @@ a half-finished execution may already have changed the outside world. Failing re
 available as an explicit operator or policy decision. Not yet specified: the attempt bound,
 the reason codes, the `PAUSED` row in the execution state machine, and the resume command;
 these belong to the engine slice design.
+
+Compaction of watch readings was added on 2026-12-20, accepted by the project owner (epic
+robotelos/robotelos#592, M7, R7; `runtime/dataplane/engine/compact.go`). The Operation ledger
+is append-only, with one exception. When a run parks between two readings, these readings of a
+watch step are deleted: the settled ones (SUCCEEDED or FAILED) that lie below the tail a
+decision can read (the latest max(confirm, frozenAfter, failure limit) + 1 cycles) and that are
+not the watch's baseline. A reading in doubt is never deleted. The engine has no DELETE on the
+ledger and deletes only through `robotelos_compact_watch`. So the inspect history of a long
+watch shows the baseline and the tail, and `shared_from` may name a lead that was compacted.
+This answers the open question "how long loops are compacted" for watch steps; model calls and
+other effects keep the full ledger.

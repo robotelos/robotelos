@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/robotelos/robotelos/runtime/internal/pgtest"
+	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
 var usesExternalTestDatabase = os.Getenv("ROBOTELOS_TEST_DATABASE_URL") != ""

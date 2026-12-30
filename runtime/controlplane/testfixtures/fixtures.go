@@ -213,8 +213,10 @@ func (s *Service) CreatePersona(ctx context.Context, actor core.Actor, spec Pers
 	return
 }
 
-// UpdatePersona replaces the persona with spec; only an empty scope or language keeps the stored value. Saving what
-// is already stored changes nothing, writes no audit record and ignores the expected version, so a retry is safe.
+// UpdatePersona replaces the persona with spec; only an empty scope or language keeps the stored value. The scope is
+// fixed when the persona is created: a spec that names another one is refused, with force too, and nothing is written;
+// to move a persona, delete it and create it again. Saving what is already stored changes nothing, writes no audit
+// record and ignores the expected version, so a retry is safe.
 func (s *Service) UpdatePersona(ctx context.Context, actor core.Actor, id string, spec PersonaSpec, opts ...Option) (p Persona, err error) {
 	check := versionCheck(opts)
 	err = core.InTx(ctx, s.pool, actor, core.PermPersonasManage, func(ctx context.Context, tx pgx.Tx) error {
@@ -230,6 +232,9 @@ func (s *Service) UpdatePersona(ctx context.Context, actor core.Actor, id string
 		if next.Scope == "" {
 			next.Scope = stored.Scope
 		}
+		if next.Scope != stored.Scope {
+			return core.Errorf(core.ErrInvalid, "the scope of a persona cannot change: %q is %s, the update says %s; delete it and create it again to move it", stored.Name, stored.Scope, next.Scope)
+		}
 		if next.Language == "" {
 			next.Language = stored.Language
 		}
@@ -244,12 +249,12 @@ func (s *Service) UpdatePersona(ctx context.Context, actor core.Actor, id string
 		if e := check.Check("persona", int64(current)); e != nil {
 			return e
 		}
-		owner := scopeOwner(actor, next.Scope)
-		p, e = scanPersona(tx.QueryRow(ctx, `UPDATE personas SET scope=$3,owner_user_id=$4,name=$5,description=NULLIF($6,''),language=$7,tone=$8,knowledge_level=$9,emotional_state=$10,behavior_modifiers=$11,tts_voice=NULLIF($12,''),spoken_language=NULLIF($13,''),version=version+1,updated_at=now(),updated_by=$14,traits=$15,speech=$16 WHERE account_id=$1 AND id=$2 RETURNING `+personaCols, actor.AccountID, id, next.Scope, owner, next.Name, next.Description, next.Language, next.Tone, next.KnowledgeLevel, next.EmotionalState, next.BehaviorModifiers, next.TTSVoice, next.SpokenLanguage, actor.UserID, next.Traits, next.Speech))
+		// The scope and the owner stay as stored.
+		p, e = scanPersona(tx.QueryRow(ctx, `UPDATE personas SET name=$3,description=NULLIF($4,''),language=$5,tone=$6,knowledge_level=$7,emotional_state=$8,behavior_modifiers=$9,tts_voice=NULLIF($10,''),spoken_language=NULLIF($11,''),version=version+1,updated_at=now(),updated_by=$12,traits=$13,speech=$14 WHERE account_id=$1 AND id=$2 RETURNING `+personaCols, actor.AccountID, id, next.Name, next.Description, next.Language, next.Tone, next.KnowledgeLevel, next.EmotionalState, next.BehaviorModifiers, next.TTSVoice, next.SpokenLanguage, actor.UserID, next.Traits, next.Speech))
 		if e != nil {
 			return fixtureWriteError(e, "persona")
 		}
-		return record(ctx, tx, actor, "persona.update", "persona", p.ID, map[string]any{"name": p.Name, "scope": p.Scope, "version": p.Version, "previousScope": stored.Scope, "previousOwnerUserId": stored.OwnerUserID})
+		return record(ctx, tx, actor, "persona.update", "persona", p.ID, map[string]any{"name": p.Name, "scope": p.Scope, "version": p.Version, "ownerUserId": p.OwnerUserID})
 	})
 	return
 }
@@ -538,6 +543,9 @@ func checkLinkedPrincipal(ctx context.Context, tx pgx.Tx, account, user string) 
 func validatePersona(p PersonaSpec) error {
 	if strings.TrimSpace(p.Name) == "" || utf8.RuneCountInString(p.Name) > 120 {
 		return core.Errorf(core.ErrInvalid, "persona name must contain 1 to 120 characters")
+	}
+	if err := core.CheckNameIsNoID(p.Name); err != nil {
+		return err
 	}
 	if utf8.RuneCountInString(p.Description) > 2000 || utf8.RuneCountInString(p.TTSVoice) > 200 || utf8.RuneCountInString(p.SpokenLanguage) > 64 {
 		return core.Errorf(core.ErrInvalid, "persona description or voice metadata is too long")

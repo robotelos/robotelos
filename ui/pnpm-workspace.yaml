@@ -1,3 +1,6 @@
 allowBuilds:
   esbuild: true
-  sharp: true
+# The image optimizer of Next.js (sharp) is not installed: it bundles libvips (LGPL-3.0), and next.config.ts serves
+# images unoptimized (issue #660).
+ignoredOptionalDependencies:
+  - sharp

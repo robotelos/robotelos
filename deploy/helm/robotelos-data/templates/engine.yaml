@@ -57,15 +57,37 @@ spec:
               valueFrom: {secretKeyRef: {name: {{ .Values.gateway.databaseSecret }}, key: app-url}}
             - {name: ROBOTELOS_MODELS_OLLAMA_URL, value: {{ required "engine.models.ollamaURL is required with engine.enabled: the address of the model server" .Values.engine.models.ollamaURL | quote }}}
             - {name: ROBOTELOS_MODELS_NARRATOR, value: {{ .Values.engine.models.model | quote }}}
+            {{- with .Values.engine.models.numCtx }}
+            - {name: ROBOTELOS_MODELS_NUM_CTX, value: {{ . | toString | quote }}}
+            {{- end }}
             - {name: ROBOTELOS_MODELS_PLANNER, value: {{ .Values.engine.models.model | quote }}}
             - {name: ROBOTELOS_ENGINE_HTTP_ADDR, value: ":8790"}
             {{- with .Values.engine.passLimit }}
             - {name: ROBOTELOS_ENGINE_PASS_LIMIT, value: {{ . | quote }}}
             {{- end }}
+            {{- with .Values.engine.workers }}
+            - {name: ROBOTELOS_ENGINE_WORKERS, value: {{ . | toString | quote }}}
+            {{- end }}
             # The shutdown bounds and the grace period they must fit; the engine checks the budget at start.
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_RUN_TIMEOUT, value: {{ required "shutdown.runTimeout must be set (a Go duration such as 10s)" .Values.shutdown.runTimeout | quote }}}
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_RELEASE_TIMEOUT, value: {{ required "shutdown.releaseTimeout must be set (a Go duration such as 5s)" .Values.shutdown.releaseTimeout | quote }}}
+            - {name: ROBOTELOS_ENGINE_SHUTDOWN_HEALTH_TIMEOUT, value: {{ required "shutdown.healthTimeout must be set (a Go duration such as 5s)" .Values.shutdown.healthTimeout | quote }}}
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_PROGRESS_TIMEOUT, value: {{ required "shutdown.progressTimeout must be set (a Go duration such as 10s)" .Values.shutdown.progressTimeout | quote }}}
             - {name: ROBOTELOS_ENGINE_SHUTDOWN_CLOSE_TIMEOUT, value: {{ required "shutdown.closeTimeout must be set (a Go duration such as 10s)" .Values.shutdown.closeTimeout | quote }}}
+            - {name: ROBOTELOS_DATAPLANE_SHUTDOWN_TELEMETRY_TIMEOUT, value: {{ required "telemetry.shutdownTimeout must be set (a Go duration such as 5s)" .Values.telemetry.shutdownTimeout | quote }}}
             - {name: ROBOTELOS_TERMINATION_GRACE_PERIOD_SECONDS, value: {{ required "terminationGracePeriodSeconds must be set" .Values.terminationGracePeriodSeconds | quote }}}
+            {{- with .Values.engine.mcp }}{{ if .enabled }}
+            # The MCP servers the engine may call; templates/networkpolicy.yaml checks the settings and restricts the pod's egress.
+            - {name: ROBOTELOS_ENGINE_MCP_TARGETS, value: {{ join "," .targets | quote }}}
+            # The environment the engine serves: the release checker and the connection lookup are asked for it (dev only).
+            - {name: ROBOTELOS_ENGINE_ENVIRONMENT, value: {{ $.Values.gateway.environment | quote }}}
+            {{- with .allowRanges }}
+            - {name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW, value: {{ join "," . | quote }}}
+            {{- end }}
+            {{- if .allowHTTP }}
+            - {name: ROBOTELOS_ENGINE_MCP_EGRESS_ALLOW_HTTP, value: "true"}
+            {{- end }}
+            {{- end }}{{ end }}
             {{- if .Values.profiling.enabled }}
             # Profiles hold memory and stacks: loopback only, for the sidecar in this pod.
             - {name: ROBOTELOS_ENGINE_DIAG_ADDR, value: "127.0.0.1:6060"}

@@ -66,11 +66,20 @@ func importsBelow(t *testing.T, dir string) map[string][]string {
 }
 
 // The ReAct message set and its decisions are pure (ADR 0020, ADR 0021): steps
-// uses the standard library only, react the standard library and steps.
+// uses the standard library only, react the standard library and steps. The release admission (releaseadmit), which the control plane runs
+// at publish time today and the data plane takes over in a later slice (#470), uses the standard library and the tool schema check (toolschema) only, and
+// toolschema the standard library only (task 29: no JSON Schema validator in the engine).
 func TestStepsAndReactImportOnlyWhatTheyMay(t *testing.T) {
 	for dir, allowed := range map[string][]string{
 		"dataplane/steps": nil,
 		"dataplane/react": {dataplanePath + "steps"},
+		"internal/domain/releaseadmit": {
+			internalPath + "domain/releaseadmit", // its own external tests
+			internalPath + "domain/toolschema",
+		},
+		"internal/domain/toolschema": {
+			internalPath + "domain/toolschema", // its own external tests
+		},
 	} {
 		for file, imports := range importsBelow(t, dir) {
 			for _, p := range imports {
@@ -93,10 +102,12 @@ func TestStepsAndReactImportOnlyWhatTheyMay(t *testing.T) {
 // The MCP connection layer is shared by the strategies and imports neither (O14).
 func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 	banned := []string{
-		dataplanePath + "react", internalPath + "mcptools", dataplanePath + "steps", internalPath + "reactagent",
-		dataplanePath + "capabilities", internalPath + "capabilities/sandbox", dataplanePath + "planning/taskplanner", dataplanePath + "engine", dataplanePath + "goalagent",
+		dataplanePath + "react", dataplanePath + "mcptools", dataplanePath + "steps",
+		dataplanePath + "capabilities", dataplanePath + "capabilities/sandbox", dataplanePath + "planning/taskplanner", dataplanePath + "engine", dataplanePath + "goalagent",
+		// The connections come from the data database (ADR 0049), never from the control plane's MCP server resource.
+		controlplanePath + "internal/mcpservers",
 	}
-	for file, imports := range importsBelow(t, "internal/mcpconn") {
+	for file, imports := range importsBelow(t, "dataplane/mcpconn") {
 		for _, p := range imports {
 			for _, b := range banned {
 				if p == b || strings.HasPrefix(p, b+"/") {
@@ -111,11 +122,11 @@ func TestMCPConnImportsNeitherStrategy(t *testing.T) {
 // the message set, nothing else of this module (ADR 0020). Third-party and standard
 // library imports are not restricted. Matching is exact, so a subpackage is refused.
 func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
-	allowed := []string{dataplanePath + "engine", internalPath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
+	allowed := []string{dataplanePath + "engine", dataplanePath + "mcpconn", internalPath + "obs", dataplanePath + "steps"}
 	allowedInTests := append([]string{
-		controlplanePath + "mcpclient", internalPath + "mcpmock", internalPath + "obs/obstest",
+		internalPath + "mcpclient", modulePath + "mcpmock", internalPath + "testsupport/obstest",
 	}, allowed...)
-	for file, imports := range importsBelow(t, "internal/mcptools") {
+	for file, imports := range importsBelow(t, "dataplane/mcptools") {
 		list := allowed
 		if strings.HasSuffix(file, "_test.go") {
 			list = allowedInTests
@@ -137,10 +148,10 @@ func TestMCPToolsImportsOnlyWhatItMay(t *testing.T) {
 
 // The goal path does not see ReAct (ADR 0020, verification).
 func TestGoalPathDoesNotImportStepsOrReact(t *testing.T) {
-	for _, dir := range []string{"dataplane/planning/taskplanner", "dataplane/capabilities", "internal/capabilities/sandbox"} {
+	for _, dir := range []string{"dataplane/planning/taskplanner", "dataplane/capabilities"} {
 		for file, imports := range importsBelow(t, dir) {
 			for _, p := range imports {
-				for _, banned := range []string{dataplanePath + "steps", dataplanePath + "react", internalPath + "mcptools", internalPath + "reactagent"} {
+				for _, banned := range []string{dataplanePath + "steps", dataplanePath + "react", dataplanePath + "mcptools"} {
 					if p == banned || strings.HasPrefix(p, banned+"/") {
 						t.Errorf("%s imports %s", file, p)
 					}

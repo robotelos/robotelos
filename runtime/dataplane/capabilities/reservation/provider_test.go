@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,8 +17,8 @@ import (
 
 	"github.com/robotelos/robotelos/faultkit/providerstub"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
+	"github.com/robotelos/robotelos/runtime/dataplane/capabilities/sandbox"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
-	"github.com/robotelos/robotelos/runtime/internal/capabilities/sandbox"
 )
 
 func TestRemoteReservationDispatchAndLookupUseSameProviderReceipt(t *testing.T) {
@@ -225,5 +226,66 @@ func TestTheCancelProviderAppliesACancelOfAKnownReservationAndRefusesAnUnknownOn
 	unknown := engine.Call{Capability: capabilities.RestaurantCancel, IdempotencyKey: "conv/c/x/cancel/bbbbbbbbbbbb", Input: json.RawMessage(`{"reservation_id":"res_never_issued"}`)}
 	if outcome, err := cancel.InvokeOutcome(context.Background(), unknown); err != nil || outcome.Status != engine.OutcomeNotApplied {
 		t.Errorf("an unknown reservation = (%+v, %v), want not applied", outcome, err)
+	}
+}
+
+// The source of a booking is where it was made: without the scheme, without a login in the address, and the same for every capability of
+// one address.
+func TestTheSourceIsTheAddressWithoutItsLogin(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"https://Bistro.example/api/":          "bistro.example/api",
+		"http://bistro.example/%ff":            "bistro.example/%ff",
+		"http://user:secret@bistro.example:81": "bistro.example:81",
+	} {
+		for _, capability := range []string{capabilities.RestaurantReserve, capabilities.RestaurantCancel} {
+			p, err := NewFor(capability, endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.Source(); got != want {
+				t.Errorf("%s at %s: %q, want %q", capability, endpoint, got, want)
+			}
+		}
+	}
+}
+
+// A provider that may answer later says "requested" (ADR 0061, robotelos/robotelos#1033). Only a provider set up to take requests
+// reads that as done; for any other the outcome stays unknown. The reading of a booking tells every way it can stand.
+func TestARequestIsAnOutcomeOnlyWhereRequestsAreTaken(t *testing.T) {
+	for _, c := range []struct {
+		name, capability, status string
+		later, applied           bool
+	}{
+		{"confirmed", capabilities.RestaurantReserve, "confirmed", false, true},
+		{"requested, not taken", capabilities.RestaurantReserve, "requested", false, false},
+		{"requested", capabilities.RestaurantReserve, "requested", true, true},
+		{"declined is no booking", capabilities.RestaurantReserve, "declined", true, false},
+		{"read requested", capabilities.RestaurantStatus, "requested", false, true},
+		{"read confirmed", capabilities.RestaurantStatus, "confirmed", false, true},
+		{"read declined", capabilities.RestaurantStatus, "declined", false, true},
+		{"read cancelled", capabilities.RestaurantStatus, "cancelled", false, true},
+		{"read nonsense", capabilities.RestaurantStatus, "maybe", false, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.NewEncoder(w).Encode(receipt{
+				Capability: c.capability, IdempotencyKey: r.Header.Get("Idempotency-Key"), InputDigest: inputDigest(body),
+				Result: json.RawMessage(`{"status":"` + c.status + `","reservation_id":"R-1"}`),
+			})
+		}))
+		provider, err := NewFor(c.capability, server.URL, server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.later {
+			provider = provider.TakingRequests()
+		}
+		call := reservationCall()
+		call.Capability = c.capability
+		got, err := provider.InvokeOutcome(context.Background(), call)
+		if applied := err == nil && got.Status == engine.OutcomeApplied; applied != c.applied {
+			t.Errorf("%s: %+v, %v", c.name, got, err)
+		}
+		server.Close()
 	}
 }

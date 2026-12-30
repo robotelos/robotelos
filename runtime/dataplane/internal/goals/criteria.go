@@ -15,6 +15,9 @@ import (
 const (
 	OpEquals = "equals" // the fact has exactly this JSON value
 	OpExists = "exists" // the fact has any value
+	// OpAtLeast: the fact is a number that is not smaller than this one. A search promises it of the number of things it found, so that
+	// one that found nothing did not reach the goal (robotelos/robotelos#1053).
+	OpAtLeast = "at_least"
 )
 
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -43,6 +46,10 @@ func (c Criterion) validate() error {
 	case OpExists:
 		if len(c.Value) != 0 {
 			return fmt.Errorf("criterion %q: exists takes no value", c.Key)
+		}
+	case OpAtLeast:
+		if _, ok := Number(c.Value); !ok {
+			return fmt.Errorf("criterion %q needs a number", c.Key)
 		}
 	default:
 		return fmt.Errorf("criterion %q has an unknown operator %q", c.Key, c.Op)
@@ -100,11 +107,27 @@ func Evaluate(criteria []Criterion, facts map[string]json.RawMessage) Evaluation
 			if sameJSON(v, c.Value) {
 				r.Truth = True
 			}
+		case c.Op == OpAtLeast:
+			r.Truth = False
+			if got, isNumber := Number(v); isNumber {
+				if least, ok := Number(c.Value); ok && got >= least {
+					r.Truth = True
+				}
+			}
 		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return Evaluation{Results: out}
+}
+
+// Number reads a JSON number; ok is false for every other value, null among them.
+func Number(v json.RawMessage) (n float64, ok bool) {
+	var p *float64
+	if json.Unmarshal(v, &p) != nil || p == nil {
+		return 0, false
+	}
+	return *p, true
 }
 
 // sameJSON compares two JSON values by meaning, not by spelling.
