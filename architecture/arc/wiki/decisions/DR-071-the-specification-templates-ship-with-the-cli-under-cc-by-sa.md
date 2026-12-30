@@ -1,5 +1,5 @@
 ---
-id: DR-070
+id: DR-071
 type: decision-record
 title: "The specification templates ship with the CLI under CC BY-SA 4.0"
 status: draft
