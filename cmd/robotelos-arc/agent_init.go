@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -173,6 +175,14 @@ type doctorReport struct {
 	GHAuthenticated bool     `json:"ghAuthenticated"`
 }
 
+// githubReachable reads the rate limit through gh. gh refuses the call without a token and GitHub refuses
+// an invalid one. "gh auth status" is no substitute: it calls the working token of a cloud session invalid.
+func githubReachable(ctx context.Context, ghPath string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, ghPath, "api", "rate_limit").Run() == nil // #nosec G204 -- gh comes from exec.LookPath
+}
+
 func newAgentDoctorCommand(rootDir *string) *cobra.Command {
 	var asJSON bool
 	command := &cobra.Command{
@@ -193,7 +203,7 @@ func newAgentDoctorCommand(rootDir *string) *cobra.Command {
 			ghPath, ghErr := exec.LookPath("gh")
 			authenticated := false
 			if ghErr == nil {
-				authenticated = exec.CommandContext(cmd.Context(), ghPath, "auth", "status").Run() == nil
+				authenticated = githubReachable(cmd.Context(), ghPath)
 			}
 			profiles := make([]string, 0, len(status.Profiles))
 			for _, profile := range status.Profiles {

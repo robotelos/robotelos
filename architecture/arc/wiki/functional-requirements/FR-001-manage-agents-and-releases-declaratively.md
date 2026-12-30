@@ -4,7 +4,7 @@ type: functional-requirement
 title: Manage agents and releases declaratively
 status: draft
 created: 2026-12-08
-updated: 2026-12-15
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-001-robotelos-prd-2026-12-02]]", "[[raw/sources/SRC-003-robotelos-open-github-issues-2026-12-08]]"]
 related: []
 tags: [functional-requirement]
@@ -24,17 +24,17 @@ delivery-checked:
 
 ## Story
 
-As a [[STK-004-tenant-administrator|tenant administrator]] I want **to manage agents, models, prompts, skills, environments and rollouts as versioned declarative resources**, so that **new work runs on the release I chose and rollback never touches accepted runs**.
+As a [[STK-004-tenant-administrator|tenant administrator]] I want **to manage agents, models, prompts, skills, environments and rollouts as versioned declarative resources**, so that **new work runs on the release I chose and a rollback never changes a step already started**.
 
 **PROBLEM / GOAL**
 
-Agents change often, but work that a customer already started must keep running on the version it began with. Without versioned, declarative resources, a change or rollback could alter running work, and nobody could say which version produced a given result.
+Agents change often, but work that a customer already started must finish a started step on the version it began with. Without versioned, declarative resources, a change or rollback could alter running work, and nobody could say which version produced a given result.
 
 Sources: PRD 5.1; acceptance outcome 3.
 
 **Success metric(s).**
 
-PRD acceptance outcome 3 is demonstrated: a version is published and pinned, and promotion and rollback change only new work. Measured as the number of accepted runs whose release changed after admission; target 0. The stories below carry the testable acceptance criteria.
+PRD acceptance outcome 3 is demonstrated: a version is published and pinned, and promotion and rollback change only new work and, for goals, the next safe point ([ADR 0063](https://github.com/robotelos/robotelos/blob/main/docs/adr/0063-one-assistant-address-and-the-release-it-follows.md), [ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md)). Measured as the number of steps that ran on a release other than their recorded one; target 0. The stories below carry the testable acceptance criteria.
 
 **Scope.** in: the features and stories below · out: see [[CTX-001-robotelos-platform-scope]].
 

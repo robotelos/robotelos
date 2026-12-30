@@ -42,7 +42,7 @@ type Provider struct {
 	verdicts *lru[string, reactVerdict]
 	// admitReact and parse are what a verdict is made with; a test spies on them.
 	admitReact func([]byte, split.ReactProcess) (releaseadmit.Config, releaseadmit.React, error)
-	parse      func(releasestore.Release) (Config, error)
+	parse      func(environment string, r releasestore.Release) (Config, error)
 }
 
 type pinKey struct{ account, agent, environment, conversation string }
@@ -72,7 +72,7 @@ func New(router Router, sizes Sizes, opts ...Option) (*Provider, error) {
 	}
 	p := &Provider{
 		router: router, pins: newLRU[pinKey, split.Choice](sizes.Pins), configs: newLRU[string, Config](sizes.Configs),
-		verdicts: newLRU[string, reactVerdict](sizes.Configs), admitReact: split.AdmitReact, parse: Parse,
+		verdicts: newLRU[string, reactVerdict](sizes.Configs), admitReact: split.AdmitReact, parse: ParseIn,
 	}
 	for _, o := range opts {
 		o(p)
@@ -117,12 +117,12 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {
 		return Admission{}, ErrSubjectNotAllowed
 	}
-	strategy, err := validateRelease(choice.Release)
+	strategy, err := validateRelease(environment, choice.Release)
 	if err != nil {
 		return Admission{}, err
 	}
 	if strategy == releaseadmit.StrategyReact && p.react != nil {
-		v := p.verdictOf(choice.Release)
+		v := p.verdictOf(environment, choice.Release)
 		if v.err != nil {
 			return Admission{}, v.err
 		}
@@ -133,7 +133,7 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 	}
 	cfg, ok := p.configs.get(choice.Release.Digest)
 	if !ok {
-		if cfg, err = p.parse(choice.Release); err != nil {
+		if cfg, err = p.parse(environment, choice.Release); err != nil {
 			return Admission{}, err
 		}
 		p.configs.put(choice.Release.Digest, cfg)

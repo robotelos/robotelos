@@ -23,6 +23,7 @@ func TestR1_WatchesThatBeganTogetherDoNotReadTogether(t *testing.T) {
 		plans[i] = slowly(priceWatch(inSeconds(60)), int(every.Seconds()))
 	}
 	w := newWorld(t, plans...)
+	w.crowd()
 	w.catalog = watchCatalog(t)
 	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, "shop.price.get": &Source{Answers: prices(900)}}
 	w.interp.On("Tell me when the camera costs less than 800", InterpretWork)

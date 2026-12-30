@@ -41,26 +41,33 @@ func photosRead() taskplanner.CapabilityDef {
 		ID: PhotosRead, Version: "1",
 		Description: "Reads facts from a photo the person shared here: text on a label (maker, model, an error code) or what can be seen. " +
 			"Each fact says if it was read as text, with the text, or only seen; a seen fact is a guess the person confirms first. It sends nothing.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"facts"},
-			"properties": map[string]any{
-				"facts": map[string]any{
-					"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": float64(MaxFactName)},
-					"description": "What to read, in one to four general words each, such as maker, model, error code or visible damage.",
-				},
-				"earlier": map[string]any{
-					"type": "integer", "minimum": 0.0, "maximum": float64(MaxPhotosBack),
-					"description": "Only when the person means an earlier photo: how many of their photos back, 1 for the one before the latest. Leave it out for the latest.",
+		Kind: taskplanner.KindQuery,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"facts"},
+				"properties": map[string]any{
+					"facts": map[string]any{
+						"type": "array", "minItems": 1.0, "maxItems": float64(MaxPhotoFacts), "items": map[string]any{"type": "string", "minLength": 2.0, "maxLength": float64(MaxFactName)},
+						"description": "What to read, in one to four general words each, such as maker, model, error code or visible damage.",
+					},
+					"earlier": map[string]any{
+						"type": "integer", "minimum": 0.0, "maximum": float64(MaxPhotosBack),
+						"description": "Only when the person means an earlier photo: how many of their photos back, 1 for the one before the latest. Leave it out for the latest.",
+					},
 				},
 			},
 		},
-		Outputs:  []string{"facts", "lines", "guesses", "count", "unread", "photo", "retrieved_at", "source"},
-		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
-		// Only what was read as text is a typed fact that a later step can be given: lines holds the facts as "name: value", the form an
-		// input takes. A guess has no type and no line, so the capability graph never binds it, and a value the planner copies from it is
-		// not the person's (ADR 0057 decision 2).
-		OutputTypes: map[string]taskplanner.PortType{"lines": {Type: FactLinesType}},
-		Outcome:     &taskplanner.Outcome{Field: "count", Op: "exists"},
+		Result: taskplanner.Result{
+			Outputs:  []string{"facts", "lines", "guesses", "count", "unread", "photo", "retrieved_at", "source"},
+			Internal: []string{"source"},
+			// Only what was read as text is a typed fact that a later step can be given: lines holds the facts as "name: value", the form an
+			// input takes. A guess has no type and no line, so the capability graph never binds it, and a value the planner copies from it is
+			// not the person's (ADR 0057 decision 2).
+			OutputTypes: map[string]taskplanner.PortType{"lines": {Type: FactLinesType}},
+			Outcome:     &taskplanner.Outcome{Field: "count", Op: "exists"},
+		},
+		Rules:      taskplanner.Rules{RetrySafe: true},
+		Repetition: taskplanner.Repetition{NoWatch: true},
 		Presents: &taskplanner.Presentation{
 			Widget: taskplanner.WidgetList, From: "facts", Title: "value", Details: []string{"name", "text"},
 			Status: "how", Icons: map[string]string{"label": "check", "seen": "info"},

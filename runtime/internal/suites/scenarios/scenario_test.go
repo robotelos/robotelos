@@ -29,7 +29,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/internal/testsupport/pgtest"
 )
 
-var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice"}
+var alice = server.Principal{ID: "par_alice", Account: "acct_1", Display: "Alice", Via: server.ViaDirect}
 
 // world is the real composition with fake edges.
 type world struct {
@@ -128,7 +128,7 @@ func newWorldWith(t *testing.T, principal server.Principal, live *compose.Models
 	t.Cleanup(func() { _ = w.conv.Close() })
 
 	agent, nar, err := compose.Agent(compose.AgentConfig{
-		Conversations: w.conv, DB: pgtest.OpenDB(t, sch.App, 4), AgentID: "concierge",
+		Conversations: w.conv, DB: pgtest.OpenDB(t, sch.App, 4), AgentID: "concierge", Environment: "test",
 		Models:       w.modelSet(),
 		Capabilities: []string{"restaurant.reserve"},
 	})

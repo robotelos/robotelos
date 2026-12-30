@@ -235,7 +235,7 @@ Failing scenario first, smallest change, a review of the diff, then the next. Do
 | M0 (done, 2026-12-18) | W1, W2, W3, W4 and the offline price watch as specs; W5 stays a Go test and asserts the provider side; N1 stays a Go test for the receipt | SDK additions of 3.2; the stop code readable from the database; the expired watch's goal status made explicit | the specs pass; mutations: remove the TIMER wake in `release()` (W2 fails at its short `max_seconds`), remove the Lookup before a resend (N5 fails) |
 | M1 (done, 2026-12-18) | the plan-format guard (R6), then T1, T2, T7 (T4 is open) | an engine claims only plans whose features it knows (`semantic-v1` plans with a `watch` carry a required-feature mark); `onMiss` and `lateAfterSeconds`; the horizon check and approval expiry use the database `now()` (`st.Now`), and the process clock has a test seam | an old engine does not claim a watch run (no false ACHIEVED); a late wake-up skips or asks as declared and says so once; a skewed process clock changes nothing; the horizon passing while a cycle is UNKNOWN ends as expired only after the cycle is settled by evidence |
 | M2 (done, 2026-12-18; T4 open) | O1, O2, O3, O4, O5 | bounds on the watched field; n consecutive reads; "unchanged for n reads" as its own reason | a reading outside its bounds never achieves a goal; the oracle for O5: neither the recorded inputs of the scripted model nor any report holds a byte of the planted page text |
-| M3 (built: SG1, SG2, SG4, SG5; see 3.13) | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told |
+| M3 (built: SG1, SG2, SG4, SG5; see 3.13) | SG1-SG5 | Goal `kind` and `parent_goal_id`; a schedule row with its own fenced claim (lease and epoch); spawn keyed by `(goal, slot)`; children limited to read-only and notify-only plans until M5 | the MAINTAIN parent has no run and never reaches ACHIEVED; two engines and a crash between spawn and advance give one child per slot; children count toward the cap of five open goals, and a refused spawn is told *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the cap of five goes for goals and for the rounds of standing goals; the limit of standing goals per owner stays until a budget per owner exists (robotelos/robotelos#771). Until built, the code still has the cap.* |
 | M4 | E1-E6 | observations as facts with provenance and version; the watch set derived from the plan; wake by key; a watch decides from a fact version as well as from its last read | an event wakes exactly the runs whose watch set holds the key; a stale version and a foreign account change nothing; a poll and a webhook for one fact never flip-flop |
 | M5 | S1-S6 | authority revalidated when a step fires; scope, cap and expiry on the approval | an out-of-scope price asks again and sends nothing; a stop beats a read in flight |
 | M6 | D1, D3, D4, D5, D7 | a gate before delivery on the database clock; reply correlation | no send after the revocation commits; at most n per period |
@@ -310,7 +310,7 @@ A mutation check per milestone names the line it removes. `make check` and pgTAP
 ### 3.6 Risks and open decisions
 
 - **Reopen or successor** (#294, FR-104): the plan builds the successor; reopening needs the owner's decision.
-- **Standing goals and the cap of five**: M3 counts children, not the parent; undecided by the owner.
+- **Standing goals and the cap of five**: M3 counts children, not the parent; undecided by the owner. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): decided. There is no cap of open goals, and the limit of standing goals per owner stays until a budget per owner exists (robotelos/robotelos#771). Until built, the code still has the cap.*
 - **Minimum polling period** is a product decision; `MinWatchEvery` (one second) is for tests.
 - **New tables need RLS and a pgTAP test** (`db/AGENTS.md`); pgTAP cannot run in this environment, so those tests are reviewed and not run here.
 - **Real providers** (WhatsApp window and templates, idempotency keys of channel libraries) are unverified until their adapters and sandboxes exist.
@@ -371,7 +371,7 @@ Accepted, not done: (5) two negative assertions use a fixed sleep (a record that
 - The planner cannot yet write a standing schedule. The spec runner calls `engine.Stand` where the gateway would after planning, and does not send the message.
 - Children are not yet limited to read-only and notify-only plans; that needs M5 (authority revalidation).
 - SG3 (re-arm after a cooldown) is not built.
-- Standing goals do not count toward the cap of five; their children do (`conversationFull`).
+- Standing goals do not count toward the cap of five; their children do (`conversationFull`). *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the cap goes; see the note at the standing goals and the cap of five.*
 - `db/tests/standing-goals.test.sql` (pgTAP) is written but was not run: pgTAP is unavailable here. CI is the first run.
 - The process clock still serves `Stand`'s `Until` check; slot timing uses the database clock.
 
@@ -538,7 +538,7 @@ Each milestone answers, before it is committed: (a) **Generic**: does any Go cod
 
 **Why.** A booking was confirmed and the goal `ACHIEVED`. When the restaurant cancelled it later, nothing in the platform noticed (S34).
 
-**Design.** The owner of a capability declares a lasting effect (`taskplanner.Lasting`, never shown to the model): the observation key under which its provider reports a change (a template over result fields, `booking/{reservation_id}`), the typed inputs that give the time it matters until (one `local-date-time`, or a `date` and a `local-time`), and the condition on an observed value that says it was undone. `restaurant.reserve` and `taxi.book` declare one. When a goal is achieved, the engine keeps each lasting effect of its run in `robotelos_goal_effects`, in the same transaction: the key, `valid_until` derived by code in the account's zone, and the undone condition. A step without a time or a key has no horizon and is not kept. An observation of the key (decision 3's ingress or a watch) is kept while such an effect lives. Before `valid_until`, a value that meets the condition marks the effect undone, appends `goal.undone` to the goal, which stays `ACHIEVED`, and starts one background run that asks for the same work again with `follows` = the old goal (decision 4). Its goal records `follows_goal_id`, and its `goal.achieved` fact carries `again`, so the person is told once that it was undone and done again (narrator prompt 31, rule 27). Nobody started that run, so its booking waits for the person's yes (robotelos/robotelos#878), which no allowance replaces. The report itself is not checked, because no capability reads one booking: the question tells the person that it was reported and not checked (`reported_undone`, narrator prompt 39), and a no books nothing (robotelos/robotelos#880). The successor's step gets `/undone-n` on its idempotency key, the counterpart of the supersede release, so the provider sees a new booking and not the cancelled one. After `valid_until`, for a duplicate or an older version, for another account, or for a value that does not meet the condition, nothing starts and no model is called. The observation decides no effect (decision 2): it wakes a watch, whose reading decides, or it starts a run that asks. A successor plans from the world as it is then. Migration `20261230100000_goal_effects.sql`.
+**Design.** The owner of a capability declares a lasting effect (`taskplanner.Lasting`, never shown to the model): the observation key under which its provider reports a change (a template over result fields, `booking/{reservation_id}`), the typed inputs that give the time it matters until (one `local-date-time`, or a `date` and a `local-time`), and the condition on an observed value that says it was undone. `restaurant.reserve` and `taxi.book` declare one. When a goal is achieved, the engine keeps each lasting effect of its run in `robotelos_goal_effects`, in the same transaction: the key, `valid_until` derived by code in the account's zone, and the undone condition. A step without a time or a key has no horizon and is not kept. An observation of the key (decision 3's ingress or a watch) is kept while such an effect lives. Before `valid_until`, a value that meets the condition marks the effect undone, appends `goal.undone` to the goal, which stays `ACHIEVED`, and starts one background run that does the undone part again with `follows` = the old goal (decision 4). Its goal records `follows_goal_id`, and its `goal.achieved` fact carries `again`, so the person is told once that it was undone and done again (narrator prompt 31, rule 27). Nobody started that run, so its booking waits for the person's yes (robotelos/robotelos#878), which no allowance replaces. The report itself is not checked, because no capability reads one booking: the question tells the person that it was reported and not checked (`reported_undone`, narrator prompt 39), and a no books nothing (robotelos/robotelos#880). The successor's step gets `/undone-n` on its idempotency key, the counterpart of the supersede release, so the provider sees a new booking and not the cancelled one. After `valid_until`, for a duplicate or an older version, for another account, or for a value that does not meet the condition, nothing starts and no model is called. The observation decides no effect (decision 2): it wakes a watch, whose reading decides, or it starts a run that asks. A successor does only what was undone again (section 3.72). Migration `20261230100000_goal_effects.sql`.
 
 **Tests.** Integration `TestS34a` (a cancel before the time: one successor, one new booking kept as an effect of its own, the old goal still achieved with one undo event, told once), `TestS34b` (after the time nothing starts and no model is called; with a second effect of the key still in time, only that one is followed), `TestS34c` (a report that it holds, a foreign cancel, the cancel again, an older and a newer one: one successor; a newer cancel never follows a goal twice), `TestS34d` (a report of a source that may not speak about bookings reaches nobody; a report that is wrong books nothing after a no, also when an allowance covers the booking). Each runs with a restaurant and a taxi company. Unit `lasting_test.go` (declaration, key, time in the zone, condition) and `undo_test.go`. pgTAP `goal-effects.test.sql`. Mutations killed (10 of 11): no horizon check in either of its two places, condition ignored, no new key for the successor, effects not kept, the undo changes the status, `again` not set, observations of effects not kept, an undone effect followed again, `follows` not stored. One survives by design: dropping the account from the query of effects, because an observation of another account is not kept and never reaches it.
 
@@ -671,13 +671,13 @@ Mutations killed (27 of 27), among them: the gate at the root of the tree, no ca
 
 **Design.** *Reading.* `engine.GoalViews` is the read side of the Goal Manager for a conversation: every open goal, the last ten that ended, the standing goals and the last three of those that ended, each with one state from a closed set (`PLANNING`, `WORKING`, `CHANGING`, `STOPPING`, `NEEDS_ANSWER`, `NEEDS_APPROVAL`, `WATCHING`, `WAITING`, `ON_HOLD`, `STOPPED`, `ACHIEVED`, `DROPPED`, `ENDED`, `REPEATS`, `REPEATS_PAUSED`, `REPEATS_ENDED`), derived by code from the run, the goal, the open questions and timers and the state of the steps. A round belongs to its standing goal and is told as its last round; a goal that was done again after it was undone is one goal, and so is a request whose question was answered; a request that could not be done is listed although it never became a goal; a notice and the set-up of a schedule are none. A goal that another member of the conversation asked for is marked as theirs (`others`), and one that waits for what the person does themselves (3.31) as a handoff. It reads as the application role, so inputs and results are out of reach: what came of a goal that is over is taken from the message that told the person (`told`), read by its event id. *Recognising.* The interpreter is told the goals (`<goal state="…">`) and has the act `ASK_STATUS` (prompt 21), which carries no words and goes with any other act. *Choosing.* The work chooser picks the goal from the closed list (prompt 5). Reading is harmless, so words that fit none or several, and a chooser that cannot be reached, are answered with everything there is, and the person is not asked back: at most eight goals, first what waits for the person, then what goes on, then the last three that are over; the rest is counted. *Telling.* The state is read after the turn's other wishes were recorded, and the narrator writes it from the fact `goal.status` (`about` one or all, prompt 36 rule 32, assertion `GOAL_STATUS`, which the reply must make). Asking creates no goal, run, command or question. *Changing.* The interpreter is told all the work that can be changed or taken up again, not only the newest, except work that waits for values. A change while another goal waits for a value goes to the goal the chooser picks; the question stays open. A change of the goal that asks is asked about again as before, and one that names none is asked back, because it writes. A value that is given for what is asked is the answer, whatever the interpreter calls it. A change that cannot be taken, because another change of that goal is still being taken in or because somebody else asked for the goal, is told as that (`unchanged`) and starts no new goal, as it did until now. No migration.
 
-**Tests.** Every scenario runs with two unrelated sets of goals (a ride, a table and a camera price; an office appointment, a lamp and a shirt), each with one goal that waits for a yes, one for a value, one that watches, one that is over and one that repeats. Integration `TestGS1` (each asked about by description; the state, the last round, a paused schedule; nothing recorded, no identifier in a fact or a reply), `TestGS2` (all of them; words that fit none; no chooser), `TestGS3` (one is changed while another waits for a value; no goal named; the goal that asks named; the answer still reaches its goal), `TestGS4` (one is put on hold, taken up again and stopped while the others stay as they were, with the wish recorded but not applied, and an engine replaced after each), `TestGS5` (at the limit of open goals), `TestGS6` (another conversation, another account), `TestGS7` (a yes and a question in one turn), `TestGS8` (a schedule whose rounds are used up is one goal), `TestGS9` (a second change while the first is not carried out yet), `TestGS10` (another member asks and may not change), `TestGS11` (a value the interpreter calls a change), `TestGS12` (a goal that waits for a time, a request that could not be done, a question that was answered, a stop and a question in one turn), `TestGS13` (many schedules that are over), `TestGS14` (a goal whose next step is the person's own, 3.31, with its three sources), and `TestS34a` for the successor. Specs `goals-status-evening.json` and `goals-status-office.json` play one person through asking, changing and asking again. Unit: every state from the ledger, the standing goals, the bounds of an answer, the entry of each kind of goal, the act. Mutations killed (34 of 34): among them the state of a goal taken without its pending change, its stop, its timer or its successor; rounds, notices, answered questions or goals of another conversation listed as goals; a request that could not be done left out; somebody else's goal not marked; the question about the goals silenced by a yes or a stop; a chooser that fails ending the turn; the change of another goal lost, sent to the goal that asks or turned into a new goal; a value treated as a change; the bounds and the order of an overview; and the numbering of schedules.
+**Tests.** Every scenario runs with two unrelated sets of goals (a ride, a table and a camera price; an office appointment, a lamp and a shirt), each with one goal that waits for a yes, one for a value, one that watches, one that is over and one that repeats. Integration `TestGS1` (each asked about by description; the state, the last round, a paused schedule; nothing recorded, no identifier in a fact or a reply), `TestGS2` (all of them; words that fit none; no chooser), `TestGS3` (one is changed while another waits for a value; no goal named; the goal that asks named; the answer still reaches its goal), `TestGS4` (one is put on hold, taken up again and stopped while the others stay as they were, with the wish recorded but not applied, and an engine replaced after each), `TestGS5` (more goals open than the limit of five there was, 3.69), `TestGS6` (a goal of the person's other conversation is told, 3.71; none of another account), `TestGS7` (a yes and a question in one turn), `TestGS8` (a schedule whose rounds are used up is one goal), `TestGS9` (a second change while the first is not carried out yet), `TestGS10` (another member asks and may not change), `TestGS11` (a value the interpreter calls a change), `TestGS12` (a goal that waits for a time, a request that could not be done, a question that was answered, a stop and a question in one turn), `TestGS13` (many schedules that are over), `TestGS14` (a goal whose next step is the person's own, 3.31, with its three sources), and `TestS34a` for the successor. Specs `goals-status-evening.json` and `goals-status-office.json` play one person through asking, changing and asking again. Unit: every state from the ledger, the standing goals, the bounds of an answer, the entry of each kind of goal, the act. Mutations killed (34 of 34): among them the state of a goal taken without its pending change, its stop, its timer or its successor; rounds, notices, answered questions or goals of another conversation listed as goals; a request that could not be done left out; somebody else's goal not marked; the question about the goals silenced by a yes or a stop; a chooser that fails ending the turn; the change of another goal lost, sent to the goal that asks or turned into a new goal; a value treated as a change; the bounds and the order of an overview; and the numbering of schedules.
 
 **Measured.** With `qwen3:8b` on a CPU, one run a case, so a difference of one or two cases is chance. The work chooser took the right goal in 9 of 10 new cases, never a wrong one, and asked back once. The interpreter was right in 26 of 30 new cases and started no work wrongly; it took two questions about goals and one about the calendar for general questions, and one change beside an open question for an answer. The part of its prompt about goals (`<goal_status>`) is sent only while there are goals: without one the prompt is byte for byte the one of version 20. The narrator told no wrong state in 12 cases; 7 passed every check, the others answered in English instead of German, copied a date in the system's format, used a code word, said nothing about the thing the person had named, or did not say that there are no goals.
 
 **Fit check (3.14).** (a) Generic: goals, states and refs; no capability, use case or word of a language in the code. (b) Goal Manager: the states are derived from its ledger and nothing is written; the lifecycle and the cap are unchanged. (c) Task planner: unchanged; a change still goes through a revised plan. (d) Behavior tree: unchanged. (e) Capability graph: unchanged; a question reaches no provider.
 
-**Limits.** Only the goals of the conversation are told, not those of another conversation of the person (robotelos/robotelos#594 is the view of all activity). The time or the task of a standing goal is not changed in place: it is ended and set up again. Of a source that is watched, the last value read is not told, because the application role cannot read results. A goal that stopped twice under the same plan for different reasons is told without a reason, because that role cannot read which came last. Of several sources a goal watches at once, the first is told.
+**Limits.** Only the goals of the conversation are told, not those of another conversation of the person (robotelos/robotelos#594 is the view of all activity). The time or the task of a standing goal is not changed in place: it is ended and set up again. Of a source that is watched, the last value read is not told, because the application role cannot read results. A goal that stopped twice under the same plan for different reasons is told without a reason, because that role cannot read which came last. Of several sources a goal watches at once, the first is told. *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 4, [ADR 0064](../../adr/0064-every-client-sees-the-persons-goals.md)): goals are found by owner across every conversation, so this limit goes. Until built, the code still reads per conversation.*
 
 ### 3.33 A person sees how their responsibilities run and pauses one while it runs (robotelos/robotelos#597)
 
@@ -1071,7 +1071,7 @@ the Sunday round; an event of the shared folder's key makes a round at once, key
 Planner prompt 16 writes the time and `"on"` together when the person asks for both.
 
 **Private items where others read along.** `documents.dates` tells the owner's private items only where the owner reads alone and the run
-is not a round, the rule of 3.33 applied to each item (`capabilities.AloneWith`, which `schedule.list` now uses too). Elsewhere it answers
+is not a round, the rule of 3.33 applied to each item (since robotelos/robotelos#993 both this and `schedule.list` declare `taskplanner.Private`, and the engine applies it before it keeps the result). Elsewhere it answers
 `private_count`, and narrator prompt 43 says only that there are that many private items.
 
 Fit check (3.14): (a) news, the calendar with events and the audience know no documents; any list capability can declare news. (b) A
@@ -1439,8 +1439,8 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | The narrator has one rule per capability output shape (rules 29, 30, 33, 34, 35, 38) | robotelos/robotelos#990 |
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
-| Hiding private members lives in one provider | robotelos/robotelos#993 |
-| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type) | robotelos/robotelos#994 |
+| Hiding private members lives in one provider (done: `CapabilityDef.Private`, applied by the engine) | robotelos/robotelos#993 |
+| One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
 **Kept on purpose:** a `plan.unsupported` reason is a sentence for the narrator, which retells it in the person's language
@@ -1758,6 +1758,28 @@ k=3: the meanings help when `excerpt` is at least 10 points better than `names`,
 better than `excerpt` on the questions with two relations. Within 3 points of a bar nothing is decided and the dataset needs more questions.
 `qwen3:8b` met both on 2026-12-29 (20.0 and 56.9 points).
 
+**Whether an agent answers better when it knows the words of its company** ("A customer", "quiet day") is measured with `robotelos-eval
+glossary`. The agent gets the prompt of a ReAct step and answers 72 questions of the employees of two invented companies freely; a second
+call says which of four options the answer states, without seeing the glossary or the right option. The agent learns the nine terms of its
+company in no way, as text in its instructions, or in a `<terms>` block of the prompt with a rule of its own, in English and once in German.
+The block exists only in the measurement. The bars were set before the first run, for the held half with k=3: a glossary helps when at least 10
+points more of the answers about the company are right than without one; a block is better when it is at least 10 points above the text, which
+an operator can write today; and of the twelve questions that need no glossary, at most one of the held half may be lost (`evalkit/glossary.go`).
+
+Measured on 2026-12-29 with `qwen3:8b`, held, k=3; `qwen3.8:27b` read the answers (`--judge-model`), because `qwen3:8b` misread 8 of 144 on the
+dev half:
+
+| Arm | company, right | of them with two relations | control questions, right | input tokens p50 |
+|---|---|---|---|---|
+| `none` | 18/90 | 0/48 | 12/18 | 568 |
+| `text` | 66/90 | 27/48 | 15/18 | 877 |
+| `block` | 69/90 | 30/48 | 18/18 | 1056 |
+| `block-german` | 72/90 | 30/48 | 15/18, 3 calls failed | 1146 |
+
+A glossary helps (53.3 and 56.7 points). The block is not better than the text: 3.3 points are one question, so it is not built. The three runs of
+a case never differed in whether they were right, so the 90 runs are 30 independent questions. All answers were read again by hand: the judge
+misread three cases (9 of 432 runs), and no verdict changes with them. What a glossary leaves open are the questions with two relations.
+
 Scenarios (`terms_test.go`, with a scripted model, so they do not say whether a model understands the terms): **TB1**, a taxi to the restaurant is
 asked about with the terms of the table and the ride and no others, and without the switch as before; **TB2**, the person's answer is read with
 the same terms; **TB3**, "a reminder can be for a booking" reaches the model as a sentence about the table and one about the ride; **TB4**, a
@@ -1897,3 +1919,338 @@ Scenarios (`taken_test.go`): **TK1**, only the time is asked, with 19:00 on offe
 the planner leaves the day out; **TK2**, while the pick is not trusted, the thing and the time are asked, not the day; **TK3**, nothing is
 taken when the words mean none, or from a table of another person or agent; **TK4**, what the person said is not replaced. Unit tests:
 `take_test.go` in `taskplanner`; `capabilities/terms_test.go` checks that each value taken is one that the thing keeps.
+
+### 3.68 Plans that an engine cannot run (robotelos/robotelos#1056)
+
+A stored plan names the lowest format that an engine must know (`Plan.Needs`; none means the first). Scenarios (`planformat_test.go`): **PF1**, after a
+rollback the older engine does not take a run whose plan has a later format, also not when the person says yes to it, and an engine that
+knows the format finishes it; **PF2**, a run whose plan is damaged is paused once with a reason, is not taken again, and sends nothing. Unit
+tests: `planformat_test.go` in `taskplanner`, with the list of the fields of a stored plan in `testdata/plan_format.json`.
+
+### 3.69 The person is told when the thing they asked for starts (robotelos/robotelos#943)
+
+> Remind me tomorrow at nine to call Anna. … (the next day, at nine) … Call Anna.
+
+A reminder was stored and never delivered: nothing read its time. Now the person is told when the time has come, once.
+
+**The declaration.** `Thing.Tells` says that the person is told when the thing a capability made starts. The owner of the capability sets
+it; the model neither sees nor writes it. A thing that tells needs a start. In the product's catalog only `reminder.create` sets it. It is
+a rule about things, not about reminders: any capability whose thing has a time can set it, and the scenarios run on two that have nothing
+in common (a note with a time the person gives, a parcel whose time the provider assigns).
+
+**Why not a standing goal.** Every round of a standing goal is planned by a model. A reminder is due by the clock and says what the
+person wrote, so no model decides anything about it.
+
+**How it works.**
+
+- **Recorded with the result.** In the transaction that records a succeeded Operation, the engine writes one row of `robotelos_tellings`
+  for the thing, with its time (`keepTelling` in `engine/tellings.go`). The key is the identity of the thing (account, owner, source, type
+  and the provider's identifier), so a result recorded again makes no second row. The row holds no words of the person. A telling is kept
+  whether or not things are (`KeepThings`): it does not depend on the retention decision that is still open for things.
+- **Decided once.** A pass of the engine beside the one for standing goals (`TellDue`) locks one due row, makes a notice run in the
+  conversation the thing was asked in, and records the decision, in one transaction. A crash before the commit keeps nothing; a second
+  engine skips the locked row.
+- **Told like every other message.** The notice run reports a `thing.due` fact with the type, the values the person recognises the thing
+  by, and its time, read from the Operation that made it, and nothing else: no message of the person, so the answer cannot pass for a
+  reply. The narrator writes the sentence (prompt 63, rule 42); code requires the assert `THING_DUE` (`narrator.Required`); the
+  reporter posts it; the notifier decides whether and how the person is reached, with its opt-in, quiet hours and limits. Without a model
+  the message is the time and the person's own text, with no word of any language.
+- **Whose it is.** The owner and the conversation come from the run that made the thing, never from a text. A person who left the
+  conversation is not told there (`standingleft.go`).
+- **Late.** A telling found more than `DefaultTellingWindow` (15 minutes) after its time is told all the same and says that it is late
+  (`TOLD_LATE`, `"late": true` in the fact). Lateness counts from the time of the thing, or from when it was recorded if that was
+  later: a thing recorded after its time is told at once and is not late.
+
+**Limits.**
+
+- A telling is taken back when a step of the person ends its thing (`endTelling`, decision `ENDED`), in the transaction of that step's
+  result. It is not taken back when the other side undoes the thing (an observation), or when a cancel is only confirmed by a later
+  reading: such a thing is still told. No capability of the product's catalog ends a thing that tells yet.
+- Delivery is at most once, not guaranteed: the decision is recorded when the notice run is made. If that run cannot post (the agent left
+  the conversation, or no model can write and the thing keeps no values), it ends without a message and the telling stays `TOLD`. The log
+  names the telling and its run.
+- A thing whose start is a date tells at the midnight the day begins with.
+- Without a model a late telling does not say that it is late.
+- Reminders made before this change have no telling and are not delivered.
+- The window is fixed in code. A setting per agent is not built.
+- The channels are the simulated ones (robotelos/robotelos#862).
+
+**Design fit check (3.14).** Goal manager: unchanged; the notice run is an ordinary run without a goal, as the notices of a standing
+goal are. Task planner: one declared field, checked by the registry. Behavior tree: unchanged. Capability graph: the rule hangs on the
+thing a capability makes (ADR 0059), not on a capability's name. Generic: two unrelated capabilities in the scenarios.
+
+**Evals.** Six narrator cases in `evalkit/testdata/narrator-proactive.json` (two languages, a late one, another kind of thing, and a reminder text that tries to give the assistant an order). They were not measured against a real model, and there is no spec: the spec format cannot move the clock of a telling.
+
+Scenarios (`tellings_test.go`): **TL1**, for both things: nothing is told before the time, then the person is told once, with two engines
+running, and reached once on the channel without their text in the notification; **TL2**, an engine that dies inside the decision keeps
+nothing and the next tells once; **TL3**, two people of one account are each told only their own, in their own conversation;
+**TL4**, a telling found three hours late is told once and says so. Engine tests (`tellings_integration_test.go`): a step that ends the thing takes
+the telling back and nothing is told, a thing recorded twice has one telling, and one recorded after its time is not late. Unit tests: a
+thing that tells without a start is refused, the message without a model, and the required assert.
+
+### 3.70 A capability carried out by a tool the release pins (robotelos/robotelos#954, ADR 0058)
+
+> Heizfix can come on Tuesday at ten. Please enter that.
+
+The planner, the behavior tree and the ledger see `calendar.busy` as the capability of the product catalog it is. What carries it out
+is a tool of an MCP server that the release of the conversation pins; the engine maps the fields and calls the tool through the
+connection the `react` path already uses. This is step 3 of ADR 0058: the engine may run such a capability, in tests and in
+development. The engine role does not wire it yet.
+
+- **The engine chooses nothing, and neither does the provider.** For each call the engine reads the release the conversation is
+  admitted to and hands the provider that release and its pin of the capability (`engine.Call.Carried`). The provider builds the
+  connection key from it. No release, server or tool comes from a model, from the input of the step or from the server.
+- **Offered only if pinned** (decision 1). A capability whose provider is carried by a tool is shown to the planner only when the
+  release of the run pins it. A run without a release, and a release that pins something else, are not offered it, and a plan that
+  names it anyway reaches no server.
+- **An answer that does not fit ends the step as unreadable** (decision 6): the Operation is `UNKNOWN` with `RESULT_UNREADABLE`, it is
+  not looked up and not sent again, and the run stops uncertain. Before, such a read was authorized again without bound.
+- **A lost answer of a read is tried three times**, then the Operation is `FAILED` (decision 7): a read did nothing. A call that was
+  never sent fails at once; only a provider that is carried by a tool is believed when it says so.
+- **Never a shared answer** (decision 7): one account's reading does not serve another, whatever the contract declares.
+
+**Limits.**
+
+- The engine role admits no release (robotelos/robotelos#1071), so in a running installation nothing hands the engine a pin yet.
+- **The pins come from the release, in development only.** The compiler writes them into a release of schema 5. The fleet, the
+  router and the reader of the data plane take such a release only in the environment `dev` (`fleet.ReleaseStrategyIn`); every
+  other environment refuses it as before, as the stable release and as a candidate. The reader is strict: an unknown field, a
+  capability without a contract of this runtime, another contract version, a missing server, tool or tool version, an unknown
+  access than the contract's, a read without the server's read-only hint, a tool version the release does not hold on the
+  named server, or a mapping the contract refuses fails the whole release (`configprovider.ErrCapabilityPin`), and the error
+  names the position and never a value. The chat path answers such a release as one that cannot run.
+- The fleet and the router check the schema and the strategy only; the pins are read at admission. So a release whose pins
+  cannot be used is reported Ready and a conversation is pinned to it before every admission to it fails. The compiler writes
+  no such release. The engine's admitter hands the pins on as `engine.Agent.Capabilities`.
+- In development a release with capabilities is therefore served although the engine role does not carry them out yet: its
+  goals run without the capability being offered, or with a compiled-in provider if the operator wired one for the same
+  capability. That gap closes with the wiring of robotelos/robotelos#1071 and is why no other environment takes such a release.
+- The mock's PostgreSQL fixtures cannot answer with structured content; the scenarios use its in-memory fixtures.
+- The pin is read when the step is sent, from the release the conversation is admitted to, and not stored with the plan. For a
+  conversation that keeps its first release that is the same pin; for one that follows the eligible release (3.65) it can be another
+  one. Freezing it with the plan belongs to #1071.
+- The call names the person the run acts for, and the connection carries no identity yet: the server cannot tell two people of an
+  account apart. So this stays out of every environment but development, and servers that need a credential stay refused (ADR 0060,
+  proposed).
+- The provider carries `calendar.busy` only, which reads. A write tool that waits for a yes is not built here, and the bound of
+  three tries holds only for a capability whose contract reads.
+- An answer the tool marks as an error ends the step as unreadable too. How `goal_task` should classify it is an open question of
+  ADR 0058.
+- A step that is sent again after the conversation moved to another release sends the same idempotency key to the server of the new
+  pin.
+- A release that cannot be read when a step is sent counts as a lost answer: three tries, then the step fails.
+- The time zone of the day read is one of the process, not yet the person's.
+
+**Design fit.** Two unrelated servers: `agenda_occupied` (`start`/`end`, a list `slots` with `begins`/`ends`, local offsets) and
+`freebusy.query` (`timeMin`/`timeMax`, a nested list under `calendars.primary.busy`, times in UTC). The same plan, catalog and engine
+run over both; only the pin differs.
+
+Tests (`runtime/internal/suites/scenarios/carried_test.go`): MC1 runs the plan of PA-J08 over either server: the tool is called once
+and the person is told that the offered time overlaps a busy one, which is the busy times bound to the next step by type. MC2: three
+answers that do not fit end the step as unreadable after one call, and nobody is asked. MC3: without a release, without a pin and
+with a pin of another capability the capability is not offered and the tool is never called. MC4: a connection that loses every
+answer is called three times, one that cannot be opened once. MC5: a release that stopped pinning the capability after the plan was
+made, and an agent refused by then, send nothing and the step fails once; a release that cannot be read is tried three times.
+The release side: `capabilities_test.go` of `configprovider` reads a release the compiler wrote and refuses each kind of broken pin and
+every environment but `dev`; the integration test `TestTheEngineIsHandedTheCapabilityPinsOfTheReleaseInDevelopmentOnly` activates
+that release in a data database and admits a run to it; the fleet and router tests serve it in `dev` and refuse it elsewhere.
+
+### 3.71 Which person may use which capability (robotelos/robotelos#945, #411, ADR 0035)
+
+> Book a table for two at 19:00.
+
+Before this change the engine asked a policy that said yes to everything. Now it asks the rules of the account, before it offers a
+capability to the planner, when it admits the plan, and once more before every send. The question names the account, the person the run
+acts for, the capability, whether it reads or writes, and the tool of a server when one carries it out. None of it comes from a model.
+
+- **The rules are in the data database.** The engine reads them there with its own role, which can only read. It asks no other service,
+  so an outage of the control plane changes nothing here (ADR 0035 decision 6).
+  This is the `goal_task` path; `react` is under the limits.
+- **How a rule is chosen** (decision 11). A rule that refuses wins over every rule that admits. When an account has rules and none
+  speaks about the question, the answer is no. A tool of a server is admitted only by a rule that names the server and the tool.
+- **An account without rules** may use every compiled-in capability and no tool of a server. Both answers have a name
+  (`default:compiled-in`, `default:tool`), so that they can be found.
+- **The Operation keeps the rule** that admitted or refused its last send, with the version of the rules (`policy_rule`,
+  `policy_version`).
+- **Refused is told.** The step is `FAILED` with `NOT_ALLOWED`, nothing is sent, and the person hears that they may not.
+- **Rules that cannot be read are no permission.** The step waits up to one minute and is then refused with `POLICY_UNREADABLE`.
+- **A write that was sent and never answered** is not sent again when the right was taken away meanwhile. The run stops as uncertain,
+  because nobody knows whether it was done.
+
+**Limits.**
+
+- Nothing writes the rules yet. They arrive with the pull of the fleet agent, in a slice of its own; until then every account is judged
+  by the default. An update cannot take the version of the rules back; that a writer
+  neither deletes a policy nor adds to a version that holds, and the digest of the rules (decision 11), belong to that slice.
+- The right of the person is the rule about them. The signed right that a run carries and renews (ADR 0035 decision 6), and with it the
+  refusal of a run without a person, is not built. A run without a person is judged by the rules that name nobody.
+- A rule speaks about the capability and not about its input, so "up to 50 euros" cannot be said.
+- The `react` path asks once, with the key `mcp` and without class or tool, when the call is made and not again when it is sent after a
+  restart. So a rule that refuses writes or one tool **does not reach** a `react` agent: only a rule that names `mcp` admits it, and it
+  admits all its tools. Its Operations do not name the rule, and while the rules cannot be read the call waits without an end.
+- Rules that change between the check and the send, some milliseconds, are seen at the next send.
+- The minute is counted from the last change of the Operation. A write that waited longer for its next try ends as uncertain at the
+  first question that is not answered.
+- While the rules cannot be read, planning waits and tries again; it sends nothing to a provider.
+
+| ID | Scenario | Test |
+|---|---|---|
+| CR1 | A write the person may not do is neither offered nor planned | `TestCR1_AWriteThePersonMayNotDoIsNeitherOfferedNorPlanned` |
+| CR2 | The right is taken away after the plan: refused, told, zero calls | `TestCR2_AWriteRefusedAfterThePlanIsNotSentAndTold` |
+| CR3 | With the right the step runs and the Operation names the rule | `TestCR3_AWriteThatIsAllowedRecordsItsRule` |
+| CR4 | Two people of one account get their own answer | `TestCR4_TwoPeopleOfOneAccountGetTheirOwnAnswer` |
+| CR5 | Unreadable rules: the step waits, runs when they are back, or is refused | `TestCR5_RulesThatCannotBeReadAreNoPermission` |
+| CR6 | A write with an open outcome is not sent again without the right | `TestCR6_AWriteWithAnOpenOutcomeIsNotSentAgainWithoutTheRight`, `TestCR6_AResendRefusedAtTheLastMomentStaysOpen` |
+| CR7 | A tool of a server needs a rule that names it, over two unrelated servers | `TestCR7_AToolOfAServerNeedsARuleThatNamesIt` |
+| CR8 | One unanswered question refuses nothing: a first plan and a changed plan go on | `TestCR8_OneUnansweredQuestionRefusesNothing` |
+| CR9 | A reading of a request that is refused is told as not allowed, with the request as open | `TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider` |
+| CR10 | A policy without a rule admits nothing | `TestCR10_APolicyWithoutARuleAdmitsNothing` |
+
+### 3.72 Only what was undone is done again (robotelos/robotelos#961, ADR 0052 decision 4, ADR 0059 decision 14)
+
+**Why.** A person asks for a table and a taxi in one request, and the restaurant cancels the table. The run that follows (section 3.26) used to plan
+the whole first request again. So the person was asked to book the taxi again as well, as if it had been cancelled, and no message said that it still
+stood. A plan that named the step in another way booked a second taxi. With a reminder in place of the taxi a second reminder was made, unasked.
+
+**Design.** Everything is code. No model plans the run that follows.
+
+- **The report names the effect.** The request of the new run carries the earlier run and the key of the effect (`engine.Request.Redo`).
+- **The step comes from the stored plan** (`taskplanner.Plan.Redo`, `engine/redo.go`), with the values that were last agreed: a change of the person and an
+  answer to a question are in the plan already. One of several alternatives brings its whole set, in its order. A lookup that an input is bound to is done
+  again; a value that another booking gave stays the value that it gave. The goal reads only what these steps promise. The plan then goes through the
+  same admission as any other, against the capabilities and rights of today, and every booking in it waits for a yes.
+- **When that fails** (the capability is gone, its contract changed, or the account may not use it any more), the person is told that it was cancelled and
+  what still stands (`UNDONE`), and nothing is booked. The whole request is never planned in its place.
+- **What else stands is said.** The question and the report carry `still_stands`: what this goal, and the goals before and after it, did that lasts or can
+  be pointed to and is not over, undone or ended, at most ten. It comes from the ledger, not from the relations between things, so it does not need
+  `ROBOTELOS_ENGINE_KEEP_THINGS`. The narrator (prompt 64, rules 13 and 27) says that each of them stands; without a model the fixed words do.
+- **The status** of the new goal lists what the goal before it did and what still stands. The goal before it is not listed any more, as before.
+- **A change in words** ("make it 20:00") is planned by a model, as any change. It is shown what still stands as done, and every booking still waits for a yes.
+
+**Limits.** An action that is done again after a press of a button keeps its own path (section 3.35). A run that was started before this change plans the
+whole request once more. Relations of the undone thing stay with it: a taxi that was made for the first table is not moved to the new one. That a taxi
+belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands and does not ask whether it is
+still wanted. The new rules of the narrator were not measured with a real model.
+
+**Tests.** `redo_test.go`: **RD1**, a table, a taxi and a reminder, the table cancelled: one question about the table alone, the taxi and the reminder said to
+stand, no planner call, one taxi and one reminder after a yes and after a no, also when things are not kept, and the status names all that stands;
+**RD2**, the new table and then the taxi are cancelled too; **RD3**, both at once are two questions and neither says that the other stands; **RD4**, a second
+choice brings the first one back; **RD5**, a capability that is no longer allowed: told, no question, nothing booked; **RD6**, a change in words is planned
+with what stands as done; **RD7**, engines die before the question and after the booking: one question, one table; **RD8**, a value that was asked for is not
+asked for again; **RD9**, the plan of the earlier run is damaged: told once. `successor_agreed_test.go` checks the last agreed values. Unit tests: `taskplanner/redo_test.go`, and the fixed words and the prompt.
+
+### 3.73 Every piece of work records its owner (robotelos/robotelos#594, ADR 0065, slice 0a)
+
+> (on the phone) Book a table for Friday. … (in the app, later) How is the table going?
+
+A goal belongs to its owner, never to the conversation it was asked in (ADR 0065). This slice only records the owner; nothing finds,
+counts or steers work by it yet, so no conversation behaves differently. Slice 0b turns the engine and the goal agent to the owner,
+and the question in the app above then finds the goal set on the phone.
+
+- **The owner** is the instance of ADR 0063 without the account, which every row holds already: the environment the agent serves, the
+  agent and the verified principal that asked. Runs, goals and standing goals store it in `owner_environment`, `owner_agent` and
+  `owner_principal` (the name `owner` on runs is the lease holder). Agent and principal come together or not at all; the
+  environment may wait for the engine to fill it (work from before), and is empty where an installation states none.
+- **Who sets it.** The goal agent puts its environment into every request; the engine records the owner of a run from its request, a
+  goal takes the owner of the run that proposes it, a standing goal the owner of the run that sets it up, and a round, a follow-up or
+  a notice the owner of what it comes from. Work asked without a verified principal records no owner and works as before.
+- **Work from before.** The migration fills open runs, goals and standing goals from their requests; the environment was not in an
+  old request, so the engine fills it with the environment it serves when it starts, together with the owner of any open row a
+  gateway of the release before stored meanwhile. The engine's and the gateways' environment settings must name the same
+  environment. A run, round or follow-up of such work takes the environment its row was given. Ended work stays without an owner:
+  nothing will read it by owner.
+- **Not in this slice**: the other tables of ADR 0065 decision 10 (goal events, Operations, waits, commands, slots), which get the
+  owner when goal data is placed by owner (decision 8); the indexes and every query by owner; row level security by principal.
+
+**Evals.** No spec: nothing a person or a client can see changes, and the spec format reads no engine rows.
+
+Tests: the scenario oracle checks, at the end of every scenario of the suite, that each run's owner is the principal, agent and
+environment of its request, that a goal has the owner of the run that made it, that a standing goal has the owner of the run that set
+it up, and that each round has the owner of its standing goal; the dinner, the household repair and the schedules run under it. The
+engine test applies the migration again over rows stored without an owner and checks that open work gets its owner, ended and
+anonymous work does not, a row an older gateway stored meanwhile gets its owner, an engine without an environment fills only principal
+and agent, the engine gives open rows its environment once, and a run and a round of old work go on with that environment. pgTAP
+checks the columns and the rule that agent and principal come together. Mutation checks: dropping the environment
+from the owner, the owner of a goal, the environment of a standing goal, the environment of an old run or of an old standing goal's
+round each fails a test.
+
+### 3.74 Words find the person's goals in every conversation (robotelos/robotelos#594, ADR 0065 decision 4, slice 0b)
+
+> (on the phone) Tell me when the camera costs less than 800. … (in the app, later) What is going on? … Leave the looking for now. …
+> Look again. … Never mind the looking.
+
+The goal set on the phone is told, put on hold, taken up again and stopped from the app: a conversation is only where the words come
+in. What the goal agent reads for a turn, and what the engine resolves a wish to, is the work of the conversation, as before, and the
+work of the sender's owner (3.73) in every other conversation.
+
+- **When the owner counts.** The goal agent takes the owner of a turn only when the sender is the one person who has joined the
+  conversation. Where others read along, a turn finds the work of that conversation only: nothing the person set up elsewhere is told
+  or steered there (decision 7) until answers to the owner's own words are kept apart in a shared conversation (slice 2). A turn
+  without a verified principal has no owner and finds the conversation's work, and so does a turn when who is in the conversation
+  cannot be read. An agent that states no environment finds its owner's runs in any environment.
+- **What is found by owner**: the open work, the goals told when asked, the standing goals among them, and the work on hold. The refs
+  `g1`, … number the runs found, oldest first, and `s1`, … the standing goals found, so two goals of two conversations never share a
+  ref; the questions of the conversation number their runs the same way. A ref names one run while the scope stays the same: a person
+  who joins or leaves, or old work that gets its owner, renumbers; a ref is resolved in the turn that read it. A wish to stop, to wait, to go on or to change names a run from that work; the
+  rule that only the person who asked may steer it is unchanged. The command's conversation is where it was said, not the run's; the
+  engine applies it to the run wherever it runs, and nothing reads commands by conversation.
+- **Admission per owner.** Submitting takes a lock per owner before the lock per conversation, always in that order: two requests of
+  one person in two conversations are admitted one after the other. Owner locks have two keys and conversation locks one, so the two
+  never meet in reverse order.
+- **Not in this slice**: questions, approvals and the values that may change with an answer stay those of the conversation (the
+  choice and its responder follow in slice 3); what the engine tells when it applied a wish still goes to the conversation of the goal
+  (reports go to the owner's stream in slice 2); the supersede ledger stays with the idempotency key, both per conversation lineage,
+  because a released resource counted across conversations would change the key of a booking that is still live (both move together
+  in their own issue); the limit of open goals per conversation goes in the next PR of slice 0b.
+- **Index**: runs by account and owner, built without blocking inserts.
+
+**Evals.** Spec `goal-asked-about-in-another-conversation.json`: a person books on the phone and asks on the laptop, which starts a
+conversation of its own with the same agent; the booking is told there and nothing new starts. A device of an agent that is not
+personal now means another conversation of the same person.
+
+Tests: integration `TestOW1` (a goal set in one conversation is told, put on hold, taken up again and stopped from another; the
+commands are of the second conversation, the run stays in the first, no new run), `TestOW2` (another person in their own conversation
+and the person in a shared conversation say stop and nothing changes; the engine finds the work for its owner from any conversation
+and not for another person, agent, environment or account, also a run whose environment is not filled yet and for an agent
+without one), `TestOW3` (schedules of both of the person's conversations are told
+under refs of their own, one of another person is not), `TestOW4` (a goal is changed from another conversation, no new goal), `TestOW5` (with goals in two
+conversations the words name the one of the other conversation, which stops while the other stays), `TestOW6` (a question and the
+work give the run that asks one ref), `TestGS6` (a goal of the person's
+other conversation is told), each over two unrelated goals (a camera price, an office appointment), and the spec. The engine test
+holds an owner's lock and checks that the same owner's request in another conversation waits while another owner's and an anonymous
+one do not. Mutations killed (17 of 17): the owner left out of the scope, or its agent or environment; the owner taken where others
+read along; no owner lock; the owner left out of the open work, of the work a wish is resolved from, of the work on hold, of the goals
+told, of the standing goals, and of the wish to wait, to stop and to change; standing goals numbered per conversation; questions
+numbered per conversation; an agent without an environment finding nothing. Leaving the account out of the scope is caught by row
+level security, which binds every read to the account.
+
+### 3.75 New goals are admitted at a rate, and any number may be open (robotelos/robotelos#594, ADR 0065 decision 6, slice 0b)
+
+> Book a table … Get me a taxi … Remind me of the gift … (and seven more within a minute, from a client stuck in a loop)
+
+A person may have as many goals open as they like: the limit of five open pieces of work per conversation is gone, also for the rounds
+of a schedule. What is limited is how fast new goals start: a client in a loop, or the same words repeated, cannot start work faster
+than a person asks for it.
+
+- **The rate** counts the new goals one owner (3.73) started within the last minute, in every conversation: a request or a press, not
+  the answer to a question, a round of a schedule, a notice or a follow-up. One message starts at most one goal, so it also bounds each
+  turn. The count and the insert are one decision under the owner's lock (3.74).
+- **The setting**: 10 a minute by default; the installation sets another (`ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE`, 1 to 120),
+  and an agent its own in its definition (`runtimeBehavior.goals.admissionsPerMinute`, 1 to 120), which the control plane checks and
+  the data plane reads from the release; it takes effect when the goal agent reads releases (robotelos/robotelos#1071).
+- **Above the rate** nothing starts, and the person is told in words to ask again in a moment (`work.limit` with reason `RATE`,
+  narrator prompt 63). A press counts as the words it stands for. A repeated delivery is not counted; work asked without a person is
+  not counted either, and is refused altogether by the next PR of this slice, so nothing stays unbounded.
+- **Not in this slice**: the limit of standing goals per person (`MaxStandings`) stays until a budget per owner exists (#771).
+
+**Evals.** No new spec: a rate within a minute needs a clock the spec format does not move; the spec of 3.74 and the portfolio of
+parallel goals run under it.
+
+Tests: integration `TestRA1` (six goals in two conversations within a minute at a rate of five: the sixth is refused and starts no run;
+a repeated delivery is neither refused nor made twice; another person and work without a person are not counted; once the first goal is
+older than the window the sixth is admitted with five open; a run whose environment is not filled yet counts for its owner), `TestRA2` (the person is told), `TestGS5` (seven goals open, all told),
+`TestManyPiecesOfPausedWorkAreToldAndOneIsCancelled` (six paused pieces of work), `TestManyReactRunsAreAdmittedAndComplete`; unit tests
+of the agent's setting, of the installation's setting, of the control plane refusing a value out of bounds and of the data plane
+reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
+person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
+the agent's rate ignored, and the goal agent not passing it on.

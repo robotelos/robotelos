@@ -67,9 +67,9 @@ func (s *legacyReceiptStore) Update(ctx context.Context, id string, fn func(stor
 func TestRemovedMemberCannotRecoverOrReplayReceipt(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := context.Background()
-	owner := r.dial(Principal{ID: "par_owner", Account: "acct"})
+	owner := r.dial(Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	bobID := "par_bob"
-	bob := r.dial(Principal{ID: bobID, Account: "acct"})
+	bob := r.dial(Principal{ID: bobID, Account: "acct", Via: ViaDirect})
 	created, err := owner.CreateGroup(ctx, "create", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -116,9 +116,9 @@ func TestRemovedMemberCannotRecoverOrReplayReceipt(t *testing.T) {
 func TestSelfLeaveReceiptRemainsRecoverable(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := context.Background()
-	owner := r.dial(Principal{ID: "par_owner", Account: "acct"})
+	owner := r.dial(Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	bobID := "par_bob"
-	bob := r.dial(Principal{ID: bobID, Account: "acct"})
+	bob := r.dial(Principal{ID: bobID, Account: "acct", Via: ViaDirect})
 	created, err := owner.CreateGroup(ctx, "create", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -171,9 +171,9 @@ func TestSelfLeaveReceiptRemainsRecoverable(t *testing.T) {
 func TestInvitedMemberCanDeclineAndRecoverThatReceipt(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := context.Background()
-	owner := r.dial(Principal{ID: "par_owner", Account: "acct"})
+	owner := r.dial(Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	bobID := "par_bob"
-	bob := r.dial(Principal{ID: bobID, Account: "acct"})
+	bob := r.dial(Principal{ID: bobID, Account: "acct", Via: ViaDirect})
 	created, err := owner.CreateGroup(ctx, "create", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestGetReceiptFallsBackForLegacyStoreReader(t *testing.T) {
 	}
 	t.Cleanup(srv.Close)
 	ctx := context.Background()
-	owner, err := dial(t, srv, Principal{ID: "par_owner", Account: "acct"})
+	owner, err := dial(t, srv, Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestCreateReceiptReadUsesSessionContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	owner, err := dial(t, srv, Principal{ID: "par_owner", Account: "acct"})
+	owner, err := dial(t, srv, Principal{ID: "par_owner", Account: "acct", Via: ViaDirect})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestCanceledCreateReceiptReadDoesNotReply(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	conn := &recordingConn{}
-	se := &session{s: srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct"}, ctx: ctx}
+	se := &session{s: srv, conn: conn, p: Principal{ID: "par_owner", Account: "acct", Via: ViaDirect}, ctx: ctx}
 	body, err := json.Marshal(protocol.GetReceiptRequest{Command: protocol.Command{CommandID: "create-canceled"}})
 	if err != nil {
 		t.Fatal(err)

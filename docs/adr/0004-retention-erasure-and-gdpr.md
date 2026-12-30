@@ -2,8 +2,22 @@
 
 - **Status:** Proposed, 2026-11-13. Partly built: retention classes, segment columns, the class-and-month partitioned journal (migration `20261113120700`), idle close, expiry purge with tombstones, and receipt and turn sweeps (`runtime/cmd/retention`, migration `20261113120900`). Segment rollover is built for the explicit-successor design (`conversation_ended` error with the successor id; `ConversationContent.predecessor` and `successor`; `protocol/server/segments.go`). The Go client SDK follows the successor (`protocol/client/robotelos`, `client.Successor`). Not built: other SDKs and channel adapters following it, a thread view across segments, encryption and key destruction, subject erasure and export, partition drops. Raised by the project owner while preparing the partitioning in ADR 0003. Not legal advice: the legal bases, retention periods and the Telekom-specific duties below must be confirmed by the data protection officer and counsel before this is accepted.
 - **Implemented:** partly (2026-11-25), as the status line above lists. Verified by existence: `runtime/cmd/retention`, migrations `20261113120700` and `20261113120900`.
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): goals, runs, standing goals and Operations are kept and erased per owner, not with a conversation's segments (decision 9).
 - **Scope:** How stored data is deleted automatically, the unit of deletion, how a data subject's data is erased or exported, and what the storage design must provide so that this is possible.
 - **Evidence:** `db/migrations/*` (2026-11-13), ADR 0002 (chain digests, append-only ledger), ADR 0003 (partitioning, replicas), `queues-and-schedulers.md` (retention sweeps). Statements about GDPR articles are from general knowledge.
+
+## In short
+
+**Problem.** The conversation journal is append-only for integrity and replay, while GDPR requires storage limitation and erasure. Conversations hold personal data, and the engine adds copies in transcripts, ledger rows, object storage, replicas and backups.
+
+**Options.**
+
+- A time-to-live per event
+- Plain row deletion without encryption
+- One encryption key per data subject
+- Retention per conversation, with a key per conversation that can be destroyed
+
+**Decision.** The unit of retention is the conversation, never the single event. Goals and their runs are kept and erased per owner instead (changed on 2026-12-29). A conversation moves from active to closed to expired to purged. Erasure destroys the conversation's key (crypto-shredding), so copies in backups and replicas become unreadable without breaking replay.
 
 ## Context
 

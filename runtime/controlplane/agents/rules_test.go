@@ -39,6 +39,9 @@ func TestSpecValidation(t *testing.T) {
 		"a question limit of zero": func(s *Spec) {
 			s.RuntimeBehavior = map[string]any{"questions": map[string]any{"maxOpenSeconds": 0.0}}
 		},
+		"a rate of new goals of zero": func(s *Spec) {
+			s.RuntimeBehavior = map[string]any{"goals": map[string]any{"admissionsPerMinute": 0.0}}
+		},
 		"zero output tokens": func(s *Spec) { s.MaxOutputTokens = new(0) },
 		"unknown execution":  func(s *Spec) { s.ExecutionType = "magic" },
 		"unknown strategy":   func(s *Spec) { s.Strategy = "swarm" },

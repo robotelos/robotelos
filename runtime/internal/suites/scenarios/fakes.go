@@ -182,6 +182,8 @@ type AllowAll struct {
 	mu     sync.Mutex
 	Asked  []string
 	denied map[string]bool
+	// rules, when set, answers what was not denied.
+	rules taskplanner.Policy
 }
 
 // Deny makes the policy refuse a capability for every account.
@@ -209,14 +211,17 @@ func (p *AllowAll) Refused() []string {
 }
 
 // Authorize implements taskplanner.Policy.
-func (p *AllowAll) Authorize(_ context.Context, account, capability string) error {
+func (p *AllowAll) Authorize(ctx context.Context, q taskplanner.Question) (taskplanner.Ruling, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.Asked = append(p.Asked, account+":"+capability)
-	if p.denied[capability] {
-		return taskplanner.ErrNotAuthorized
+	p.Asked = append(p.Asked, q.Account+":"+q.Capability)
+	if p.denied[q.Capability] {
+		return taskplanner.Ruling{}, taskplanner.ErrNotAuthorized
 	}
-	return nil
+	if p.rules != nil {
+		return p.rules.Authorize(ctx, q)
+	}
+	return taskplanner.Ruling{}, nil
 }
 
 // Restaurant is a fake reservation service. It honours the idempotency key like a
@@ -309,8 +314,9 @@ type ScriptedInterpreter struct {
 	works [][]string
 	// goals is what each call was told the person can ask about.
 	goals [][]interaction.KnownGoal
-	// stopped is what each call was told stopped by itself and can only be dropped.
+	// stopped is what each call was told stopped by itself and can only be dropped, and paused what waits because the person said so.
 	stopped [][]string
+	paused  [][]string
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
@@ -406,6 +412,7 @@ func (s *ScriptedInterpreter) record(req interaction.Request) interaction.Model 
 	s.approvals = append(s.approvals, req.OpenApproval)
 	s.works = append(s.works, req.OpenWork)
 	s.stopped = append(s.stopped, req.OpenStopped)
+	s.paused = append(s.paused, req.OpenPaused)
 	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
@@ -439,6 +446,13 @@ func (s *ScriptedInterpreter) Goals() [][]interaction.KnownGoal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]interaction.KnownGoal(nil), s.goals...)
+}
+
+// OpenPaused is, for every call in order, the work the interpreter was told waits because the person asked it to.
+func (s *ScriptedInterpreter) OpenPaused() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.paused...)
 }
 
 // OpenStopped is, for every call in order, what the interpreter was told stopped by itself.
@@ -738,7 +752,7 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
 	}
 	if wl, ok := by[narrator.KindWorkLimit]; ok {
-		return answer("There is too much open at once. Finish or drop something first.", narrator.AssertWorkLimit, wl.ID), nil
+		return answer("You started a lot just now. Ask me again in a moment.", narrator.AssertWorkLimit, wl.ID), nil
 	}
 	if ww, ok := by[narrator.KindWhichWork]; ok {
 		return answer("Which one do you mean?", narrator.AssertWhichWork, ww.ID), nil
@@ -746,6 +760,14 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 	if wr, ok := by[narrator.KindWorkRequested]; ok {
 		text, _ := narrator.Fallback(wr)
 		return answer(text, narrator.AssertWorkRequested, wr.ID), nil
+	}
+	if td, ok := by[narrator.KindThingDue]; ok {
+		// What the person asked to be told about, from the values of the fact, and that it is late when it is.
+		text := "Due: " + strings.Join(textsWith(td.Data["values"], ""), "; ")
+		if late, _ := td.Data["late"].(bool); late {
+			text += " (this comes late)"
+		}
+		return answer(text, narrator.AssertThingDue, td.ID), nil
 	}
 	if ws, ok := by[narrator.KindWorkStopped]; ok {
 		switch ws.Data["reason"] {

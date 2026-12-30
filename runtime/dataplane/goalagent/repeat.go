@@ -129,7 +129,7 @@ func asksGuess(o engine.Obligation) bool {
 // resolveWork does for a wish): the run, or the fact that asks which, when the words name none, no chooser is set, or the work cannot be
 // told apart.
 func (a *Agent) chooseQuestion(ctx context.Context, account string, last protocol.Event, prior []protocol.Event, runs []string) (string, *narrator.Fact, error) {
-	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID)
+	items, err := engine.OpenWorkItems(ctx, a.DB, account, last.ConversationID, ownerOf(ctx))
 	if err != nil {
 		return "", nil, fmt.Errorf("goalagent: look for the open work: %w", err)
 	}

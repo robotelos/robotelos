@@ -148,7 +148,7 @@ func TestAStopWithoutATargetIsAmbiguousWhenTwoGoalsAreOpen(t *testing.T) {
 func TestOpenWorkItemsAreListedWithStableRefs(t *testing.T) {
 	w, first, second := twoRides(t)
 	account, conversation := w.ids()
-	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation)
+	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation, engine.Owner{})
 	if err != nil || len(items) != 2 {
 		t.Fatalf("%+v %v", items, err)
 	}
@@ -162,71 +162,99 @@ func TestOpenWorkItemsAreListedWithStableRefs(t *testing.T) {
 	w.eventually("the first run to be cancelled", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE run_id = $1 AND status = 'CANCELLED'`, first) == 1
 	})
-	items, err = engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation)
+	items, err = engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation, engine.Owner{})
 	if err != nil || len(items) != 1 || items[0].Ref != "g2" || items[0].RunID != second {
 		t.Errorf("g2 keeps its ref after g1 ended: %+v %v", items, err)
 	}
 }
 
-// A conversation holds at most engine.MaxOpenGoals pieces of work at a time, so that one message that makes the model start request after
-// request cannot start hundreds of runs. The check is made where the run is made, under a lock of the conversation.
-func TestTheSixthRequestIsRefusedAndStartsNoRun(t *testing.T) {
+// RA1: a person's new goals are admitted at a rate, not up to a number of open ones (ADR 0065 decision 6). Six goals in two conversations
+// within a minute at a rate of five: the sixth is refused and starts no run; a repeated delivery is neither refused nor made twice;
+// another person, and work asked without a person, are not counted; and once the first goal is older than the window the sixth is
+// admitted, while all five are still open. The check is made where the run is made, under the lock of the owner.
+func TestRA1_APersonsNewGoalsAreAdmittedAtARate(t *testing.T) {
 	w := newWorld(t)
 	db := w.appDB()
-	submit := func(event string) (string, bool, error) {
-		return engine.Submit(w.ctx, db, engine.Request{AccountID: "acct_1", ConversationID: "conv_cap", TriggerEventID: event, AgentID: "concierge", Text: "Get me a ride " + event})
+	const rate = 5
+	submit := func(conversation, event, who string) (string, bool, error) {
+		return engine.Submit(w.ctx, db, engine.Request{
+			AccountID: "acct_1", ConversationID: conversation, TriggerEventID: event, AgentID: "concierge", Environment: "test", Text: "Get me a ride " + event,
+			Origin: engine.Origin{Subject: who}, AdmissionsPerMinute: rate,
+		})
 	}
 	var runs []string
-	for i := range engine.MaxOpenGoals {
-		run, created, err := submit("evt_" + string(rune('a'+i)))
+	for i := range rate {
+		conversation := []string{"conv_phone", "conv_app"}[i%2]
+		run, created, err := submit(conversation, "evt_"+string(rune('a'+i)), alice.ID)
 		if err != nil || !created {
 			t.Fatalf("request %d: %v %v", i+1, created, err)
 		}
 		runs = append(runs, run)
 	}
-	if _, _, err := submit("evt_sixth"); !errors.Is(err, engine.ErrTooManyGoals) {
-		t.Fatalf("the sixth request: %v", err)
+	if _, _, err := submit("conv_app", "evt_sixth", alice.ID); !errors.Is(err, engine.ErrAdmissionRate) {
+		t.Fatalf("the sixth request within a minute: %v", err)
 	}
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE conversation_id = 'conv_cap'`); n != engine.MaxOpenGoals {
-		t.Errorf("%d runs, want %d", n, engine.MaxOpenGoals)
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != rate {
+		t.Errorf("%d runs, want %d", n, rate)
 	}
+	// A run whose environment the engine has not filled yet still counts for its owner.
+	w.exec(`UPDATE robotelos_engine_runs SET owner_environment = NULL WHERE run_id = $1`, runs[1])
+	if _, _, err := submit("conv_app", "evt_sixth", alice.ID); !errors.Is(err, engine.ErrAdmissionRate) {
+		t.Errorf("with a run whose environment is not filled yet: %v", err)
+	}
+	w.exec(`UPDATE robotelos_engine_runs SET owner_environment = 'test' WHERE run_id = $1`, runs[1]) // as the engine fills it
 	// A request that was made already is not made twice, and is not refused: the delivery of a message can be repeated.
-	if run, created, err := submit("evt_a"); err != nil || created || run != runs[0] {
+	if run, created, err := submit("conv_phone", "evt_a", alice.ID); err != nil || created || run != runs[0] {
 		t.Errorf("a repeated delivery: %s %v %v", run, created, err)
 	}
-	// Another conversation has its own count.
-	if _, _, err := engine.Submit(w.ctx, db, engine.Request{AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_z", AgentID: "concierge", Text: "Get me a ride"}); err != nil {
-		t.Errorf("another conversation: %v", err)
+	// Another person has a rate of their own, and work asked without a person is not counted.
+	if _, _, err := submit("conv_bob", "evt_bob", bob.ID); err != nil {
+		t.Errorf("another person: %v", err)
 	}
-	// Work that has ended no longer counts.
-	if _, err := w.admin.Exec(`UPDATE robotelos_engine_runs SET status = 'COMPLETED', wake_at = NULL WHERE run_id = $1`, runs[0]); err != nil {
+	if _, _, err := submit("conv_nobody", "evt_nobody", ""); err != nil {
+		t.Errorf("work without a person: %v", err)
+	}
+	// The window moves on: the first goal is older than a minute, and the sixth is admitted with all five still open.
+	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_runs SET created_at = now() - interval '2 minutes' WHERE run_id = $1`, runs[0]); err != nil {
 		t.Fatal(err)
 	}
-	if _, created, err := submit("evt_sixth"); err != nil || !created {
-		t.Errorf("after one ended: %v %v", created, err)
+	if _, created, err := submit("conv_app", "evt_sixth", alice.ID); err != nil || !created {
+		t.Errorf("after the window moved on: %v %v", created, err)
+	}
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE owner_principal = $1 AND status = 'RUNNING'`, alice.ID); n != rate+1 {
+		t.Errorf("%d of the person's runs are open, want %d: there is no limit of open goals", n, rate+1)
+	}
+	// The rate is reached again. A run the engine made to ask whether to cancel what a stop found is no goal the person started.
+	if _, _, err := submit("conv_app", "evt_seventh", alice.ID); !errors.Is(err, engine.ErrAdmissionRate) {
+		t.Fatalf("the seventh request: %v", err)
+	}
+	w.exec(`UPDATE robotelos_engine_runs SET request = jsonb_set(request::jsonb, '{cancel}', '{"thing_id": "thg_1", "type": "booking"}')::json WHERE run_id = $1`, runs[1])
+	if _, created, err := submit("conv_app", "evt_seventh", alice.ID); err != nil || !created {
+		t.Errorf("with an offer to cancel among the runs: %v %v", created, err)
 	}
 }
 
-// The person hears it: the sixth request in a conversation starts nothing, and they are told that too much is open.
-func TestTheSixthRequestIsToldToThePerson(t *testing.T) {
-	w, _, _ := replanWorld(t, JustATaxi, JustATaxi, JustATaxi, JustATaxi, JustATaxi)
+// RA2: the person hears it: with the rate reached, the next request starts nothing, and they are told to ask again in a moment.
+func TestRA2_ARequestAboveTheRateIsToldToThePerson(t *testing.T) {
+	w, _, _ := replanWorld(t, JustATaxi, JustATaxi)
+	w.agent.AdmissionsPerMinute = 2
 	// The check asks back a time nobody said: each request names the taxi time of the scripted plan.
-	texts := []string{askToGo, "Get me ride two with a taxi at 18:30", "Get me ride three with a taxi at 18:30", "Get me ride four with a taxi at 18:30", "Get me ride five with a taxi at 18:30", "Get me ride six with a taxi at 18:30"}
+	texts := []string{askToGo, "Get me ride two with a taxi at 18:30", "Get me ride three with a taxi at 18:30"}
 	for _, text := range texts[1:] {
 		w.interp.On(text, InterpretWork)
 	}
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	for i, text := range texts[:5] {
+	for i, text := range texts[:2] {
 		c.say(text, "yes or no")
 		want := i + 1
 		w.eventually("the approval to be open", func() bool {
 			return w.count(`SELECT count(*) FROM robotelos_engine_waits WHERE kind = 'APPROVAL' AND status = 'OPEN'`) == want
 		})
 	}
-	c.say(texts[5], "too much open")
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != 5 {
-		t.Errorf("%d runs, want 5: the sixth request started nothing", n)
+	c.say(texts[2], "in a moment")
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != 2 {
+		t.Errorf("%d runs, want 2: the request above the rate started nothing", n)
 	}
 }
 

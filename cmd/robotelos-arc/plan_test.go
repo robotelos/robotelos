@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -160,5 +161,47 @@ func TestPlanCommandsAcceptRepositoryCaseAfterInitialization(t *testing.T) {
 	apply.SetIn(strings.NewReader(operation))
 	if err := apply.Execute(); err != nil {
 		t.Fatalf("apply rejected case variant after init: %v", err)
+	}
+}
+
+func TestPlanReadCommandsEmitJSONAndNameTheFirstStep(t *testing.T) {
+	issue := plan.GitHubIssue{Repository: "robotelos/robotelos", Number: 794, Body: "Preserve all source records."}
+	draft := plan.Draft{
+		Objective:  "Import the source",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "Preserve IDs", IssueText: "Preserve all source records.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-01"}}},
+		Tasks:      []plan.Task{{ID: "T-01", Title: "Import", State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}}},
+	}
+	payload, body, err := plan.PreviewInitialization(issue, draft, time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := plan.PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(validateOnly bool, comments []plan.GitHubComment) ([]byte, error) {
+		command := newPlanShowCommandWithStore(validateOnly, func() plan.Store { return &commandPlanStore{issue: issue, comments: comments} })
+		command.SetArgs([]string{"--repo", "robotelos/robotelos", "--issue", "794", "--json"})
+		var output bytes.Buffer
+		command.SetOut(&output)
+		command.SetErr(&bytes.Buffer{})
+		err := command.Execute()
+		return output.Bytes(), err
+	}
+	for _, validateOnly := range []bool{false, true} {
+		output, err := run(validateOnly, []plan.GitHubComment{{ID: 1, Body: body, Author: "RobWin", URL: "https://example.org/1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report planReadReport
+		if err := json.Unmarshal(output, &report); err != nil {
+			t.Fatalf("output is not one JSON value: %v: %s", err, output)
+		}
+		if !report.Valid || report.Revision != 1 || report.PayloadDigest != digest || (report.Plan == nil) != validateOnly {
+			t.Fatalf("validateOnly=%t report=%+v", validateOnly, report)
+		}
+		if _, err := run(validateOnly, nil); err == nil || !strings.Contains(err.Error(), "plan init") {
+			t.Fatalf("an issue without a plan does not name the first step: %v", err)
+		}
 	}
 }

@@ -22,10 +22,12 @@ These pages describe how Robotelos is designed to behave in situations people ac
 
 "Cancel everything for this evening" is handled as a coordinated operation, not as a switch that marks everything cancelled:
 
-1. New work stops.
-2. Anything still in progress is checked, so no booking is missed.
-3. Bookings are cancelled in a safe order, such as the taxi before the restaurant.
-4. The person gets a precise report.
+1. The assistant names what is still running and what is already booked, and asks what should end. Nothing is stopped or cancelled before the person says yes to it.
+2. Work the person ends stops. What is already booked stays booked.
+3. Anything still in progress is checked, so no booking is missed.
+4. Cancelling a booking needs its own yes. The question says what the cancellation costs, or that the cost is unknown.
+5. Bookings the person wants cancelled are cancelled in a safe order, such as the taxi before the restaurant.
+6. The person gets a precise report.
 
 If the taxi is cancelled but the restaurant refuses, the goal is shown as **partly cancelled**: the taxi is gone, the restaurant booking is still active, and the person can decide what to do next. The system does not claim success it cannot prove.
 

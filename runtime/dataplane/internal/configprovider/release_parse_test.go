@@ -283,3 +283,20 @@ func TestTheQuestionLimitComesFromTheRelease(t *testing.T) {
 		t.Errorf("a negative limit = %v, unreadable %v", cfg.QuestionLimit, cfg.Unreadable)
 	}
 }
+
+// What a release says about the rate of new goals is read by the rule the control plane checked it by; a value that rule refuses is
+// listed and not guessed (ADR 0065 decision 6).
+func TestTheRateOfNewGoalsComesFromTheRelease(t *testing.T) {
+	const path = "settings.runtimeBehavior.goals.admissionsPerMinute"
+	for setting, want := range map[string]int{
+		`"runtimeBehavior":{"goals":{"admissionsPerMinute":3}}`: 3,
+		`"runtimeBehavior":{}`: 0,
+	} {
+		if cfg := withSetting(t, setting); cfg.AdmissionsPerMinute != want || len(cfg.Unreadable) != 0 {
+			t.Errorf("%s = %v, unreadable %v", setting, cfg.AdmissionsPerMinute, cfg.Unreadable)
+		}
+	}
+	if cfg := withSetting(t, `"runtimeBehavior":{"goals":{"admissionsPerMinute":500}}`); cfg.AdmissionsPerMinute != 0 || !slices.Equal(cfg.Unreadable, []string{path}) {
+		t.Errorf("a rate above the bound = %v, unreadable %v", cfg.AdmissionsPerMinute, cfg.Unreadable)
+	}
+}

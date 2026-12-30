@@ -211,7 +211,8 @@ func admitRefusal(err error) string {
 	case errors.Is(err, releasestore.ErrNotActive):
 		return msgNotDeployed
 	case errors.Is(err, fleet.ErrUnsupportedStrategy), errors.Is(err, configprovider.ErrUnsupportedStrategy),
-		errors.Is(err, fleet.ErrUnsupportedSchema), errors.Is(err, configprovider.ErrUnsupportedSchema):
+		errors.Is(err, fleet.ErrUnsupportedSchema), errors.Is(err, configprovider.ErrUnsupportedSchema),
+		errors.Is(err, configprovider.ErrCapabilityPin):
 		return msgCannotRun
 	case errors.Is(err, configprovider.ErrSubjectNotAllowed):
 		return msgSubject

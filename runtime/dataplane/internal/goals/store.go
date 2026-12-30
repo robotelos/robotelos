@@ -21,10 +21,13 @@ func Insert(ctx context.Context, tx *sql.Tx, g Goal, events []Event) error {
 	if err != nil {
 		return fmt.Errorf("goals: encode criteria: %w", err)
 	}
+	env, agent, principal := g.Owner.Columns()
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO robotelos_goals (goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at, follows_goal_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''))`,
-		g.ID, g.AccountID, g.ConversationID, g.Objective, string(criteria), string(g.Status), g.Revision, g.DefinitionRevision, g.CreatedAt, g.UpdatedAt, g.Follows); err != nil {
+		INSERT INTO robotelos_goals (goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision, created_at, updated_at, follows_goal_id,
+		                             owner_environment, owner_agent, owner_principal)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14)`,
+		g.ID, g.AccountID, g.ConversationID, g.Objective, string(criteria), string(g.Status), g.Revision, g.DefinitionRevision, g.CreatedAt, g.UpdatedAt, g.Follows,
+		env, agent, principal); err != nil {
 		return fmt.Errorf("goals: insert %s: %w", g.ID, err)
 	}
 	return appendEvents(ctx, tx, g, 0, events)

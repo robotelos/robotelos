@@ -20,8 +20,15 @@
   release writer as the mark reader, so a read error turns an item without a revision Degraded until the next sync.
   Rollback behaviour is issue #492.
 - **Date:** 2026-12-14
+- **Amended by:** [ADR 0063](0063-one-assistant-address-and-the-release-it-follows.md) (2026-12-28), for assistant conversations: slice S3b and decision 5, the first pin no longer keeps its effective revision for the life of the conversation.
 - **Scope:** How the release an agent runs and the MCP connections it reaches in one environment get one identity, how
   that identity crosses the fleet protocol, and what a fleet does when it does not hold.
+
+## In short
+
+**Problem.** The digest of a release covers the agent, not the connections that an environment binds to its MCP servers. A new URL reached a fleet under the same digest, and nothing named the pair of release and connections.
+
+**Decision.** The effective revision is a digest over the release and the exact connections served with it. The control plane sends it, and the fleet recomputes it before loading. If it does not match, the fleet loads nothing, keeps serving the earlier release and reports itself as degraded.
 
 ## Context
 

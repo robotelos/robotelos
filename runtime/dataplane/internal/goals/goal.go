@@ -4,6 +4,7 @@
 package goals
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,7 +65,9 @@ type Goal struct {
 	Revision           int64 // counts every event
 	DefinitionRevision int64 // counts changes of objective, criteria or constraints
 	// Follows is the achieved goal whose effect was undone and that this goal does again; empty for a goal a person asked for.
-	Follows   string
+	Follows string
+	// Owner is who the goal belongs to (ADR 0065); the zero Owner when it was asked without a verified principal.
+	Owner     Owner
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -84,7 +87,25 @@ type ProposeInput struct {
 	Criteria       []Criterion
 	// Follows names the achieved goal that this one follows (ADR 0052 decision 4).
 	Follows string
-	Now     time.Time
+	// Owner is who the goal belongs to: the owner of the run that proposes it.
+	Owner Owner
+	Now   time.Time
+}
+
+// Owner is who a piece of work belongs to (ADR 0065 decision 1): the instance of ADR 0063 without the account, which every row holds
+// already. The zero Owner is work that was asked without a verified principal; it finishes under the rules of its conversation.
+type Owner struct {
+	Environment string // the environment the agent serves; may be empty where none is configured
+	Agent       string
+	Principal   string // the verified principal that asked
+}
+
+// Columns are the owner as the three nullable owner columns: all null for the zero Owner.
+func (o Owner) Columns() (environment, agent, principal sql.NullString) {
+	if o.Principal == "" || o.Agent == "" {
+		return sql.NullString{}, sql.NullString{}, sql.NullString{}
+	}
+	return sql.NullString{String: o.Environment, Valid: true}, sql.NullString{String: o.Agent, Valid: true}, sql.NullString{String: o.Principal, Valid: true}
 }
 
 // Propose creates a Goal in state PROPOSED.
@@ -109,7 +130,7 @@ func Propose(in ProposeInput) (Goal, []Event, error) {
 	}
 	g := Goal{
 		ID: in.ID, AccountID: in.AccountID, ConversationID: in.ConversationID, Objective: in.Objective,
-		Criteria: append([]Criterion(nil), in.Criteria...), Status: Proposed, Follows: in.Follows,
+		Criteria: append([]Criterion(nil), in.Criteria...), Status: Proposed, Follows: in.Follows, Owner: in.Owner,
 		Revision: 1, DefinitionRevision: 1, CreatedAt: in.Now, UpdatedAt: in.Now,
 	}
 	proposed := map[string]any{"objective": g.Objective, "criteria": g.Criteria}

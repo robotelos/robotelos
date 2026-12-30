@@ -9,8 +9,6 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/**'
-      - 'architecture/arc-import-manifest.tsv'
-      - 'architecture/LICENSE-Systems42-MIT.txt'
       - 'architecture/arc/wiki/**'
       - 'architecture/arc/_system/metamodel/**'
       - 'architecture/arc/_system/anchors/**'
@@ -30,8 +28,6 @@ on:
     paths:
       - 'site/**'
       - 'architecture/arc/**'
-      - 'architecture/arc-import-manifest.tsv'
-      - 'architecture/LICENSE-Systems42-MIT.txt'
       - 'architecture/arc/wiki/**'
       - 'architecture/arc/_system/metamodel/**'
       - 'architecture/arc/_system/anchors/**'
@@ -72,9 +68,8 @@ jobs:
         # Hugo fetches Docsy as a Hugo module with the Go toolchain.
         go-version-file: 'go.mod'
         cache: false
-    - name: Verify architecture import, metamodel, pages and license notices
+    - name: Verify the architecture metamodel, pages, decisions and captured originals
       run: |
-        GOWORK=off go run ./cmd/robotelos-arc --root . verify-import
         GOWORK=off go run ./cmd/robotelos-arc --root . lint
         GOWORK=off go test ./internal/arcspec/... ./cmd/robotelos-arc
     - name: Setup Node

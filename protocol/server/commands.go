@@ -292,6 +292,9 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 	default:
 		return reject(cmd, protocol.CodeInvalidCommand, `kind must be "direct" or "group"`), nil
 	}
+	if len(in.Participants) > 0 && p.Via == "" {
+		return reject(cmd, protocol.CodeNotAuthorized, unknownPath), nil
+	}
 	var specs []AgentSpec
 	for _, ref := range in.Participants {
 		spec, ok := s.agent(ref.AgentID)
@@ -308,8 +311,8 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 		if primaries, ok = s.store.(store.Primaries); !ok {
 			return reject(cmd, protocol.CodeInvalidCommand, noPrimaries), nil
 		}
-		// A personal agent is one per verified principal. A connection whose principal stands for others (a gateway credential
-		// acting for its end users) would give all of them one conversation.
+		// A personal agent and its goals are for its person alone. Until the engine checks the path by which its person
+		// comes (design-gateway-end-user-identity.md, section 4), it is reached by a direct login only.
 		if p.CallerClass == CallerGateway {
 			return reject(cmd, protocol.CodeNotAuthorized, "a personal agent is reached by its person, not through a gateway credential"), nil
 		}
@@ -319,24 +322,24 @@ func (s *Server) createConversation(ctx context.Context, p Principal, cmd protoc
 	var rcp protocol.Receipt
 	create := func(tx store.Tx) error {
 		drafts := []draft{
-			{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: protocol.ConversationContent{
+			{typ: protocol.TypeConversation, stateKey: new(""), content: protocol.ConversationContent{
 				Kind: in.Kind, ConversationVersion: protocol.ConversationVersion, Title: in.Title, HomeAccount: p.Account,
 				Channel: p.Channel, CallerClass: p.CallerClass, Labels: maps.Clone(p.Claims),
 			}},
-			{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(p.ID), content: protocol.ParticipantContent{
+			{typ: protocol.TypeParticipant, stateKey: new(p.ID), content: protocol.ParticipantContent{
 				Kind: "member", Role: "owner", Membership: "join", Display: p.Display, Verification: "authenticated",
 			}},
 		}
 		for _, spec := range specs {
 			drafts = append(drafts, draft{
-				typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(protocol.NewID("par")),
+				typ: protocol.TypeParticipant, stateKey: new(protocol.NewID("par")),
 				content: protocol.ParticipantContent{
-					Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID,
+					Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID, OwnerVia: p.Via,
 					Agent: &protocol.AgentRef{AgentID: spec.ID, Version: spec.Version}, Verification: "authenticated",
 				},
 			})
 		}
-		evs, err := s.appendDrafts(tx, convID, p.ID, cmd.CommandID, drafts)
+		evs, err := s.appendAs(tx, convID, p, cmd.CommandID, drafts)
 		if err != nil {
 			return err
 		}
@@ -369,8 +372,8 @@ func (s *Server) submitMessage(ctx context.Context, tx store.Tx, p Principal, cm
 	if perr := s.validateMessage(tx, in); perr != nil {
 		return reject(cmd, perr.Code, perr.Message), nil
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeMessage, sender: p.ID,
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{{
+		typ:       protocol.TypeMessage,
 		content:   protocol.MessageContent{Parts: in.Parts, Mentions: in.Mentions, Modality: modalityOf(ctx)},
 		relations: in.Relations,
 	}})

@@ -44,12 +44,12 @@ type reactVerdict struct {
 
 // judgeReact reads and checks a react release whose digest and schema are verified: the rules of a run, the process
 // rules and the parse. Every error it makes is permanent.
-func (p *Provider) judgeReact(r releasestore.Release) reactVerdict {
+func (p *Provider) judgeReact(environment string, r releasestore.Release) reactVerdict {
 	_, checked, err := p.admitReact([]byte(r.Artifact), *p.react)
 	if err != nil {
 		return reactVerdict{err: &refusedError{cause: err}}
 	}
-	cfg, err := p.parse(r)
+	cfg, err := p.parse(environment, r)
 	if err != nil {
 		// Parse names the release id in its errors; a refusal does not.
 		return reactVerdict{err: &refusedError{cause: errUnreadable}}
@@ -59,11 +59,11 @@ func (p *Provider) judgeReact(r releasestore.Release) reactVerdict {
 
 // verdictOf returns the cached verdict of a release, judging it first when it is new to this node. Two callers may
 // judge the same release at once; both reach the same verdict, so the later put changes nothing.
-func (p *Provider) verdictOf(r releasestore.Release) reactVerdict {
+func (p *Provider) verdictOf(environment string, r releasestore.Release) reactVerdict {
 	if v, ok := p.verdicts.get(r.Digest); ok {
 		return v
 	}
-	v := p.judgeReact(r)
+	v := p.judgeReact(environment, r)
 	p.verdicts.put(r.Digest, v)
 	return v
 }

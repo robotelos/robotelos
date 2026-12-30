@@ -18,8 +18,8 @@ import (
 func (w *world) landSameKey(state string) {
 	w.t.Helper()
 	w.exec(`
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root)
-		SELECT 'run_landed_1', r.account_id, r.conversation_id, r.request, 'CANCELLED', 1, COALESCE(r.lineage_root, r.conversation_id)
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root, owner_environment, owner_agent, owner_principal)
+		SELECT 'run_landed_1', r.account_id, r.conversation_id, r.request, 'CANCELLED', 1, COALESCE(r.lineage_root, r.conversation_id), r.owner_environment, r.owner_agent, r.owner_principal
 		FROM robotelos_engine_runs r JOIN robotelos_engine_operations o ON o.run_id = r.run_id
 		WHERE o.op_key = $1`, cancelQuestion)
 	w.exec(`

@@ -77,7 +77,7 @@ func (r *Router) Route(ctx context.Context, accountID, agentID, environment stri
 		return Choice{}, err
 	}
 	if ok && !pinned.Follows {
-		if err := r.validateRunnable(pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
+		if err := r.validateRunnable(environment, pinned.Release.SchemaVersion, []byte(pinned.Release.Artifact)); err != nil {
 			return Choice{}, fmt.Errorf("the pinned release cannot run: %w", err)
 		}
 		return pinned, nil
@@ -137,11 +137,11 @@ func (r *Router) choose(ctx context.Context, accountID, agentID, environment str
 	if err != nil {
 		return Choice{}, 0, fmt.Errorf("admit: %w", err)
 	}
-	if err := r.validateRunnable(active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
+	if err := r.validateRunnable(environment, active.Stable.SchemaVersion, []byte(active.Stable.Artifact)); err != nil {
 		return Choice{}, 0, fmt.Errorf("the stable release cannot run: %w", err)
 	}
 	if active.Candidate != nil && active.CandidateError == nil {
-		if err := r.validateRunnable(active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
+		if err := r.validateRunnable(environment, active.Candidate.SchemaVersion, []byte(active.Candidate.Artifact)); err != nil {
 			active.CandidateError = err
 			active.Candidate = nil
 		}
@@ -166,8 +166,8 @@ func (r *Router) choose(ctx context.Context, accountID, agentID, environment str
 	return choice, active.Stable.Generation, nil
 }
 
-func (r *Router) validateRunnable(schemaVersion int, artifact []byte) error {
-	strategy, err := fleet.ReleaseStrategy(schemaVersion, artifact)
+func (r *Router) validateRunnable(environment string, schemaVersion int, artifact []byte) error {
+	strategy, err := fleet.ReleaseStrategyIn(environment, schemaVersion, artifact)
 	if err != nil {
 		return err
 	}

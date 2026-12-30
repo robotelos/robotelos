@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -50,8 +51,8 @@ func (s *Server) endSegment(ctx context.Context, tx store.Tx, p Principal, cmd p
 			return protocol.Receipt{}, err
 		}
 		content.Successor = next
-		if _, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID,
-			[]draft{{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: content}}); err != nil {
+		if _, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID,
+			[]draft{{typ: protocol.TypeConversation, stateKey: new(""), content: content}}); err != nil {
 			return protocol.Receipt{}, err
 		}
 	}
@@ -65,21 +66,26 @@ func (s *Server) endSegment(ctx context.Context, tx store.Tx, p Principal, cmd p
 func (s *Server) createSuccessor(ctx context.Context, tx store.Tx, p Principal, oldID, newID string, old protocol.ConversationContent) error {
 	next := old
 	next.Predecessor, next.Successor = oldID, ""
-	drafts := []draft{{typ: protocol.TypeConversation, sender: p.ID, stateKey: new(""), content: next}}
+	drafts := []draft{{typ: protocol.TypeConversation, stateKey: new(""), content: next}}
 	for _, st := range tx.State() {
 		if st.Event.Type != protocol.TypeParticipant || st.Event.StateKey == nil {
 			continue
 		}
 		var pc protocol.ParticipantContent
-		if err := unmarshal(st.Event.Content, &pc); err != nil || pc.Membership != "join" {
+		// Not the strict unmarshal: a newer version may have stored a field this one does not know, and a participant left
+		// out here is lost for good.
+		if err := json.Unmarshal(st.Event.Content, &pc); err != nil {
+			return fmt.Errorf("decode participant %s: %w", *st.Event.StateKey, err)
+		}
+		if pc.Membership != "join" {
 			continue
 		}
-		drafts = append(drafts, draft{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(*st.Event.StateKey), content: pc})
+		drafts = append(drafts, draft{typ: protocol.TypeParticipant, stateKey: new(*st.Event.StateKey), content: pc})
 	}
 	commandID := "rollover:" + oldID
 	key := store.ReceiptKey{Sender: "robotelos.system", CommandID: commandID}
 	_, err := s.store.Create(store.WithAccount(ctx, old.HomeAccount), key, newID, func(ntx store.Tx) error {
-		if _, err := s.appendDrafts(ntx, newID, p.ID, commandID, drafts); err != nil {
+		if _, err := s.appendAs(ntx, newID, p, commandID, drafts); err != nil {
 			return err
 		}
 		ntx.PutReceipt(key, store.ReceiptRecord{Digest: "rollover", Receipt: protocol.Receipt{

@@ -6,6 +6,12 @@
 - **Scope:** How a changed URL or credential of an MCP server connection reaches an environment.
 - **Depends on:** ADR 0014, 0015, 0018, 0024. Related: ADR 0025 (Proposed).
 
+## In short
+
+**Problem.** Re-applying an agent rollout after an MCP connection changed created no new generation, so a new URL or credential never reached the environment.
+
+**Decision.** Changed on 2026-12-13: a new URL or credential reaches an environment through the rollout of the agent, which names the version of the connection. Credentials are versioned, and a compromised version can be revoked at once, without any rollout. Tool changes still go through a new server version and an agent rollout.
+
 ## Context
 
 An agent rollout generation pins, per MCP server of the release, the binding version of its environment. Applying the same rollout again after a binding change creates no generation, so the new address does not reach the environment (open point DO3 of the [authoring contract](../architecture/robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md), section 5.5).

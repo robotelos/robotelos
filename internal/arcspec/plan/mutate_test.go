@@ -486,7 +486,7 @@ func TestTaskStartRequiresDependenciesAndDependencyChangesAreValidated(t *testin
 func TestDependencyChangeCannotBlockAlreadyInProgressTask(t *testing.T) {
 	payload := validPayload()
 	payload.Tasks = append(payload.Tasks, Task{ID: "T-002", Title: "Already started", State: TaskInProgress})
-	if err := applyMutation(&payload, Mutation{Kind: "task.dependencies", TargetID: "T-002", DependsOn: []string{"T-001"}}); err == nil || !strings.Contains(err.Error(), "cannot be active before dependency T-001 is done") {
+	if err := applyMutation(&payload, Mutation{Kind: "task.dependencies", TargetID: "T-002", DependsOn: []string{"T-001"}}); err == nil || !strings.Contains(err.Error(), "cannot be active before dependency T-001 is started") {
 		t.Fatalf("dependency change while active error = %v", err)
 	}
 }

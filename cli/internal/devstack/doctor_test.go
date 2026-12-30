@@ -5,6 +5,7 @@ package devstack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"path/filepath"
@@ -15,12 +16,16 @@ import (
 // fakeProbes answers every check as healthy unless a test overrides a field.
 func fakeProbes() Probes {
 	return Probes{
-		DockerVersion:   func(context.Context) (string, error) { return "27.0.1", nil },
-		PortFree:        func(string) error { return nil },
-		ContainerStatus: func(context.Context, string) (string, error) { return "", nil },
-		ContainerPort:   func(context.Context, string) (int, error) { return 0, nil },
-		Writable:        func(string) error { return nil },
-		Issuer:          func(context.Context, string) error { return nil },
+		DockerVersion: func(context.Context) (string, error) { return "27.0.1", nil },
+		PortFree:      func(string) error { return nil },
+		Writable:      func(string) error { return nil },
+		Issuer:        func(context.Context, string) error { return nil },
+		look: inspector{
+			container: func(context.Context, string) (*containerInfo, error) { return nil, nil },
+			volume:    func(context.Context, string) (*volumeInfo, error) { return nil, nil },
+			holders:   func(context.Context, string) ([]string, error) { return nil, nil },
+			port:      func(context.Context, string) (int, error) { return 0, nil },
+		},
 	}
 }
 
@@ -44,8 +49,8 @@ func TestDoctorPassesWhenEverythingIsReady(t *testing.T) {
 			t.Fatalf("check %s failed on a healthy machine: %s", r.Name, r.Detail)
 		}
 	}
-	// docker, config file, state directory, postgres, gateway http and grpc, control postgres, web, fleet grpc, control api, identity provider
-	if len(results) != 11 {
+	// docker, docker resources, config file, state directory, postgres, gateway http and grpc, control postgres, web, fleet grpc, control api, identity provider
+	if len(results) != 12 {
 		t.Fatalf("expected a check per requirement, got %d: %+v", len(results), results)
 	}
 	for name, detail := range map[string]string{
@@ -161,8 +166,20 @@ func TestDoctorAcceptsPostgresPortPublishedByOurOwnContainer(t *testing.T) {
 		}
 		return nil
 	}
-	p.ContainerStatus = func(context.Context, string) (string, error) { return "running", nil }
-	p.ContainerPort = func(context.Context, string) (int, error) { return 5433, nil }
+	writeState(t, o, func(st *State) { st.DataContainer = createdRecord(o.ContainerName, o.VolumeName) })
+	labels := map[string]string{"dev.robotelos.installation": readStateFile(t, o).InstallationID}
+	p.look.container = func(_ context.Context, name string) (*containerInfo, error) {
+		if name != o.ContainerName {
+			return nil, nil
+		}
+		c := containerInfo{ID: "cid", Status: "running", Labels: labels}
+		mounts := `[{"Type":"volume","Name":"` + o.VolumeName + `","Destination":"/var/lib/postgresql/data"}]`
+		if err := json.Unmarshal([]byte(mounts), &c.Mounts); err != nil {
+			t.Error(err)
+		}
+		return &c, nil
+	}
+	p.look.port = func(context.Context, string) (int, error) { return 5433, nil }
 	r := resultByName(t, Doctor(context.Background(), o, p), "postgres port")
 	if !r.OK {
 		t.Fatalf("our running container must not fail the port check: %+v", r)

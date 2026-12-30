@@ -4,7 +4,7 @@ type: runtime-scenario
 title: Revise the same goal after a refusal
 status: draft
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-008-robotelos-goal-reliability-review-issues-291-to-295]]"]
 related: []
 tags: [runtime-scenario]
@@ -41,8 +41,8 @@ superseded-by:
 
 ## Notes
 
-Trigger: a refusal with evidence and no alternative in the plan. The state is `target` because step 11 needs an owner decision ([[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]]).
+Trigger: a refusal with evidence and no alternative in the plan. The state was set to `target` because step 11 needed an owner decision ([[FR-102-revise-stopped-work-instead-of-starting-a-second-goal]]).
 
-Today's behaviour differs from step 9 on: the run pauses and cannot be changed, and "then try 20:00" starts a second goal whose planner knows nothing of the refusal.
+Before robotelos#293 the run paused and could not be changed, and "then try 20:00" started a second goal. Today the starter's answer changes the stopped goal.
 
 Error cases: a revision that proposes 19:00 again is repaired and then refused ([[QR-022-no-progress-detection-for-plan-revisions]]). Work that stopped with an [[DT-030-unknown-outcome]] is not resumed. The person can always cancel the stopped work ([[FR-100-cancel-work-that-stopped]]).

@@ -5,6 +5,7 @@ package taskplanner
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,61 @@ func TestAnObservedValueSaysWhetherTheEffectWasUndone(t *testing.T) {
 	} {
 		if got := c.l.UndoneBy(json.RawMessage(c.value)); got != c.want {
 			t.Errorf("%s: %v, want %v", c.value, got, c.want)
+		}
+	}
+}
+
+// A capability that makes a thing says once what the thing is identified by and when it takes place.
+func TestALastingEffectIsReadFromTheThingItIsAbout(t *testing.T) {
+	made := func(l Lasting, m Thing) CapabilityDef {
+		d := lastingDef(&l)
+		d.Outputs = append(d.Outputs, "other_id", "starts")
+		d.Makes = &m
+		return d
+	}
+	table := func(starts ...string) Thing { return Thing{Type: "table", ID: "booking_id", Starts: starts} }
+
+	for _, c := range []struct {
+		why   string
+		d     CapabilityDef
+		key   string
+		until []string
+	}{
+		{"nothing is said twice", made(Lasting{Undone: cancelled()}, table("date", "time")), "table/{booking_id}", []string{"date", "time"}},
+		{"the provider reports under a name of its own", made(Lasting{Key: "booking/{booking_id}", Undone: cancelled()}, table("at")), "booking/{booking_id}", []string{"at"}},
+		{"both are said and agree", made(Lasting{Key: "booking/{booking_id}", Until: []string{"at"}, Undone: cancelled()}, table("at")), "booking/{booking_id}", []string{"at"}},
+		{"the provider assigns the start", made(Lasting{Until: []string{"at"}, Undone: cancelled()}, table("starts")), "table/{booking_id}", []string{"at"}},
+	} {
+		given := *c.d.Lasting
+		reg, err := NewRegistry(c.d)
+		if err != nil {
+			t.Errorf("%s: %v", c.why, err)
+			continue
+		}
+		got, _ := reg.Lookup(c.d.ID)
+		if got.Lasting.Key != c.key || !slices.Equal(got.Lasting.Until, c.until) {
+			t.Errorf("%s: %q until %v, want %q until %v", c.why, got.Lasting.Key, got.Lasting.Until, c.key, c.until)
+		}
+		if listed := reg.List()[0].Lasting; listed.Key != c.key {
+			t.Errorf("%s: the list has the key %q", c.why, listed.Key)
+		}
+		if c.d.Lasting.Key != given.Key || !slices.Equal(c.d.Lasting.Until, given.Until) {
+			t.Errorf("%s: the declaration of the caller was changed", c.why)
+		}
+	}
+
+	for _, c := range []struct {
+		d    CapabilityDef
+		want string
+	}{
+		{made(Lasting{Key: "booking/{other_id}", Undone: cancelled()}, table("at")), "booking_id"},
+		{made(Lasting{Key: "booking/{booking_id}/{other_id}", Undone: cancelled()}, table("at")), "booking_id"},
+		{made(Lasting{Until: []string{"date", "time"}, Undone: cancelled()}, table("at")), "starts"},
+		{made(Lasting{Undone: cancelled()}, table("starts")), "time"}, // a time from the result does not say until when, so the declaration has to
+		{made(Lasting{Undone: cancelled()}, table()), "time"},
+	} {
+		if _, err := NewRegistry(c.d); err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), c.d.ID) {
+			t.Errorf("%+v of %+v: %v, want a refusal that names %s and %q", *c.d.Lasting, *c.d.Makes, err, c.d.ID, c.want)
 		}
 	}
 }

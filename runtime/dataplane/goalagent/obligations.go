@@ -523,7 +523,7 @@ func (a *Agent) reopener(ctx context.Context, account string, last protocol.Even
 	return func(o engine.Obligation) ([]map[string]any, keptOf, []string, error) {
 		if !read {
 			var err error
-			if fresh, err = engine.OpenObligations(ctx, a.DB, account, last.ConversationID); err != nil {
+			if fresh, err = engine.OpenObligationsOf(ctx, a.DB, account, last.ConversationID, ownerOf(ctx)); err != nil {
 				return nil, keptOf{}, nil, fmt.Errorf("goalagent: read the open questions again: %w", err)
 			}
 			read = true

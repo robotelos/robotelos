@@ -3,9 +3,23 @@
 - **Status:** Proposed, 2026-12-05. Decision D5 of [a2a-migration-plan.md](../architecture/a2a-migration-plan.md). Needs the owner's answer.
 - **Implemented:** no.
 - **Date:** 2026-12-05
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): the task id given outside becomes a handle, not the internal goal id (see also [ADR 0064](0064-every-client-sees-the-persons-goals.md)).
 - **Scope:** Where the conversation of a goal comes from when the goal is created by an A2A call that names no conversation. Not the A2A state mapping and not the dependency ([ADR 0043](0043-a2a-go-as-the-a2a-protocol-library.md)).
 - **Depends on:** [ADR 0002](0002-engine-owned-progression-and-operation-ledger.md), [ADR 0023](0023-agent-visibility-addressing-and-tenant-isolation.md), [ADR 0026](0026-persistence-of-task-and-effect.md), [ADR 0004](0004-retention-erasure-and-gdpr.md) (Proposed).
 - **Evidence:** read on 2026-12-05, not run: `db/migrations/20261113130000_goals_and_engine.sql` (`robotelos_goals.conversation_id text NOT NULL`, no foreign key; the engine's run is one to one with a goal), `db/migrations/20261113120100_conversations.sql`, `runtime/internal/goals/goal.go` (`NewGoal` refuses an empty `ConversationID`), `runtime/internal/engine/types.go` (a provider can name the conversation that caused an operation), `protocol/server/commands.go` (`create_conversation` accepts kind `direct`, with exactly one agent, or `group`).
+
+## In short
+
+**Problem.** An A2A call is one request with one result, while a Robotelos goal needs a conversation to ask a person and to publish its outcome.
+
+**Options.**
+
+- Goals without a conversation
+- A new kind of conversation for tasks
+- One shared system conversation per account
+- An ordinary direct conversation with the addressed agent (chosen)
+
+**Decision.** A call without a `contextId` creates a direct conversation owned by the caller, and its id is returned as the `contextId`. A later call with that id continues it. There is one goal for each A2A task, and a repeated message id is one command. The caller sees only tasks and may ignore the conversation.
 
 ## Context
 

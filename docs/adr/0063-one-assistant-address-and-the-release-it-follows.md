@@ -12,6 +12,7 @@
   Operation row and revocation are later slices of robotelos/robotelos#593; the personalization of an
   instance is robotelos/robotelos#642.
 - **Date:** 2026-12-28
+- **Amended by:** [ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md) (2026-12-29): instances exist for every agent, goals of every agent move to the eligible release at safe points, and the cleanup keeps an instance while the owner has open goals (decisions 1, 8 and 9).
 - **Scope:** What one personal assistant is, how every client of the same person finds the same one and its primary conversation, and
   which release its work runs on as releases change.
   - Out of scope: personalization parameters and resources (robotelos/robotelos#642, #643 to #648); the memory of an assistant
@@ -33,6 +34,19 @@
   pins), `runtime/dataplane/engine/types.go` (`AgentAdmitter`: a run reads its conversation's pin at every call, not frozen with the
   input), `runtime/dataplane/engine/bindings.go` and `taskplanner.ApprovalFingerprint` (a yes holds only for the capability version
   and values it was given), `ui/app/workspace/[account]/chat/_lib/threads.ts` (the list of a person's threads is kept in the browser).
+
+## In short
+
+**Problem.** A conversation kept the release it started on for its whole life. A personal assistant has one conversation for months, so it would never get a fix. A person also had no fixed address for their assistant, so a new device started from nothing.
+
+**Options.**
+
+- Keep each conversation on its first release for ever
+- Move at once, also in the middle of a run
+- Let each release say what happens
+- Move the assistant to the current release at a safe point (chosen)
+
+**Decision.** An assistant and all its goals move to the release that is current for them before the next step, never in the middle of one. If a move changes something the person agreed to, they are asked again. The environment is part of the assistant's identity, so test and production assistants are separate. A trial release takes an assistant as a whole, with its chat and its goals.
 
 ## Context
 

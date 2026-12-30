@@ -181,6 +181,7 @@ The MCP server can create and edit agents, prompts, skills, models, MCP servers 
 
 - **See it first:** [Click through the console tour](/tour/#tour-console), no setup needed.
 - **Roll it out and promote it:** [Ship an agent from draft to production](/docs/operate/ship-an-agent/).
+- **Explain your own words to it:** [Teach an agent the words of your company](/docs/operate/teach-your-words/).
 - **Understand the words:** [Agents, versions and environments](/docs/concepts/agents-and-environments/).
 - **Test it with simulated people:** [Your first scenario](/docs/test/first-scenario/).
 - **Look up a command:** [Command-line tools](/docs/reference/cli/).

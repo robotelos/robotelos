@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// ErrNoPlan reports an issue without a managed plan comment and names the first step.
+var ErrNoPlan = errors.New("no canonical managed plan comment found: this issue has no plan yet; preview one with `robotelos-arc plan init --repo <owner/name> --issue <number> --input draft.json --dry-run` (`plan init --help` shows the draft format)")
+
 // Draft contains the reviewed plan mapping before it becomes persistent state.
 // IssueText must be an exact, unique fragment of the current issue body.
 type Draft struct {
@@ -66,6 +69,13 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 	if issue.Number < 1 || strings.TrimSpace(issue.Body) == "" {
 		return Payload{}, errors.New("issue identity and body are required")
 	}
+	draftData, err := json.Marshal(draft)
+	if err != nil {
+		return Payload{}, fmt.Errorf("encode plan draft: %w", err)
+	}
+	if err := refuseCredentials(string(draftData)); err != nil {
+		return Payload{}, err
+	}
 	for _, criterion := range draft.Acceptance {
 		if criterion.State != CriterionNotVerified && criterion.State != CriterionNotApplicable {
 			return Payload{}, fmt.Errorf("initialization cannot import acceptance state %q for %s; verify it after plan creation", criterion.State, criterion.ID)
@@ -73,10 +83,6 @@ func BuildPayload(issue GitHubIssue, draft Draft, now time.Time) (Payload, error
 		if strings.TrimSpace(criterion.IssueText) == "" || !strings.Contains(issue.Body, criterion.IssueText) || strings.Count(issue.Body, criterion.IssueText) != 1 {
 			return Payload{}, fmt.Errorf("acceptance criterion %s must map to one exact, unique fragment of the current issue body", criterion.ID)
 		}
-	}
-	draftData, err := json.Marshal(draft)
-	if err != nil {
-		return Payload{}, fmt.Errorf("encode plan draft: %w", err)
 	}
 	draftSum := sha256.Sum256(draftData)
 	issueDigest := IssueBodyDigest(issue.Body)

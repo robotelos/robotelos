@@ -1,5 +1,7 @@
 # ADR 0054: Widgets generated from capability results, and buttons that act through the conversation
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: one new protocol message will carry the address of the page on which a person connects an account (decision 12). Its form is still to be designed.
+
 - **Status:** Accepted, 2026-12-22. The owner accepted the recommendation of each of items 1 to 8.
 - **Implemented:** slices 1 to 3 (robotelos/robotelos#597): surfaces with the report (PR robotelos/robotelos#868, plan 3.34), the widget catalog and generator (PR robotelos/robotelos#869, plan 3.34), and actions (PR robotelos/robotelos#871, plan 3.35). Not built: the `facts` widget of slice 2.
 - **Date:** 2026-12-22
@@ -12,6 +14,18 @@
   - [ADR 0052](0052-unattended-work-observations-standing-goals-and-successors.md) (standing goals);
   - plan section 3.14 (goal manager, task planner, behavior tree, capability graph).
 - **Evidence:** the code on `main` on 2026-12-22.
+
+## In short
+
+**Problem.** Results such as a list of schedules or compared offers reached the person only as words, and the only buttons were approvals and choices.
+
+**Options.**
+
+- The model generates the user interface
+- A fixed widget catalog in code, chosen by each capability's declaration (chosen)
+- Buttons that call capabilities directly, outside the conversation
+
+**Decision.** Code holds a small catalog of widgets; a capability's owner declares which widget shows its result (`Presents`). A surface comes with the report, a press sends only the surface, revision and action id, and runs as a one-step goal through the same engine. Words stay first: every widget has a plain-text fallback, and anything a button does can be done in words.
 
 ## Context
 

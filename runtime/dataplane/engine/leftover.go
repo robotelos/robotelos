@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/robotelos/robotelos/runtime/dataplane/planning/taskplanner"
@@ -58,7 +59,7 @@ func (e *Engine) offerToCancel(ctx context.Context, tx *sql.Tx, st *runState) er
 		r := st.Request
 		next := Request{
 			AccountID: r.AccountID, ConversationID: r.ConversationID, TriggerEventID: st.Abandon.ID + "/cancel/" + o.Key,
-			AgentID: r.AgentID, Text: r.Text, Origin: r.Origin, Cancel: &CancelRef{ThingID: id, Type: made.Type},
+			AgentID: r.AgentID, Environment: r.Environment, Text: r.Text, Origin: r.Origin, Cancel: &CancelRef{ThingID: id, Type: made.Type},
 		}
 		if _, err := insertRunAfter(ctx, tx, next, 0); err != nil {
 			return err
@@ -96,6 +97,9 @@ func (e *Engine) cancelPlan(ctx context.Context, st *runState) (bool, error) {
 		return e.stop(ctx, st, "plan_refused", "the plan of the cancel was not taken: "+d.Reason, stopInternal)
 	}
 	plan, err := e.admit(ctx, st, d.Proposal)
+	if errors.Is(err, errNoRuling) {
+		return false, err
+	}
 	if err != nil {
 		return e.stop(ctx, st, "plan_refused", "the plan was refused: "+err.Error(), stopNotAllowed)
 	}

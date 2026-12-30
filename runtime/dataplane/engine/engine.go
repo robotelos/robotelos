@@ -125,7 +125,12 @@ func (e *Engine) claim(ctx context.Context) (*claimed, error) {
 		    crash_streak = CASE WHEN lease_until IS NOT NULL THEN crash_streak + 1 ELSE crash_streak END
 		WHERE run_id = (
 			SELECT r.run_id FROM robotelos_engine_runs r
-			WHERE ((r.status = 'RUNNING'
+			-- Only these can be claimed: a run that is going, and a paused one with a command that is not decided on yet. Both come from an
+			-- index that holds nothing else, so runs that ended cost nothing, however many there are (robotelos/robotelos#1057). The conditions
+			-- below decide as if this one were not there.
+			WHERE r.run_id = ANY (ARRAY(SELECT g.run_id FROM robotelos_engine_runs g WHERE g.status = 'RUNNING'
+			                            UNION SELECT p.run_id FROM robotelos_engine_commands p WHERE p.status = 'PENDING'))
+			  AND ((r.status = 'RUNNING'
 			  -- A lease that was not given back is work that an engine died in, failed to release, or outlived (a pass longer than the
 			  -- lease counts as a death, quarantine.go): it is taken up as soon as the lease ends, even when the run was woken by a command
 			  -- (a yes, an answer) and its wake time is still the end of the wait the command answered.
@@ -149,6 +154,8 @@ func (e *Engine) claim(ctx context.Context) (*claimed, error) {
 			  -- A plan with a step this engine does not implement is left to an engine that does: an engine that ignored the step would
 			  -- do the rest of the plan and could achieve a goal, which is final, without what the step waits for.
 			  AND ($3 OR r.plan IS NULL OR NOT jsonb_path_exists(r.plan::jsonb, '$.steps[*].watch'))
+			  -- So is a plan of a format that this engine does not know (planformat.go).
+			  AND (r.plan IS NULL OR COALESCE((r.plan->>'needs')::int, 1) <= $7)
 			  -- A run that killed every engine that took it, even while it was being stopped, is parked for an operator (quarantine.go).
 			  AND r.crash_streak < $4
 			  -- A run that a worker of this engine is on is not taken by another one, also when its pass outlived the lease (workers.go).
@@ -164,7 +171,7 @@ func (e *Engine) claim(ctx context.Context) (*claimed, error) {
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
 		RETURNING run_id, epoch, conversation_id, traceparent`, e.cfg.Owner, e.cfg.Lease.Seconds(), !e.cfg.Hooks.NoWatch, parkAfter(e.cfg.MaxCrashes),
-		e.cfg.BackgroundWait.Seconds(), e.held.list()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
+		e.cfg.BackgroundWait.Seconds(), e.held.list(), e.planFormat()).Scan(&c.runID, &c.epoch, &c.conversation, &c.traceparent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -277,24 +284,35 @@ func (e *Engine) load(ctx context.Context, runID string) (runState, error) {
 	var request []byte
 	var goal sql.NullString
 	var plan []byte
+	var ownerEnv string
 	err := e.cfg.DB.QueryRowContext(ctx, `
-		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak
+		SELECT account_id, conversation_id, COALESCE(lineage_root, conversation_id), request, goal_id, plan, status, epoch, progress_version, fact_seq, created_at, plan_revision, revisable, crash_streak,
+		       COALESCE(owner_environment, '')
 		FROM robotelos_engine_runs WHERE run_id = $1`, runID).
-		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak)
+		Scan(&st.Account, &st.Conversation, &st.Lineage, &request, &goal, &plan, &st.Status, &st.Epoch, &st.Progress, &st.FactSeq, &st.CreatedAt, &st.PlanRevision, &st.Revisable, &st.CrashStreak,
+			&ownerEnv)
 	if err != nil {
 		return st, fmt.Errorf("engine: load run %s: %w", runID, err)
 	}
 	if err := json.Unmarshal(request, &st.Request); err != nil {
 		return st, fmt.Errorf("engine: decode request of %s: %w", runID, err)
 	}
+	if st.Request.Environment == "" {
+		// A run asked before requests carried the environment: the one its owner was given (FillOwners), so that the work it
+		// makes (a goal, a standing goal, a follow-up) has the same owner.
+		st.Request.Environment = ownerEnv
+	}
 	st.GoalID = goal.String
 	if len(plan) > 0 {
 		var p taskplanner.Plan
 		if err := json.Unmarshal(plan, &p); err != nil {
-			return st, fmt.Errorf("engine: decode plan of %s: %w", runID, err)
+			return st, fmt.Errorf("%w of %s: %w", errPlanUnreadable, runID, err)
+		}
+		if p.Needs > e.planFormat() {
+			return st, fmt.Errorf("%w of %s: format %d", errPlanFormat, runID, p.Needs)
 		}
 		if err := p.Verify(); err != nil {
-			return st, err
+			return st, fmt.Errorf("%w of %s: %w", errPlanUnreadable, runID, err)
 		}
 		st.Plan = &p
 	}
@@ -375,6 +393,9 @@ func (e *Engine) process(ctx context.Context, runID string, epoch int64) error {
 	originSet := false
 	for range 256 {
 		st, err := e.load(ctx, runID)
+		if errors.Is(err, errPlanUnreadable) && st.Epoch == epoch {
+			return e.parkUnreadable(ctx, &st, err)
+		}
 		if err != nil {
 			e.release(ctx, runID, epoch, seen, true, 0)
 			return err
@@ -760,6 +781,8 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 		switch refusedAtFire(st) {
 		case codeNotAllowed:
 			return e.stopWith(ctx, st, "not_authorized", failedSteps(st), stopNotAllowed, nil)
+		case codePolicyUnreadable:
+			return e.stopWith(ctx, st, "policy_unreadable", failedSteps(st), stopInternal, nil)
 		case codeCapabilityChanged:
 			return e.stopWith(ctx, st, "capability_changed", failedSteps(st), stopCapabilityChanged, nil)
 		case codeApprovalWithdrawn:
@@ -969,6 +992,13 @@ func (e *Engine) reporting(ctx context.Context, st *runState, goal goals.Goal) (
 		if goal.Follows != "" {
 			// The goal does again what an earlier one reached and the world undid (effects.go): the person is told that, once, here.
 			data["again"] = true
+			if st.Request.Redo != nil {
+				stands, err := e.stillStanding(ctx, st)
+				if err != nil {
+					return false, err
+				}
+				addStanding(data, stands)
+			}
 		}
 		// No text is written here: the Operation carries what is true, and the message
 		// is written from it when it is posted (see goalagent.Reporter).
@@ -1243,12 +1273,12 @@ func (e *Engine) retryOrFail(ctx context.Context, st *runState, o op) error {
 // fenced by the epoch, so a process that lost the run cannot send. It returns the attempt. An
 // Operation that is no longer AUTHORIZED was sent or settled since it was read: errStale.
 func (e *Engine) markDispatching(ctx context.Context, st *runState, o op) (int, error) {
-	return e.markDispatchingGated(ctx, st, o, nil)
+	return e.markDispatchingGated(ctx, st, o, taskplanner.Ruling{}, nil)
 }
 
 // markDispatchingGated is markDispatching with a last check inside the same commit: when gate answers a code, nothing is marked and the
 // code is returned as a refusal. A check made here is serialised with whatever it locks, so a change that commits first is seen.
-func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, gate func(tx *sql.Tx) (string, error)) (int, error) {
+func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, ruling taskplanner.Ruling, gate func(tx *sql.Tx) (string, error)) (int, error) {
 	attempt := o.Attempt + 1
 	err := e.fenceOnly(ctx, st, func(tx *sql.Tx) error {
 		if gate != nil {
@@ -1262,8 +1292,9 @@ func (e *Engine) markDispatchingGated(ctx context.Context, st *runState, o op, g
 		}
 		res, err := tx.ExecContext(ctx, `
 			UPDATE robotelos_engine_operations
-			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now()
-			WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED'`, st.ID, o.Key, attempt, st.Epoch)
+			SET state = 'DISPATCHING', attempt = $3, dispatch_epoch = $4, updated_at = now(),
+			    policy_rule = CASE WHEN $5 = '' THEN policy_rule ELSE $5 END, policy_version = CASE WHEN $5 = '' THEN policy_version ELSE $6 END
+			WHERE run_id = $1 AND op_key = $2 AND state = 'AUTHORIZED'`, st.ID, o.Key, attempt, st.Epoch, ruling.Rule, ruling.Version)
 		if err != nil {
 			return fmt.Errorf("mark the operation dispatching: %w", err)
 		}
@@ -1291,16 +1322,24 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		// does not send it again.
 		return e.setState(ctx, st, o, steps.StateUnknown, "sent before the capability asked for a yes")
 	}
-	code, err := e.fireGate(ctx, st, o)
+	sender := e.carrierOf(ctx, st, o)
+	code, ruling, err := e.fireGate(ctx, st, o, sender)
 	if err != nil {
 		return err
 	}
-	if code != "" {
-		return e.refuseUnsent(ctx, st, o, code)
+	if (code == codeNotAllowed || code == codePolicyUnreadable) && o.Attempt > 0 {
+		if def, ok := e.capDef(o.Capability); !ok || def.Kind != taskplanner.KindQuery {
+			// It was sent before and its outcome is open, so a refusal now does not say that nothing was done (ADR 0029 decision 4):
+			// reconcile looks for evidence and does not send it again.
+			return e.setState(ctx, st, o, steps.StateUnknown, "sent before the policy refused it")
+		}
 	}
-	attempt, err := e.markDispatchingGated(ctx, st, o, e.lastGate(st, o))
+	if code != "" {
+		return e.refuseUnsent(ctx, st, o, code, ruling)
+	}
+	attempt, err := e.markDispatchingGated(ctx, st, o, ruling, e.lastGate(st, o))
 	if refused, ok := errors.AsType[*refusal](err); ok {
-		return e.refuseUnsent(ctx, st, o, refused.code)
+		return e.refuseUnsent(ctx, st, o, refused.code, ruling)
 	}
 	if err != nil {
 		return err
@@ -1347,6 +1386,17 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 	call := callFor(st, o, attempt)
 	every, share := e.shareable(st, o)
 	return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
+		if e.toolCarried(o.Capability) {
+			if errors.Is(sender.err, errNotPinned) {
+				// Nothing was sent: the release of the run does not pin the capability, or the agent is not available.
+				return nil, false, &notSent{err: sender.err}
+			}
+			if sender.err != nil {
+				// The release could not be read. Nothing was sent, and that is no answer: the Operation is asked again like a lost answer.
+				return nil, false, sender.err
+			}
+			call.Carried = sender.carried
+		}
 		if share {
 			// One reading of a source per window serves every watch of the same input (share.go).
 			if result, ok, err := e.sharedReading(callCtx, st, o, attempt, every); err != nil || ok {
@@ -1357,12 +1407,18 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
 			result, state, reason := interpretOutcome(outcome, providerErr)
 			refused, err := typedOutcomeError(state, reason)
+			if err == nil {
+				result, err = e.told(callCtx, st, o.Capability, result)
+			}
 			return result, refused, err
 		}
 		// Compatibility path for existing synchronous capabilities. A
 		// successful legacy return is treated as the adapter's applied
 		// receipt; new effectful adapters should implement OutcomeProvider.
 		result, err := p.Invoke(callCtx, call)
+		if err == nil {
+			result, err = e.told(callCtx, st, o.Capability, result)
+		}
 		return result, false, err
 	}, e.record)
 }
@@ -1389,6 +1445,10 @@ func (e *Engine) recordOutcome(ctx context.Context, st *runState, o op, attempt 
 	case callErr != nil:
 		// The call returned an error, so whether it took effect is not known.
 		state, errText = steps.StateUnknown, callErr.Error()
+		if errors.Is(callErr, ErrUnreadable) {
+			// The provider read the answer and it does not fit: the same end as a result the engine cannot read.
+			code = codeResultUnreadable
+		}
 	}
 	var facts map[string]json.RawMessage
 	if state == steps.StateSucceeded && o.Kind == "capability" && st.Plan != nil {
@@ -1529,7 +1589,13 @@ func (e *Engine) recordOnce(ctx context.Context, st *runState, o op, attempt int
 		if err := e.keepThing(ctx, tx, st, o, result); err != nil {
 			return err
 		}
+		if err := e.keepTelling(ctx, tx, st, o, result); err != nil {
+			return err
+		}
 		if err := e.closeEffects(ctx, tx, st, o, result); err != nil {
+			return err
+		}
+		if err := e.endTelling(ctx, tx, st, o, result); err != nil {
 			return err
 		}
 		if o.Kind == "capability" && st.GoalID != "" {
@@ -1639,6 +1705,9 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			result, state, reason = interpretOutcome(outcome, lookupErr)
 			switch state {
 			case steps.StateSucceeded:
+				if result, err = e.told(ctx, st, o.Capability, result); err != nil {
+					return e.lookupFailed(ctx, st, o, err)
+				}
 				facts, ferr := factsFor(st.Plan, o, result)
 				if ferr != nil {
 					return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
@@ -1656,7 +1725,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			}
 		}
 	} else {
-		result, found, err = p.Lookup(ctx, callFor(st, o, o.Attempt))
+		result, found, err = e.lookup(ctx, st, p, o, o.Attempt)
 	}
 	if err != nil {
 		return e.lookupFailed(ctx, st, o, err)
@@ -1669,7 +1738,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateSucceeded, "", result, facts, "")
 	}
 	def, known := e.capDef(o.Capability)
-	if known && def.RetrySafe && isWatchCycle(o) && o.Attempt >= maxReadAttempts {
+	if known && def.RetrySafe && (isWatchCycle(o) || (e.toolCarried(o.Capability) && def.Kind == taskplanner.KindQuery)) && o.Attempt >= maxReadAttempts {
 		// A read of a watch whose answer was lost again and again. It only reads, so nothing was done: the cycle fails, and the watch
 		// counts it (three in a row end it as unobservable). Without this a source that loses every answer is called without bound.
 		return e.recordTx(ctx, st, o, o.Attempt, steps.StateFailed, fmt.Sprintf("the answer was lost %d times", o.Attempt), nil, nil, codeNotApplied)
@@ -1678,6 +1747,17 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 		// Sent before its capability asked for a yes: it is not sent again without one, and nothing shows that it did nothing.
 		_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and nobody said yes to sending it again", o.Key))
 		return err
+	}
+	if known && asksPolicy(st, o) && def.Kind != taskplanner.KindQuery {
+		code, _, err := e.fireGate(ctx, st, o, e.carrierOf(ctx, st, o))
+		if err != nil {
+			return err
+		}
+		if code == codeNotAllowed || code == codePolicyUnreadable {
+			// It is not sent again without a permission, and nothing shows that it did nothing.
+			_, err = e.stopUncertainRun(ctx, st, fmt.Sprintf("the outcome of %s is unknown and the policy does not allow sending it again", o.Key))
+			return err
+		}
 	}
 	if known && def.RetrySafe {
 		if (o.Capability == ReportCapability || o.Capability == ProgressCapability) && o.Attempt >= MaxReportAttempts {

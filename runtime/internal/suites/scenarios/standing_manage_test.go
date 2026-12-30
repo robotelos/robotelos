@@ -96,13 +96,12 @@ func TestSM1_ASchedulesIsNamedByItsWordsWithinItsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var list struct {
-		Count     int                   `json:"count"`
 		Schedules []engine.StandingView `json:"schedules"`
 	}
 	if err := json.Unmarshal(out, &list); err != nil {
 		t.Fatal(err)
 	}
-	if list.Count != 2 || list.Schedules[0].Task != "Tell me the camera price" || list.Schedules[1].Task != "Tell me the status of the permit" {
+	if len(list.Schedules) != 2 || list.Schedules[0].Task != "Tell me the camera price" || list.Schedules[1].Task != "Tell me the status of the permit" {
 		t.Fatalf("the list is %s, want the two schedules of the conversation", out)
 	}
 	if list.Schedules[1].Every["unit"] != "hours" || list.Schedules[1].Status != "ACTIVE" {

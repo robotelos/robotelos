@@ -8,8 +8,6 @@
 package gateway
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -23,18 +21,18 @@ import (
 	"github.com/robotelos/robotelos/internal/pgdsn"
 	"github.com/robotelos/robotelos/internal/serviceconfig"
 	"github.com/robotelos/robotelos/protocol"
-	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/auth"
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // RequiredSchemaVersion is the newest engine migration the gateway and the engine need. They refuse to start on a
 // database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
 // db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
 // least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
-const RequiredSchemaVersion = "20270117100000"
+const RequiredSchemaVersion = "20270122100000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
@@ -61,7 +59,7 @@ type Config struct {
 	// SSEOwner and SSEPeerDomain enable routing between pods on the gateway HTTP port.
 	SSEOwner, SSEPeerDomain string
 
-	// TokensFile lists development tokens (see LoadTokens). It is not meant for
+	// TokensFile lists development tokens (see loadTokens). It is not meant for
 	// production. At least one of TokensFile and a JWT key source is required;
 	// with both, either kind of token is accepted.
 	TokensFile string
@@ -71,9 +69,8 @@ type Config struct {
 	// provider's key set, RS256 or ES256). JWTIssuer and JWTAudience are required
 	// with either, so a token meant for another service is not accepted here.
 	// JWTLabelClaims names the claims of a verified token that a rollout's match may read, for example
-	// "tier". When set, a request may also carry the end user's own token in X-Auth-Identity (for a
-	// gateway in front that keeps Authorization for its own credential), and the claims of whichever
-	// token identifies the user are recorded on the conversations it starts. Needs JWT authentication.
+	// "tier". The claims of whichever token identifies the user, the credential or the end user's identity
+	// token, are recorded on the conversations it starts. Needs JWT authentication.
 	JWTLabelClaims []string
 	JWTSecretFile  string
 	JWTJWKSURL     string
@@ -81,6 +78,14 @@ type Config struct {
 	// JWTAudience is the base audience. The gateway accepts only tokens whose audience is
 	// "<JWTAudience>:<Environment>:<FleetID>", so a token issued for another environment or fleet is refused here.
 	JWTAudience string
+	// GatewayCredentials are the JWT credentials that act for end users (a product in front of Robotelos). A static
+	// token is marked in the tokens file instead. A marked credential is accepted only with an identity token of the
+	// end user in X-Auth-Identity; any other credential is accepted only without one.
+	GatewayCredentials []auth.CredentialID
+	// IdentityJWKSURL, IdentityIssuer and IdentityAudience verify that identity token, which the control plane issues.
+	// They are set together, and are required when a credential is marked. The audience is a base audience like
+	// JWTAudience and must differ from it.
+	IdentityJWKSURL, IdentityIssuer, IdentityAudience string
 	// FleetID is the id (UUID) of the fleet this gateway belongs to. JWT authentication needs it and an
 	// Environment of dev, stg or prod.
 	FleetID string
@@ -161,6 +166,11 @@ type Config struct {
 	// gateway as production.
 	Environment string
 	EffectsMode string
+
+	// GoalAdmissionsPerMinute is how many new goals one person may start with the goal agent within a minute (ADR 0065 decision 6), from
+	// ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE; zero selects engine.DefaultAdmissionsPerMinute. An agent's own setting, once the
+	// gateway reads releases for goals (robotelos/robotelos#1071), takes its place.
+	GoalAdmissionsPerMinute int
 
 	// Limits per principal (see server.Config). Zero selects the server's defaults, 20 connections,
 	// 100 subscriptions per connection, 20 commands per second with a burst of 40; -1 switches a
@@ -282,6 +292,9 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		JWTJWKSURL:        getenv("ROBOTELOS_GATEWAY_JWT_JWKS_URL"),
 		JWTIssuer:         getenv("ROBOTELOS_GATEWAY_JWT_ISSUER"),
 		JWTAudience:       getenv("ROBOTELOS_GATEWAY_JWT_AUDIENCE"),
+		IdentityJWKSURL:   getenv("ROBOTELOS_GATEWAY_IDENTITY_JWT_JWKS_URL"),
+		IdentityIssuer:    getenv("ROBOTELOS_GATEWAY_IDENTITY_JWT_ISSUER"),
+		IdentityAudience:  getenv("ROBOTELOS_GATEWAY_IDENTITY_JWT_AUDIENCE"),
 		FleetID:           getenv("ROBOTELOS_GATEWAY_FLEET_ID"),
 		Workers:           integer("ROBOTELOS_GATEWAY_WORKERS", 8),
 		TurnLease:         duration("ROBOTELOS_GATEWAY_TURN_LEASE", 30*time.Second),
@@ -359,6 +372,13 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		}
 		cfg.Environment = v
 	}
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE")); v != "" {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > releaseadmit.MaxAdmissionsPerMinute {
+			problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE must be a whole number from 1 to %d, not %s", releaseadmit.MaxAdmissionsPerMinute, v))
+		} else {
+			cfg.GoalAdmissionsPerMinute = n
+		}
+	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PERSONAL_AGENTS")); v != "" {
 		for id := range strings.SplitSeq(v, ",") {
 			if id = strings.TrimSpace(id); id == "" {
@@ -386,8 +406,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 			}
 			cfg.JWTLabelClaims = append(cfg.JWTLabelClaims, name)
 		}
-		if cfg.JWTSecretFile == "" && cfg.JWTJWKSURL == "" {
-			problems = append(problems, "ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS needs JWT authentication (ROBOTELOS_GATEWAY_JWT_SECRET_FILE or ROBOTELOS_GATEWAY_JWT_JWKS_URL)")
+		if cfg.JWTSecretFile == "" && cfg.JWTJWKSURL == "" && cfg.IdentityJWKSURL == "" {
+			problems = append(problems, "ROBOTELOS_GATEWAY_JWT_LABEL_CLAIMS needs JWT authentication (ROBOTELOS_GATEWAY_JWT_SECRET_FILE or ROBOTELOS_GATEWAY_JWT_JWKS_URL) or identity tokens (ROBOTELOS_GATEWAY_IDENTITY_JWT_JWKS_URL)")
 		}
 	}
 	if cfg.DiagAddr != "" {
@@ -450,7 +470,8 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		}
 		cfg.FleetID = id
 	}
-	if hasJWT {
+	problems = loadGatewayCredentials(getenv, &cfg, problems)
+	if hasJWT || cfg.IdentityAudience != "" {
 		// A token names the environment and the fleet it is for; a gateway without both could only accept every token.
 		if !jwtEnvironment(cfg.Environment) {
 			problems = append(problems, "JWT authentication needs ROBOTELOS_GATEWAY_ENVIRONMENT to be dev, stg or prod: a token names the environment it is for")
@@ -472,103 +493,6 @@ func loadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("gateway configuration: " + strings.Join(problems, "; "))
 	}
 	return cfg, nil
-}
-
-// LoadTokens reads the development tokens file:
-//
-//	{"tokens": {"a-long-random-token": {"id": "par_alice", "account": "acct_1", "display": "Alice"}}}
-//
-// Every principal needs an id and an account, because conversations belong to
-// the account of the principal that creates them.
-func LoadTokens(path string) (map[string]server.Principal, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read tokens file: %w", err)
-	}
-	var f struct {
-		Tokens map[string]struct {
-			ID      string `json:"id"`
-			Account string `json:"account"`
-			Display string `json:"display"`
-		} `json:"tokens"`
-	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("parse tokens file %s: %w", path, err)
-	}
-	if len(f.Tokens) == 0 {
-		return nil, fmt.Errorf("tokens file %s lists no tokens", path)
-	}
-	out := make(map[string]server.Principal, len(f.Tokens))
-	for tok, p := range f.Tokens {
-		switch {
-		case len(tok) < 8:
-			return nil, fmt.Errorf("tokens file %s: a token is shorter than 8 characters", path)
-		case p.ID == "" || p.Account == "":
-			return nil, fmt.Errorf("tokens file %s: every token needs an id and an account", path)
-		}
-		out[tok] = server.Principal{ID: p.ID, Account: p.Account, Display: p.Display}
-	}
-	return out, nil
-}
-
-// Authenticator builds the authentication the configuration asks for: the JWT
-// provider and/or the development tokens, tried in that order.
-func (c Config) Authenticator() (auth.Authenticator, error) {
-	var providers []auth.Authenticator
-	if c.JWTSecretFile != "" || c.JWTJWKSURL != "" {
-		j, err := c.jwt()
-		if err != nil {
-			return nil, err
-		}
-		providers = append(providers, j)
-	}
-	if c.TokensFile != "" {
-		tokens, err := LoadTokens(c.TokensFile)
-		if err != nil {
-			return nil, err
-		}
-		providers = append(providers, auth.Static(tokens))
-	}
-	if len(providers) == 0 {
-		return nil, errors.New("gateway: no authentication configured")
-	}
-	return auth.Chain(providers...), nil
-}
-
-// jwt builds the JWT authenticator of the configuration. Its audience names the environment and the fleet of this
-// gateway; without either it is not built, so no gateway falls back to the bare base audience.
-func (c Config) jwt() (auth.Authenticator, error) {
-	if !jwtEnvironment(c.Environment) {
-		return nil, errors.New("gateway: JWT authentication needs the environment dev, stg or prod")
-	}
-	fleetID, err := canonicalFleetID(c.FleetID)
-	if err != nil || fleetID != c.FleetID {
-		return nil, errors.New("gateway: JWT authentication needs the fleet id (a UUID in canonical form)")
-	}
-	if c.Environment == protocol.EnvironmentProd && c.JWTSecretFile != "" {
-		return nil, errors.New("gateway: a prod gateway verifies only published keys, not a shared secret")
-	}
-	audience := c.JWTAudience + ":" + c.Environment + ":" + fleetID
-	jc := auth.JWTConfig{JWKSURL: c.JWTJWKSURL, Issuer: c.JWTIssuer, Audience: audience, LabelClaims: c.JWTLabelClaims}
-	if c.JWTSecretFile != "" {
-		secret, err := os.ReadFile(c.JWTSecretFile)
-		if err != nil {
-			return nil, fmt.Errorf("read the JWT secret: %w", err)
-		}
-		jc.Secret = bytes.TrimSpace(secret)
-	}
-	return auth.JWT(jc)
-}
-
-// IdentityAuthenticator verifies the end user's own token in X-Auth-Identity. It is nil, and the header is
-// ignored, unless label claims are configured: without them the token would add nothing.
-func (c Config) IdentityAuthenticator() (auth.Authenticator, error) {
-	if len(c.JWTLabelClaims) == 0 {
-		return nil, nil
-	}
-	return c.jwt()
 }
 
 // jwtEnvironment reports whether a token can be issued for the environment: local has no control plane environment.

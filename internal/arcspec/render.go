@@ -325,10 +325,9 @@ func writeEntityTable(output *strings.Builder, entities []*Entity, columns []tab
 	writeTable(output, head, rows)
 }
 
-// writeDecisionTable shows the state of the ADR next to the state of the page
-// that mirrors it.
+// writeDecisionTable lists the decisions with the state of their ADRs.
 func writeDecisionTable(output *strings.Builder, entities []*Entity, model *Model) {
-	output.WriteString("The ADR in the repository is the authority. The status column shows the state of the mirrored page.\n\n## Decision records {#decisions-table}\n\n")
+	output.WriteString("Each page is generated from the ADR in the repository. The column ADR status shows the state of the decision, the last column the review state of its entry in this specification.\n\n## Decision records {#decisions-table}\n\n")
 	writeEntityTable(output, entities, []tableColumn{
 		{"ADR", func(entity *Entity) string { return canonicalADRLabel(model.adrReferences[entity.ID]) }},
 		{"ADR status", func(entity *Entity) string { return chip(shortADRStatus(model.adrReferences[entity.ID].status)) }},
@@ -656,9 +655,12 @@ func renderEntity(entity *Entity, model *Model) []byte {
 		writeEntityDiagrams(&content, entity, model)
 		writeRuntimeChecks(&content, entity, model)
 	}
-	// Without its ADR, the text of a mirrored decision has no authority.
-	if entity.Type != "decision-record" || model.adrReferences[entity.ID].file != "" {
+	// The text of a decision is its ADR. Without the ADR there is none.
+	if reference := model.adrReferences[entity.ID]; entity.Type != "decision-record" || reference.file != "" {
 		body, format := bodyAndFormat(entityBody(entity, model), entity.Title)
+		if entity.Type == "decision-record" {
+			body = reference.page
+		}
 		frame.Format = format
 		if body != "" {
 			content.WriteString(body)

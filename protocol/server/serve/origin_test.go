@@ -59,41 +59,48 @@ func TestTheServerRecordsTheChannelAndCallerClassOfEveryConversation(t *testing.
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	jwt, err := auth.JWT(auth.JWTConfig{Secret: jwtSecret, Issuer: "https://idp", Audience: "robotelos", LabelClaims: []string{"tier"}})
+	admission, err := auth.NewAdmission(auth.AdmissionConfig{
+		Credentials: auth.Static(map[string]server.Principal{
+			"gw-token":     {ID: "par_gw", Account: "acct_1", Channel: "forged", CallerClass: "forged"},
+			"direct-token": {ID: "par_una", Account: "acct_1", Channel: "forged", CallerClass: "forged"},
+		}),
+		Gateways: []auth.CredentialID{{Account: "acct_1", ID: "par_gw"}},
+		EndUsers: endUsers{"una-token": {Principal: server.Principal{ID: "par_xuna", Account: "acct_1", Claims: map[string]string{"tier": "beta"}}, Gateway: "par_gw"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	l, err := serve.Start(srv, serve.Config{
-		HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Identity: jwt,
-		Auth: auth.Static(map[string]server.Principal{"gw-token": {ID: "par_gw", Account: "acct_1", Channel: "forged", CallerClass: "forged"}}),
+		HTTPAddr: "127.0.0.1:0", GRPCAddr: "127.0.0.1:0", Admission: admission,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	user := token(t, map[string]any{
-		"sub": "una", "account": "acct_1", "iss": "https://idp", "aud": "robotelos", "tier": "beta",
-		"exp": float64(time.Now().Add(time.Hour).Unix()),
-	})
+	const user = "una-token"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	connect := func(name string, withIdentity bool) (transport.Conn, error) {
+		credential := "direct-token"
+		if withIdentity {
+			credential = "gw-token"
+		}
 		switch name {
 		case dial.WebSocket:
-			return dial.Conn(ctx, dial.Options{Transport: name, URL: l.WebSocketURL, Token: "gw-token"})
+			return dial.Conn(ctx, dial.Options{Transport: name, URL: l.WebSocketURL, Token: credential})
 		case dial.SSE:
 			hc := http.DefaultClient
 			if withIdentity {
 				hc = &http.Client{Transport: identityRoundTripper{user}}
 			}
-			return httpsse.Dial(ctx, l.SSEURL, "gw-token", hc)
+			return httpsse.Dial(ctx, l.SSEURL, credential, hc)
 		default:
 			opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 			if withIdentity {
 				opts = append(opts, grpc.WithPerRPCCredentials(identityCreds{user}))
 			}
-			return grpcbind.Dial(ctx, l.GRPCAddr, "gw-token", opts...)
+			return grpcbind.Dial(ctx, l.GRPCAddr, credential, opts...)
 		}
 	}
 	conversation := func(id string) protocol.ConversationContent {

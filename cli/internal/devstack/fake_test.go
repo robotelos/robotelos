@@ -6,6 +6,7 @@ package devstack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -43,7 +44,11 @@ func TestMain(m *testing.M) {
 	dockerInput = func(_ context.Context, _ []byte, args ...string) (string, error) {
 		return "", fmt.Errorf("docker %v: the tests call no real Docker unless they install it", args)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if sharedDir != "" {
+		_ = os.RemoveAll(sharedDir)
+	}
+	os.Exit(code)
 }
 
 // childGORACE adds atexit_sleep_ms=0 to a GORACE value, unless the value sets that option already.
@@ -159,19 +164,47 @@ func versionLine(name, version string) string {
 	return fmt.Sprintf("%s %s (commit 0123456, built 2026-01-02T03:04:05Z, %s)", name, version, runtime.Version())
 }
 
-// fakeBinary installs a copy of the test binary as dir/<name> and its behavior next to it.
-func fakeBinary(t *testing.T, dir, name string, cfg fakeConfig) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		name += ".exe"
+// fakeVersion answers for a fake binary without starting it. Up asks three binaries, and to start them took most of the time of the tests
+// that are not about them. The tests of resolveBinaries set Options.runVersion to nil and start them.
+func fakeVersion(_ context.Context, path string) ([]byte, error) {
+	raw, err := os.ReadFile(path + ".fake")
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a test double
 	}
-	dst := filepath.Join(dir, name)
-	src, err := os.Open(os.Args[0])
+	var cfg fakeConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err //nolint:wrapcheck // a test double
+	}
+	return []byte(cfg.Version + "\n"), nil
+}
+
+// sharedDir holds one copy of the test binary for the whole package; TestMain removes it.
+var sharedDir string
+
+// sharedCopy is a copy of the test binary that no process runs, so that links to it can be deleted on Windows too.
+func sharedCopy(t *testing.T) string {
+	t.Helper()
+	if sharedDir != "" {
+		return filepath.Join(sharedDir, "copy.exe")
+	}
+	dir, err := os.MkdirTemp("", "robotelos-devstack-test-") //nolint:usetesting // outlives the test: shared by the package
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedDir = dir
+	dst := filepath.Join(dir, "copy.exe")
+	copyBinary(t, os.Args[0], dst)
+	return dst
+}
+
+func copyBinary(t *testing.T, from, to string) {
+	t.Helper()
+	src, err := os.Open(from)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = src.Close() }()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +213,22 @@ func fakeBinary(t *testing.T, dir, name string, cfg fakeConfig) {
 	}
 	if err := out.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// fakeBinary installs the test binary as dir/<name>, as a link to the shared copy where the file system has links, and its behavior next
+// to it.
+func fakeBinary(t *testing.T, dir, name string, cfg fakeConfig) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	dst := filepath.Join(dir, name)
+	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.Link(sharedCopy(t), dst); err != nil {
+		copyBinary(t, sharedCopy(t), dst)
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {

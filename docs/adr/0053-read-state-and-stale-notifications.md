@@ -8,6 +8,18 @@
 - **Depends on:** the protocol v1 proposal (`docs/architecture/protocol-v1-proposal.md`), which reserves `robotelos.receipt` for receipts that channels report; [ADR 0038](0038-voice-heard-state-and-turn-detection.md), whose heard marker is the model for a per-member state event.
 - **Evidence:** the code on `main` on 2026-12-22.
 
+## In short
+
+**Problem.** A person's phone and laptop each showed everything as new, and a notification held by quiet hours went out even after the person had read the message or answered the question on another device.
+
+**Options.**
+
+- A stored unread counter per member
+- Read state as a durable state event per member, unread derived (chosen)
+- The agent sees read state and reminds unread questions
+
+**Decision.** Each member writes only their own read state, `robotelos.read`, which moves forward only and is shared by their devices. A notification for an event the person has read is suppressed (`read`), and one about a question no longer open is suppressed (`stale`). The agent never sees read state, so reading has no side effects.
+
 ## Context
 
 ### What exists

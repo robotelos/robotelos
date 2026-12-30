@@ -54,13 +54,15 @@ const (
 	// KindWorkPaused and KindWorkResumed say that the person asked the work to wait, and to go on: data {"objective"}.
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
-	// KindWorkLimit says that the conversation has as much work open as it can: the new request was not started.
+	// KindWorkLimit says that the new request was not started because the person started as many goals as the rate allows within a
+	// minute (reason RATE): they may ask again in a moment.
 	KindWorkLimit = "work.limit"
 	// KindWhichWork says that the wish could be about more than one piece of work and the person is asked which: data {"works": [the
 	// objectives of the open work, in order]}.
 	KindWhichWork = "work.which"
 	// KindApprovalRequested asks for the person's yes before a step is sent:
-	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone.
+	// data {"objective", "what", "details"}, and "reported_undone": true when the step does again what a source reported as undone. Then
+	// "still_stands" is what else that goal did and what is not affected.
 	// This fact, and the first fact of any other kind in a run that follows an undone effect, may carry what was made for the thing it is
 	// about (engine/affected.go): "undone_thing", "made_for_it", "made_for_it_more" and "made_for_it_private".
 	KindApprovalRequested = "approval.requested"
@@ -87,6 +89,10 @@ const (
 	// "zone", "told", and of one that repeats "when", "made", "rounds" and "round"}], "more"?, "unchanged"?: true when the person asked to
 	// change the goal and it could not be changed}. It is read from the ledger; with no goals there is nothing to tell about.
 	KindGoalStatus = "goal.status"
+	// KindThingDue says that the time of something the person asked to be told about has come, such as a reminder (robotelos/robotelos#943):
+	// data {"type", "values": what the person recognises it by, "at": its local time, "zone", "objective": what the person asked for then,
+	// "late"?: true when the time had passed a while before it could be told}. Nothing was done; it only tells.
+	KindThingDue = "thing.due"
 )
 
 // Why a run stopped by itself: a closed set, so that what the person is told depends on a code
@@ -197,6 +203,8 @@ const (
 	AssertStandingCreated = "STANDING_CREATED"
 	// AssertGoalStatus: the message says how what the person asked about stands.
 	AssertGoalStatus = "GOAL_STATUS"
+	// AssertThingDue: the message tells the person what they asked to be told about now.
+	AssertThingDue = "THING_DUE"
 )
 
 // GuardInternalID is what Guard reports for a text that shows an identifier of the platform.
@@ -304,6 +312,22 @@ var needs = map[string][]string{
 	AssertGuessSpokenGaveUp: {KindGuessSpokenGaveUp},
 	AssertStandingCreated:   {KindStandingCreated},
 	AssertGoalStatus:        {KindGoalStatus},
+	AssertThingDue:          {KindThingDue},
+}
+
+// mustAssert are the fact kinds whose message has to make one assertion and no other will do: a message that only replies to something
+// would pass for the telling and tell nothing.
+var mustAssert = map[string]string{KindThingDue: AssertThingDue}
+
+// Required are the assertion kinds a message from these facts must make (Input.Require), in the order of the facts.
+func Required(facts []Fact) []string {
+	var out []string
+	for _, f := range facts {
+		if kind, ok := mustAssert[f.Kind]; ok && !slices.Contains(out, kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
 }
 
 // assertOrder is every assertion kind of needs in one fixed order: the kinds offered to a model are
@@ -312,7 +336,7 @@ var assertOrder = []string{
 	AssertReply, AssertWorkAccepted, AssertGoalAchieved, AssertProgress, AssertNeedsInput, AssertCannotDo,
 	AssertWorkStopped, AssertAsksApproval, AssertWorkRevised, AssertWorkPaused, AssertWorkResumed,
 	AssertWorkLimit, AssertWhichWork, AssertCancelled, AssertNothingToCancel, AssertAsksApprovalAgain, AssertSpokenYesGaveUp,
-	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested,
+	AssertGuessSpokenGaveUp, AssertStandingCreated, AssertGoalStatus, AssertWorkRequested, AssertThingDue,
 }
 
 // AllowedAsserts returns the assertion kinds that the facts can support, each once and in a fixed order
@@ -465,7 +489,11 @@ func Fallback(f Fact) (text string, ok bool) {
 		return "Going on with it again.", true
 	}
 	if f.Kind == KindWorkLimit {
-		return "I have too much open at once. Finish or drop something first, then ask me again.", true
+		return "You started a lot just now, so I did not start this one. Ask me again in a moment.", true
+	}
+	if f.Kind == KindThingDue {
+		// No words of any language: the time and what the person wrote for it.
+		return dueWords(f)
 	}
 	if f.Kind == KindStandingCreated {
 		// What and when are the model's to say in the person's language; the fixed words say only that it was set up and the end.
@@ -508,7 +536,7 @@ func Fallback(f Fact) (text string, ok bool) {
 	if reported, _ := f.Data["reported_undone"].(bool); reported {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
-	what = madeForIt(f.Data) + what
+	what = madeForIt(f.Data) + what + stillStands(f.Data)
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -536,17 +564,31 @@ func Fallback(f Fact) (text string, ok bool) {
 // staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
 // never given without knowing that there will be two.
 func staysBeside(data map[string]any) string {
+	if said := namedSteps(data["stays"]); said != "" {
+		return " What was made before stays and is not cancelled: " + said + "."
+	}
+	return ""
+}
+
+// stillStands says in fixed words what else was done at that time and is not affected by what was undone, so that nobody takes a question
+// about one booking for a question about all of them.
+func stillStands(data map[string]any) string {
+	if said := namedSteps(data["still_stands"]); said != "" {
+		return " This still stands: " + said + "."
+	}
+	return ""
+}
+
+// namedSteps are the steps of a list, each by the values it was carried out with, or without them by what it does.
+func namedSteps(list any) string {
 	var entries []any
-	switch l := data["stays"].(type) {
+	switch l := list.(type) {
 	case []any:
 		entries = l
 	case []map[string]any:
 		for _, m := range l {
 			entries = append(entries, m)
 		}
-	}
-	if len(entries) == 0 {
-		return ""
 	}
 	said := make([]string, 0, len(entries))
 	for _, x := range entries {
@@ -561,7 +603,7 @@ func staysBeside(data map[string]any) string {
 		}
 		said = append(said, strings.Join(values, ", "))
 	}
-	return " What was made before stays and is not cancelled: " + strings.Join(said, "; ") + "."
+	return strings.Join(said, "; ")
 }
 
 // maxFallbackObjective bounds what a fixed sentence repeats of a goal's words.
@@ -578,6 +620,9 @@ func ReachedFallback(f Fact) (text string, ok bool) {
 		text = "What you asked for earlier was undone, and I did it again"
 	}
 	objective, _ := f.Data["objective"].(string)
+	if listed(f.Data["still_stands"]) > 0 { // the objective names more than was done again
+		text, objective = "Part of what you asked for earlier was undone, and I did that part again. The rest still stands", ""
+	}
 	if objective = Clean(objective); objective != "" && utf8.RuneCountInString(objective) <= maxFallbackObjective && len(Guard(objective)) == 0 {
 		text += ": " + strings.TrimRight(objective, ".")
 	}
@@ -967,4 +1012,31 @@ func truncate(s string, limit int) string {
 		return s
 	}
 	return string(r[:limit])
+}
+
+// dueWords is a thing.due fact without a sentence: its time and the values the person recognises the thing by, in the order of their
+// names. A fact without values has none, for a bare time tells nobody anything.
+func dueWords(f Fact) (string, bool) {
+	var parts []string
+	if values, ok := f.Data["values"].(map[string]any); ok {
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			switch v := values[k].(type) {
+			case string:
+				parts = append(parts, v)
+			case json.RawMessage:
+				var text string
+				if json.Unmarshal(v, &text) == nil {
+					parts = append(parts, text)
+				}
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	text := strings.Join(parts, "; ")
+	if at, _ := f.Data["at"].(string); at != "" {
+		text = at + ": " + text
+	}
+	return text, true
 }

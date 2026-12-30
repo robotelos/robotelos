@@ -360,7 +360,8 @@ type Utterance struct {
 	Intent   string     `json:"intent,omitempty"`
 	// Device names the person's device this is said on; empty is the device the run started on. A device not used before starts
 	// the conversation with the agent anew, as a person's laptop does after their phone: with a personal agent (Spec.Personal) it
-	// is the same conversation. A runner that has one client says it on that one, which for a personal agent is the same.
+	// is the same conversation, with any other agent it is another conversation of the same person, whose goals are still theirs
+	// (ADR 0065). A runner that has one client says it on that one, which for a personal agent is the same.
 	Device string `json:"device,omitempty"`
 	// Entities are the names, numbers, times and dates in what is said that must arrive right
 	// on a call; the criterion entities_heard judges them, and a failed run is attributed by them.
@@ -592,8 +593,6 @@ func (s Spec) Validate() error {
 		}
 		if u.Device != "" {
 			switch {
-			case !s.Personal:
-				return bad("%s: device needs personal: only a personal agent is in one conversation on every device", where)
 			case kind != ActSay:
 				return bad("%s: device belongs to something said (say)", where)
 			case strings.TrimSpace(u.Device) != u.Device:

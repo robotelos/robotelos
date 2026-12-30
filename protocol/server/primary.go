@@ -11,7 +11,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/store"
 )
 
-// CallerGateway is the caller class of a connection whose credential is a gateway's, acting for end users (auth.WithIdentity).
+// CallerGateway is the caller class of a connection whose credential is a gateway's, acting for end users (auth.Admission).
 const CallerGateway = "gateway"
 
 // maxSegments bounds the walk from a primary conversation to its latest segment: a chain longer than this is a fault, not a history.

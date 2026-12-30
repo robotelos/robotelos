@@ -44,7 +44,7 @@ func newCall(t *testing.T, kind string) *call {
 	t.Cleanup(srv.Close)
 	a, b := transport.Pipe()
 	go func() {
-		_ = srv.Serve(context.Background(), b, server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"})
+		_ = srv.Serve(context.Background(), b, server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect})
 	}()
 	c := client.New(a)
 	t.Cleanup(func() { _ = c.Close() })

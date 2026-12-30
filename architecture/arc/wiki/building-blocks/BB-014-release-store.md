@@ -4,7 +4,7 @@ type: building-block
 title: Release store
 status: draft
 created: 2026-12-08
-updated: 2026-12-08
+updated: 2026-12-29
 sources: ["[[raw/sources/SRC-005-robotelos-target-architecture-deployment-charts-and-binaries]]"]
 related: []
 tags: [building-block]
@@ -23,7 +23,7 @@ superseded-by:
 
 ## Purpose / Responsibility
 
-Compiled, serving and pinned releases in the data database; a conversation pins its release at first admission.
+Compiled, serving and pinned releases in the data database; a conversation pins its release at first admission. Goals and standing goals move to the eligible release at the next safe point ([ADR 0063](https://github.com/robotelos/robotelos/blob/main/docs/adr/0063-one-assistant-address-and-the-release-it-follows.md), [ADR 0065](https://github.com/robotelos/robotelos/blob/main/docs/adr/0065-goals-belong-to-an-owner-conversations-are-streams.md), not built yet for goals).
 
 ## Interfaces
 

@@ -7,7 +7,11 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,5 +170,147 @@ func TestPlanPublishRefusesThePlanOfAnotherUser(t *testing.T) {
 	store.author = "mallory"
 	if output, err := runPlanStoreCommand(store, newPlanPublishCommand); err == nil || store.patches != 0 || !strings.Contains(err.Error(), "mallory") {
 		t.Fatalf("published a foreign plan: %s, %v, patches %d", output, err, store.patches)
+	}
+}
+
+// Two coding agents hand over through the issue alone: the second one starts without a chat history or a local plan,
+// sees what is done, blocked and left with the branch to continue on, and is not offered what the first one finished.
+func TestSecondAgentResumesDoneBlockedAndRemainingWork(t *testing.T) {
+	store := &commandPlanStore{issue: plan.GitHubIssue{Repository: "acme/repo", Number: 7, Body: "It works."}}
+	newStore := func() plan.Store { return store }
+	clock := func() time.Time { return time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC) }
+	scope := []string{"--repo", "acme/repo", "--issue", "7"}
+	run := func(command *cobra.Command, input any, args ...string) (string, error) {
+		t.Helper()
+		data, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		command.SetIn(bytes.NewReader(data))
+		command.SetOut(&output)
+		command.SetErr(&output)
+		command.SetArgs(append(args, scope...))
+		err = command.Execute()
+		return output.String(), err
+	}
+	must := func(output string, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		return output
+	}
+	stores := func() planStores { return planStores{plan: store, body: &planIssueStore{body: store.issue.Body}} }
+
+	firstCheckout := t.TempDir()
+	draft := plan.Draft{
+		Objective:  "Build it",
+		Acceptance: []plan.Criterion{{ID: "AC-01", Text: "It works", IssueText: "It works.", State: plan.CriterionNotVerified, TaskIDs: []string{"T-001", "T-002", "T-003"}}},
+	}
+	for i, title := range []string{"Build", "Deploy", "Document"} {
+		draft.Tasks = append(draft.Tasks, plan.Task{ID: "T-00" + strconv.Itoa(i+1), Title: title, State: plan.TaskPending, AcceptanceIDs: []string{"AC-01"}})
+	}
+	must(run(newPlanInitCommandWithStore(&firstCheckout, newStore, clock), draft))
+	must(run(planTaskCommand(stores), nil, "start", "--task", "T-001"))
+	must(run(planTaskCommand(stores), nil, "done", "--task", "T-001", "--proof", "go test ./... passed"))
+	must(run(planTaskCommand(stores), nil, "block", "--task", "T-002", "--reason", "waits for the cluster"))
+	payload, err := plan.ParseComment(store.comments[0].Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := plan.PayloadDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.Repeat("a", 40)
+	must(run(newPlanApplyCommandWithStore(newStore, clock), plan.Mutation{
+		OperationID: "checkpoint", Kind: "checkpoint.set", Checkpoint: &plan.Checkpoint{Branch: "feat/7-build", Commit: commit, ObservedAt: clock().Format(time.RFC3339)},
+	}, "--expect-revision", strconv.Itoa(payload.Revision), "--expect-digest", digest))
+
+	view := must(run(newPlanNextCommandWithStore(newStore), nil, "--json"))
+	for _, want := range []string{"T-002", "waits for the cluster", "T-003", "feat/7-build", commit} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the second agent does not see %q in %s", want, view)
+		}
+	}
+	shown := must(run(newPlanShowCommandWithStore(false, newStore), nil))
+	if !strings.Contains(shown, "- [x] **T-001**") && !strings.Contains(shown, `"state": "done"`) {
+		t.Errorf("the finished task is not shown: %s", shown)
+	}
+	var next plan.NextView
+	if err := json.Unmarshal([]byte(view), &next); err != nil {
+		t.Fatal(err)
+	}
+	if len(next.ReadyTasks) != 1 || next.ReadyTasks[0].ID != "T-003" {
+		t.Errorf("only the untouched task may be offered as ready, got %+v", next.ReadyTasks)
+	}
+	must(run(planTaskCommand(stores), nil, "start", "--task", "T-003"))
+	if store.createCount != 1 || len(store.comments) != 1 {
+		t.Errorf("%d comments were created", store.createCount)
+	}
+}
+
+func TestPlanTaskDescribeStoresTheImplementationDetail(t *testing.T) {
+	store := newPlanIssueStore(t)
+	command := newPlanTaskCommand(func() planStores { return planStores{plan: store, body: store} }, time.Now)
+	command.SetArgs([]string{"describe", "--repo", "acme/repo", "--issue", "7", "--task", "T-001", "--file", "-"})
+	command.SetIn(strings.NewReader("Approach: one column.\r\nTests: pgTAP.\r\n"))
+	command.SetOut(&bytes.Buffer{})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := plan.ParseComment(store.comment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := payload.Tasks[0].Description, "Approach: one column.\nTests: pgTAP."; got != want {
+		t.Fatalf("description = %q, want %q", got, want)
+	}
+}
+
+func TestPlanTaskAddReadsTheDescriptionFromAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "task.md")
+	if err := os.WriteFile(file, []byte("Approach.\r\nTests.\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	huge := filepath.Join(t.TempDir(), "huge.md")
+	if err := os.WriteFile(huge, bytes.Repeat([]byte("a"), plan.MaxCommentBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	add := []string{"add", "--repo", "acme/repo", "--issue", "7", "--title", "Test", "--acceptance", "AC-01"}
+	describe := []string{"describe", "--repo", "acme/repo", "--issue", "7", "--task", "T-001"}
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"add from file":    {append(add, "--description-file", file), ""},
+		"two descriptions": {append(add, "--description", "x", "--description-file", file), "either --description or --description-file"},
+		"missing add file": {append(add, "--description-file", file+".none"), "open description"},
+		"too large":        {append(describe, "--file", huge), "larger than the plan comment"},
+		"missing file":     {append(describe, "--file", file+".none"), "open description"},
+		"no file named":    {describe, "--task and --file are required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newPlanIssueStore(t)
+			before := store.comment
+			_, err := runPlanStoreCommand(store, func(stores func() planStores) *cobra.Command { return newPlanTaskCommand(stores, time.Now) }, test.args...)
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) || store.comment != before {
+					t.Fatalf("error = %v, want %q and no write", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, err := plan.ParseComment(store.comment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := payload.Tasks[len(payload.Tasks)-1].Description; got != "Approach.\nTests." {
+				t.Fatalf("description = %q", got)
+			}
+		})
 	}
 }

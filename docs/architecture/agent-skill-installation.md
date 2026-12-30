@@ -97,7 +97,10 @@ test binaries are cross-compiled in local verification and the PR checks run
 the Windows installer workflow. macOS was not run in this verification. The
 Codex, Claude Code and Copilot locations are independent profile targets, so
 selecting all installs the same skill at each agent's supported repository
-location. No real agent session smoke test has been run; the CLI integration
+location. One real session was observed on 2026-12-29: a Claude Code cloud
+session on Linux listed `robotelos-issue-workflow` and loaded `CLAUDE.md` after
+`init` had run in its checkout. Codex and Copilot have not been tried in a real
+session. The CLI integration
 fixture simulates a Codex session handing off to Claude Code. It checks skill
 discovery, canonical plan recovery, issue trace lookup, task completion and
 acceptance verification without a live agent or GitHub mutation.

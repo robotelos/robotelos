@@ -6,6 +6,12 @@
 - **Scope:** How a compiled-in capability of the `goal_task` strategy is carried out by an MCP tool of the release (robotelos/robotelos#954). Not personal credentials, not the `react` strategy, not a stored capability graph.
 - **Depends on:** ADR 0002, ADR 0019 (stage 2), ADR 0020, ADR 0024, ADR 0027 (typed ports).
 
+## In short
+
+**Problem.** The planner works with capabilities that have a typed contract, while outside systems offer their functions as MCP tools. The two did not meet, and the data models of different providers must not spread into the planner.
+
+**Decision.** The contract of a capability stays in the product catalog, and a release pins the MCP server and tool that carry it out. A mapping for each provider translates into one data model of Robotelos. A result that does not fit is unknown, never failed, because a write may have happened. A tool counts as reading only if the release owner and the server both say so; everything else needs an approval.
+
 ## Context
 
 The planner works with capabilities that have a typed contract: inputs, outputs, and whether the capability reads or writes. Outside systems increasingly offer their functions as MCP tools. In `goal_task` the two do not meet. The product catalog is compiled in (`runtime/dataplane/capabilities`), and MCP calls serve the `react` path.
@@ -41,7 +47,7 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
    - A write is never dispatched again. An unclear outcome is `UNKNOWN` ([ADR 0002](0002-engine-owned-progression-and-operation-ledger.md)).
    - A capability backed by MCP never uses a shared answer (`SharedAnswer`). One account's reading must never serve another.
 
-8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and the proposed ADR 0060 ([pull request 942](https://github.com/robotelos/robotelos/pull/942), not merged).
+8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and [ADR 0060](0060-personal-connections-and-the-credential-broker.md).
 
 9. **This is a narrower path than ADR 0019 stage 2.** It needs no `Capability` resource and no stage 1. ADR 0019 is not changed, and the later import of decision 2 leaves stage 1 open.
 

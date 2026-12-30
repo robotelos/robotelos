@@ -133,7 +133,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-033-a-refused-step-stops-only-the-steps-that-depend-on-it]] A refused step stops only the steps that depend on it
 - [[FR-034-next-improvements-task-list]] Next improvements (task list)
 - [[FR-035-coverage-and-security-scores-show-on-the-readme-and-in-secur]] Coverage and security scores show on the README and in Security
-- [[FR-036-a-repeated-request-in-one-conversation-does-not-create-a-sec]] A repeated request in one conversation does not create a second booking
+- [[FR-036-a-repeated-request-in-one-conversation-does-not-create-a-sec]] A repeated request does not create a second booking
 - [[FR-037-a-revoked-rollout-can-be-deleted-with-its-history-so-the-age]] A revoked rollout can be deleted with its history, so the agent can be deleted
 - [[FR-038-the-install-test-removes-the-agent-prompt-and-model-it-creat]] The install test removes the agent, prompt and model it creates
 - [[FR-039-codecov-ignores-generated-protobuf-code-so-its-figure-matche]] Codecov ignores generated protobuf code, so its figure matches the gate
@@ -225,7 +225,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-125-inspect-and-control-dependency-updates]] Understand dependency updates and control how they are released
 - [[FR-126-provide-a-persistent-personal-assistant-interaction-profile]] Provide a persistent personal assistant interaction profile
 - [[FR-127-discover-and-resume-the-primary-assistant-conversation]] Discover the same assistant and resume its primary conversation
-- [[FR-128-manage-independent-activities-while-conversing]] Manage independent activities while continuing the conversation
+- [[FR-128-manage-independent-activities-while-conversing]] Manage independent goals while continuing the conversation
 - [[FR-129-receive-durable-agent-initiated-messages]] Receive durable agent-initiated messages
 - [[FR-130-receive-and-manage-authorized-offline-notifications]] Receive and manage authorized offline notifications
 - [[FR-131-manage-ongoing-responsibilities-and-scheduled-work]] Manage ongoing responsibilities and scheduled work
@@ -248,6 +248,8 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[FR-148-research-current-information-with-verifiable-sources]] Research current information with verifiable sources
 - [[FR-149-compare-eligible-offers-and-their-total-costs]] Compare eligible offers and their total costs
 - [[FR-150-prepare-owner-controlled-handoffs-for-external-tasks]] Prepare owner-controlled handoffs for external tasks
+- [[FR-151-explain-the-words-of-an-organization-to-its-agent]] Explain the words of an organization to its agent
+- [[FR-152-learn-what-a-cancellation-affects-and-decide-what-to-undo]] Learn what a cancellation affects and decide what to undo
 
 ## Quality requirements
 
@@ -292,7 +294,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[QR-039-scalable-dependency-updates]] Scalable dependency updates
 - [[QR-040-confidential-deployment-metadata]] Confidential deployment metadata
 - [[QR-041-responsive-conversations-during-background-work]] Responsive conversations during concurrent background work
-- [[QR-042-reliable-offline-updates-and-activity-attribution]] Reliable offline updates and correct activity attribution
+- [[QR-042-reliable-offline-updates-and-activity-attribution]] Reliable offline updates and correct goal attribution
 - [[QR-043-long-lived-assistants-remain-efficient-and-portable]] Long-lived assistants remain efficient and portable
 - [[QR-044-personal-context-and-notifications-respect-user-control]] Personal context and notifications respect user control
 - [[QR-045-assistant-upgrades-preserve-accepted-work]] Assistant upgrades preserve accepted work
@@ -304,6 +306,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[QR-051-multimedia-meets-profile-quality-and-capacity-budgets]] multimedia meets profile quality and capacity budgets
 - [[QR-052-communication-profiles-are-portable-and-independently-qualified]] communication profiles are portable and independently qualified
 - [[QR-053-research-results-support-accurate-and-reproducible-comparisons]] Research results support accurate and reproducible comparisons
+- [[QR-054-what-rests-on-a-changed-thing-is-found-completely-and-never]] What rests on a changed thing is found completely and never undone unasked
 
 ## Constraints
 
@@ -342,7 +345,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[SOL-005-trusted-code-decides-the-model-only-proposes]] Trusted code decides, the model only proposes
 - [[SOL-006-defense-in-depth-for-tenants-identity-and-credentials]] Defense in depth for tenants, identity and credentials
 - [[SOL-007-immutable-releases-delivered-as-desired-state]] Immutable releases delivered as desired state
-- [[SOL-008-scale-out-on-postgresql-colocated-by-conversation]] Scale out on PostgreSQL, colocated by conversation
+- [[SOL-008-scale-out-on-postgresql-colocated-by-conversation]] Scale out on PostgreSQL, colocated by conversation and owner
 - [[SOL-009-privacy-by-design]] Privacy by design
 - [[SOL-010-conversations-as-a-durable-journal-with-live-delivery]] Conversations as a durable journal with live delivery
 - [[SOL-011-architecture-rules-enforced-by-tests-and-gates]] Architecture rules enforced by tests and gates
@@ -415,57 +418,7 @@ every capture (`_system/workflows/capture.md`, step 7).
 
 ## Decisions
 
-- [[DR-001-runtime-harness-execution-hosts-and-durability]] Runtime, Harness, execution hosts, and durability
-- [[DR-002-engine-owned-progression-and-a-single-operation-ledger]] Engine-owned progression and a single Operation ledger
-- [[DR-003-scale-out-with-table-partitioning-read-replicas-and-citus]] Scale out with table partitioning, read replicas and Citus
-- [[DR-004-retention-erasure-and-gdpr]] Retention, erasure and GDPR
-- [[DR-005-secrets-and-credential-encryption-on-aws]] Secrets and credential encryption on AWS
-- [[DR-006-the-opentelemetry-api-is-allowed-in-the-core-packages]] The OpenTelemetry API is allowed in the core packages
-- [[DR-007-web-architecture-and-identity]] Web architecture and identity
-- [[DR-008-license-strategy]] License strategy
-- [[DR-009-genkit-go-provides-model-access-tool-calling-mcp-and-skills]] Genkit Go provides model access, tool calling, MCP and skills, under the engine
-- [[DR-010-delivery-layer-for-the-robotelos-conversation-protocol]] Delivery layer for the Robotelos Conversation Protocol
-- [[DR-011-two-servers-the-control-plane-and-the-data-plane]] Two servers, the control plane and the data plane
-- [[DR-012-next-js-web-application-with-go-control-api]] Next.js web application with Go Control API
-- [[DR-013-separate-control-plane-and-data-plane-databases-with-a-compi]] Separate control plane and data plane databases, with a compiled flat release
-- [[DR-014-shared-runtime-pools-no-workload-per-agent]] Shared runtime pools, no workload per agent
-- [[DR-015-fleet-sync-by-watch-manifest-and-observation-and-a-synced-or]] Fleet sync by watch, manifest and observation, and a synced-or-not view
-- [[DR-016-openbao-as-a-portable-secrets-and-key-backend]] OpenBao as a portable secrets and key backend
-- [[DR-017-control-plane-background-work-stays-on-postgresql-rows-no-ri]] Control plane background work stays on PostgreSQL rows: no River, no DBOS
-- [[DR-018-agent-rollouts-and-promotions-as-desired-state-resources]] Agent rollouts and promotions as desired-state resources
-- [[DR-019-capabilities-as-control-plane-resources-and-the-release-capa]] Capabilities as control-plane resources and the release capability list (goal_task only)
-- [[DR-020-personal-profile-avatars]] Personal profile avatars
-- [[DR-021-self-service-delete-personal-account]] Self-service delete personal account
-- [[DR-022-two-execution-strategies-goal-task-and-react-separate-and-co]] Two execution strategies, `goal_task` and `react`: separate and comparable
-- [[DR-023-the-in-process-step-executor-and-the-harness-message-set-mod]] The in-process step executor and the harness message set (`Model`, `Invoke`, `Emit`, `Yield`)
-- [[DR-024-execution-providers-sandboxes-and-webassembly]] Execution providers, sandboxes and WebAssembly
-- [[DR-025-agent-visibility-addressing-and-tenant-isolation-on-the-data]] Agent visibility, addressing and tenant isolation on the data plane
-- [[DR-026-react-on-the-operation-ledger-mapping-serving-connections-se]] ReAct on the Operation ledger: mapping, serving connections, secret resolver, lease handling
-- [[DR-027-delegated-credentials-for-mcp-servers-broker]] Delegated credentials for MCP servers (broker)
-- [[DR-028-persistence-of-task-and-effect-derived-from-the-plan-and-the]] Persistence of Task and Effect: derived from the plan and the Operation ledger, no tables of their own
-- [[DR-029-typed-ports-derivation-and-progressive-disclosure]] Typed ports, derivation and progressive disclosure
-- [[DR-030-measurement-and-the-small-model-benchmark-protocol]] Measurement and the small-model benchmark protocol
-- [[DR-031-delegated-identity-for-engine-calls-to-the-control-api-and-c]] Delegated identity for engine calls to the Control API, and claim-based Control API tokens
-- [[DR-032-the-built-in-agent-is-a-platform-customer-the-engine-is-the]] The built-in agent is a platform customer; the engine is the only Goal authority; a revision preserves effects
-- [[DR-033-version-retention-unused-old-versions-are-purged-by-a-housek]] Version retention: unused old versions are purged by a housekeeping job
-- [[DR-034-mcp-connection-changes-roll-out-on-the-connection-with-versi]] MCP connection changes roll out on the connection, with versioned credentials
-- [[DR-035-monorepo-application-and-module-boundaries]] Monorepo application and module boundaries
-- [[DR-036-the-robotelos-assistant-starts-as-a-react-agent]] The Robotelos Assistant starts as a `react` agent
-- [[DR-037-fleet-agent-and-kubernetes-operator-ownership]] Fleet agent and Kubernetes operator ownership
-- [[DR-038-provided-agents-one-account-s-agent-offered-to-every-account]] Provided agents: one account's agent offered to every account
-- [[DR-039-fine-grained-authorization-extend-the-native-model-no-relati]] Fine-grained authorization: extend the native model, no relationship store now
-- [[DR-040-party-access-to-agents]] Party access to agents
-- [[DR-041-release-versioning-and-publishing]] Release versioning and publishing
-- [[DR-042-voice-barge-in-heard-state-v3b-and-turn-detection-v3c]] Voice barge-in, heard state (V3b) and turn detection (V3c)
-- [[DR-043-web-console-distribution-next-js-server-static-export-or-go]] Web console distribution: Next.js server, static export or Go-served SPA
-- [[DR-044-test-call-audio-is-recorded-only-at-the-simulated-caller-and]] Test-call audio is recorded only at the simulated caller and never stored in the product
-- [[DR-045-unattended-work-observations-wake-standing-goals-repeat-an-u]] Unattended work: observations wake, standing goals repeat, an undone goal gets a successor
-- [[DR-046-read-state-per-person-shared-by-their-devices-and-notificati]] Read state per person, shared by their devices, and notifications that are no longer needed
-- [[DR-047-widgets-generated-from-capability-results-and-buttons-that-a]] Widgets generated from capability results, and buttons that act through the conversation
-- [[DR-048-offers-read-by-a-browser-agent-where-a-source-has-no-interfa]] Offers read by a browser agent where a source has no interface
-- [[DR-049-dates-read-from-documents-the-owner-shares]] Dates read from documents the owner shares
-- [[DR-050-a-repair-arranged-from-voice-text-and-a-photo]] A repair arranged from voice, text and a photo
-- [[DR-051-a-graph-of-the-things-that-capabilities-return]] A graph of the things that capabilities return
+Every ADR in [docs/adr](../../../docs/adr/) has one entry in `wiki/decisions/`. The site lists them on its page [Architecture Decisions](https://robotelos.dev/decisions/), generated from the ADRs. This catalog does not repeat the list, so it cannot fall behind.
 
 ## Issues
 - [[ISS-001-align-agent-delivery-adrs-with-owner-direction]] Align agent delivery ADRs with owner direction
@@ -492,3 +445,4 @@ every capture (`_system/workflows/capture.md`, step 7).
 - [[SRC-016-carrier-multimedia-communications]] Carrier multimedia communications and numberless access
 - [[SRC-017-personal-assistant-product-epic-and-daily-life-journeys]] Personal assistant product epic and daily life acceptance journeys
 - [[SRC-018-robotelos-personal-assistant-adrs-and-scenario-plan-2026-12]] Robotelos personal assistant ADRs and scenario plan (2026-12-26)
+- [[SRC-019-terms-things-and-their-relations-design-review-2026-12-29]] Terms, things and their relations: design review 2026-12-29

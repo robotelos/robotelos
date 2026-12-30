@@ -19,6 +19,13 @@ import (
 
 // Run claims and processes runs until ctx ends or a hook simulates a crash. It returns after every worker has ended.
 func (e *Engine) Run(ctx context.Context) error {
+	// Open work stored without an owner, or before the environment was recorded, gets its owner and this engine's environment
+	// (ADR 0065 decision 10). A failure only leaves it without one: it is then found by its conversation, as before.
+	if n, err := FillOwners(ctx, e.cfg.DB, e.cfg.Environment); err != nil && ctx.Err() == nil {
+		e.log.Error("engine could not fill the owners of open work", "owner", e.cfg.Owner, "error", err)
+	} else if n > 0 {
+		e.log.Info("engine filled the owners of open work", "rows", n)
+	}
 	all, stop := context.WithCancel(ctx)
 	defer stop()
 	crash := make(chan error, 1)
@@ -96,12 +103,18 @@ func (e *Engine) runClock(ctx context.Context) error {
 		} else if err != nil && ctx.Err() == nil {
 			e.log.Error("engine standing pass failed", "owner", e.cfg.Owner, "error", err)
 		}
+		told, terr := e.TellDue(ctx)
+		if errors.Is(terr, ErrCrash) {
+			return terr
+		} else if terr != nil && ctx.Err() == nil {
+			e.log.Error("engine telling pass failed", "owner", e.cfg.Owner, "error", terr)
+		}
 		took, oerr := e.TakeObservations(ctx)
 		end()
 		if oerr != nil && ctx.Err() == nil {
 			e.log.Error("engine inbox pass failed", "owner", e.cfg.Owner, "error", oerr)
 		}
-		if err != nil || oerr != nil || (!spawned && !took) {
+		if err != nil || terr != nil || oerr != nil || (!spawned && !told && !took) {
 			e.rest(ctx)
 		}
 	}

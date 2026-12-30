@@ -23,12 +23,57 @@ type CapabilityDef struct {
 	// Description tells the model what the capability does, in one or two sentences. It is
 	// written by the owner of the capability and trusted.
 	Description string `json:"description"`
+	// Kind says whether the capability only reads (QUERY) or has an effect (ACTION).
+	Kind string `json:"kind"`
+	// Serves names what the capability is for, in words of the owner's own ("transport"): a plain
+	// lowercase word, compared for equality and nothing else. Capabilities that serve the same purpose
+	// may stand for each other in a set of alternatives although they return different things: a
+	// taxi and the way on foot both get a person there.
+	Serves []string `json:"serves,omitempty"`
+
+	Input
+	Result
+	Rules
+	Effect
+	Repetition
+
+	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
+	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
+	Presents *Presentation `json:"presents,omitempty"`
+}
+
+// Input is what a step gives to the capability, and where the values may come from.
+type Input struct {
 	// InputSchema describes the input of a step in the profile of package inputschema.
 	InputSchema map[string]any `json:"inputSchema"`
-	Outputs     []string       `json:"outputs"`
+	// InputTypes give a semantic type to inputs. An input with a type that the model did not give is a precondition: some step must produce
+	// a fact of that type for the same thing before this step runs. The planner derives the producer (ExpandAnswer); the model does not.
+	InputTypes map[string]PortType `json:"inputTypes,omitempty"`
+	// InternalInputs lists optional inputs that only the system fills, such as the identifier behind a button (WidgetAction.Ref). The
+	// model is not shown them (ModelInputSchema) and a person is told neither the input nor its value (ShownInput).
+	InternalInputs []string `json:"internalInputs,omitempty"`
+	// Askable names optional input fields that some requests need and others do not: the postal code and the yearly usage of a tariff,
+	// which a product bought once has no use for. The model decides whether this request needs one; when it does and the request does
+	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
+	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
+	Askable []string `json:"askable,omitempty"`
+	// Quoted names optional inputs that hold the person's own words, a text or a list of texts, such as what a message they send must say:
+	// an entry that the request does not write is dropped before the plan is admitted (quoted.go), so that a value the planner took from a
+	// result, a guess or its own idea never stands there. The owner of the capability declares them.
+	Quoted []string `json:"quoted,omitempty"`
+	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
+	// of the capability declares it.
+	Handoff *Handoff `json:"handoff,omitempty"`
+}
+
+// Result is what the capability brings: what of it counts as done, and who may see which part.
+type Result struct {
+	Outputs []string `json:"outputs"`
 	// OptionalOutputs lists outputs that a result may leave out, because there is nothing to say: the round under way of a schedule that has
 	// none. Any other output that a result does not have makes the result unreadable, and the run stops for a person to look at.
 	OptionalOutputs []string `json:"optionalOutputs,omitempty"`
+	// OutputTypes give a semantic type to outputs: an output with a type is the effect that makes that fact true (see Input.InputTypes).
+	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
 	// Outcome is what the result must show for the step to count as done. The Goal's
 	// criteria are derived from it, so every criterion is reachable by construction.
 	Outcome *Outcome `json:"outcome"`
@@ -38,16 +83,54 @@ type CapabilityDef struct {
 	// OwnWords lists outputs that hold what the person wrote themselves, such as the task of a schedule they set up. A link or a number in
 	// them is the person's and is told and shown; in any other output it is taken for somebody else's (narrator.Shield).
 	OwnWords []string `json:"ownWords,omitempty"`
-	// InternalInputs lists optional inputs that only the system fills, such as the identifier behind a button (WidgetAction.Ref). The
-	// model is not shown them (ModelInputSchema) and a person is told neither the input nor its value (ShownInput).
-	InternalInputs []string `json:"internalInputs,omitempty"`
-	// Kind says whether the capability only reads (QUERY) or has an effect (ACTION).
-	Kind string `json:"kind"`
+	// Private says which entries of the result are told only to the person themselves (private.go). The engine takes them out of the result
+	// where others read along; the provider only marks them.
+	Private *Private `json:"private,omitempty"`
+	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
+	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
+	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
+	// the model does not decide it.
+	Spans map[string]Span `json:"spans,omitempty"`
+}
+
+// Rules say what is allowed: when a person has to agree, and when a call may be sent again. They are for the owner of the capability to declare;
+// the model cannot.
+type Rules struct {
+	// Approval says whether a step that uses the capability waits for the person's yes before anything is sent. The owner of the
+	// capability declares it; the model cannot. Every ACTION declares one, or the registry refuses it, so that nobody can forget it
+	// (robotelos/robotelos#874). A QUERY changes nothing and needs none.
+	Approval ApprovalRule `json:"approval,omitempty"`
 	// RetrySafe says that calling it again with the same idempotency key cannot
 	// repeat its effect. The engine re-dispatches an operation whose outcome is
 	// unknown only if the capability is retry-safe and the provider has no record
 	// of it.
 	RetrySafe bool `json:"retrySafe"`
+	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
+	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
+	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
+	// AnsweredLater says that the provider may take a request and answer it later (later.go).
+	AnsweredLater *AnsweredLater `json:"answeredLater,omitempty"`
+}
+
+// Effect says which things of the person come to be, end or belong together through the capability.
+type Effect struct {
+	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
+	// it is no part of what the model is shown.
+	Makes *Thing `json:"makes,omitempty"`
+	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
+	// owner of the capability declares it; it is no part of what the model is shown.
+	Lasting *Lasting `json:"lasting,omitempty"`
+	// Ends says that the capability puts an end to a thing of a type (ending.go): restaurant.cancel ends a reservation. The owner of the
+	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
+	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
+	Ends *Ending `json:"ends,omitempty"`
+	// Refers says that the thing the capability makes can be for an earlier one (refer.go): a ride for a reservation. The owner of the
+	// capability declares it; it is no input and no part of what the planner's model is shown.
+	Refers *Reference `json:"refers,omitempty"`
+}
+
+// Repetition says how the capability behaves when it is read again and again, in a watch or in a standing goal.
+type Repetition struct {
 	// NoWatch says that no step may read it over and over (a watch): each reading costs money at a source, and what may repeat such
 	// readings on its own is not decided (robotelos/robotelos#294).
 	NoWatch bool `json:"noWatch,omitempty"`
@@ -58,62 +141,10 @@ type CapabilityDef struct {
 	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
 	// reading made for one account serves another.
 	SharedAnswer bool `json:"sharedAnswer,omitempty"`
-	// Approval says whether a step that uses the capability waits for the person's yes before anything is sent. The owner of the
-	// capability declares it; the model cannot. Every ACTION declares one, or the registry refuses it, so that nobody can forget it
-	// (robotelos/robotelos#874). A QUERY changes nothing and needs none.
-	Approval ApprovalRule `json:"approval,omitempty"`
-	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
-	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
-	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`
-	// Serves names what the capability is for, in words of the owner's own ("transport"): a plain
-	// lowercase word, compared for equality and nothing else. Capabilities that serve the same purpose
-	// may stand for each other in a set of alternatives although they return different things: a
-	// taxi and the way on foot both get a person there.
-	Serves []string `json:"serves,omitempty"`
-	// InputTypes and OutputTypes give a semantic type to inputs and outputs. An input with a type that the model did not give is a
-	// precondition: some step must produce a fact of that type for the same thing before this step runs. An output with a type is the
-	// effect that makes that fact true. The planner derives the producer (ExpandAnswer); the model does not.
-	InputTypes  map[string]PortType `json:"inputTypes,omitempty"`
-	OutputTypes map[string]PortType `json:"outputTypes,omitempty"`
-	// Ends says that the capability puts an end to a thing of a type (ending.go): restaurant.cancel ends a reservation. The owner of the
-	// capability declares it. The engine finds the thing, puts its identifier in, and can tell that a step that books the same thing again
-	// after a cancel is a new booking and not a repeat (docs/architecture/design-superseding-capabilities.md).
-	Ends *Ending `json:"ends,omitempty"`
-	// AnsweredLater says that the provider may take a request and answer it later (later.go).
-	AnsweredLater *AnsweredLater `json:"answeredLater,omitempty"`
-	// Lasting says that the effect of the capability holds until a time and can be undone by the world before then (lasting.go). The
-	// owner of the capability declares it; it is no part of what the model is shown.
-	Lasting *Lasting `json:"lasting,omitempty"`
-	// Makes says what thing the capability's result stands for (thing.go): a reservation, a ride. The owner of the capability declares it;
-	// it is no part of what the model is shown.
-	Makes *Thing `json:"makes,omitempty"`
-	// Refers says that the thing the capability makes can be for an earlier one (refer.go): a ride for a reservation. The owner of the
-	// capability declares it; it is no input and no part of what the planner's model is shown.
-	Refers *Reference `json:"refers,omitempty"`
-	// Handoff says that the required inputs are what the person comes back with after doing something themselves (handoff.go). The owner
-	// of the capability declares it.
-	Handoff *Handoff `json:"handoff,omitempty"`
-	// Askable names optional input fields that some requests need and others do not: the postal code and the yearly usage of a tariff,
-	// which a product bought once has no use for. The model decides whether this request needs one; when it does and the request does
-	// not give it, it labels the field "default" as it would a required one, and the person is asked for it. A field the model leaves
-	// out and does not label is not asked. The owner of the capability declares them; code accepts no other optional field as missing.
-	Askable []string `json:"askable,omitempty"`
-	// Quoted names optional inputs that hold the person's own words, a text or a list of texts, such as what a message they send must say:
-	// an entry that the request does not write is dropped before the plan is admitted (quoted.go), so that a value the planner took from a
-	// result, a guess or its own idea never stands there. The owner of the capability declares them.
-	Quoted []string `json:"quoted,omitempty"`
-	// Spans says which outputs are times that something takes up: an appointment, a maintenance window, a shift, a reservation of a
-	// machine. The owner of the capability declares where in the output its start and its end are, and what it takes up. The engine
-	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
-	// the model does not decide it.
-	Spans map[string]Span `json:"spans,omitempty"`
 	// News says which outputs are lists whose entries a standing goal tells once (ADR 0056 decision 5): in a round, an entry that the goal
 	// already told, with the same values of Key, is left out of what the person is told, and one whose values changed is told again. The
 	// engine keeps what each standing goal told (news.go in package engine); the model does not decide it. Outside a round it does nothing.
 	News *News `json:"news,omitempty"`
-	// Presents says which prefabricated widget shows the capability's result, and which members of the result fill it (ADR 0054). The
-	// owner of the capability declares it; the model does not choose it. Without it the result is told in words only.
-	Presents *Presentation `json:"presents,omitempty"`
 }
 
 // The widgets a capability can present its result with (ADR 0054, package widgets).
@@ -228,23 +259,43 @@ type Catalog interface {
 	List() []CapabilityDef
 }
 
-// Policy decides whether an account may use a capability. The first scenario uses
-// an allow-all implementation that records what it was asked; consent, budget and
-// approval rules arrive with the scenarios that need them.
+// Question is what a Policy is asked before a capability is offered, planned or sent (ADR 0035 decision 10). None of it comes from a model.
+type Question struct {
+	Account string
+	// Person is the principal the run acts for, empty when nobody started it.
+	Person     string
+	Capability string
+	// Class is KindQuery or KindAction; empty for the key of the ReAct strategy, which names no single capability.
+	Class string
+	// Server and Tool are the tool that the release pins to carry the capability out (ADR 0058); empty for compiled-in code.
+	Server, Tool string
+}
+
+// Ruling names the rule that answered, for an admission as for a refusal.
+type Ruling struct {
+	Rule string
+	// Version is the version of the account's rules, 0 when it has none.
+	Version int64
+}
+
+// Policy decides whether a person of an account may use a capability. ErrNotAuthorized is a refusal; any other error means that there is
+// no answer, which is no permission.
 type Policy interface {
-	Authorize(ctx context.Context, accountID, capability string) error
+	Authorize(ctx context.Context, q Question) (Ruling, error)
 }
 
 // ErrNotAuthorized is returned by a Policy that refuses.
-var ErrNotAuthorized = errors.New("taskplanner: the account may not use this capability")
+var ErrNotAuthorized = errors.New("taskplanner: the person may not use this capability")
 
 // Plan is the admitted, compiled result: the PlanRevision. It is stored with the
 // run and never changes; a new plan is a new revision.
 type Plan struct {
-	Format string   `json:"format"`
-	Digest string   `json:"digest"`
-	Goal   PlanGoal `json:"goal"`
-	Steps  []Step   `json:"steps"` // in an order that respects the dependencies
+	Format string `json:"format"`
+	Digest string `json:"digest"`
+	// Needs is the lowest PlanFormat an engine must know to run the plan (planformat.go); 0, which is not written, stands for 1.
+	Needs int      `json:"needs,omitempty"`
+	Goal  PlanGoal `json:"goal"`
+	Steps []Step   `json:"steps"` // in an order that respects the dependencies
 	// Alternatives are the sets of steps that stand for each other. The branches of a set are
 	// together in Steps, in the order they are tried.
 	Alternatives []Alternative   `json:"alternatives,omitempty"`
@@ -334,10 +385,10 @@ func Admit(ctx context.Context, accountID string, p Proposal, cat Catalog, pol P
 		if _, done := pins[s.Capability]; done {
 			continue
 		}
-		if err := pol.Authorize(ctx, accountID, s.Capability); err != nil {
+		def, _ := cat.Lookup(s.Capability) // Validate found it
+		if _, err := pol.Authorize(ctx, Question{Account: accountID, Capability: s.Capability, Class: def.Kind}); err != nil {
 			return Plan{}, fmt.Errorf("admit %s: %w", s.Capability, err)
 		}
-		def, _ := cat.Lookup(s.Capability) // Validate found it
 		pins[s.Capability] = def.Version
 		defs[s.Capability] = def
 	}
@@ -381,8 +432,7 @@ func compile(p Proposal, pins map[string]string, defs map[string]CapabilityDef) 
 		plan.Pins = append(plan.Pins, CapabilityPin{Capability: c, Version: v})
 	}
 	sort.Slice(plan.Pins, func(i, j int) bool { return plan.Pins[i].Capability < plan.Pins[j].Capability })
-	plan.Digest, err = digest(plan)
-	return plan, err
+	return sealed(plan)
 }
 
 // order sorts steps topologically; among the ready ones, the one written first in the proposal comes
@@ -495,7 +545,7 @@ func (p Plan) Verify() error {
 		return err
 	}
 	if want != p.Digest {
-		return fmt.Errorf("taskplanner: plan digest mismatch: stored %s, computed %s", p.Digest, want)
+		return fmt.Errorf("%w: stored %s, computed %s", ErrPlanDigest, p.Digest, want)
 	}
 	return nil
 }

@@ -58,7 +58,12 @@ type Target struct {
 	Transport string // dial.WebSocket, dial.GRPC or dial.SSE; empty: discover
 	URL       string
 	Token     string
-	Agent     string // the agent to start a conversation with
+	// People are further tokens, each of another person of the same account. Work belongs to the person who asked for it, in every
+	// conversation of theirs (ADR 0065), and each spec stands for one person who starts from nothing: so with People, run n of all the
+	// runs speaks as People[n % len(People)], and a run sees no work an earlier or a parallel run left open. Without them every run
+	// speaks with Token, and a run can see what the runs before it left open.
+	People []string
+	Agent  string // the agent to start a conversation with
 	// InspectURL is the HTTP address of the target's inspection (GET /v1/inspect/conversations/{id}),
 	// for example http://127.0.0.1:8787. With it, a criterion about the inside of the system (a goal,
 	// a reminder, a run) is judged from the counts the target reports; without it such a criterion
@@ -1870,9 +1875,13 @@ func runAll(ctx context.Context, t Target, specs []evals.Spec, o Options) ([]Spe
 			}
 			sem <- struct{}{}
 			wg.Add(1)
+			rt := t
+			if len(t.People) > 0 {
+				rt.Token = t.People[(i*o.K+k)%len(t.People)]
+			}
 			go func() {
 				defer func() { <-sem; wg.Done() }()
-				slots[i][k] = runOnce(ctx, t, s, o)
+				slots[i][k] = runOnce(ctx, rt, s, o)
 				done[i][k] = true
 				if !slots[i][k].Complete && ctx.Err() != nil {
 					cut.Store(true)

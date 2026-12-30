@@ -273,7 +273,7 @@ Reused unchanged (the shared instruments of 3.14): `robotelos.engine.operations{
 | Note | Status | Blocks |
 |---|---|---|
 | D1 | **ACCEPTED** (owner, 2026-11-25): directory over the release store, visibility, tenant isolation. Carried by ADR 0023; the rule for existing agents is O3 | nothing; it added slice 16a before 17 and 18 |
-| D2 | **ACCEPTED** (owner, 2026-11-25): no approval queue across runs; each run has its own approval card; sequential within a run; waiting runs count toward the limit of five open runs. ADR 0024 decision 9 | nothing |
+| D2 | **ACCEPTED** (owner, 2026-11-25): no approval queue across runs; each run has its own approval card; sequential within a run; waiting runs count toward the limit of five open runs. ADR 0024 decision 9 | nothing *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the limit of five open runs goes, so waiting runs no longer count toward it. The answer stays as recorded. Until built, the code still has the limit.* |
 | D3 | **ACCEPTED** (owner, 2026-11-25): the engine gives the claim back after every external call; no heartbeat in round one. ADR 0024 decision 5 | nothing |
 | D4 | **ANSWERED, changed** (D4-fix, owner, 2026-11-25): one trace per run with attempt links, not linked traces per claim. ADR 0024 decision 10 | slice 34b waits for ADR 0024 open point 4 |
 
@@ -527,7 +527,7 @@ The numbers of items 1 to 10 are those of revision 3 (the task list cites them a
 |---|---|---|---|---|
 | 1 | **D1:** the `AgentDirectory` in `protocol/server` as the mechanism for Q10 | **ANSWERED** 2026-11-25 (section 4; ADR 0023; O3 for existing agents) | n/a | nothing |
 | 2 | **D2:** approvals when several are wanted | **ANSWERED** (section 4) | n/a | nothing |
-| 3 | **Paused runs and the limit of five.** A ReAct run stopped as `uncertain` stays `PAUSED` and counts as open work for ever (fact 13); so does every run waiting for an approval until it expires | PARTLY DONE (robotelos/robotelos#291): `ABANDON` now clears a paused run of either strategy; the run ends `CANCELLED`, an `UNKNOWN` Operation stays `UNKNOWN` | Still open: whether a goal-less run ends `CANCELLED` after its stop report | nothing (a known limit) |
+| 3 | **Paused runs and the limit of five.** A ReAct run stopped as `uncertain` stays `PAUSED` and counts as open work for ever (fact 13); so does every run waiting for an approval until it expires | PARTLY DONE (robotelos/robotelos#291): `ABANDON` now clears a paused run of either strategy; the run ends `CANCELLED`, an `UNKNOWN` Operation stays `UNKNOWN` | Still open: whether a goal-less run ends `CANCELLED` after its stop report | nothing (a known limit) *Note (2026-12-29, [ADR 0065](../../adr/0065-goals-belong-to-an-owner-conversations-are-streams.md) decision 6): the limit of five goes. Until built, the code still has it.* |
 | 4 | **D3:** the claim is given back after every external call; the startup check covers the model timeout too | **ANSWERED** (section 4) | n/a | nothing |
 | 5 | **Database layout.** The release tables are in the database the gateway's and the engine's application roles connect to (`db/README.md:92`), enabled by `ROBOTELOS_GATEWAY_ENVIRONMENT` and `ROBOTELOS_ENGINE_ENVIRONMENT` | **ANSWERED** (R-DYN ruling, fix round) | n/a | nothing |
 | 6 | **D4:** trace shape | **ANSWERED** (D4-fix: one trace per run with attempt links) | n/a | nothing here; ADR 0024 open point 4 gates slice 34b |

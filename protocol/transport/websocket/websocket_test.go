@@ -50,7 +50,7 @@ func TestPeerDisconnectCancelsBlockedReadAfter(t *testing.T) {
 	}
 	t.Cleanup(srv.Close)
 	h := Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_a", Account: "acct"}, true
+		return server.Principal{ID: "par_a", Account: "acct", Via: server.ViaDirect}, true
 	}, WithKeepAlive(0, 0))
 	serveDone := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +186,7 @@ func newWebSocketPumpRig(t *testing.T) *websocketPumpRig {
 	}
 	t.Cleanup(srv.Close)
 	h := Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_a", Account: "acct"}, true
+		return server.Principal{ID: "par_a", Account: "acct", Via: server.ViaDirect}, true
 	}, WithKeepAlive(0, 0))
 	done := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +328,7 @@ func TestWebSocketDisconnectCommitsAdmittedCommandAndDiscardsQueuedCommand(t *te
 	st := &admittedCommandStore{
 		Store: base, entered: make(chan struct{}), release: make(chan struct{}), completed: make(chan struct{}),
 	}
-	principal := server.Principal{ID: "par_ws", Account: "acct_ws", Display: "WebSocket"}
+	principal := server.Principal{ID: "par_ws", Account: "acct_ws", Display: "WebSocket", Via: server.ViaDirect}
 	srv, err := server.New(server.Config{
 		Store: st, Workers: -1,
 		Agents: []server.AgentSpec{{ID: "mock", Version: "1", Display: "Mock", Agent: pumpTestAgent{}}},
@@ -461,7 +461,7 @@ func keepAliveRig(t *testing.T, opts ...Option) (url string, ended chan struct{}
 	}
 	t.Cleanup(srv.Close)
 	h := Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_k", Account: "acct_k", Display: "K"}, true
+		return server.Principal{ID: "par_k", Account: "acct_k", Display: "K", Via: server.ViaDirect}, true
 	}, opts...)
 	ended = make(chan struct{})
 	var once sync.Once // several connections may come and go; the first end is the one reported

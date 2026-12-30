@@ -103,14 +103,17 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 		if !isOwner(self) {
 			return deny("only an owner may add an agent")
 		}
+		if p.Via == "" {
+			return deny(unknownPath)
+		}
 		spec, ok := s.agent(in.AgentID)
 		if !ok {
 			return reject(cmd, protocol.CodeUnknownTarget, "unknown agent"), nil
 		}
 		drafts = append(drafts, draft{
-			typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(protocol.NewID("par")),
+			typ: protocol.TypeParticipant, stateKey: new(protocol.NewID("par")),
 			content: protocol.ParticipantContent{
-				Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID,
+				Kind: "agent", Role: "participant", Membership: "join", Display: spec.Display, Owner: p.ID, OwnerVia: p.Via,
 				Agent: &protocol.AgentRef{AgentID: spec.ID, Version: spec.Version}, Verification: "authenticated",
 			},
 		})
@@ -138,7 +141,7 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 				role = roleMember
 			}
 			drafts = append(drafts, draft{
-				typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(id),
+				typ: protocol.TypeParticipant, stateKey: new(id),
 				content: protocol.ParticipantContent{
 					Kind: "member", Role: role, Membership: "invite", Display: in.Display, Verification: "unverified",
 				},
@@ -153,7 +156,7 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 					return deny("you cannot choose your own role")
 				}
 				prev.Membership, prev.Display, prev.Verification = "join", p.Display, "authenticated"
-				drafts = append(drafts, draft{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(id), content: prev})
+				drafts = append(drafts, draft{typ: protocol.TypeParticipant, stateKey: new(id), content: prev})
 			case cur.Membership == "join" && in.Role != "" && cur.Kind == "member": // change a role
 				if !isOwner(self) {
 					return deny("only an owner may change a role")
@@ -162,7 +165,7 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 					return invalid("a conversation needs at least one owner")
 				}
 				prev.Role = in.Role
-				drafts = append(drafts, draft{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(id), content: prev})
+				drafts = append(drafts, draft{typ: protocol.TypeParticipant, stateKey: new(id), content: prev})
 			default:
 				return invalid("nothing to change")
 			}
@@ -178,7 +181,7 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 				return invalid("the last owner cannot leave; make someone else an owner first")
 			}
 			prev.Membership = "leave"
-			drafts = append(drafts, draft{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(id), content: prev})
+			drafts = append(drafts, draft{typ: protocol.TypeParticipant, stateKey: new(id), content: prev})
 			// The agents a member added leave with them.
 			members := tx.Members()
 			ids := make([]string, 0, len(members))
@@ -190,13 +193,13 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 				if m := members[aid]; m.Kind == "agent" && m.Membership == "join" && m.Owner == id {
 					a := currentParticipant(tx, aid)
 					a.Membership = "leave"
-					drafts = append(drafts, draft{typ: protocol.TypeParticipant, sender: p.ID, stateKey: new(aid), content: a})
+					drafts = append(drafts, draft{typ: protocol.TypeParticipant, stateKey: new(aid), content: a})
 				}
 			}
 		}
 	}
 
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, drafts)
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, drafts)
 	if err != nil {
 		return protocol.Receipt{}, err
 	}
@@ -207,6 +210,10 @@ func (s *Server) updateParticipant(ctx context.Context, tx store.Tx, p Principal
 	}
 	return receiptFor(cmd.ConversationID, cmd, evs), nil
 }
+
+// unknownPath refuses to add an agent on a connection whose principal has no Via: who may answer the agent later depends
+// on the path by which it was added.
+const unknownPath = "an agent is added only on a connection whose sign-in path is known"
 
 // currentParticipant returns the latest state of a participant, to carry over
 // what a change does not touch.

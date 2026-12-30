@@ -93,6 +93,14 @@ func NewBus() *Bus { return &Bus{subs: map[*busSub]struct{}{}} }
 // ephemeral frame is never worth blocking a producer for.
 const busQueue = 1024
 
+// Subscribers is how many are subscribed now. A server subscribes in the background after it is made, and a frame
+// published before that reaches nobody, so a test that publishes once waits for this first.
+func (b *Bus) Subscribers() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.subs)
+}
+
 // Publish implements store.EphemeralBus.
 func (b *Bus) Publish(_ context.Context, origin string, f protocol.EphemeralFrame) error {
 	b.mu.Lock()

@@ -291,7 +291,6 @@ func familyProviders(w *world, src *documentSource, calendar string) map[string]
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	docs.WithAudience(capabilities.AloneWith(pgtest.OpenDB(w.t, w.sch.Engine, 2), capabilities.ConversationPeople(w.conv)))
 	corrections, err := research.NewCorrections(src, berlin)
 	if err != nil {
 		w.t.Fatal(err)

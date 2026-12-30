@@ -20,11 +20,40 @@ import (
 
 const doneFixed = "This is done"
 
-// timePasses moves what the ledger knows of time back by d and wakes the runs, as if d had gone by.
+// timePasses moves what the ledger knows of time back by d and wakes the runs, as if d had gone by. It does so while no engine works on a
+// run: a pass that is under way writes its times and its next wake after the move, as if no time had gone by, and the run would sleep on.
 func (w *world) timePasses(d time.Duration) {
 	w.t.Helper()
-	w.exec(`UPDATE robotelos_engine_operations SET created_at = created_at - $1 * interval '1 second', updated_at = updated_at - $1 * interval '1 second'`, seconds(d))
-	w.exec(`UPDATE robotelos_engine_runs SET wake_at = now() WHERE status = 'RUNNING' AND lease_until IS NULL AND wake_at > now()`)
+	w.eventually("no engine to work on a run", func() bool { return w.moveTime(d) })
+}
+
+// moveTime is one try of timePasses; it moves nothing while a run is held. A run is held until it is given back, also when its pass
+// outlived the short lease of the scenarios. The locks keep an engine from taking a run in between.
+func (w *world) moveTime(d time.Duration) bool {
+	w.t.Helper()
+	ctx := w.t.Context()
+	tx, err := w.admin.BeginTx(ctx, nil)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT lease_until FROM robotelos_engine_runs FOR UPDATE) r WHERE lease_until IS NOT NULL`).Scan(&held); err != nil {
+		w.t.Fatal(err)
+	}
+	if held > 0 {
+		return false
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_operations SET created_at = created_at - $1 * interval '1 second', updated_at = updated_at - $1 * interval '1 second'`, seconds(d)); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE robotelos_engine_runs SET wake_at = now() WHERE status = 'RUNNING' AND lease_until IS NULL AND wake_at > now()`); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		w.t.Fatal(err)
+	}
+	return true
 }
 
 const theResult = `SELECT coalesce(max(attempt), 0) FROM robotelos_engine_operations WHERE op_key LIKE 'r/%/achieved'`

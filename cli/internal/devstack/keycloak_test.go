@@ -199,7 +199,7 @@ func TestUpWithTheBuiltInKeycloak(t *testing.T) {
 		t.Fatalf("readiness must poll the discovery document of %s: %v", issuer, probed)
 	}
 	wantCreate := []string{
-		"create", "--name", o.KeycloakContainerName, "--env-file", filepath.Join(o.StateDir, "keycloak.env"),
+		"create", "--name", o.KeycloakContainerName, "--label", "dev.robotelos.installation=" + st.InstallationID, "--env-file", filepath.Join(o.StateDir, "keycloak.env"),
 		"-p", "127.0.0.1:" + itoa(o.KeycloakPort) + ":8080", defaultKeycloakImage, "start-dev", "--import-realm",
 	}
 	var order []string
@@ -210,7 +210,7 @@ func TestUpWithTheBuiltInKeycloak(t *testing.T) {
 		if c[0] == "create" || c[0] == "cp" || c[0] == "start" {
 			order = append(order, c[0])
 		}
-		if c[0] == "cp" && !slices.Equal(c, []string{"cp", "-a", "-", o.KeycloakContainerName + ":/opt/keycloak/data"}) {
+		if c[0] == "cp" && !slices.Equal(c, []string{"cp", "-a", "-", f.containers[o.KeycloakContainerName].id + ":/opt/keycloak/data"}) {
 			t.Errorf("cp: %v", c)
 		}
 	}
@@ -260,6 +260,7 @@ func TestUpWithTheBuiltInKeycloak(t *testing.T) {
 	}
 
 	// A second up never reuses the container: it is removed and created again.
+	first := f.containers[o.KeycloakContainerName].id
 	f.calls = nil
 	_ = os.Remove(record)
 	r = startUp(t, o)
@@ -270,7 +271,7 @@ func TestUpWithTheBuiltInKeycloak(t *testing.T) {
 	}
 	var second []string
 	for _, c := range f.calls {
-		if (c[0] == "rm" || c[0] == "create") && slices.Contains(c, o.KeycloakContainerName) {
+		if slices.Equal(c, []string{"rm", "-f", first}) || c[0] == "create" {
 			second = append(second, c[0])
 		}
 	}
@@ -297,7 +298,7 @@ func TestUpRefusesAForeignKeycloakContainer(t *testing.T) {
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	o := keycloakOptions(t, dir)
-	f.containers[o.KeycloakContainerName] = "running"
+	f.addContainer(o.KeycloakContainerName, "running", "", "")
 	err := upOnce(t, o)
 	if err == nil || !strings.Contains(err.Error(), o.KeycloakContainerName) || !strings.Contains(err.Error(), "did not create") {
 		t.Fatalf("a foreign container must be refused and named: %v", err)

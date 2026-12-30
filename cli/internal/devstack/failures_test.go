@@ -122,56 +122,69 @@ func TestAFailedStepOfUpStartsNoServer(t *testing.T) {
 	}
 }
 
-func TestEnsureControlDatabaseReportsWhatDockerAndTheStateRefuse(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ensure := func(t *testing.T, o Options, st *State) error {
+func TestPreparingTheControlDatabaseReportsWhatDockerAndTheStateRefuse(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	prepare := func(t *testing.T, o Options, st *State) error {
 		t.Helper()
-		_, _, err := ensureControlDatabase(t.Context(), o, st, logger)
+		_, _, err := prepareResources(t.Context(), o, st, logger)
 		return err
 	}
-	options := func(t *testing.T) Options { t.Helper(); return containerOptions(t, t.TempDir()).withDefaults() }
+	options := func(t *testing.T) Options {
+		t.Helper()
+		o := containerOptions(t, t.TempDir()).withDefaults()
+		o.DatabaseURL = testOptions(t, t.TempDir()).DatabaseURL // the control container alone
+		return o
+	}
 
 	t.Run("an external URL without a scheme", func(t *testing.T) {
 		o := options(t)
 		o.ControlDatabaseURL = "localhost:5432"
-		wantErr(t, ensure(t, o, &State{}), "--control-database-url-file")
+		wantErr(t, prepare(t, o, &State{InstallationID: otherInstallation}), "--control-database-url-file")
 	})
-	t.Run("a record of another container", func(t *testing.T) {
+	t.Run("a state without an installation id", func(t *testing.T) {
 		f := installFakeDocker(t)
-		st := State{ControlContainer: ContainerRecord{Container: "r297-old", Volume: "r297-old-vol"}}
-		wantErr(t, ensure(t, options(t), &st), "r297-old-vol")
+		wantErr(t, prepare(t, options(t), &State{}), "installation id")
 		if len(f.calls) != 0 {
 			t.Errorf("no docker call: %v", f.calls)
 		}
 	})
-	for _, prefix := range [][]string{{"inspect"}, {"volume", "inspect"}, {"run"}} {
+	t.Run("a record of another container", func(t *testing.T) {
+		f := installFakeDocker(t)
+		st := State{InstallationID: otherInstallation, ControlContainer: createdRecord("r297-old", "r297-old-vol")}
+		wantErr(t, prepare(t, options(t), &st), "r297-old-vol")
+		if len(f.calls) != 0 {
+			t.Errorf("no docker call: %v", f.calls)
+		}
+	})
+	for _, prefix := range [][]string{{"container", "inspect"}, {"volume", "inspect"}, {"volume", "create"}, {"run"}} {
 		t.Run("docker fails at "+strings.Join(prefix, " "), func(t *testing.T) {
 			failDocker(installFakeDocker(t), prefix...)
 			o := options(t)
-			wantErr(t, ensure(t, o, &State{}), "daemon broke at "+strings.Join(prefix, " "))
+			wantErr(t, prepare(t, o, &State{InstallationID: otherInstallation}), "daemon broke at "+strings.Join(prefix, " "))
 		})
 	}
 	t.Run("the record cannot be saved", func(t *testing.T) {
 		f := installFakeDocker(t)
 		o := options(t)
 		blockPath(t, statePath(o.StateDir), true)
-		wantErr(t, ensure(t, o, &State{}), "state.json")
-		if f.containers[o.ControlContainerName] != "" {
-			t.Error("no container without a record")
+		wantErr(t, prepare(t, o, &State{InstallationID: otherInstallation}), "state.json")
+		wantNoWrites(t, f) // no container without a record
+		if left, _ := filepath.Glob(statePath(o.StateDir) + ".tmp-*"); len(left) != 0 {
+			t.Errorf("a failed save leaves no temporary file: %v", left)
 		}
 	})
 	t.Run("the env file cannot be written", func(t *testing.T) {
 		installFakeDocker(t)
 		o := options(t)
 		blockPath(t, o.controlContainer().envFile, true)
-		wantErr(t, ensure(t, o, &State{}), "control-postgres.env")
+		wantErr(t, prepare(t, o, &State{InstallationID: otherInstallation}), "control-postgres.env")
 	})
 }
 
-func TestEnsureDatabaseRefusesAnExternalURLThatIsNotPostgres(t *testing.T) {
+func TestPrepareRefusesAnExternalURLThatIsNotPostgres(t *testing.T) {
 	o := testOptions(t, t.TempDir())
 	o.DatabaseURL = "mysql://127.0.0.1/x"
-	_, _, err := ensureDatabase(t.Context(), o, State{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, _, err := prepareResources(t.Context(), o, &State{InstallationID: otherInstallation}, slog.New(slog.DiscardHandler))
 	wantErr(t, err, "--database-url-file")
 }
 
@@ -182,35 +195,50 @@ func TestAnExternalURLWithoutAPortWaitsOnTheDefaultPort(t *testing.T) {
 	}
 }
 
-func TestAnExistingContainerIsStartedOrRefusedByItsState(t *testing.T) {
+func TestOurContainerIsStartedOrRefusedByItsPort(t *testing.T) {
 	f := installFakeDocker(t)
-	c := containerOptions(t, t.TempDir()).withDefaults().dataContainer()
-
-	f.containers[c.name] = "exited"
-	if err := ensureContainer(t.Context(), c, "--postgres-port"); err != nil {
+	o := withoutControlPlane(containerOptions(t, t.TempDir())).withDefaults()
+	o.NoControlPlane = true
+	st, err := LoadOrCreateState(o.StateDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if f.containers[c.name] != "running" || !slices.ContainsFunc(f.calls, func(a []string) bool { return slices.Equal(a, []string{"start", c.name}) }) {
+	prepare := func() error {
+		_, _, err := prepareResources(t.Context(), o, &st, slog.New(slog.DiscardHandler))
+		return err
+	}
+	if err := prepare(); err != nil {
+		t.Fatal(err)
+	}
+	c := f.containers[o.ContainerName]
+	c.status = "exited"
+	if err := prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if c.status != "running" || !slices.Contains(f.writes(), "start "+c.id) {
 		t.Fatalf("a stopped container is started: %v", f.calls)
 	}
+	f.calls = nil
 
-	f.ports[c.name] = "127.0.0.1:1"
-	wantErr(t, ensureContainer(t.Context(), c, "--postgres-port"), "--postgres-port 1")
-
+	c.port = "127.0.0.1:1"
+	wantErr(t, prepare(), "--postgres-port 1")
+	c.port = "nonsense"
+	wantErr(t, prepare(), "cannot read the published port")
 	failDocker(f, "port")
-	wantErr(t, ensureContainer(t.Context(), c, "--postgres-port"), "daemon broke at port")
+	wantErr(t, prepare(), "daemon broke at port")
+	wantNoWrites(t, f)
 }
 
 func TestDownAndStatusReportDockerFailures(t *testing.T) {
 	recordControl := func(st *State) {
-		st.ControlContainer = ContainerRecord{Container: "r297-rec-ctl", Volume: "r297-rec-ctl-vol"}
+		st.ControlContainer = createdRecord("r297-rec-ctl", "r297-rec-ctl-vol")
 	}
-	for _, prefix := range [][]string{{"version"}, {"inspect"}, {"rm"}, {"volume", "rm"}} {
+	for _, prefix := range [][]string{{"version"}, {"container", "inspect"}, {"volume", "inspect"}, {"rm"}, {"volume", "rm"}} {
 		t.Run(strings.Join(prefix, " "), func(t *testing.T) {
 			f := installFakeDocker(t)
 			o := containerOptions(t, t.TempDir())
 			writeState(t, o, recordControl)
-			f.containers[o.ContainerName] = "running"
+			f.addContainer("r297-rec-ctl", "running", "r297-rec-ctl-vol", readStateFile(t, o).InstallationID)
 			failDocker(f, prefix...)
 			wantErr(t, Down(t.Context(), o, true, io.Discard), "daemon broke at "+strings.Join(prefix, " "))
 			if st := readStateFile(t, o); st.ControlContainer.zero() {
@@ -222,8 +250,8 @@ func TestDownAndStatusReportDockerFailures(t *testing.T) {
 		f := installFakeDocker(t)
 		o := containerOptions(t, t.TempDir())
 		writeState(t, o, recordControl)
-		f.containers["r297-rec-ctl"] = "running"
-		failDocker(f, "rm", "-f", "r297-rec-ctl")
+		c := f.addContainer("r297-rec-ctl", "running", "r297-rec-ctl-vol", readStateFile(t, o).InstallationID)
+		failDocker(f, "rm", "-f", c.id)
 		wantErr(t, Down(t.Context(), o, true, io.Discard), "daemon broke")
 		if st := readStateFile(t, o); st.ControlContainer.zero() {
 			t.Error("the record must stay when the container stays")
@@ -233,7 +261,7 @@ func TestDownAndStatusReportDockerFailures(t *testing.T) {
 		f := installFakeDocker(t)
 		o := containerOptions(t, t.TempDir())
 		writeState(t, o, recordControl)
-		f.containers["r297-rec-ctl"] = "exited"
+		f.addContainer("r297-rec-ctl", "exited", "r297-rec-ctl-vol", readStateFile(t, o).InstallationID)
 		var out bytes.Buffer
 		if err := Status(t.Context(), o, &out); err != nil {
 			t.Fatal(err)
@@ -241,8 +269,8 @@ func TestDownAndStatusReportDockerFailures(t *testing.T) {
 		if !strings.Contains(out.String(), "control plane PostgreSQL container r297-rec-ctl: exited") {
 			t.Errorf("status: %s", out.String())
 		}
-		failDocker(f, "inspect")
-		wantErr(t, Status(t.Context(), o, io.Discard), "daemon broke at inspect")
+		failDocker(f, "container", "inspect")
+		wantErr(t, Status(t.Context(), o, io.Discard), "daemon broke at container inspect")
 	})
 }
 

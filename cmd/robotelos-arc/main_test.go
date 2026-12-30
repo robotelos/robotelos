@@ -5,56 +5,15 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/robotelos/robotelos/internal/arcspec"
 )
-
-func testBlobOID(data []byte) string {
-	h := sha1.New()
-	_, _ = fmt.Fprintf(h, "blob %d\x00", len(data))
-	_, _ = h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-func TestVerifyImportCommandReportsVerifiedEntryCount(t *testing.T) {
-	root := t.TempDir()
-	arc := filepath.Join(root, "architecture", "arc")
-	if err := os.MkdirAll(arc, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := []byte("source\n")
-	if err := os.WriteFile(filepath.Join(arc, "page.md"), content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oid := testBlobOID(content)
-	manifest := "source_path\tdestination_path\tsource_git_mode\tsource_blob_oid\tsource_symlink_target\timport_git_mode\timport_blob_oid\timport_symlink_target\tsource_size_bytes\timport_size_bytes\tfile_kind\tcontent_owner\tlicense_scope\tadaptation_note\n" +
-		"page.md\tarchitecture/arc/page.md\t100644\t" + oid + "\t\t100644\t" + oid + "\t\t7\t7\tmd\tRobotelos contributors\tApache-2.0\t\n"
-	manifestPath := filepath.Join(root, "manifest.tsv")
-	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cmd := newRootCommand()
-	var output bytes.Buffer
-	cmd.SetOut(&output)
-	cmd.SetArgs([]string{"--root", root, "--manifest", "manifest.tsv", "verify-import"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "verified 1 source entries: 1 imported, 0 deliberately omitted\n"; got != want {
-		t.Fatalf("output = %q, want %q", got, want)
-	}
-}
 
 func TestVerifyHistoryCommandChecksPinnedIDs(t *testing.T) {
 	root := t.TempDir()
@@ -71,51 +30,6 @@ func TestVerifyHistoryCommandChecksPinnedIDs(t *testing.T) {
 	}
 	if got, want := output.String(), "verified historical architecture IDs against the pinned origin index\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
-	}
-}
-
-func TestVerifyImportCommandReturnsCorruptSnapshotError(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "architecture", "arc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifestPath := filepath.Join(root, "manifest.tsv")
-	manifest := "source_path\tdestination_path\tsource_git_mode\tsource_blob_oid\tsource_symlink_target\timport_git_mode\timport_blob_oid\timport_symlink_target\tsource_size_bytes\timport_size_bytes\tfile_kind\tcontent_owner\tlicense_scope\tadaptation_note\n" +
-		"missing.md\tarchitecture/arc/missing.md\t100644\t" + strings.Repeat("a", 40) + "\t\t100644\t" + strings.Repeat("a", 40) + "\t\t0\t0\tmd\towner\tlicense\t\n"
-	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cmd := newRootCommand()
-	var stderr bytes.Buffer
-	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"--root", root, "--manifest", "manifest.tsv", "verify-import"})
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "missing imported file") {
-		t.Fatalf("Execute() error = %v, want missing imported file", err)
-	}
-	if got := stderr.String(); got != "" {
-		t.Fatalf("command printed an error before main handles it: %q", got)
-	}
-}
-
-func TestVerifyImportCommandRejectsChangedRawSource(t *testing.T) {
-	root := t.TempDir()
-	path := "architecture/arc/raw/sources/SRC-1.md"
-	wanted := []byte("original\n")
-	corrupt := []byte("modified\n")
-	if len(wanted) != len(corrupt) {
-		t.Fatal("fixture bytes must have equal lengths to exercise blob verification")
-	}
-	writeCommandFixture(t, root, path, corrupt)
-	manifest := "source_path\tdestination_path\tsource_git_mode\tsource_blob_oid\tsource_symlink_target\timport_git_mode\timport_blob_oid\timport_symlink_target\tsource_size_bytes\timport_size_bytes\tfile_kind\tcontent_owner\tlicense_scope\tadaptation_note\n" +
-		"raw/sources/SRC-1.md\t" + path + "\t100644\t" + testBlobOID(wanted) + "\t<empty>\t100644\t" + testBlobOID(wanted) + "\t<empty>\t" + strconv.Itoa(len(wanted)) + "\t" + strconv.Itoa(len(wanted)) + "\tmd\tSystems42 contributors\tCC-BY-SA-4.0\t<empty>\n"
-	if err := os.WriteFile(filepath.Join(root, "manifest.tsv"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	command := newRootCommand()
-	command.SetArgs([]string{"--root", root, "--manifest", "manifest.tsv", "verify-import"})
-	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "blob mismatch") {
-		t.Fatalf("verify-import error = %v, want changed raw-source blob rejection", err)
 	}
 }
 
@@ -246,6 +160,42 @@ func TestSpecDraftCommandPreviewsThenWritesExplicitly(t *testing.T) {
 	}
 }
 
+func TestLintNamesTheCommandThatCreatesAMissingDecisionEntry(t *testing.T) {
+	root := writeSpecCommandFixture(t)
+	useShippedMetamodel(t, root)
+	const adr = "docs/adr/0001-tokens-end.md"
+	writeCommandFixture(t, root, adr, []byte("# ADR 0001: Tokens end\n\n- **Status:** Accepted\n- **Date:** 2026-12-01\n\n## In short\n\n**Problem.** They never ended.\n"))
+	run := func(args ...string) (string, error) {
+		cmd := newRootCommand()
+		var output bytes.Buffer
+		cmd.SetOut(&output)
+		cmd.SetArgs(append([]string{"--root", root}, args...))
+		err := cmd.Execute()
+		return output.String(), err
+	}
+	output, err := run("lint")
+	if err == nil || !strings.Contains(output, "run: go run ./cmd/robotelos-arc spec decision "+adr+" --write") {
+		t.Fatalf("lint without an entry: %v: %s", err, output)
+	}
+	if output, err = run("spec", "decision", adr); err != nil || !strings.HasPrefix(output, "preview ") {
+		t.Fatalf("preview: %v: %s", err, output)
+	}
+	if _, err = run("lint"); err == nil {
+		t.Fatal("the preview wrote the entry")
+	}
+	if output, err = run("spec", "decision", adr, "--write"); err != nil || !strings.HasPrefix(output, "wrote ") {
+		t.Fatalf("write: %v: %s", err, output)
+	}
+	for _, check := range []string{"lint", "verify-history"} {
+		if output, err = run(check); err != nil {
+			t.Fatalf("%s after the entry was written: %v: %s", check, err, output)
+		}
+	}
+	if _, err = run("spec", "decision", adr, "--link", "drivers"); err == nil {
+		t.Fatal("a link without a target was accepted")
+	}
+}
+
 func TestSpecDraftCommandRejectsUnresolvedLinkWithoutWriting(t *testing.T) {
 	root := writeSpecCommandFixture(t)
 	useShippedMetamodel(t, root)
@@ -356,50 +306,6 @@ func writeCommandFixture(t *testing.T, root, name string, content []byte) {
 	}
 	if err := os.WriteFile(path, content, 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestInventoryCommandWritesReproducibleManifest(t *testing.T) {
-	source := t.TempDir()
-	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Fixture"}, {"config", "user.email", "fixture@example.test"}} {
-		runGit(t, source, args...)
-	}
-	content := []byte("source readme\n")
-	if err := os.WriteFile(filepath.Join(source, "README.md"), content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, source, "add", "--all")
-	runGit(t, source, "commit", "-q", "-m", "fixture")
-
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "architecture", "arc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "architecture", "arc", "README.md"), content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cmd := newRootCommand()
-	var output bytes.Buffer
-	cmd.SetOut(&output)
-	cmd.SetArgs([]string{"--root", root, "--manifest", "manifest.tsv", "inventory", "--source", source, "--ref", "HEAD"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := output.String(), "inventoried 1 source entries at HEAD\n"; got != want {
-		t.Fatalf("output = %q, want %q", got, want)
-	}
-	manifest, err := os.Open(filepath.Join(root, "manifest.tsv"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries, err := arcspec.ReadManifest(manifest)
-	_ = manifest.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := arcspec.VerifyImport(root, entries); err != nil {
-		t.Fatalf("VerifyImport() error = %v", err)
 	}
 }
 

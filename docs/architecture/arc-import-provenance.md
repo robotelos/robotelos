@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Robotelos-arc import provenance
 
-> Status: IMPLEMENTED | 2026-12-28 | Source snapshot, per-path import manifest, 437-entry historical ID index, and legacy custom-domain artifact inventory were checked against pinned revisions.
+> Status: IMPLEMENTED | 2026-12-29 | The import is complete. robotelos-arc is archived, arc.robotelos.dev redirects to robotelos.dev, and the specification is edited only in this repository.
 
 ## Source snapshot
 
@@ -39,8 +39,10 @@ changing those links or IDs. The workflows and method pages name the
 [`arc-import-manifest.tsv`](../../architecture/arc-import-manifest.tsv) records
 each original and destination path, source and imported Git modes/blob IDs/byte
 sizes, file kind, source-stated license/ownership scope where present, and an
-explicit review-needed marker where the source does not define the scope. Any
-difference between source and imported content requires an adaptation note.
+explicit review-needed marker where the source does not define the scope. A difference between
+source and imported content has an adaptation note. The manifest is evidence of
+the import and is no longer updated: the files are edited like all others, and
+Git holds their history since then.
 Empty manifest cells use the visible `<empty>` token so the final TSV column
 does not rely on trailing whitespace; a literal token value is escaped as
 `\\<empty>`.
@@ -53,7 +55,7 @@ the dependency policy does not allow), the one-time migrations of older
 Systems42 projects, the scripts and the skill that create or sync further
 Systems42 projects, and the dashboard launcher with its `Makefile`, `CNAME`,
 `.gitignore` and the two workflows, which GitHub does not run from a subfolder. The originals stay
-in robotelos-arc, whose publishing keeps running until the cutover. The method
+in the archived repository robotelos-arc. The method
 guide `docs/GETTING-STARTED.md` still describes some of these tools.
 
 The Python scripts are left out as well, because `robotelos-arc` covers their
@@ -71,23 +73,21 @@ Not carried over are checks that only helped older Systems42 projects to
 upgrade: the former metamodel file names, the `notations/` folder, the
 `default_notation` key, and `stereotype_migration.py`. The generator of the
 static sections graphic in `docs/sections/` is left out too; the graphic stays.
-`custom/mirror_drift.py` and its test are the only Python left. They compare the
-decision pages with the ADRs and go away with the mirror at the cutover.
+`custom/mirror_drift.py` compared the decision pages with the ADRs. It is gone,
+because the pages are generated from the ADRs. No Python is left.
 
 A source file that is left out keeps its
 manifest row with its source blob ID, Git's deletion mode `000000`, a zero blob
-ID and a note with the reason. `verify-import` fails if such a file comes back,
-and `inventory` accepts a missing file only with such a note.
+ID and a note with the reason.
 
 For every other file the snapshot keeps source paths, file bytes, executable bits, symlinks, and
 embedded copyright and attribution notices. It does not import the source Git
 commit graph into this repository. Three non-merge commits in the origin have a
 sign-off email that differs from the original author (`3a7dd4b9`, `5cda30ca`,
 `364475af`), while this repository requires every commit in a pull request to
-carry the author's matching DCO sign-off. The upstream repository remains
-available and its publishing workflow remains active. History-derived delivery
-and ID checks must resolve against the pinned origin graph until a compliant
-history import is reviewed.
+carry the author's matching DCO sign-off. The upstream repository
+remains available as a read-only archive. History-derived delivery and ID checks
+resolve against its pinned revision.
 
 ## Historical ID index
 
@@ -123,20 +123,20 @@ ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
 requirements, 53 quality requirements, 14 constraints, 18 solution
 strategies, 22 building blocks, seven crosscutting concepts, 12 deployment
-nodes, six runtime scenarios, 44 architecture decision references and 33
+nodes, six runtime scenarios, all architecture decisions and 33
 domain terms, one scope record, 12 external interfaces, six stakeholders, six roadmap entries and two historical architecture questions. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
-references, with stable IDs for decision pages whose authority remains with
-the ADRs. The building-block and crosscutting-concept views preserve
+references to the generated decision pages. The building-block and crosscutting-concept views preserve
 implementation locations, architecture states, applicability, dependencies
 and backlinks to other published specifications. The deployment view exposes
 containment, hosting, channels and protocols. Runtime scenarios show direction,
 ordering, messages and notes from the structured source steps. These views keep
 the architecture landing page's five legacy section anchors. The decision
-index and its legacy detail routes link to the authoritative ADRs, show
-their current repository status separately from the imported record status,
-and preserve the imported relationships and provenance. The glossary shows
+index and the page of each decision are generated from the ADRs in `docs/adr/`:
+title, status and full text, with the section "In short" first. An entry in
+`wiki/decisions/` holds only the stable ID, the ADR and the links to other pages.
+Every ADR has one, and `robotelos-arc lint` fails without it. The glossary shows
 definitions, aliases, bounded contexts and agreement state. Its relationship
 view links between reviewed domain terms. Scope and stakeholder views
 preserve the system boundary, roles, stakeholder classifications, and
@@ -288,21 +288,16 @@ those of files that are no longer kept. The Go packages that carry the rules on
 name this origin. The complete upstream copyright
 and license notice is retained in
 [`architecture/LICENSE-Systems42-MIT.txt`](../../architecture/LICENSE-Systems42-MIT.txt).
-The generator uses the reviewed source path and blob together. A future
-source change requires fresh evidence before it receives the same annotation.
 
 The source notices do not name `CHANGELOG.md` and `CLAUDE.md`. Both were
 written in this project, and the owner put them under Apache-2.0 on 2026-12-28.
-Every imported file now has a reviewed license, and a test keeps it that way. A
-new source file that no rule covers gets the scope `review required; retain
-source bytes and notices` and fails that test until its license is reviewed.
+Every imported file has a reviewed license. The license check of the repository
+(`REUSE.toml`) covers these files and every new one.
 
-The Hugo Pages workflow runs `robotelos-arc verify-import` and the Go
-manifest/license-notice tests, and `robotelos-arc lint` for the metamodel and all
-pages, before any Hugo build or artifact upload. Changes
-under the imported tree, its manifest, or the retained Systems42 MIT notice
-trigger this gate on pull requests and pushes. The gate verifies the pinned
-724-entry snapshot; local Hugo previews remain available for unlisted drafts.
+The Hugo Pages workflow runs `robotelos-arc lint` and the Go tests before any Hugo
+build or artifact upload. The lint covers the metamodel, all pages, the entry of
+every ADR, and the captured originals in `raw/ingested/`, which must match the
+hash in their source record.
 
 `site/scripts/assert-architecture-publication.sh`
 scans every emitted artifact path, rejects a symlinked output root and all
@@ -345,11 +340,10 @@ with a reason in
 [`legacy-route-mapping.tsv`](../../architecture/legacy-route-mapping.tsv):
 
 - Four dashboard pages (`/changes/`, `/help/`, `/method/`, `/search/`) name a
-  redirect target. The targets are a proposal for the reviewed cutover; no
-  redirect is deployed.
+  redirect target. The former site now redirects every address to
+  robotelos.dev.
 - The 18 raw source pages (`/source/SRC-NNN-…/`) are excluded, because raw
-  source records stay outside the public site. The owner reviews this before
-  cutover.
+  source records stay outside the public site.
 - Retired fragments belong to the dashboard page frame, its filter controls and
   its script-drawn graphs. The goal index keeps the fragment of each goal.
 
@@ -379,15 +373,5 @@ a keyboard-accessible textual reference.
 At the first source revision, compare `git rev-parse HEAD^{tree}` with the
 tree object at `0d892199:architecture/arc`. The equality proves the initial
 snapshot commit preserved the source paths, bytes, modes, and symlink targets.
-Run `go run ./cmd/robotelos-arc verify-import` from the monorepo root to verify
-the current files against the imported blob IDs, modes, and symlink targets.
-The source blob IDs retain the origin's per-file evidence. Re-run both checks
-after any source update. To rebuild the manifest from an origin checkout, run
-`go run ./cmd/robotelos-arc --root . inventory --source <origin-checkout> --ref 0d9159168ab6c84f2269890299fe3a4c4f15d446`.
-Inventory fails if a source file is missing, an adaptation has no note, a
-symlink escapes the imported tree, or the destination differs from the
-manifest. For an intentional new adaptation, add a reviewed
-`--adaptation-note source/path=explanation`; an old note is reused only while
-both source and imported content remain the same. Manifest updates use a
-temporary file and atomic rename. Do not edit the imported snapshot without a
-recorded adaptation, origin revision, and updated manifest.
+The manifest holds the blob ID of every source file and of the file as it was
+imported, with the reason for each difference.

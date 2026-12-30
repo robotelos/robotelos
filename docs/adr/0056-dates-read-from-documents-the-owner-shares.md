@@ -13,6 +13,17 @@
   - ADR 0055 (values grounded in the text a source returns).
 - **Evidence:** the code on `main` on 2026-12-23.
 
+## In short
+
+**Problem.** School letters and club notices hold dates a family must plan around, but nothing read documents, and an owner's correction was not kept.
+
+**Options.**
+
+- Documents uploaded into the conversation
+- A document source capability reading folders the owner shared (chosen)
+
+**Decision.** `documents.dates` reads only folders the owner shared and keeps a value only if it is written in the document text. Conflicts come from the existing overlap check. A weekly view is a standing goal that tells only what is new; `documents.correct` keeps the owner's correction. Items from private documents are not told where others read along.
+
 ## Context
 
 ### What exists

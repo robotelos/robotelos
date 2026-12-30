@@ -17,8 +17,8 @@ func SpyOnReactChecks(p *Provider, checked, parsed func()) {
 		checked()
 		return admit(artifact, proc)
 	}
-	p.parse = func(r releasestore.Release) (Config, error) {
+	p.parse = func(environment string, r releasestore.Release) (Config, error) {
 		parsed()
-		return parse(r)
+		return parse(environment, r)
 	}
 }

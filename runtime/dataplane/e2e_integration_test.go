@@ -61,7 +61,7 @@ func loadGoalSpecs(t *testing.T, profile string) []evals.Spec {
 }
 
 func goalTarget(st stack) e2e.Target {
-	return e2e.Target{Transport: dial.WebSocket, URL: "ws://" + st.addr + "/v1/ws", Token: token, Agent: "concierge", InspectURL: "http://" + st.addr, EffectURL: st.effectURL}
+	return e2e.Target{Transport: dial.WebSocket, URL: "ws://" + st.addr + "/v1/ws", Token: token, People: people, Agent: "concierge", InspectURL: "http://" + st.addr, EffectURL: st.effectURL}
 }
 
 func stopGoalStack(t *testing.T, st stack) {

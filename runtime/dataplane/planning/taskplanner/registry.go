@@ -43,6 +43,7 @@ func NewRegistry(defs ...CapabilityDef) (*Registry, error) {
 	}
 	r := &Registry{byID: make(map[string]CapabilityDef, len(defs))}
 	for _, d := range defs {
+		d = withMade(d)
 		if err := checkDef(d); err != nil {
 			return nil, fmt.Errorf("taskplanner: capability %q: %w", d.ID, err)
 		}
@@ -82,6 +83,7 @@ func (r *Registry) List() []CapabilityDef { return slices.Clone(r.defs) }
 // the entries were registered, and every field of an entry is part of it.
 func (r *Registry) Digest() string { return r.digest }
 
+// checkDef checks what a capability declares, one group after the other. An error names the group in which the declaration is wrong.
 func checkDef(d CapabilityDef) error {
 	switch {
 	case !capabilityID.MatchString(d.ID):
@@ -94,20 +96,61 @@ func checkDef(d CapabilityDef) error {
 		return fmt.Errorf("the description is longer than %d characters", MaxDescription)
 	case d.Kind != KindQuery && d.Kind != KindAction:
 		return errors.New("the kind must be QUERY or ACTION")
-	case len(d.Outputs) == 0:
-		return errors.New("the outputs are required: the outcome reads them")
-	case d.InputSchema == nil:
-		return errors.New("an input schema is required")
-	case d.Outcome == nil:
-		return errors.New("an outcome is required: the Goal's criteria are derived from it")
 	}
-	if d.Watchable != nil {
-		if err := d.Watchable.check(d); err != nil {
-			return err
+	for _, group := range []struct {
+		name  string
+		check func(CapabilityDef) error
+	}{
+		{"result", checkResult},
+		{"input", checkInput},
+		{"rules", checkRules},
+		{"effect", checkEffect},
+		{"repetition", checkRepetition},
+	} {
+		if err := group.check(d); err != nil {
+			return fmt.Errorf("%s: %w", group.name, err)
 		}
+	}
+	if d.Presents != nil {
+		if err := checkPresents(d); err != nil {
+			return fmt.Errorf("presents: %w", err)
+		}
+	}
+	return nil
+}
+
+func checkInput(d CapabilityDef) error {
+	if d.InputSchema == nil {
+		return errors.New("an input schema is required")
 	}
 	if err := inputschema.Check(d.InputSchema); err != nil {
 		return fmt.Errorf("input schema: %w", err)
+	}
+	for _, field := range d.InternalInputs {
+		if !inputProperty(d.InputSchema, field) || slices.Contains(requiredFields(d.InputSchema), field) || slices.Contains(d.Askable, field) {
+			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
+		}
+	}
+	if d.Handoff != nil {
+		if err := checkHandoff(d); err != nil {
+			return err
+		}
+	}
+	if err := checkQuoted(d); err != nil {
+		return err
+	}
+	if err := checkInPlan(d); err != nil {
+		return err
+	}
+	return checkAskable(d)
+}
+
+func checkResult(d CapabilityDef) error {
+	if len(d.Outputs) == 0 {
+		return errors.New("the outputs are required: the outcome reads them")
+	}
+	if d.Outcome == nil {
+		return errors.New("an outcome is required: the Goal's criteria are derived from it")
 	}
 	for _, o := range d.Internal {
 		if !slices.Contains(d.Outputs, o) {
@@ -127,19 +170,28 @@ func checkDef(d CapabilityDef) error {
 			return fmt.Errorf("the optional output %q is not an output that nothing else rests on", o)
 		}
 	}
-	for _, field := range d.InternalInputs {
-		if !inputProperty(d.InputSchema, field) || slices.Contains(requiredFields(d.InputSchema), field) || slices.Contains(d.Askable, field) {
-			return fmt.Errorf("the internal input %q is not an optional input that nobody is asked for", field)
+	if d.Private != nil {
+		if err := checkPrivate(d); err != nil {
+			return err
 		}
 	}
+	if err := checkSpans(d); err != nil {
+		return err
+	}
+	return checkOutcome(*d.Outcome, d.Outputs)
+}
+
+func checkRules(d CapabilityDef) error {
 	if err := checkApproval(d); err != nil {
 		return err
 	}
 	if d.AnsweredLater != nil {
-		if err := checkAnsweredLater(d); err != nil {
-			return err
-		}
+		return checkAnsweredLater(d)
 	}
+	return nil
+}
+
+func checkEffect(d CapabilityDef) error {
 	if d.Lasting != nil {
 		if err := checkLasting(d); err != nil {
 			return err
@@ -156,38 +208,21 @@ func checkDef(d CapabilityDef) error {
 		}
 	}
 	if d.Refers != nil {
-		if err := checkRefers(d); err != nil {
+		return checkRefers(d)
+	}
+	return nil
+}
+
+func checkRepetition(d CapabilityDef) error {
+	if d.Watchable != nil {
+		if err := d.Watchable.check(d); err != nil {
 			return err
 		}
-	}
-	if d.Handoff != nil {
-		if err := checkHandoff(d); err != nil {
-			return err
-		}
-	}
-	if err := checkQuoted(d); err != nil {
-		return err
-	}
-	if err := checkInPlan(d); err != nil {
-		return err
-	}
-	if err := checkSpans(d); err != nil {
-		return err
-	}
-	if err := checkAskable(d); err != nil {
-		return err
 	}
 	if d.News != nil {
-		if err := checkNews(d); err != nil {
-			return err
-		}
+		return checkNews(d)
 	}
-	if d.Presents != nil {
-		if err := checkPresents(d); err != nil {
-			return err
-		}
-	}
-	return checkOutcome(*d.Outcome, d.Outputs)
+	return nil
 }
 
 func checkOutcome(o Outcome, outputs []string) error {

@@ -204,10 +204,10 @@ func TestAnEmptySearchIsToldInFixedWordsWhenTheModelFails(t *testing.T) {
 	}
 }
 
-// Searches that found nothing do not use up the room for open work, and only the last thing the person asked for can be meant by a change.
+// Searches that found nothing are left behind: only the last thing the person asked for is open work and can be meant by a change.
 func TestEmptySearchesDoNotBlockNewWork(t *testing.T) {
 	var plans, says []string
-	for i := range engine.MaxOpenGoals + 2 {
+	for i := range 7 {
 		n := strconv.Itoa(i)
 		say := "Find offers for a gadget number " + n
 		says = append(says, say)
@@ -226,11 +226,11 @@ func TestEmptySearchesDoNotBlockNewWork(t *testing.T) {
 		})
 	}
 	conversation := w.str(`SELECT DISTINCT conversation_id FROM robotelos_engine_runs`)
-	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), alice.Account, conversation)
+	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), alice.Account, conversation, engine.Owner{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 1 || items[0].Ref != "g"+strconv.Itoa(engine.MaxOpenGoals+2) || !items[0].Amendable() {
+	if len(items) != 1 || items[0].Ref != "g7" || !items[0].Amendable() {
 		t.Errorf("open work: %+v, want the last search alone", items)
 	}
 }

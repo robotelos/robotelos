@@ -211,6 +211,9 @@ func (s Spec) validate() error {
 	if _, err := releaseadmit.QuestionLimit(s.RuntimeBehavior); err != nil {
 		return core.Errorf(core.ErrInvalid, "runtime behavior: %v", err)
 	}
+	if _, err := releaseadmit.AdmissionRate(s.RuntimeBehavior); err != nil {
+		return core.Errorf(core.ErrInvalid, "runtime behavior: %v", err)
+	}
 	switch s.ExecutionType {
 	case "", "standard", "state_machine":
 	default:

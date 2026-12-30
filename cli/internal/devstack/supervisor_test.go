@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,6 +64,7 @@ func testOptions(t *testing.T, dir string) Options {
 		WebAddr:               "127.0.0.1:18790",
 		FleetGRPCAddr:         "127.0.0.1:18443",
 		ControlAPIAddr:        "127.0.0.1:18444",
+		runVersion:            fakeVersion,
 		waitDatabase:          func(context.Context, string) error { return nil },
 		probeIssuer:           func(context.Context, string) error { return nil },
 	}
@@ -124,6 +126,25 @@ func waitStack(t *testing.T, record string) (dataPlane, controlPlane int) {
 	return dataPlane, controlPlane
 }
 
+// waitPidFile waits until the pid file names the processes. A process runs, and may have written its line, before dev up names it there.
+func waitPidFile(t *testing.T, o Options, pids ...int) {
+	t.Helper()
+	var last []childPid
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		st, ok, err := readPidFile(o.pidFile())
+		if err != nil || !ok {
+			continue
+		}
+		last = st.Children
+		if !slices.ContainsFunc(pids, func(pid int) bool {
+			return !slices.ContainsFunc(last, func(c childPid) bool { return c.PID == pid })
+		}) {
+			return
+		}
+	}
+	t.Fatalf("the pid file names %+v, not all of %v", last, pids)
+}
+
 func (r *upRun) wait(t *testing.T) error {
 	t.Helper()
 	select {
@@ -169,6 +190,7 @@ func TestUpMigratesCreatesRolesThenStartsTheDataPlaneAndStopsItOnCancel(t *testi
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	o := testOptions(t, dir)
+	o.runVersion = nil // the real one: the whole start as it is
 	r := startUp(t, o)
 	pid, cpPid := waitStack(t, record)
 
@@ -288,7 +310,9 @@ func TestAVersionMismatchIsRefusedAndNothingStarts(t *testing.T) {
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	fakeBinary(t, dir, "robotelos-data-plane", fakeConfig{Version: versionLine("robotelos-data-plane", "9.9.9"), Record: record, Block: true})
-	err := Up(t.Context(), testOptions(t, dir), slog.New(slog.NewTextHandler(os.Stderr, nil)), &bytes.Buffer{})
+	o := testOptions(t, dir)
+	o.runVersion = nil
+	err := Up(t.Context(), o, slog.New(slog.NewTextHandler(os.Stderr, nil)), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "robotelos-data-plane") || !strings.Contains(err.Error(), "9.9.9") || !strings.Contains(err.Error(), "1.2.3") {
 		t.Fatalf("the refusal must name the binary and both versions: %v", err)
 	}

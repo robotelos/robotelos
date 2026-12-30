@@ -51,6 +51,15 @@ func loadSlotGoal(ctx context.Context, tx *sql.Tx, id, account, conversation, ag
 		return nil, err
 	}
 	g.failed = failed
+	if g.tmpl.Environment == "" && g.tmpl.Origin.Subject != "" {
+		// A standing goal made before requests carried the environment: its rounds take the one its owner was given (ADR 0065), so a
+		// round has the owner of its standing goal.
+		var env sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT owner_environment FROM robotelos_standing_goals WHERE standing_id = $1`, id).Scan(&env); err != nil {
+			return nil, fmt.Errorf("engine: read the owner of %s: %w", id, err)
+		}
+		g.tmpl.Environment = env.String
+	}
 	return g, nil
 }
 
@@ -98,8 +107,8 @@ func (g *slotGoal) facts(ctx context.Context, tx *sql.Tx, late bool) (goals.Slot
 	if f.Working, err = slotWorking(ctx, tx, g.id); err != nil {
 		return f, err
 	}
-	f.Full, err = conversationFull(ctx, tx, g.conversation)
-	return f, err
+	// A round is added to the conversation under the lock Submit takes (insertRunAfter decides its lineage root).
+	return f, lockConversation(ctx, tx, g.conversation)
 }
 
 // request is the request of a run of the goal, keyed by trigger: background work, since the schedule started it and nobody waits for

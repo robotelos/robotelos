@@ -7,6 +7,19 @@
 - **Depends on:** ADR 0001, 0002, 0014, 0022, 0023.
 - **Evidence:** read on 2026-12-11 on `main` at 6beafe65, nothing run: `docs/adr/0001-runtime-harness-host-and-durability.md:92`, `docs/adr/0014-shared-runtime-pools-no-workload-per-agent.md:17-19,25-26,37,39`, `docs/adr/0022-execution-providers-sandboxes-and-webassembly.md:17,19,21,29,31,35,49,53,69,70`, `docs/adr/0023-agent-visibility-addressing-and-tenant-isolation.md:22`, `docs/PRD.md:91,101,300`, and the PROPOSED inventory of issue #408, [trust-zones-and-principal-scope.md](../architecture/trust-zones-and-principal-scope.md) (`:18`, `:27`, `:33`, `:157`). The workload table of #389 section 2 is the input.
 
+## In short
+
+**Problem.** Agents run on shared pools ([ADR 0014](0014-shared-runtime-pools-no-workload-per-agent.md)), but how workloads inside a pool are kept apart was left open. A browser or code written by a model needs a stronger boundary than a trusted call to an interface.
+
+**Options.**
+
+- A sandbox for every execution
+- All customer code in the shared process
+- A level chosen by where the code comes from
+- A minimum level for each class of workload (chosen)
+
+**Decision.** There is a ladder of levels: `shared`, `process`, `gVisor`, `microVM`, and `dedicated` for tenants who need pools of their own. Each class of workload has a minimum level, and admission never uses a lower one. A sandbox is started only for work that needs a shell, a network or native code.
+
 ## Context
 
 ADR 0014 accepted shared runtime pools and left the isolation inside a pool open: "Isolation inside a shared pool must be defined (process, sandbox or actor) and tested; this ADR does not define it" (`0014:25`), and the pool backend "must reconcile with ADR 0001's one actor per run default" (`0014:26`, still open at `0014:39`). This ADR fills that gap.
@@ -97,7 +110,7 @@ These need an amendment of the accepted ADR when this ADR is accepted; this Prop
 - Every backend mapping in decision 1. Substrate's sandbox classes, their isolation and its idle release (suspend and resume, worker release of an idle actor) are an **unverified assumption** until issue [#413](https://github.com/robotelos/robotelos/issues/413) measures them (ADR 0022 open point 4, `0022:70`; `0022:53`; the #408 inventory `:18`).
 - Whether a browser runs under gVisor in a Substrate actor with acceptable behaviour.
 - The wasm worker role, the on-demand sandbox for non-`agent.run` work and admission by level do not exist.
-- Authorization of what placed code may do rests on ADR 0035 (Proposed) and ADR 0036 (Accepted as direction); neither is built, and the engine's capability policy allows everything today (#408 inventory `:27`).
+- Authorization of what placed code may do rests on ADR 0035 (Accepted) and ADR 0036 (Accepted as direction); neither is built, and the engine's capability policy allows everything today (#408 inventory `:27`).
 
 ## Open points
 
