@@ -37,7 +37,7 @@ func TestEveryRunSpeaksAsAnotherPersonOfThePeople(t *testing.T) {
 		mu.Lock()
 		seen = append(seen, tok)
 		mu.Unlock()
-		return server.Principal{ID: "par_" + tok, Account: "acct_e2e", Display: tok}, true
+		return server.Principal{ID: "par_" + tok, Account: "acct_e2e", Display: tok, Via: server.ViaDirect}, true
 	}
 	ts := httptest.NewServer(websocket.Handler(srv, auth))
 	t.Cleanup(ts.Close)
