@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robotelos/robotelos/protocol/client/robotelos"
 	"github.com/robotelos/robotelos/runtime/dataplane/capabilities"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
@@ -196,5 +197,44 @@ func TestDB5_ARetryOfTheSecondBookingIsTheSameBooking(t *testing.T) {
 	})
 	if made, _ := w.rest.Counts(); made != 2 {
 		t.Errorf("%d tables after a retry of the second, want 2", made)
+	}
+}
+
+// Another person of the conversation who wants the same gets one of their own, not the booking of the first; they are not told of it.
+func TestDB6_AnotherPersonGetsTheirOwnBookingAndIsNotToldOfTheFirst(t *testing.T) {
+	w := repeatWorld(t, ReserveAnswer, ReserveAnswer)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	group, err := w.client.StartGroup(w.ctx, "Dinner", "concierge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &talk{w: w, conv: group}
+	c.sayTo(groupAgent(t, c), "Book a table for two at 19:00", "yes or no")
+	w.eventually("the first question to be open", func() bool { return w.openApprovals() == 1 })
+	w.answered("APPROVE", 1)
+	if err := group.Invite(w.ctx, bob.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	joined, err := telephoneScenarioClient(t, w, bob, "text").Join(w.ctx, group.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	his := &talk{w: w, conv: joined}
+	if err := joined.Send(w.ctx, bookTableAgain, robotelos.Mention(groupAgent(t, c))); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the second question to be open", func() bool { return w.openApprovals() == 1 })
+	his.hear("yes or no")
+	if _, told := w.approvalFacts()[narrator.DataDoneBefore]; told {
+		t.Error("another person is told that it was done before")
+	}
+	if err := w.decideAs(bob.ID, "APPROVE", "evt_bob"); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the second run to complete", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'COMPLETED'`) == 2
+	})
+	if made, _ := w.rest.Counts(); made != 2 {
+		t.Errorf("%d tables, want one for each person", made)
 	}
 }

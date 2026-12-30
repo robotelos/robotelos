@@ -140,11 +140,11 @@ func engineViolations(ctx context.Context, db *sql.DB) ([]string, error) {
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'SUCCEEDED' AND attempt < 1`},
 		{"an Operation is DISPATCHING but records no dispatching epoch", `
 			SELECT run_id || '/' || op_key FROM robotelos_engine_operations WHERE state = 'DISPATCHING' AND dispatch_epoch < 1`},
-		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, and /n with n a positive number without a leading zero when a superseding step released it, and /undone-m when the world undid m effects of it, and at the end the id of the run's own approved question that said that it was done before)", `
+		{"an Operation's idempotency key is not run id / operation key (a capability step: conversation id / operation key / input digest, and /n with n a positive number without a leading zero when a superseding step released it, and /undone-m when the world undid m effects of it, and at the end the id of the run's own approved question that makes it a new request)", `
 			SELECT o.run_id || '/' || o.op_key FROM robotelos_engine_operations o JOIN robotelos_engine_runs r ON r.run_id = o.run_id
 			CROSS JOIN LATERAL (SELECT r.conversation_id || '/' || o.op_key || '/' || left(substr(o.requested_digest, 8), 12) AS base) b
 			CROSS JOIN LATERAL (SELECT COALESCE((SELECT left(o.idempotency_key, -length('/' || w.wait_id)) FROM robotelos_engine_waits w
-				WHERE w.run_id = o.run_id AND w.kind = 'APPROVAL' AND w.resolution = 'APPROVED' AND w.payload::jsonb ->> 'done_before' = 'true'
+				WHERE w.run_id = o.run_id AND w.kind = 'APPROVAL' AND w.resolution = 'APPROVED' AND w.payload::jsonb ->> 'new_request' = 'true'
 				  AND w.node_key = 'await:' || split_part(o.op_key, '/', 3) AND right(o.idempotency_key, length(w.wait_id) + 1) = '/' || w.wait_id), o.idempotency_key) AS key) k
 			WHERE NOT CASE WHEN o.op_key LIKE 'c/%' AND r.conversation_id <> ''
 				THEN k.key = b.base

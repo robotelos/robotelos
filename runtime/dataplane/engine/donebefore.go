@@ -23,55 +23,78 @@ import (
 // own copy, as for the stop reasons).
 const doneBeforeKey = "done_before"
 
-// doneBefore says whether another run of the conversation's lineage, started by the same person, already did what the capability does with
-// this input, and it still stands: the step succeeded and kept its promise, and what it made was neither ended by a later step nor undone
-// by the world.
-func (e *Engine) doneBefore(ctx context.Context, tx *sql.Tx, st *runState, capability string, input json.RawMessage) (bool, error) {
+// newRequestKey is the key of the wait payload that says that a yes to the question is a new request to the provider, because what the step
+// would make was made before, for this person or for another one in the conversation. It is the engine's: nobody is told of what another
+// person has (withoutPin).
+const newRequestKey = "new_request"
+
+// before says what is there already of what a step would make.
+type before struct {
+	// mine: the person who started the run has it, which they are told.
+	mine bool
+	// any: somebody in the conversation has it, so the provider knows the key of the step.
+	any bool
+}
+
+// doneBefore says whether another run of the conversation's lineage already did what the capability does with this input, and it still
+// stands: the step succeeded and kept its promise, and what it made was neither ended by a later step nor undone by the world. hidden are
+// the fields of the input that the person is not shown, such as the id of a record that an earlier step of the run made: they differ from
+// run to run and do not make it another thing.
+func (e *Engine) doneBefore(ctx context.Context, tx *sql.Tx, st *runState, capability string, input json.RawMessage, hidden []string) (before, error) {
+	var out before
 	def, ok := e.cfg.Catalog.Lookup(capability)
 	if !ok || def.Kind != taskplanner.KindAction || def.Ends != nil || st.Conversation == "" {
-		return false, nil
+		return out, nil
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(input, &fields) != nil || fields == nil {
+		return out, nil // no object: there is nothing to compare
 	}
 	field, value := promiseArgs(def)
 	rows, err := tx.QueryContext(ctx, `
-		SELECT o.created_at, o.result::text
+		SELECT o.created_at, o.result::text, COALESCE(r.request::jsonb -> 'origin' ->> 'Subject', '') = $3
 		  FROM robotelos_engine_operations o
 		  JOIN robotelos_engine_runs r ON r.run_id = o.run_id
 		  CROSS JOIN (SELECT $6::text AS field, $7::text AS value) d
 		 WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
-		   AND COALESCE(r.request::jsonb -> 'origin' ->> 'Subject', '') = $3
-		   AND o.kind = 'capability' AND o.capability = $4 AND o.input::jsonb = $5::jsonb AND starts_with(o.op_key, 'c/')
+		   AND o.kind = 'capability' AND o.capability = $4 AND CASE WHEN jsonb_typeof(o.input::jsonb) = 'object' THEN o.input::jsonb - $9::text[] = $5::jsonb - $9::text[] ELSE false END AND starts_with(o.op_key, 'c/')
 		   AND o.state = 'SUCCEEDED' AND o.run_id <> $8 AND `+showsPromise,
-		st.lineage(), st.Account, st.Request.Origin.Subject, capability, string(input), field, value, st.ID)
+		st.lineage(), st.Account, st.Request.Origin.Subject, capability, string(input), field, value, st.ID, append([]string{}, hidden...))
 	if err != nil {
-		return false, fmt.Errorf("engine: read whether %s was done before: %w", capability, pglock.Classify(err))
+		return out, fmt.Errorf("engine: read whether %s was done before: %w", capability, pglock.Classify(err))
 	}
 	defer func() { _ = rows.Close() }()
 	var made []madeBefore
 	for rows.Next() {
 		var m madeBefore
 		var result sql.NullString
-		if err := rows.Scan(&m.at, &result); err != nil {
-			return false, fmt.Errorf("engine: read whether %s was done before: %w", capability, err)
+		if err := rows.Scan(&m.at, &result, &m.mine); err != nil {
+			return out, fmt.Errorf("engine: read whether %s was done before: %w", capability, err)
 		}
 		m.result = json.RawMessage(result.String)
 		made = append(made, m)
 	}
 	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("engine: read whether %s was done before: %w", capability, pglock.Classify(err))
+		return out, fmt.Errorf("engine: read whether %s was done before: %w", capability, pglock.Classify(err))
 	}
 	_ = rows.Close() // the connection of the transaction is needed for the next read
 	for _, m := range made {
-		if gone, err := e.isGone(ctx, tx, st.Account, def, m); err != nil || !gone {
-			return err == nil, err
+		gone, err := e.isGone(ctx, tx, st.Account, def, m)
+		if err != nil {
+			return before{}, err
+		}
+		if !gone {
+			out.any, out.mine = true, out.mine || m.mine
 		}
 	}
-	return false, nil
+	return out, nil
 }
 
 // madeBefore is what an earlier step left behind.
 type madeBefore struct {
 	at     time.Time
 	result json.RawMessage
+	mine   bool // the person who started the run has it
 }
 
 // isGone says whether what an earlier step of the capability made no longer stands: a later step ended it, or the world undid it.
@@ -108,13 +131,13 @@ func (e *Engine) isGone(ctx context.Context, tx *sql.Tx, account string, def tas
 	return false, nil
 }
 
-// onceMoreKey is what is added to the key of a step (op.KeySuffix) that the person said yes to although it was done before: the id of
+// onceMoreKey is what is added to the key of a step (op.KeySuffix) that the person said yes to although the same was made before: the id of
 // the question, so that each such yes is one new request to the provider and a retry of it is not. It is empty without that yes, and when the
 // yes was given for another step than the one that is sent now.
 func onceMoreKey(st *runState, stepKey string) string {
 	node := "await:" + stepKey
 	a, ok := st.Approvals[node]
-	if !ok || !a.DoneBefore || a.state() != taskplanner.ApprovalApproved || a.Fingerprint != expectedFingerprint(st, node) {
+	if !ok || !a.NewRequest || a.state() != taskplanner.ApprovalApproved || a.Fingerprint != expectedFingerprint(st, node) {
 		return ""
 	}
 	return "/" + a.ID
