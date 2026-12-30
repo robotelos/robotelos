@@ -641,14 +641,8 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	// commit of this process is announced with NOTIFY, as a commit of the gateway is.
 	store := postgres.New(appDB, postgres.WithNotify(cfg.AppDatabaseURL))
 	bus := postgres.NewBus(engineDB, "") // publish only: the gateways listen
-	// A person alone in a conversation hears what they set up elsewhere (robotelos/robotelos#597).
+	// Nothing is resumed in a conversation that the person has left (robotelos/robotelos#597).
 	schedules.WithPeople(capabilities.ConversationPeople(store))
-	// The owner's private items are told only where they read alone (ADR 0056 decision 7).
-	if documents, ok := researchers[capabilities.DocumentsDates].(*research.Documents); ok {
-		documents.WithAudience(capabilities.AloneWith(engineDB, capabilities.ConversationPeople(store)))
-	} else if researchers[capabilities.DocumentsDates] != nil {
-		logger.Warn("documents.dates cannot tell who reads along: the owner's private items are only counted")
-	}
 	// A photo is read only from the conversation it was shared in, by the person who shared it (ADR 0057 decision 2).
 	if photos, ok := researchers[capabilities.PhotosRead].(*research.Photos); ok {
 		photos.WithPhotos(capabilities.ConversationPhotos(store))

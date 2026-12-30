@@ -17,6 +17,12 @@ const DocumentsDates = "documents.dates"
 // MaxDocumentDays is the longest span of days one read of documents covers.
 const MaxDocumentDays = 62
 
+// How many entries documents.dates tells: the numbers beside them count all.
+const (
+	maxDatedItems   = 40
+	maxItemsLeftOut = 5 // the reasons are counted for all
+)
+
 func documentsDates() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: DocumentsDates, Version: "1",
@@ -37,7 +43,16 @@ func documentsDates() taskplanner.CapabilityDef {
 		// whoever is there when it ends (ADR 0056 decision 7).
 		Outputs:         []string{"items", "count", "timed", "left_out", "left_out_count", "private_count", "basis", "retrieved_at", "source"},
 		OptionalOutputs: []string{"private_count"},
-		Internal:        []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
+		Private: &taskplanner.Private{
+			Member: "private", Hidden: "private_count",
+			Lists: []taskplanner.PrivateList{
+				{Output: "items", Count: "count", AtMost: maxDatedItems},
+				{Output: "timed", Repeats: true, AtMost: maxDatedItems},
+				// What was left out of a private document is not told either, nor counted by its reason: only as private.
+				{Output: "left_out", Count: "left_out_count", By: "reason", AtMost: maxItemsLeftOut},
+			},
+		},
+		Internal: []string{"source"}, RetrySafe: true, NoWatch: true, Kind: taskplanner.KindQuery,
 		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
 		// The events with a time of day take up the person's time; code compares them with the other times a goal read (ADR 0056
 		// decision 4). Days off and deadlines take up no time and are not compared. There is no holder: an item names whom it concerns

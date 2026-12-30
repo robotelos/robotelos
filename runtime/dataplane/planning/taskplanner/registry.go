@@ -141,6 +141,11 @@ func checkDef(d CapabilityDef) error {
 			return err
 		}
 	}
+	if d.Private != nil {
+		if err := checkPrivate(d); err != nil {
+			return err
+		}
+	}
 	if d.Lasting != nil {
 		if err := checkLasting(d); err != nil {
 			return err

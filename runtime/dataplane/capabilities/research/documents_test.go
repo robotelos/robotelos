@@ -348,6 +348,7 @@ func TestReadingDatesAsksTheOwnersSourceAndAnswersWhatItDeclares(t *testing.T) {
 	if !reflect.DeepEqual(asked, DocumentQuery{Owner: "p_1", From: "2027-01-11", To: "2027-01-17", Words: []string{"school", "football"}}) {
 		t.Errorf("asked %+v", asked)
 	}
+	raw = told(t, capabilities.DocumentsDates, raw, false)
 	var out struct {
 		Items   []DatedItem    `json:"items"`
 		Count   int            `json:"count"`
@@ -421,9 +422,13 @@ func TestAnItemStatedTwiceIsToldOnceAndTheBoundsHold(t *testing.T) {
 	if len(got.Items) != 50 {
 		t.Errorf("%d items", len(got.Items))
 	}
-	result := datesResult(got, DocumentQuery{From: "2027-01-01", To: "2027-01-31"}, now, "fake")
-	if items, _ := result["items"].([]DatedItem); len(items) != maxItemsTold || result["count"] != 50 {
-		t.Errorf("told %d of %v", len(items), result["count"])
+	raw, _ := json.Marshal(datesResult(got, DocumentQuery{From: "2027-01-01", To: "2027-01-31"}, now, "fake"))
+	var result struct {
+		Items []DatedItem `json:"items"`
+		Count int         `json:"count"`
+	}
+	if err := json.Unmarshal(told(t, capabilities.DocumentsDates, raw, false), &result); err != nil || len(result.Items) != 40 || result.Count != 50 {
+		t.Errorf("told %d of %d (%v)", len(result.Items), result.Count, err)
 	}
 	long := Document{
 		Title: "Long quote", Owner: "p_1", Date: "2027-01-04", Pages: []DocumentPage{{Number: 1, Text: strings.Repeat("Trip on 14 January. ", 30)}},

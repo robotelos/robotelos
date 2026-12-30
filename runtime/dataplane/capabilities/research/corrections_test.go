@@ -296,55 +296,40 @@ func TestTheOwnersPrivateItemsAreToldOnlyWhereTheyReadAlone(t *testing.T) {
 		Items: []DocumentItem{{Kind: "event", Title: "Zahnarzt", Day: "2027-01-14", Start: "15:15", Page: 1, Quote: "Ihr Termin beim Zahnarzt am 14.01.2027 um 15:15 Uhr."}},
 	}
 	in := `{"from":"2027-01-11","to":"2027-01-17"}`
-	read := func(a capabilities.Audience, docs ...Document) (map[string]any, error) {
+	read := func(alone bool, docs ...Document) map[string]any {
+		t.Helper()
 		p, err := NewDocuments(documentsFunc(func(context.Context, DocumentQuery) (Shared, error) { return Shared{Documents: docs}, nil }), berlin, config(&fakeBudget{}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if a != nil {
-			p.WithAudience(a)
-		}
 		raw, err := p.Invoke(context.Background(), call(capabilities.DocumentsDates, in, 1))
 		if err != nil {
-			return nil, err
+			t.Fatal(err)
 		}
+		raw = told(t, capabilities.DocumentsDates, raw, alone)
 		declared(t, capabilities.DocumentsDates, raw)
 		var out map[string]any
 		_ = json.Unmarshal(raw, &out)
-		return out, nil
+		return out
 	}
-	asked := 0
-	alone := func(v bool) capabilities.Audience {
-		return func(_ context.Context, c engine.Call) (bool, error) { asked++; return v && c.Subject == "p_1", nil }
+	got := read(true, private, schoolLetter())
+	if got["count"] != 2.0 || got["private_count"] != nil || !strings.Contains(fmt.Sprint(got["items"]), "Zahnarzt") {
+		t.Errorf("alone: %v", got)
 	}
-	got, err := read(alone(true), private, schoolLetter())
-	if err != nil || got["count"] != 2.0 || got["private_count"] != nil || !strings.Contains(fmt.Sprint(got["items"]), "Zahnarzt") {
-		t.Errorf("alone: %v %v", got, err)
-	}
-	for name, a := range map[string]capabilities.Audience{"others read along": alone(false), "no way to tell": nil} {
-		got, err := read(a, private, schoolLetter())
-		raw, _ := json.Marshal(got)
-		if err != nil || got["count"] != 1.0 || got["private_count"] != 1.0 || strings.Contains(string(raw), "Zahnarzt") || strings.Contains(string(raw), "15:15") {
-			t.Errorf("%s: %s %v", name, raw, err)
-		}
+	got = read(false, private, schoolLetter())
+	raw, _ := json.Marshal(got)
+	if got["count"] != 1.0 || got["private_count"] != 1.0 || strings.Contains(string(raw), "Zahnarzt") || strings.Contains(string(raw), "15:15") {
+		t.Errorf("others read along: %s", raw)
 	}
 	// A private document that shows nothing clearly is not named where others read along: it is counted as private.
 	unclear := private
 	unclear.Title, unclear.Items = "Termin Psychiatrie", []DocumentItem{{Kind: "event", Title: "Sitzung", Day: "2027-01-13", Page: 1, Quote: "Eine Sitzung, die es nicht gibt."}}
-	got, err = read(alone(false), unclear, schoolLetter())
-	raw, _ := json.Marshal(got)
-	if err != nil || strings.Contains(string(raw), "Psychiatrie") || got["private_count"] != 1.0 {
-		t.Errorf("a private document left out was named: %s %v", raw, err)
+	got = read(false, unclear, schoolLetter())
+	raw, _ = json.Marshal(got)
+	if strings.Contains(string(raw), "Psychiatrie") || got["private_count"] != 1.0 {
+		t.Errorf("a private document left out was named: %s", raw)
 	}
-	if got, _ := read(alone(true), unclear); !strings.Contains(fmt.Sprint(got["left_out"]), "Psychiatrie") {
+	if got := read(true, unclear); !strings.Contains(fmt.Sprint(got["left_out"]), "Psychiatrie") {
 		t.Errorf("alone, the owner hears what was left out of their own document: %v", got)
-	}
-	asked = 0
-	if _, err := read(alone(false), schoolLetter()); err != nil || asked != 0 {
-		t.Errorf("asked who reads along %d times without a private item (%v)", asked, err)
-	}
-	failing := func(context.Context, engine.Call) (bool, error) { return false, errors.New("store down") }
-	if _, err := read(failing, private); err == nil || errors.Is(err, engine.ErrRefused) {
-		t.Errorf("who reads along could not be told: %v", err)
 	}
 }
