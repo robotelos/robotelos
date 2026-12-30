@@ -507,8 +507,24 @@ func TestTheNarratorPromptAsksAboutWhatWentWithIt(t *testing.T) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 67 {
-		t.Errorf("the narrator prompt version is %q, want 67 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 68 {
+		t.Errorf("the narrator prompt version is %q, want 68 or later", p.Version)
+	}
+}
+
+// A question about something that was done already says so (robotelos/robotelos#56), and the prompt version moved with it.
+func TestTheNarratorPromptSaysThatItWasDoneBefore(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`With "done_before" true`, "a yes does it a second time", `Without "done_before" do not say that it is already done`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if n := strings.Count(p.Text, `(and "booking" and "done_before" as there)`); n != 2 {
+		t.Errorf("%d rules that ask the question again carry it, want both", n)
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 66 {
+		t.Errorf("the narrator prompt version is %q, want 66 or later", p.Version)
 	}
 }
 

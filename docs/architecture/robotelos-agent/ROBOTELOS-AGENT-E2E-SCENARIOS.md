@@ -2130,7 +2130,7 @@ stood. A plan that named the step in another way booked a second taxi. With a re
 **Limits.** An action that is done again after a press of a button keeps its own path (section 3.35). A run that was started before this change plans the
 whole request once more. Relations of the undone thing stay with it: a taxi that was made for the first table is not moved to the new one. That a taxi
 belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands; whether it is still wanted is asked
-after a no (section 3.77). The new rules of the narrator were not measured with a real model.
+after a no (section 3.78). The new rules of the narrator were not measured with a real model.
 
 **Tests.** `redo_test.go`: **RD1**, a table, a taxi and a reminder, the table cancelled: one question about the table alone, the taxi and the reminder said to
 stand, no planner call, one taxi and one reminder after a yes and after a no, also when things are not kept, and the status names all that stands;
@@ -2284,7 +2284,23 @@ starter store it as the release before did, and a schedule from before owners st
 conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
 fails NO1.
 
-### 3.77 What went with a cancelled thing is asked about (robotelos/robotelos#1123, ADR 0059 decision 14)
+### 3.77 The same wish again says that it was done before (robotelos/robotelos#56)
+
+> Book a table for two at 19:00 … yes … I would like a table for two at 19:00, please … (I already booked that for you. Once more?)
+
+The question for the yes says when the person already got exactly this in the conversation and still has it. A yes does it once more,
+whatever step key the planner wrote; a no leaves the one that is there. The rule and what it leaves out are in
+[section 9 of the superseding design](../design-superseding-capabilities.md).
+
+**Evals.** Not measured with a real model: that the narrator says `done_before` in the person's language is checked only by the prompt's
+words and by the fixed sentence.
+
+Tests: integration `TestDB1` (three yeses are three tables, with the same and with another step key), `TestDB2` (a no), `TestDB3` (another
+input, a first question answered no and another conversation are not said to be done before), `TestDB4` (a table cancelled since is not),
+`TestDB5` (a crash after the second booking was sent does not make a third), `TestDB6` (another person of the conversation gets a booking
+of their own and is not told of the first), `TestWhatWasDoneBeforeIsToldToItsPersonOnly` (what counts); unit tests of the fixed sentence and of the prompt.
+
+### 3.78 What went with a cancelled thing is asked about (robotelos/robotelos#1123, ADR 0059 decision 14)
 
 > Book a table for two on Friday at 19:00 and a taxi there at 18:30. … No, no new table.
 
@@ -2301,7 +2317,7 @@ said so, but nobody asked, and no capability of the product could cancel a taxi.
   of the request is asked about, because it may be for that one. At most three things are asked about.
 - **How.** Each question is a run that starts in the transaction that ends the run before it, so a crash neither loses nor repeats it. Its identity is built
   from the ended run and the thing. The run is the cancellation of one pinned thing, which exists since robotelos/robotelos#1007. Only a yes cancels, once.
-- **What is said.** The question carries `no_longer_takes_place`, the thing that is gone. The narrator (prompt 67, rule 43 and two examples) says that it no
+- **What is said.** The question carries `no_longer_takes_place`, the thing that is gone. The narrator (prompt 68, rule 43 and two examples) says that it no
   longer takes place, that this one is still booked, and asks. Without a model the fixed words do.
 - **`taxi.cancel`** cancels a ride at the simulated taxi service, where things are kept (`local` and `dev`). It is `CapabilityDef.EngineOnly`: no model that plans is shown it.
 

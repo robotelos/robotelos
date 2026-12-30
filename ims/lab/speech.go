@@ -113,6 +113,7 @@ type = endpoint
 context = robotelos-lab
 disallow = all
 allow = ulaw
+rtcp_mux = yes
 direct_media = no
 timers = no
 [core-identify]

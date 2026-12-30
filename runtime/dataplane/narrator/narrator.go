@@ -164,6 +164,10 @@ const (
 	StopBudgetSpent = "BUDGET_SPENT"
 )
 
+// DataDoneBefore is the key of an approval.requested fact (and of the facts that ask it again) that says that the person already got
+// exactly this earlier in the conversation, so that a yes does it a second time (robotelos/robotelos#56).
+const DataDoneBefore = "done_before"
+
 // DataCancelRefused is the key of a work.stopped fact with the reason REFUSED that says a cancellation was refused by the provider with its
 // evidence that the cancellation was not carried out (design-cancel-with-approval.md, 3.8): the run's own cancel, or an earlier one that
 // holds a rebooking or a second cancel back. The earlier booking is therefore not released. It says nothing about the booking itself.
@@ -571,7 +575,7 @@ func Fallback(f Fact) (text string, ok bool) {
 		}
 		return ask + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
-	return "May I go ahead? " + what + staysBeside(f.Data) + " Please answer yes or no.", true
+	return "May I go ahead? " + what + staysBeside(f.Data) + doneBefore(f.Data) + " Please answer yes or no.", true
 }
 
 // staysBeside says in fixed words what was made earlier and stays when the step makes a second thing beside it (#1010), so that a yes is
@@ -579,6 +583,14 @@ func Fallback(f Fact) (text string, ok bool) {
 func staysBeside(data map[string]any) string {
 	if said := namedSteps(data["stays"]); said != "" {
 		return " What was made before stays and is not cancelled: " + said + "."
+	}
+	return ""
+}
+
+// doneBefore says in fixed words that a yes does once more what was done already, so that nobody books twice without knowing it.
+func doneBefore(data map[string]any) string {
+	if before, _ := data[DataDoneBefore].(bool); before {
+		return " I already did exactly this for you earlier. A yes does it a second time."
 	}
 	return ""
 }
