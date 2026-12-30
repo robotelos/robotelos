@@ -204,7 +204,7 @@ func readCanonicalPlanWithComment(cmd *cobra.Command, store plan.Store, reposito
 		return plan.Payload{}, plan.GitHubComment{}, err
 	}
 	if comment == nil {
-		return plan.Payload{}, plan.GitHubComment{}, errors.New("no canonical managed plan comment found")
+		return plan.Payload{}, plan.GitHubComment{}, plan.ErrNoPlan
 	}
 	payload, err := plan.ParseComment(comment.Body)
 	if err != nil {

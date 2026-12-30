@@ -194,7 +194,7 @@ func Validate(payload Payload) error {
 	criteria := make(map[string]Criterion, len(payload.Acceptance))
 	for _, criterion := range payload.Acceptance {
 		if !criterionPattern.MatchString(criterion.ID) {
-			return fmt.Errorf("invalid acceptance criterion ID %q", criterion.ID)
+			return fmt.Errorf("invalid acceptance criterion ID %q: use the form AC-001", criterion.ID)
 		}
 		if _, exists := criteria[criterion.ID]; exists {
 			return fmt.Errorf("duplicate acceptance criterion %s", criterion.ID)
@@ -232,13 +232,16 @@ func Validate(payload Payload) error {
 	tasks := make(map[string]Task, len(payload.Tasks))
 	for _, task := range payload.Tasks {
 		if !identifierPattern.MatchString(task.ID) || strings.HasPrefix(task.ID, "AC-") {
-			return fmt.Errorf("invalid task ID %q", task.ID)
+			return fmt.Errorf("invalid task ID %q: use the form T-001", task.ID)
 		}
 		if _, exists := tasks[task.ID]; exists {
 			return fmt.Errorf("duplicate task ID %s", task.ID)
 		}
 		if strings.TrimSpace(task.Title) == "" {
 			return fmt.Errorf("task %s has no title", task.ID)
+		}
+		if err := validateDescription(task.Description); err != nil {
+			return fmt.Errorf("task %s: %w", task.ID, err)
 		}
 		if !validTaskState(task.State) {
 			return fmt.Errorf("task %s has invalid state %q", task.ID, task.State)
@@ -329,8 +332,13 @@ func Validate(payload Payload) error {
 			if !exists {
 				return fmt.Errorf("task %s depends on unknown task %s", task.ID, dependency)
 			}
-			if (task.State == TaskInProgress || task.State == TaskDone) && dependencyTask.State != TaskDone {
-				return fmt.Errorf("task %s cannot be active before dependency %s is done", task.ID, dependency)
+			// Work may build on a task that is still under way, for example on a pull request that waits
+			// for its merge. That task may get blocked afterwards, so blocked counts as started here.
+			if task.State == TaskInProgress && (dependencyTask.State == TaskPending || dependencyTask.State == TaskCancelled) {
+				return fmt.Errorf("task %s cannot be active before dependency %s is started", task.ID, dependency)
+			}
+			if task.State == TaskDone && dependencyTask.State != TaskDone {
+				return fmt.Errorf("task %s cannot be done before dependency %s is done", task.ID, dependency)
 			}
 		}
 		for _, acceptanceID := range task.AcceptanceIDs {
@@ -398,7 +406,7 @@ func Validate(payload Payload) error {
 	}
 	if payload.Checkpoint.Branch != "" || payload.Checkpoint.Commit != "" || payload.Checkpoint.PullRequest != "" {
 		if _, err := time.Parse(time.RFC3339, payload.Checkpoint.ObservedAt); err != nil {
-			return errors.New("code checkpoint has invalid observedAt timestamp")
+			return errors.New("code checkpoint has a missing or invalid observedAt timestamp: with a branch, commit or pull request it needs one such as 2026-12-29T12:00:00Z")
 		}
 	}
 	return validateTaskDependencies(tasks)
@@ -638,9 +646,7 @@ func renderProjection(payload Payload) string {
 			fmt.Fprintf(&out, "; AC: %s", strings.Join(task.AcceptanceIDs, ", "))
 		}
 		out.WriteByte('\n')
-		if task.Description != "" {
-			fmt.Fprintf(&out, "  %s\n", markdownText(task.Description))
-		}
+		writeDescription(&out, task.Description)
 		for _, blocker := range task.Blockers {
 			fmt.Fprintf(&out, "  - Blocked: %s\n", markdownText(blocker))
 		}

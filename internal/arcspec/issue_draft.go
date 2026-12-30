@@ -128,10 +128,8 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 			return IssueDraft{}, fmt.Errorf("issue content exceeds %d bytes", maxIssueDraftBytes)
 		}
 	}
-	for _, section := range kind.Required {
-		if strings.TrimSpace(input.Sections[section]) == "" {
-			return IssueDraft{}, fmt.Errorf("required section %s is empty", section)
-		}
+	if err := requireIssueSections(input.Kind, kind, input.Sections); err != nil {
+		return IssueDraft{}, err
 	}
 	trace, schemaInput, err := parseIssueTrace(input.TraceJSON, input.Kind)
 	if err != nil {
@@ -173,6 +171,24 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 		return IssueDraft{}, fmt.Errorf("rendered issue body exceeds %d bytes", maxIssueDraftBytes)
 	}
 	return IssueDraft{Kind: input.Kind, Title: title, Body: body.String(), Trace: trace}, nil
+}
+
+// requireIssueSections names every missing section at once, so that one retry is enough.
+func requireIssueSections(name string, kind issueKindTemplate, sections map[string]string) error {
+	var missing []string
+	for _, section := range kind.Required {
+		if strings.TrimSpace(sections[section]) == "" {
+			missing = append(missing, section)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	message := fmt.Sprintf("required sections of %s are missing: %s; pass each as --section name=text", name, strings.Join(missing, ", "))
+	if len(kind.RequiredTrace) > 0 {
+		message += fmt.Sprintf(" (%s also needs --trace with %s)", name, strings.Join(kind.RequiredTrace, ", "))
+	}
+	return errors.New(message)
 }
 
 func loadIssueTemplateCatalog(catalogPath string) (issueTemplateCatalog, error) {

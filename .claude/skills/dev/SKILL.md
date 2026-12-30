@@ -35,6 +35,18 @@ this skill sets the order and where a second opinion goes.
    progress checklist by default. For work without an issue, keep a few planning notes in the
    task context. For Full weight, show the plan to the person and wait for approval before the first
    change.
+
+   **An issue without a plan** gets one in this order (see `robotelos-issue-workflow`):
+   1. Draft it outside the repository, each task with a description: approach, files and
+      interfaces, tests.
+   2. Have a second agent check the draft (with `agent-stack`: the advisor in mode "Plan check")
+      and improve it until the verdict is OK.
+   3. Show the person the draft (`robotelos-arc plan init ... --dry-run`) and wait for their OK.
+      An agent's verdict does not replace it.
+   4. Only then run `plan init` without `--dry-run`, then `plan publish`.
+
+   When the plan changes materially while building, check it again, ask again and record it with
+   `plan task describe` or `plan task add`.
 5. **Build.** Test first when behaviour changes: write the test, watch it fail, then implement
    (see the project's test-driven rule in memory). Add focused tests for idempotency, retries,
    fencing, cancellation, failure mapping and resource cleanup where they apply.

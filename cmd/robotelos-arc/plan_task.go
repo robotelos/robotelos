@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -84,16 +86,29 @@ func newPlanTaskCommand(newStores func() planStores, clock func() time.Time) *co
 	command.AddCommand(stateCommand("done", "Mark a task as done with its proof", plan.TaskDone, "proof", "what shows that the task is done, such as a commit and its tests"))
 	command.AddCommand(stateCommand("block", "Mark a task as blocked", plan.TaskBlocked, "reason", "what blocks the task"))
 	command.AddCommand(newPlanTaskAddCommand(newStores, clock))
+	command.AddCommand(newPlanTaskDescribeCommand(newStores, clock))
 	return command
 }
 
 func newPlanTaskAddCommand(newStores func() planStores, clock func() time.Time) *cobra.Command {
 	var target planTarget
 	var task plan.Task
+	var descriptionFile string
 	command := &cobra.Command{Use: "add", Short: "Add a pending task to the plan", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if strings.TrimSpace(task.Title) == "" || len(task.AcceptanceIDs) == 0 {
 			return errors.New("--title and at least one --acceptance are required")
 		}
+		if descriptionFile != "" {
+			if task.Description != "" {
+				return errors.New("use either --description or --description-file")
+			}
+			description, err := readDescription(descriptionFile, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			task.Description = description
+		}
+		task.Description = plan.NormalizeDescription(task.Description)
 		return runPlanTask(cmd, newStores(), target, clock, "add", func(payload plan.Payload) (plan.Mutation, error) {
 			added := task
 			if added.ID == "" {
@@ -111,10 +126,62 @@ func newPlanTaskAddCommand(newStores func() planStores, clock func() time.Time) 
 	target.addFlags(command)
 	command.Flags().StringVar(&task.ID, "task", "", "task ID; the next free T-NNN when omitted")
 	command.Flags().StringVar(&task.Title, "title", "", "short task title")
-	command.Flags().StringVar(&task.Description, "description", "", "optional details")
+	command.Flags().StringVar(&task.Description, "description", "", "approach, affected files and interfaces, tests")
+	command.Flags().StringVar(&descriptionFile, "description-file", "", "Markdown file with the description, or - for stdin")
 	command.Flags().StringSliceVar(&task.AcceptanceIDs, "acceptance", nil, "acceptance criterion that the task contributes to (repeatable)")
 	command.Flags().StringSliceVar(&task.DependsOn, "depends-on", nil, "task that must be done first (repeatable)")
 	return command
+}
+
+func newPlanTaskDescribeCommand(newStores func() planStores, clock func() time.Time) *cobra.Command {
+	var target planTarget
+	var taskID, file string
+	command := &cobra.Command{
+		Use:   "describe",
+		Short: "Replace the implementation detail of a task",
+		Long:  "Replace the description of an open task with the Markdown from --file: approach, affected files and interfaces, tests. Keep it outside the repository. The plan comment of one issue holds at most 63 KiB.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if taskID == "" || file == "" {
+				return errors.New("--task and --file are required")
+			}
+			description, err := readDescription(file, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			return runPlanTask(cmd, newStores(), target, clock, "describe", func(plan.Payload) (plan.Mutation, error) {
+				return plan.Mutation{Kind: "task.describe", TargetID: taskID, Value: description}, nil
+			})
+		},
+	}
+	target.addFlags(command)
+	command.Flags().StringVar(&taskID, "task", "", "task ID in the plan, such as T-003")
+	command.Flags().StringVar(&file, "file", "", "Markdown file with the description, or - for stdin")
+	return command
+}
+
+func readDescription(path string, stdin io.Reader) (description string, retErr error) {
+	input := stdin
+	if path != "-" {
+		file, err := os.Open(path)
+		if err != nil {
+			return "", fmt.Errorf("open description: %w", err)
+		}
+		defer func() {
+			if err := file.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close description: %w", err))
+			}
+		}()
+		input = file
+	}
+	data, err := io.ReadAll(io.LimitReader(input, plan.MaxCommentBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("read description: %w", err)
+	}
+	if len(data) > plan.MaxCommentBytes {
+		return "", fmt.Errorf("description is larger than the plan comment can hold (%d bytes)", plan.MaxCommentBytes)
+	}
+	return plan.NormalizeDescription(string(data)), nil
 }
 
 func nextTaskID(payload plan.Payload) string {

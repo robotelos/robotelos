@@ -108,7 +108,7 @@ func BuildNextView(payload Payload) (NextView, error) {
 				pendingDependencies = append(pendingDependencies, WaitingDependency{TaskID: dependencyID, State: tasks[dependencyID].State})
 			}
 		}
-		if len(pendingDependencies) > 0 {
+		if len(pendingDependencies) > 0 && task.State == TaskPending {
 			view.WaitingTasks = append(view.WaitingTasks, WaitingTask{ID: task.ID, Title: task.Title, WaitingFor: pendingDependencies})
 			continue
 		}

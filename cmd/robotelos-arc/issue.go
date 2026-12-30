@@ -17,6 +17,20 @@ import (
 	"github.com/robotelos/robotelos/internal/arcspec/plan"
 )
 
+// issueSectionHelp lists the sections of each kind; a test compares it with template-catalog.yaml.
+const issueSectionHelp = `Required sections (--section name=text) and trace fields (--trace) per kind:
+
+  epic          outcome, scope, acceptanceCriteria; trace: goals
+  feature       outcome, scope, acceptanceCriteria
+  story         userStory, acceptanceCriteria; trace: functionalRequirements
+  task          objective, work, verification
+  bug           observed, expected, reproduction, acceptanceCriteria
+  spike         question, timebox, decisionOutput
+  e2e-scenario  scenarioId, journey, fixture, assertions; trace: acceptanceScenarios
+
+Write acceptanceCriteria as one "AC-01: text" per line. Trace example:
+  --trace '{"schemaVersion":1,"kind":"epic","trace":{"goals":["GOAL-001"]}}'`
+
 func newIssueCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{Use: "issue", Short: "Preview and explicitly manage versioned GitHub issues"}
 	command.AddCommand(newIssueDraftCommand(rootDir))
@@ -43,6 +57,7 @@ func newIssueCreateCommandWithStore(rootDir *string, newStore func() backlogIssu
 	command := &cobra.Command{
 		Use:   "create",
 		Short: "Explicitly create an issue with request-ID recovery and parent linking",
+		Long:  "Explicitly create an issue with request-ID recovery and parent linking.\n\n" + issueSectionHelp,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(repository) == "" || strings.TrimSpace(requestID) == "" || strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {
@@ -287,6 +302,7 @@ func newIssueDraftCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "draft",
 		Short: "Render an exact issue body preview from the versioned template catalog",
+		Long:  "Render an exact issue body preview from the versioned template catalog.\n\n" + issueSectionHelp,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(kind) == "" || strings.TrimSpace(title) == "" {

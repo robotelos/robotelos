@@ -247,7 +247,7 @@ func ReconcileOffline(ctx context.Context, store Store, repository string, numbe
 		return OfflineReconcileResult{}, err
 	}
 	if comment == nil {
-		return OfflineReconcileResult{}, errors.New("no canonical managed plan comment found")
+		return OfflineReconcileResult{}, ErrNoPlan
 	}
 	if comment.Author != user {
 		return OfflineReconcileResult{}, fmt.Errorf("managed plan comment is owned by %q, authenticated user is %q", comment.Author, user)
@@ -531,6 +531,13 @@ func targetFingerprint(payload Payload, mutation Mutation) (string, error) {
 				Dependencies    any
 			}{task.State, task.Blockers, task.CompletionProof, task.EvidenceIDs, task.DependsOn, dependencies}
 			break
+		}
+	case "task.describe":
+		for _, task := range payload.Tasks {
+			if task.ID == mutation.TargetID {
+				target = struct{ State, Description string }{task.State, task.Description}
+				break
+			}
 		}
 	case "acceptance.state":
 		for _, criterion := range payload.Acceptance {
