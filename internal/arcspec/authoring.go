@@ -76,6 +76,9 @@ func GenerateDraft(architectureRoot, historyIndex string, input DraftInput) (Dra
 		return Draft{}, err
 	}
 	defer closePages()
+	if err := checkOwnTemplates(pages); err != nil {
+		return Draft{}, err
+	}
 	content, err := pages.Assemble(input.Kind, input.Stereotype, input.Level)
 	if err != nil {
 		return Draft{}, fmt.Errorf("assemble %s page: %w", input.Kind, err)
@@ -347,6 +350,22 @@ func openMetamodel(architectureRoot string) (*metamodel.Metamodel, func(), error
 		return nil, nil, fmt.Errorf("load architecture metamodel: %w", err)
 	}
 	return pages, closeRoot, nil
+}
+
+// checkOwnTemplates refuses to draft while one of the project's own templates
+// is invalid, so that a broken override is not turned into pages.
+func checkOwnTemplates(pages *metamodel.Metamodel) error {
+	findings, err := pages.Check()
+	if err != nil {
+		return fmt.Errorf("check templates: %w", err)
+	}
+	var problems []error
+	for _, finding := range findings {
+		if strings.HasPrefix(finding.Path, "custom/templates/") {
+			problems = append(problems, errors.New(finding.String()))
+		}
+	}
+	return errors.Join(problems...)
 }
 
 // CheckMetamodel reports where the metamodel, its templates, the wiki folders

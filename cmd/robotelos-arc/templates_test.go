@@ -50,3 +50,40 @@ func TestTemplatesListShowAndExport(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOwnPageTemplateReplacesTheStandardOne(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) (string, error) {
+		return runRoot(t, append(args, "--root", root)...)
+	}
+	for _, args := range [][]string{{"spec", "init", "--name", "x", "--write"}, {"templates", "export", "page/goal.vision"}} {
+		if out, err := run(args...); err != nil {
+			t.Fatalf("%v: %v %s", args, err, out)
+		}
+	}
+	own := filepath.Join(root, "architecture", "arc", "custom", "templates", "en", "template.goal.vision.md")
+	content, err := os.ReadFile(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, append(content, "\n## Our own section\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	draft := []string{"spec", "draft", "--type", "goal", "--stereotype", "vision", "--title", "Ship"}
+	if out, err := run(draft...); err != nil || !strings.Contains(out, "Our own section") {
+		t.Fatalf("the own template did not apply: %v %s", err, out)
+	}
+	if out, err := run("lint"); err != nil {
+		t.Fatalf("lint with a valid override: %v %s", err, out)
+	}
+	broken := strings.Replace(string(content), "---\n", "---\nundeclared: 1\n", 1)
+	if err := os.WriteFile(own, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(draft...); err == nil || !strings.Contains(err.Error(), "custom/templates/en/template.goal.vision.md") {
+		t.Fatalf("an invalid override was used: %v %s", err, out)
+	}
+	if _, err := run("lint"); err == nil {
+		t.Fatal("lint accepted an invalid override")
+	}
+}

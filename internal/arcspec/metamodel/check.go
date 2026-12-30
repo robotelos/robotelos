@@ -139,7 +139,7 @@ func (model *Metamodel) checkTypes(anchors, languages []string) (map[string]bool
 			}
 		}
 		for _, code := range languages {
-			filePath := path.Join(templateRoot, code, templateName(name, ""))
+			filePath := model.templateFile(code, templateName(name, ""))
 			frontmatter, body, ok, err := model.readTemplate(filePath)
 			if err != nil {
 				return nil, err
@@ -151,11 +151,7 @@ func (model *Metamodel) checkTypes(anchors, languages []string) (map[string]bool
 				model.report(filePath, "no frontmatter")
 				continue
 			}
-			for _, line := range []string{"id: {{id}}", "type: " + name} {
-				if !strings.Contains("\n"+frontmatter, "\n"+line+"\n") {
-					model.report(filePath, "frontmatter must have the line %q", line)
-				}
-			}
+			model.checkTemplateIdentity(filePath, frontmatter, name)
 			model.checkTemplateKeys(filePath, pageType.path, frontmatter, declared, optional)
 			model.checkTemplateText(filePath, frontmatter, body, nil)
 			if strings.TrimSpace(body) == "" {
@@ -176,6 +172,15 @@ func (model *Metamodel) checkTypes(anchors, languages []string) (map[string]bool
 		model.checkTranslations(pageType.path, pageType.Translations)
 	}
 	return bodyless, nil
+}
+
+// checkTemplateIdentity requires the lines that give a page its ID and type.
+func (model *Metamodel) checkTemplateIdentity(filePath, frontmatter, typeName string) {
+	for _, line := range []string{"id: {{id}}", "type: " + typeName} {
+		if !strings.Contains("\n"+frontmatter, "\n"+line+"\n") {
+			model.report(filePath, "frontmatter must have the line %q", line)
+		}
+	}
 }
 
 // readTemplate reads a template that must exist. Its absence is a finding.
@@ -359,12 +364,11 @@ func (model *Metamodel) checkStereotypes(anchors, languages []string, bodyless m
 		}
 		model.checkTranslations(filePath, stereotype.Translations)
 
-		root := templateRoot
-		if stereotype.custom {
-			root = customTemplateRoot
-		}
 		for _, code := range languages {
-			templatePath := path.Join(root, code, templateName(key.typeName, key.name))
+			templatePath := model.templateFile(code, templateName(key.typeName, key.name))
+			if stereotype.custom {
+				templatePath = path.Join(customTemplateRoot, code, templateName(key.typeName, key.name))
+			}
 			if _, err := fs.Stat(model.files, templatePath); err != nil && len(declared) == 0 && !bodyless[key.typeName] {
 				continue // the type's template is enough
 			}
@@ -379,6 +383,13 @@ func (model *Metamodel) checkStereotypes(anchors, languages []string, bodyless m
 		}
 	}
 	return nil
+}
+
+// hasStandardTemplate reports whether the product has a template of that name
+// in any language.
+func (model *Metamodel) hasStandardTemplate(name string) bool {
+	matches, err := fs.Glob(model.files, path.Join(templateRoot, "*", name))
+	return err == nil && len(matches) > 0
 }
 
 // checkTemplateNames finds template files that no type or stereotype uses.
@@ -401,8 +412,8 @@ func (model *Metamodel) checkTemplateNames() error {
 				}
 				if _, ok := model.types[parts[1]]; !ok {
 					model.report(filePath, "there is no type %s", parts[1])
-				} else if len(parts) == 2 && root == customTemplateRoot {
-					model.report(filePath, "a project adds stereotype templates, not type templates")
+				} else if len(parts) == 2 && root == customTemplateRoot && !model.hasStandardTemplate(path.Base(filePath)) {
+					model.report(filePath, "a project replaces type templates that exist; it does not add them")
 				} else if len(parts) == 3 {
 					if _, ok := model.stereotypes[stereotypeKey{parts[1], parts[2]}]; !ok {
 						model.report(filePath, "there is no stereotype %s of %s", parts[2], parts[1])

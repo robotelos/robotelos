@@ -103,8 +103,8 @@ func (model *Metamodel) chooseStereotype(pageType *Type, stereotype, level strin
 	return stereotype, level, nil
 }
 
-// template reads the product's or the project's template in the project
-// language, or in English where that language has none.
+// template reads the project's own or the product's template in the project
+// language, or in English where that language has none. A project's file wins.
 func (model *Metamodel) template(typeName, stereotype string) (frontmatter, body string, found bool, err error) {
 	languages := []string{model.language, fallbackLanguage}
 	for _, language := range languages {
@@ -114,7 +114,7 @@ func (model *Metamodel) template(typeName, stereotype string) (frontmatter, body
 		if languageCodeProblem(language) != "" {
 			return "", "", false, fmt.Errorf("the project language %q is not a two-letter ISO 639-1 code", language)
 		}
-		for _, root := range []string{templateRoot, customTemplateRoot} {
+		for _, root := range []string{customTemplateRoot, templateRoot} {
 			data, err := readFile(model.files, path.Join(root, language, templateName(typeName, stereotype)))
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -127,6 +127,16 @@ func (model *Metamodel) template(typeName, stereotype string) (frontmatter, body
 		}
 	}
 	return "", "", false, nil
+}
+
+// templateFile names the template that applies for one language: the project's
+// own file where it has one.
+func (model *Metamodel) templateFile(language, name string) string {
+	custom := path.Join(customTemplateRoot, language, name)
+	if _, err := fs.Stat(model.files, custom); err == nil {
+		return custom
+	}
+	return path.Join(templateRoot, language, name)
 }
 
 func templateName(typeName, stereotype string) string {
