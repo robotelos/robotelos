@@ -162,6 +162,9 @@ things, `next` and `until`, the handles it follows or is followed by, and the ti
 - **A command that steers a goal by id** (first draft). Withdrawn by the owner: separate commands work only where something is rendered
   and must not drive the protocol; voice must work the same.
 - **A query command.** Not chosen by the owner: no live updates.
+- **No event: goals only in replies and generated surfaces** (weighed again 2026-12-30). The words and a list surface answer "how is it
+  going?" without a new type. Not chosen by the owner: the event lets a user interface keep the list of current goals beside the chat and
+  in step on every device. No client has to understand it, and it is removed if it turns out to bring no value.
 - **Internal ids on the wire.** Rejected by the owner: they reveal structure.
 - **A keyed digest per conversation as the handle** (earlier draft). Rejected: a goal belongs to its owner, not a conversation (ADR
   0065), and the server secret could not be rotated without changing every handle.
