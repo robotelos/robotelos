@@ -132,6 +132,10 @@ else
 	tar -xzf "$tools_archive" -C "$work/tools"
 fi
 [ -f "$work/tools/LICENSE" ] || fail "$tools_archive lacks LICENSE"
+# The specification templates in robotelos-arc are CC BY-SA 4.0: licence text and attribution travel with them.
+for notice in LICENSE-CC-BY-SA-4.0.txt NOTICE.md; do
+	[ -f "$work/tools/third-party/systems42/$notice" ] || fail "$tools_archive lacks third-party/systems42/$notice"
+done
 for tool in robotelos-arc robotelos-chat robotelos-mcpmock; do
 	[ -d "$work/tools/third-party/$tool" ] || fail "$tools_archive lacks third-party/$tool"
 	bin="$work/tools/${exe/robotelos/$tool}"

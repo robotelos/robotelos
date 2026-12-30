@@ -317,10 +317,13 @@ archives:
         dst: third-party/robotelos-mcpmock
       # The specification templates that robotelos-arc carries (ADR 0068). Below third-party/, because the
       # installers refuse any other path.
+      # strip_parent: without it a single file is written as dst itself, so one of the two would replace the other.
       - src: architecture/arc/_system/LICENSE-CC-BY-SA-4.0.txt
         dst: third-party/systems42
+        strip_parent: true
       - src: architecture/arc/_system/NOTICE.md
         dst: third-party/systems42
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt
