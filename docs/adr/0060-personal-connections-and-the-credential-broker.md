@@ -1,7 +1,7 @@
 # ADR 0060: Personal connections and the credential broker
 
 - **Status:** Proposed, 2026-12-25; revised 2026-12-27. Decision 1 is the owner's choice of 2026-12-25. On 2026-12-27 the owner accepted the six directions in "Owner directions of 2026-12-27". The detailed decisions and the tests are proposed and not yet decided.
-- **Implemented:** no. Nothing of it is built. What exists and what is missing is listed under "Context". The threat model that ADR 0036 decision 9 requires before building is not written either (see "Open gate").
+- **Implemented:** no. Nothing of it is built. What exists and what is missing is listed under "Context". The [threat model](../architecture/threat-model-personal-connections.md) that ADR 0036 decision 9 requires before building is written (2026-12-30, Proposed) and awaits the owner (see "Open gate").
 - **Date:** 2026-12-25 (revised 2026-12-27)
 - **Scope:** How a durable run reaches a third-party system (calendar, mail, files) with the credential of the person it acts for, when that person is not present: where the credential is kept, how a connection is bound to a person, how the engine picks it, where it is attached to a request, and which tests prove that no other person's credential can be attached.
   - Out of scope: servers with their own credential (ADR 0024), the engine's calls to the Control API (ADR 0029), which connectors ship first, channels to the person, an artifact store, memory, and any write to a third party (the first phases read only).
@@ -178,10 +178,10 @@ Tests 1, 3 and 8 are the acceptance criteria of FR-140 and FR-110 of the require
 
 Until slice 5 nothing may accept a server with authentication, and `ROBOTELOS_ENGINE_MCP_TARGETS` stays development only.
 
-**Gate A, before a throwaway account:** slices 1 to 8 done; tests 1 to 14 green against a recording test server; read-only scopes; for Gmail also slice 9.
+**Gate A, before a throwaway account:** slices 1 to 8 done; tests 1 to 14 and N1 to N7, N9 and N10 of the threat model green against a recording test server; read-only scopes; for Gmail also slice 9 and test N11.
 
 **Gate B, before any real account** (this is what must be true before a real person's mailbox or calendar):
-- Gate A holds and the live lane ran seven days without a finding.
+- Gate A holds and the live lane ran seven days without a finding. Test N8 of the threat model is green.
 - Tokens are encrypted by a production key service with a key per account; a restored database copy does not open. The broker is its own role.
 - Erasure of one person is built and tested, tokens and content.
 - Revocation and membership loss are measured and bounded.
@@ -195,10 +195,9 @@ Until slice 5 nothing may accept a server with authentication, and `ROBOTELOS_EN
 
 ## Open gate
 
-ADR 0036 decision 9 requires an own threat model before this is built. None is committed yet. It is a precondition of slice 0; this ADR does not replace it. This gate blocks building and stays.
+ADR 0036 decision 9 requires an own threat model before this is built. It is [threat-model-personal-connections.md](../architecture/threat-model-personal-connections.md) (2026-12-30, Proposed). It is a precondition of slice 0; this ADR does not replace it. The gate blocks building until the owner has accepted it.
 
-Open questions for that threat model:
-- The residual risk of decision 12: any authorization code the fleet did not receive can still be redeemed in the browser that started the attempt. Whether and how it can be limited is not decided.
+It adds controls that this ADR does not have yet, and tests N1 to N11 for them. On acceptance they change decisions 3, 8, 12, 13, 16 and 17. It answers the residual risk of decision 12 (an authorization code the fleet did not receive can be redeemed in the browser that started the attempt) with a comparison of the connected account and the signed-in person, and puts two questions to the owner (its section 6).
 
 **Exception to ADR 0036 decision 9.** That decision requires a real key service before building. This ADR states an exception: the production key service is slice 11 and comes after the broker (slices 5 to 8). Until then only test accounts are used (Gate A), with the file provider of `design-secrets.md`. No real person's account is connected before Gate B.
 
