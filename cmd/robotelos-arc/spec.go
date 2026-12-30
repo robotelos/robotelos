@@ -17,7 +17,44 @@ import (
 
 func newSpecCommand(rootDir *string) *cobra.Command {
 	command := &cobra.Command{Use: "spec", Short: "Create and validate local architecture specifications"}
-	command.AddCommand(newSpecDraftCommand(rootDir), newSpecDecisionCommand(rootDir))
+	command.AddCommand(newSpecInitCommand(rootDir), newSpecDraftCommand(rootDir), newSpecDecisionCommand(rootDir))
+	return command
+}
+
+func newSpecInitCommand(rootDir *string) *cobra.Command {
+	var name, language string
+	var write bool
+	command := &cobra.Command{
+		Use:   "init",
+		Short: "Preview or set up a specification from the standard templates",
+		Long: "Preview or set up a specification from the standard templates.\n\n" +
+			"Writes the metamodel, templates and anchors below architecture/arc, with their licence (CC BY-SA 4.0) and notice, " +
+			"and the empty page folders. It never overwrites a file.",
+		Example: "  robotelos-arc spec init --name \"Order service\" --write",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(name) == "" {
+				return errors.New("--name is required")
+			}
+			files, err := arcspec.SpecificationFiles(name, language)
+			if err != nil {
+				return err
+			}
+			if !write {
+				_, err := fmt.Fprintf(cmd.OutOrStdout(), "preview: %d files below architecture/; pass --write to create them\n", len(files))
+				return err
+			}
+			written, err := arcspec.WriteSpecification(*rootDir, files)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "wrote %d files below architecture/; the templates are CC BY-SA 4.0, see architecture/arc/_system/NOTICE.md\n", len(written))
+			return err
+		},
+	}
+	command.Flags().StringVar(&name, "name", "", "name of the system the specification describes")
+	command.Flags().StringVar(&language, "language", "en", "project language as a two-letter code; pages use templates of this language where they exist, else English")
+	command.Flags().BoolVar(&write, "write", false, "write the files; default is preview only")
 	return command
 }
 

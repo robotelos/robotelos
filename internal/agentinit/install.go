@@ -32,7 +32,7 @@ const (
 	ProfileCodex        Profile = "codex"
 	ProfileClaudeCode   Profile = "claude-code"
 	ProfileCopilot      Profile = "copilot"
-	BundleVersion               = "1.2.2"
+	BundleVersion               = "1.3.0"
 	skillName                   = "robotelos-issue-workflow"
 	manifestPath                = ".robotelos/agent-skills.json"
 	installLockPath             = ".robotelos/agent-skills.lock"

@@ -135,7 +135,7 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	if err != nil {
 		return IssueDraft{}, err
 	}
-	if err := validateIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, schemaInput); err != nil {
+	if err := validateIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model, schemaInput); err != nil {
 		return IssueDraft{}, err
 	}
 	if err := validateIssueTrace(&trace, kind, model, catalogPath); err != nil {
@@ -192,26 +192,21 @@ func requireIssueSections(name string, kind issueKindTemplate, sections map[stri
 }
 
 func loadIssueTemplateCatalog(catalogPath string) (issueTemplateCatalog, error) {
-	file, err := openRegularFileNoSymlinks(catalogPath)
+	data, err := readBacklogFile(catalogPath)
 	if err != nil {
 		return issueTemplateCatalog{}, fmt.Errorf("open issue template catalog: %w", err)
 	}
 	var catalog issueTemplateCatalog
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
-	decodeErr := decoder.Decode(&catalog)
-	closeErr := file.Close()
-	if closeErr != nil {
-		return issueTemplateCatalog{}, fmt.Errorf("close issue template catalog: %w", closeErr)
-	}
-	if decodeErr != nil {
-		return issueTemplateCatalog{}, fmt.Errorf("decode issue template catalog: %w", decodeErr)
+	if err := decoder.Decode(&catalog); err != nil {
+		return issueTemplateCatalog{}, fmt.Errorf("decode issue template catalog %s: %w", catalogPath, err)
 	}
 	if catalog.SchemaVersion != 1 || catalog.TraceSchema == "" || !catalog.Rendering.TraceBlock || !catalog.Rendering.TitleExplicitInput || !catalog.Rendering.SectionsFromOrder || !catalog.Rendering.EscapeTitleAndTrace || catalog.Rendering.IncludeEmpty || catalog.Criteria.IDPattern == "" || len(catalog.Criteria.Fields) != 2 || catalog.Criteria.Fields[0] != "id" || catalog.Criteria.Fields[1] != "text" || !catalog.Criteria.RequireUnique || !catalog.Criteria.PreserveScope || !catalog.Criteria.RequireCurrent || len(catalog.Rendering.Markers) != 2 || catalog.Rendering.Markers[0] != "<!-- robotelos-backlog:v1:begin -->" || catalog.Rendering.Markers[1] != "<!-- robotelos-backlog:v1:end -->" {
-		return issueTemplateCatalog{}, errors.New("issue template catalog has unsupported or incomplete versioned contracts")
+		return issueTemplateCatalog{}, fmt.Errorf("%s: issue template catalog has unsupported or incomplete versioned contracts", catalogPath)
 	}
 	if err := validateIssueTemplateCatalog(catalog); err != nil {
-		return issueTemplateCatalog{}, err
+		return issueTemplateCatalog{}, fmt.Errorf("%s: %w", catalogPath, err)
 	}
 	return catalog, nil
 }
@@ -281,48 +276,28 @@ func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
 	return nil
 }
 
-func validateIssueTraceSchema(catalogDirectory, schemaName string, payload []byte) error {
-	schema, err := loadIssueTraceSchema(catalogDirectory, schemaName)
+func validateIssueTraceSchema(catalogDirectory, schemaName string, model *Model, payload []byte) error {
+	schema, err := loadIssueTraceSchema(catalogDirectory, schemaName, model)
 	if err != nil {
 		return err
 	}
 	return validateIssueTraceAgainstSchema(schema, payload)
 }
 
-func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Schema, error) {
+func loadIssueTraceSchema(catalogDirectory, schemaName string, model *Model) (*jsonschema.Schema, error) {
 	if !filepath.IsLocal(schemaName) || filepath.Base(schemaName) != schemaName {
 		return nil, errors.New("trace schema path must be a local file name")
 	}
 	schemaPath := filepath.Join(catalogDirectory, schemaName)
-	file, err := openRegularFileNoSymlinks(schemaPath)
+	schemaBytes, err := readBacklogFile(schemaPath)
 	if err != nil {
 		return nil, fmt.Errorf("open trace payload schema: %w", err)
-	}
-	const maxSchemaBytes = 1 << 20
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("stat trace payload schema: %w", err)
-	}
-	if info.Size() > maxSchemaBytes {
-		_ = file.Close()
-		return nil, fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
-	}
-	schemaBytes, err := io.ReadAll(io.LimitReader(file, maxSchemaBytes+1))
-	closeErr := file.Close()
-	if err != nil {
-		return nil, fmt.Errorf("read trace payload schema: %w", err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("close trace payload schema: %w", closeErr)
-	}
-	if len(schemaBytes) > maxSchemaBytes {
-		return nil, fmt.Errorf("trace payload schema exceeds %d bytes", maxSchemaBytes)
 	}
 	var document map[string]any
 	if err := json.Unmarshal(schemaBytes, &document); err != nil {
 		return nil, fmt.Errorf("decode trace payload schema: %w", err)
 	}
+	relaxTraceSchema(document, model)
 	if err := requireLocalSchemaReferences(document); err != nil {
 		return nil, err
 	}
@@ -525,6 +500,9 @@ func validateIssueTrace(payload *IssueTracePayload, kind issueKindTemplate, mode
 			}
 			entity, exists := model.Entities[id]
 			if !exists {
+				if model.WithoutSpecification {
+					return fmt.Errorf("%s trace ID %s cannot be resolved: this repository has no specification", field, id)
+				}
 				return fmt.Errorf("unresolved %s trace ID %s", field, id)
 			}
 			if entity.Type != entityType || prefix != "" && !strings.HasPrefix(id, prefix+"-") {
@@ -556,7 +534,7 @@ func validateIssueTrace(payload *IssueTracePayload, kind issueKindTemplate, mode
 		}
 	}
 	for _, field := range kind.RequiredTrace {
-		if !traceFieldPresent(payload.Trace, field) {
+		if !model.WithoutSpecification && !traceFieldPresent(payload.Trace, field) {
 			return fmt.Errorf("issue kind %s requires trace field %s", payload.Kind, field)
 		}
 	}
@@ -705,4 +683,12 @@ func headingName(section string) string {
 
 func containsString(values []string, value string) bool {
 	return slices.Contains(values, value)
+}
+
+// relaxTraceSchema drops the conditions that require a reference to a page where
+// there are no pages. They are the only conditions of the trace schema.
+func relaxTraceSchema(document map[string]any, model *Model) {
+	if model != nil && model.WithoutSpecification {
+		delete(document, "allOf")
+	}
 }

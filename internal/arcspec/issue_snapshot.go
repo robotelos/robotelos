@@ -118,7 +118,7 @@ func ParseIssueTraceBody(catalogPath string, model *Model, body string) (IssueTr
 	if err != nil {
 		return IssueTracePayload{}, err
 	}
-	schema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	schema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return IssueTracePayload{}, err
 	}
@@ -197,7 +197,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 	if err != nil {
 		return IssueSnapshot{}, err
 	}
-	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return IssueSnapshot{}, err
 	}
@@ -277,7 +277,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 		Completeness:   SnapshotCompleteness{Complete: complete && len(errorsSafe) == 0, PageCount: pageCount, IssueCount: len(issues), Errors: errorsSafe},
 		Issues:         issues,
 	}
-	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), snapshot); err != nil {
+	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), model, snapshot); err != nil {
 		return IssueSnapshot{}, err
 	}
 	return snapshot, nil
@@ -355,14 +355,14 @@ func ValidateIssueSnapshot(catalogPath string, model *Model, snapshot IssueSnaps
 			return errors.New("snapshot contains an unsafe diagnostic")
 		}
 	}
-	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), snapshot); err != nil {
+	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), model, snapshot); err != nil {
 		return err
 	}
 	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
 		return err
 	}
-	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return err
 	}
@@ -684,59 +684,25 @@ func isCanonicalIssueURL(parsed *url.URL, repository string, issueNumber int) bo
 	return len(parts) == 5 && parts[0] == "" && strings.EqualFold(parts[1]+"/"+parts[2], repository) && parts[3] == "issues" && parts[4] == strconv.Itoa(issueNumber)
 }
 
-func validateSnapshotSchema(schemaPath string, snapshot IssueSnapshot) error {
-	file, err := openRegularFileNoSymlinks(schemaPath)
+func validateSnapshotSchema(schemaPath string, model *Model, snapshot IssueSnapshot) error {
+	data, err := readBacklogFile(schemaPath)
 	if err != nil {
 		return fmt.Errorf("open issue snapshot schema: %w", err)
-	}
-	const maxBytes = 1 << 20
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return fmt.Errorf("stat issue snapshot schema: %w", err)
-	}
-	if info.Size() > maxBytes {
-		_ = file.Close()
-		return fmt.Errorf("issue snapshot schema exceeds %d bytes", maxBytes)
-	}
-	data, readErr := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	closeErr := file.Close()
-	if readErr != nil || closeErr != nil {
-		return fmt.Errorf("read issue snapshot schema: %w", errors.Join(readErr, closeErr))
-	}
-	if len(data) > maxBytes {
-		return fmt.Errorf("issue snapshot schema exceeds %d bytes", maxBytes)
 	}
 	var document map[string]any
 	if err := json.Unmarshal(data, &document); err != nil {
 		return fmt.Errorf("decode issue snapshot schema: %w", err)
 	}
 	traceSchemaPath := filepath.Join(filepath.Dir(schemaPath), "trace-payload.schema.json")
-	traceSchemaFile, err := openRegularFileNoSymlinks(traceSchemaPath)
+	traceSchemaBytes, err := readBacklogFile(traceSchemaPath)
 	if err != nil {
 		return fmt.Errorf("open issue trace schema for snapshot validation: %w", err)
-	}
-	traceSchemaInfo, statErr := traceSchemaFile.Stat()
-	if statErr != nil {
-		_ = traceSchemaFile.Close()
-		return fmt.Errorf("stat issue trace schema for snapshot validation: %w", statErr)
-	}
-	if traceSchemaInfo.Size() > maxBytes {
-		_ = traceSchemaFile.Close()
-		return fmt.Errorf("issue trace schema exceeds %d bytes", maxBytes)
-	}
-	traceSchemaBytes, readErr := io.ReadAll(io.LimitReader(traceSchemaFile, maxBytes+1))
-	closeErr = traceSchemaFile.Close()
-	if readErr != nil || closeErr != nil {
-		return fmt.Errorf("read issue trace schema for snapshot validation: %w", errors.Join(readErr, closeErr))
-	}
-	if len(traceSchemaBytes) > maxBytes {
-		return fmt.Errorf("issue trace schema exceeds %d bytes", maxBytes)
 	}
 	var traceSchema map[string]any
 	if err := json.Unmarshal(traceSchemaBytes, &traceSchema); err != nil {
 		return fmt.Errorf("decode issue trace schema for snapshot validation: %w", err)
 	}
+	relaxTraceSchema(traceSchema, model)
 	traceSchemaID, ok := traceSchema["$id"].(string)
 	if !ok || traceSchemaID == "" {
 		return errors.New("issue trace schema has no $id")

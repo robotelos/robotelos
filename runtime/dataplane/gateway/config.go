@@ -32,11 +32,11 @@ import (
 // database that has not recorded it and say to run the migration command. A test keeps it equal to the newest file in
 // db/migrations. The check asks whether the ledger holds this version, not whether the newest recorded version is at
 // least this one: the data database also holds the data chain, whose versions say nothing about the engine chain.
-const RequiredSchemaVersion = "20270122100000"
+const RequiredSchemaVersion = "20270122110000"
 
 // RequiredDataSchemaVersion is the newest data migration the gateway's data pool needs. A test keeps it equal to the
 // newest file in db/data/migrations.
-const RequiredDataSchemaVersion = "20270118100000"
+const RequiredDataSchemaVersion = "20270121140000"
 
 // Config configures the gateway. LoadConfig reads it at startup.
 type Config struct {

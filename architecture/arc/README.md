@@ -78,6 +78,12 @@ Systems42 dashboard and its scripts, which are not kept here.
 
 - **Check the pages:** `go run ./cmd/robotelos-arc lint`
 - **Add the entry of an ADR:** `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`
+- **See or change a template:** `go run ./cmd/robotelos-arc templates list`. A file
+  in the repository wins over the standard one of the CLI. The issue catalog is
+  `architecture/backlog/v1/template-catalog.yaml`, own page templates are in
+  `custom/templates/`, and `templates forms --write` makes the GitHub web forms.
+- **Set up a specification elsewhere:** `robotelos-arc spec init --name <system> --write`
+  (the templates are CC BY-SA 4.0).
 - **Draft a page or an issue:** `go run ./cmd/robotelos-arc spec draft --help` and
   `go run ./cmd/robotelos-arc issue --help`
 - **Publish:** the Hugo site in `site/` generates the public pages from this folder.
@@ -89,4 +95,6 @@ The Robotelos logo and colours live in [`brand/`](brand/).
 The Robotelos content (`wiki/`, `raw/`, `brand/`, `custom/` and this README) is
 licensed under [Apache-2.0](LICENSE), like robotelos itself. The Systems42 method
 files (`_system/`, `docs/`, `.agents/skills/`, `AGENTS.md`) keep their own licence,
-CC BY-SA 4.0; see [ABOUT-SYSTEMS42.md](ABOUT-SYSTEMS42.md).
+CC BY-SA 4.0; see [ABOUT-SYSTEMS42.md](ABOUT-SYSTEMS42.md). The
+`robotelos-arc` CLI carries the metamodel, the templates and the anchors for
+other repositories, with [their notice](_system/NOTICE.md) (ADR 0068).

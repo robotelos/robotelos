@@ -66,10 +66,22 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 | **Sandbox Provider** | The seam that gives a run an isolated place to execute code (ensure, resume, suspend, inspect, endpoint). | Interface `hosts.ExecutionHost` (`runtime/dataplane/internal/execution/hosts/contracts.go`), with the Agent Substrate adapter in `hosts/substrate`. ADR 0022. |
 | **Control plane / data plane** | Two programs (ADR 0011). The control plane holds definitions, versions, releases and rollouts; the data plane serves conversations and runs agents from compiled releases, with its own database (ADR 0013). | `cmd/robotelos-control-plane`, `cmd/robotelos-data-plane` (roles `gateway`, `engine`, `dispatch`); migration chains `db/control`, `db/data`, `db/migrations`. |
 
+### 2.3a Who acts
+
+| Term | Meaning | As built (verified 2026-12-30) |
+|---|---|---|
+| **Account** | The tenant: a company or a personal workspace. All data is separated by it. | `account_id` on every tenant row, with row level security; claim `account` of the token. |
+| **Principal** | The verified identity behind a connection to the gateway, in one account. Its id comes from the token's `sub` by default. "Person" is prose for a human principal and no name in code. | `server.Principal` (`protocol/server/server.go`), built in `protocol/server/auth/jwt.go`. |
+| **Path (`Via`)** | How the principal came in: `direct` with their own sign-in, `gateway:<credential>` when a gateway acts for them. Empty means unknown and never counts as direct. | `server.Principal.Via`, `protocol.Event.Via`, `owner_via` on runs. |
+| **Participant** | A member of one conversation: a human, an agent, a party or the system. | `protocol.ParticipantContent`. |
+
 ### 2.4 Words with more than one meaning
 
 | Word | Meanings, and which one to write |
 |---|---|
+| **owner** | (a) The owner of work: environment, agent and principal a run, goal or standing goal belongs to (`goals.Owner`, columns `owner_environment`, `owner_agent`, `owner_principal`; `owner_via` is the path that principal came by). (b) The engine process that holds a run (`robotelos_engine_runs.owner`): write "lease holder". (c) A role in a conversation, and the member who added an agent (`ParticipantContent.Role`, `.Owner`). (d) The user a personal resource belongs to in the control plane (`owner_user_id`). Say which one. |
+| **subject** | The claim `sub` of an OAuth 2 or OpenID Connect token. The engine also calls the principal a run acts for `Subject` (`engine.Origin`, `engine.Call`). Write **principal** in new names; keep "subject" for the token. |
+| **connection** | (a) Where the MCP server of a release is and how it is spoken to, the same for everyone who uses the agent (`runtime/dataplane/mcpconn`): write "MCP connection". (b) One principal's access to an outside service (`runtime/dataplane/personalconn`, ADR 0060): write "personal connection". It does not depend on MCP. |
 | **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `evalkit/internal/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
 | **SDK** | (a) The protocol SDKs (client, server, test, conformance): [sdk-strategy.md](sdk-strategy.md). (b) The agent authoring contract (AgentSpec, manifest, CLI): [robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md). (c) The directory `agent-sdk/`: not a supported surface (`execution-sdk/` was removed 2026-11-27); see [../README.md](../README.md), "Legacy scaffolding". |
 | **MCP** and **RoboCoP** | MCP is the Model Context Protocol. It appears in three roles: Robotelos as an MCP server ([mcp-clients.md](mcp-clients.md)), MCP servers as resources ([mcp-servers-slice.md](mcp-servers-slice.md)), MCP tools at run time (`react`). RoboCoP is the Robotelos Conversation Protocol ([protocol-v1-proposal.md](protocol-v1-proposal.md)); newer text also says "Robotelos Conversation API". |

@@ -7,7 +7,7 @@ local-authoring: true
 created: 2026-12-30
 updated: 2026-12-30
 sources: ["[[raw/sources/SRC-020-several-providers-and-their-credentials-owner-conversation-2026-12-30]]"]
-related: ["[[DR-071-several-providers-carry-out-one-capability]]", "[[DR-072-an-adapter-never-holds-a-provider-credential]]"]
+related: ["[[DR-071-several-providers-carry-out-one-capability]]", "[[DR-073-an-adapter-never-holds-a-provider-credential]]"]
 tags: [quality-requirement]
 dimensions: [operable]
 priority: must

@@ -1,5 +1,5 @@
 ---
-id: DR-072
+id: DR-073
 type: decision-record
 title: "An adapter never holds a provider credential"
 status: draft

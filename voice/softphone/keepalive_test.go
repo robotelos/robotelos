@@ -513,8 +513,7 @@ func TestCloseAndUnregisterStopTheStunKeepAlive(t *testing.T) {
 
 func TestStunIsSwallowedAndNeverLogged(t *testing.T) {
 	r := newKeepRig(t, 0.5, 0, challenge(testNonce(1)), registered(3600))
-	eventually(t, "subscribed", func() bool { return strings.Contains(r.log.String(), "subscribed to the reg event") })
-	r.sentinel() // the phone logs nothing more on its own: its subscription waits on a clock of the test
+	r.subscribed()
 	before := r.log.String()
 	r.toPhone(bindingReply(testBindingSuccess, bytes.Repeat([]byte{9}, 12), r.local))
 	r.toPhone(append(bindingReply(testBindingRequest, bytes.Repeat([]byte{8}, 12), netip.AddrPort{}), "garbage"...))
@@ -860,6 +859,14 @@ func (r *keepRig) sentinel() string {
 	return callID
 }
 
+// subscribed waits until the subscription to the reg event stands, which runs beside the registration. From then on the phone
+// logs nothing on its own: the subscription waits on a clock of the test.
+func (r *keepRig) subscribed() {
+	r.t.Helper()
+	eventually(r.t, "subscribed", func() bool { return strings.Contains(r.log.String(), "subscribed to the reg event") })
+	r.sentinel()
+}
+
 // logSince returns the lines logged after before, without those of the sentinel whose Call-ID is skip: the transaction of sipgo,
 // named by its branch, and the answer of the phone to an OPTIONS.
 func (r *keepRig) logSince(before, skip string) []string {
@@ -874,6 +881,7 @@ func (r *keepRig) logSince(before, skip string) []string {
 
 func TestStunFromAnotherSourceIsNoReply(t *testing.T) {
 	r := newKeepRig(t, 0.5, 0, challenge(testNonce(1)), keptRegistered(3600, "30"))
+	r.subscribed()
 	r.probe()
 	req := r.p.awaitStun(1)[0].data
 	waitOf(t, r.keepClock, stunRTO) // the probe waits for its reply

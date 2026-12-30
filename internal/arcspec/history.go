@@ -37,6 +37,10 @@ type HistoricalID struct {
 	RetiredCommit string
 }
 
+// errEmptyHistory reports an index that holds only its header, which is what a
+// new specification has.
+var errEmptyHistory = errors.New("historical ID index has no records")
+
 // ReadHistoricalIDIndex parses the checked-in origin history index.
 func ReadHistoricalIDIndex(reader io.Reader) ([]HistoricalID, error) {
 	csvReader := csv.NewReader(reader)
@@ -92,7 +96,7 @@ func ReadHistoricalIDIndex(reader io.Reader) ([]HistoricalID, error) {
 		records = append(records, record)
 	}
 	if len(records) == 0 {
-		return nil, errors.New("historical ID index has no records")
+		return nil, errEmptyHistory
 	}
 	sort.Slice(records, func(i, j int) bool { return records[i].ID < records[j].ID })
 	return records, nil

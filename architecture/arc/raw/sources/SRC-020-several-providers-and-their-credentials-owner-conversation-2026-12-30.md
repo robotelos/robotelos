@@ -11,7 +11,7 @@ source-type: interview
 origin: conversation with the owner on 2026-12-30 (no file)
 captured: 2026-12-30
 sha256:
-ingested-pages: ["[[FR-155-bring-a-provider-to-an-agent-by-a-deliberate-rollout]]","[[QR-058-every-call-to-a-capability-provider-is-visible-and-traceable]]","[[FR-153-use-several-booking-services-as-one]]","[[FR-154-find-each-restaurant-once-and-keep-every-follow-up-with-its]]","[[QR-055-a-follow-up-reaches-only-the-provider-that-holds-the-item]]","[[QR-056-an-adapter-never-holds-a-provider-credential]]","[[QR-057-a-new-provider-needs-no-new-engine]]","[[SOL-019-one-capability-many-providers]]","[[DR-071-several-providers-carry-out-one-capability]]","[[DR-072-an-adapter-never-holds-a-provider-credential]]"]
+ingested-pages: ["[[FR-155-bring-a-provider-to-an-agent-by-a-deliberate-rollout]]","[[QR-058-every-call-to-a-capability-provider-is-visible-and-traceable]]","[[FR-153-use-several-booking-services-as-one]]","[[FR-154-find-each-restaurant-once-and-keep-every-follow-up-with-its]]","[[QR-055-a-follow-up-reaches-only-the-provider-that-holds-the-item]]","[[QR-056-an-adapter-never-holds-a-provider-credential]]","[[QR-057-a-new-provider-needs-no-new-engine]]","[[SOL-019-one-capability-many-providers]]","[[DR-071-several-providers-carry-out-one-capability]]","[[DR-073-an-adapter-never-holds-a-provider-credential]]"]
 ---
 
 # Several providers and their credentials: owner conversation 2026-12-30

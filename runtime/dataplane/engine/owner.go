@@ -27,6 +27,15 @@ func OwnerOf(r Request) Owner {
 	return Owner{Environment: r.Environment, Agent: r.AgentID, Principal: r.Origin.Subject}
 }
 
+// pathOf is the column owner_via of a run: the path by which its owner came in. A run without an owner has no path, and a path that was
+// not recorded stays unknown. FillOwners never fills it.
+func pathOf(r Request) sql.NullString {
+	if OwnerOf(r) == (Owner{}) || r.Origin.Via == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: r.Origin.Via, Valid: true}
+}
+
 // fillOwnerQueries give open work without an owner the principal and agent of its request (as the migration did, again for rows an
 // older gateway stored while the new schema was already in place), then the environment env to open work that has an owner but no
 // environment. Ended work is left alone: nothing reads it by owner.

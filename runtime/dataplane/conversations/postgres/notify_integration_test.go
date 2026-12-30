@@ -150,12 +150,39 @@ func TestIdleWaitersDoNotPollWhileListening(t *testing.T) {
 	for i := 0; i < idle; i++ {
 		id := fmt.Sprintf("conv_idle_%d", i)
 		storetest.Seed(t, b, id)
+		// A waiter that starts before its channel is listened to polls once more, after unhealthyPoll. That is
+		// not what this test is about, so the channel is listened to first.
+		release, err := a.lis.Add(ctx, a.commitChannel(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
 		go func() { _ = a.Wait(store.AsSystem(ctx), id, 100) }()
 	}
-	time.Sleep(time.Second) // every waiter has read once and is waiting
-	before := counter.total.Load()
+	before := settledStatements(t, a, counter, idle)
 	time.Sleep(4 * time.Second) // longer than the old poll of 2 s
 	if got := counter.total.Load() - before; got != 0 {
 		t.Fatalf("%d idle waiters ran %d statements in 4 s; they must wait for notifications", idle, got)
 	}
+}
+
+// settledStatements waits until n conversations have a waiter and the store has run no statement for a second, so that
+// every waiter has read once and is waiting. It returns the number of statements until then.
+func settledStatements(t *testing.T, s *Store, c *stmtCounter, n int) int64 {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	last, since := c.total.Load(), time.Now()
+	for time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		s.mu.Lock()
+		waiting := len(s.wake)
+		s.mu.Unlock()
+		if got := c.total.Load(); got != last || waiting != n {
+			last, since = got, time.Now()
+		} else if time.Since(since) >= time.Second {
+			return last
+		}
+	}
+	t.Fatalf("%d waiters did not settle", n)
+	return 0
 }

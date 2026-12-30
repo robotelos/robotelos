@@ -100,8 +100,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	if err != nil {
 		return protocol.AgentTurn{}, err
 	}
-	// The run acts for the principal that sent the message that triggered it.
-	origin.Subject = last.Sender
+	// The run acts for the principal that sent the message that triggered it, and keeps the path by which they came in.
+	origin.Subject, origin.Via = last.Sender, last.Via
 	ctx = withOwner(ctx, a.turnOwner(ctx, account, last.ConversationID, last.Sender))
 	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
