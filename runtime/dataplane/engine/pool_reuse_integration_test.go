@@ -71,10 +71,13 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	// Account A's full conversation is filled on another pool, so the one connection under test has served no request yet.
+	// A person of account A starts as many goals as a rate of seeded allows, on another pool, so the one connection under test has
+	// served no request yet.
+	const seeded = 5
+	ada := Origin{Subject: "user:ada"}
 	seed := pgtest.OpenDB(t, sch.App, 2)
-	for i := range MaxOpenGoals {
-		if _, _, err := Submit(ctx, seed, Request{AccountID: poolAccountA, ConversationID: "conv_full", TriggerEventID: fmt.Sprintf("evt_full_%d", i), Text: "x"}); err != nil {
+	for i := range seeded {
+		if _, _, err := Submit(ctx, seed, Request{AccountID: poolAccountA, ConversationID: "conv_full", TriggerEventID: fmt.Sprintf("evt_full_%d", i), AgentID: "concierge", Origin: ada, Text: "x", AdmissionsPerMinute: seeded}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,28 +86,28 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	app.SetConnMaxLifetime(0)
 	app.SetConnMaxIdleTime(0)
 	p := &poolProbe{t: t, app: app, admin: pgtest.OpenDB(t, sch.Admin, 2)}
-	p.check("before any call", MaxOpenGoals)
+	p.check("before any call", seeded)
 
 	first := Request{AccountID: poolAccountA, ConversationID: "conv_a", TriggerEventID: "evt_a", Text: "book a table"}
 	if _, created, err := Submit(ctx, app, first); err != nil || !created {
 		t.Fatalf("submit: created=%v, %v", created, err)
 	}
-	p.check("after a committed Submit", MaxOpenGoals+1)
+	p.check("after a committed Submit", seeded+1)
 
 	if _, created, err := Submit(ctx, app, first); err != nil || created {
 		t.Fatalf("submit again: created=%v, %v", created, err)
 	}
-	p.check("after a repeated Submit", MaxOpenGoals+1)
+	p.check("after a repeated Submit", seeded+1)
 
-	if _, _, err := Submit(ctx, app, Request{AccountID: poolAccountA, ConversationID: "conv_full", TriggerEventID: "evt_full_more", Text: "x"}); !errors.Is(err, ErrTooManyGoals) {
-		t.Fatalf("submit to a full conversation: %v, want ErrTooManyGoals", err)
+	if _, _, err := Submit(ctx, app, Request{AccountID: poolAccountA, ConversationID: "conv_full", TriggerEventID: "evt_full_more", AgentID: "concierge", Origin: ada, Text: "x", AdmissionsPerMinute: seeded}); !errors.Is(err, ErrAdmissionRate) {
+		t.Fatalf("submit beyond the rate: %v, want ErrAdmissionRate", err)
 	}
-	p.check("after a refused Submit (rolled back)", MaxOpenGoals+1)
+	p.check("after a refused Submit (rolled back)", seeded+1)
 
 	if root, ok, err := LineageRoot(ctx, app, poolAccountA, "conv_a"); err != nil || !ok || root != "conv_a" {
 		t.Fatalf("lineage root of account A: %q, %v, %v", root, ok, err)
 	}
-	p.check("after a read (LineageRoot)", MaxOpenGoals+1)
+	p.check("after a read (LineageRoot)", seeded+1)
 
 	// The next calls on the same connection are account B's.
 	if _, created, err := Submit(ctx, app, Request{AccountID: poolAccountB, ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "x"}); err != nil || !created {
@@ -113,5 +116,5 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	if root, ok, err := LineageRoot(ctx, app, poolAccountB, "conv_a"); err != nil || ok {
 		t.Fatalf("account B reads the lineage root of A's conversation: %q, %v, %v", root, ok, err)
 	}
-	p.check("after account B's calls", MaxOpenGoals+1)
+	p.check("after account B's calls", seeded+1)
 }

@@ -84,3 +84,26 @@ const ownerLockSpace = 594
 func ownerLock(account string, o Owner) string {
 	return "goals/" + account + "\x1f" + o.Environment + "\x1f" + o.Agent + "\x1f" + o.Principal
 }
+
+// admitAtRate refuses a new goal of the owner when the owner started perMinute of them within the last minute (zero selects
+// DefaultAdmissionsPerMinute). It runs under the owner's lock, so two requests that arrive together are counted one after the other. A new
+// goal is a run a person's words or press started: not the answer to a question, a round of a schedule, a notice, a follow-up or an
+// offer to cancel what a stop found.
+func admitAtRate(ctx context.Context, tx *sql.Tx, account string, o Owner, perMinute int) error {
+	if perMinute <= 0 {
+		perMinute = DefaultAdmissionsPerMinute
+	}
+	var recent int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM robotelos_engine_runs r
+		 WHERE r.account_id = $1 AND r.owner_principal = $2 AND r.owner_agent = $3 AND COALESCE(r.owner_environment, $4) = $4
+		   AND r.created_at > now() - make_interval(secs => $5)
+		   AND r.request->>'wait_id' IS NULL AND r.request->'slot' IS NULL AND r.request->'notice' IS NULL
+		   AND r.request->>'follows' IS NULL AND r.request->'cancel' IS NULL`, account, o.Principal, o.Agent, o.Environment, admissionWindow.Seconds()).Scan(&recent); err != nil {
+		return fmt.Errorf("engine: count the goals the owner started: %w", err)
+	}
+	if recent >= perMinute {
+		return ErrAdmissionRate
+	}
+	return nil
+}

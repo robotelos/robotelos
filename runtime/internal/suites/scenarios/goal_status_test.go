@@ -382,13 +382,13 @@ func TestGS4_OneGoalIsPausedResumedAndStoppedWhileTheOthersGoOn(t *testing.T) {
 	}
 }
 
-// GS5: a question about a goal is answered when the conversation has as many open goals as it may, and with none at all it is no question
-// about a goal.
-func TestGS5_AQuestionIsAnsweredAtTheLimitOfOpenGoals(t *testing.T) {
+// GS5: a question about a goal is answered with more goals open than the limit of five there was (ADR 0065 decision 6: there is none), and
+// with none at all it is no question about a goal.
+func TestGS5_AQuestionIsAnsweredWithManyOpenGoals(t *testing.T) {
 	for _, set := range goalSets() {
 		t.Run(set.name, func(t *testing.T) {
 			goals := []goalOf{set.watching}
-			for _, more := range []string{" too", " as well", " also", " please"} {
+			for _, more := range []string{" too", " as well", " also", " please", " again", " once more"} {
 				g := set.watching
 				g.say += more
 				goals = append(goals, g)
@@ -396,13 +396,10 @@ func TestGS5_AQuestionIsAnsweredAtTheLimitOfOpenGoals(t *testing.T) {
 			s := startGoals(t, goals)
 			s.start(s.engine("engine-1", engine.Hooks{}))
 			s.ask(goals)
-			if len(goals) != engine.MaxOpenGoals {
-				t.Fatalf("%d goals are not the limit", len(goals))
-			}
-			if got := s.how("What is going on?", "", "All I have: "); strings.Count(got, ": WATCHING") != engine.MaxOpenGoals {
+			if got := s.how("What is going on?", "", "All I have: "); strings.Count(got, ": WATCHING") != len(goals) {
 				t.Errorf("not every goal is named: %q", got)
 			}
-			if n := s.count(`SELECT count(*) FROM robotelos_engine_runs`); n != engine.MaxOpenGoals {
+			if n := s.count(`SELECT count(*) FROM robotelos_engine_runs`); n != len(goals) {
 				t.Errorf("%d runs after the question", n)
 			}
 		})

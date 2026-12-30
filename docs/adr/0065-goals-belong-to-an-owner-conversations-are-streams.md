@@ -5,7 +5,8 @@
   conversation; a conversation is only an input and output stream, or the agent cannot work on its goals when nobody is talking.
 - **Implemented:** in part. Runs, goals and standing goals record their owner (robotelos/robotelos#594 slice 0a, plan section
   3.73). Words find, tell and steer the owner's work in every conversation where the person is alone with the agent, and admission
-  takes the owner's lock (slice 0b, plan section 3.74). The supersede ledger still has the scope of the idempotency key: the two move
+  takes the owner's lock (slice 0b, plan section 3.74). New goals are admitted at a rate per owner, and any number may be open (plan
+  section 3.75). The supersede ledger still has the scope of the idempotency key: the two move
   to the owner together, in the issue of the key, because a ledger wider than the key would give a live booking a new key.
 - **Date:** 2026-12-29
 - **Scope:** Who a goal, a run, a standing goal and an Operation belong to, who may steer them, where their reports go, who sees them,
@@ -149,8 +150,9 @@ message. A person can have as much open work as their budget allows.
 - The budget today is per run (a bound on model calls), not per owner, so one message could start hundreds of goals. Admission is
   therefore limited by rate, not by count: how many goals one turn may start, and how many one owner may start in a short window, as
   settings of the agent release. A refused admission is told in words (owner's choice, 2026-12-29).
-- The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`, the slot decision `SKIPPED_FULL` / `STANDING_FULL`) stays
-  until a budget per owner exists (robotelos/robotelos#771), then goes.
+- The limit of standing goals per owner (`MaxStandings`, `ErrStandingFull`) stays until a budget per owner exists
+  (robotelos/robotelos#771), then goes. The slot decision `SKIPPED_FULL` / `STANDING_FULL` belonged to the limit of open work per
+  conversation and is no longer made.
 - Fairness between interactive and background work is robotelos/robotelos#772.
 
 ### 7. Only the owner sees the goals

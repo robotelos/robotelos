@@ -319,9 +319,9 @@ func TestAPausedRunWithAnUnknownOutcomeCanBeCancelledAndKeepsTheUnknown(t *testi
 	}
 }
 
-// (c) Five pieces of work of one conversation stopped after refusals: the conversation is full. One is cancelled, and a new request is
-// accepted again.
-func TestCancellingPausedWorkMakesRoomForANewRequest(t *testing.T) {
+// (c) Five pieces of work of one conversation stopped after refusals, and a sixth request is still started: there is no limit of open
+// work (ADR 0065 decision 6). The interpreter is told about the five, and one of them is cancelled by words.
+func TestManyPiecesOfPausedWorkAreToldAndOneIsCancelled(t *testing.T) {
 	w := plannerWorld(t, TableForTwoOrThree)
 	pk := &pickyRestaurant{Restaurant: w.rest, refuse: map[int]bool{2: true, 3: true}}
 	w.providers = map[string]engine.Provider{"restaurant.reserve": pk, "taxi.book": w.taxi}
@@ -329,32 +329,35 @@ func TestCancellingPausedWorkMakesRoomForANewRequest(t *testing.T) {
 	w.chooser.On("Forget the first one", "g1")
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	c := w.converse()
-	for i := range engine.MaxOpenGoals {
+	const paused = 5
+	for i := range paused {
 		c.say(askTable, "could not")
 		want := i + 1
 		w.eventually("the run to pause", func() bool {
 			return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == want
 		})
 	}
-	c.say(askTable, "too much open")
+	c.say(askTable, "could not")
+	w.eventually("the sixth run to pause", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'PAUSED'`) == paused+1
+	})
 	// While the five are revisable (robotelos/robotelos#293) the interpreter is told about them as open work, each of which the person
 	// can change by describing it (robotelos/robotelos#855), not as stopped work.
-	if works, stopped := w.interp.OpenWorks(), w.interp.OpenStopped(); len(works) == 0 || len(stopped) == 0 || len(works[len(works)-1]) != engine.MaxOpenGoals || len(stopped[len(stopped)-1]) != 0 {
+	if works, stopped := w.interp.OpenWorks(), w.interp.OpenStopped(); len(works) == 0 || len(stopped) == 0 || len(works[len(works)-1]) != paused || len(stopped[len(stopped)-1]) != 0 {
 		t.Errorf("revisable paused work is open work and nothing stopped: works %v, stopped %v", works, stopped)
 	}
-	// Not revisable, as a run paused before the mark existed: only a stop is about them, and the interpreter is told about all five.
+	// Not revisable, as a run paused before the mark existed: only a stop is about them, and the interpreter is told about all six.
 	w.notRevisable()
 	c.send("Forget the first one")
 	c.hear("Stopped")
-	if seen := w.interp.OpenStopped(); len(seen) == 0 || len(seen[len(seen)-1]) != engine.MaxOpenGoals {
-		t.Errorf("the interpreter was not told about the %d pieces of paused work: %v", engine.MaxOpenGoals, seen)
+	if seen := w.interp.OpenStopped(); len(seen) == 0 || len(seen[len(seen)-1]) != paused+1 {
+		t.Errorf("the interpreter was not told about the %d pieces of paused work: %v", paused+1, seen)
 	}
 	w.eventually("one run to end as cancelled", func() bool {
 		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'CANCELLED'`) == 1
 	})
-	c.say(askTable, "On it")
-	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != engine.MaxOpenGoals+1 {
-		t.Errorf("%d runs, want %d: the new request started one", n, engine.MaxOpenGoals+1)
+	if n := w.count(`SELECT count(*) FROM robotelos_engine_runs`); n != paused+1 {
+		t.Errorf("%d runs, want %d: a stop starts no work", n, paused+1)
 	}
 }
 

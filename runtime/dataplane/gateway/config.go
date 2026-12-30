@@ -25,6 +25,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/server/diag"
 	"github.com/robotelos/robotelos/protocol/transport/websocket"
 	"github.com/robotelos/robotelos/runtime/dataplane/models"
+	"github.com/robotelos/robotelos/runtime/internal/domain/releaseadmit"
 )
 
 // RequiredSchemaVersion is the newest engine migration the gateway and the engine need. They refuse to start on a
@@ -165,6 +166,11 @@ type Config struct {
 	// gateway as production.
 	Environment string
 	EffectsMode string
+
+	// GoalAdmissionsPerMinute is how many new goals one person may start with the goal agent within a minute (ADR 0065 decision 6), from
+	// ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE; zero selects engine.DefaultAdmissionsPerMinute. An agent's own setting, once the
+	// gateway reads releases for goals (robotelos/robotelos#1071), takes its place.
+	GoalAdmissionsPerMinute int
 
 	// Limits per principal (see server.Config). Zero selects the server's defaults, 20 connections,
 	// 100 subscriptions per connection, 20 commands per second with a burst of 40; -1 switches a
@@ -365,6 +371,13 @@ func loadConfig(getenv func(string) string) (Config, error) {
 			problems = append(problems, "ROBOTELOS_GATEWAY_ENVIRONMENT must be local, dev, stg or prod, not "+v)
 		}
 		cfg.Environment = v
+	}
+	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE")); v != "" {
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > releaseadmit.MaxAdmissionsPerMinute {
+			problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE must be a whole number from 1 to %d, not %s", releaseadmit.MaxAdmissionsPerMinute, v))
+		} else {
+			cfg.GoalAdmissionsPerMinute = n
+		}
 	}
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_PERSONAL_AGENTS")); v != "" {
 		for id := range strings.SplitSeq(v, ",") {

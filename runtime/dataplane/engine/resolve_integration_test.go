@@ -272,7 +272,7 @@ func (w *supersedeWorld) count(query string) int {
 	return n
 }
 
-// finish ends the run by hand, so that the open work of the conversation stays under MaxOpenGoals.
+// finish ends the run by hand.
 func (w *supersedeWorld) finish(runID string) {
 	w.t.Helper()
 	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_runs SET status = 'CANCELLED' WHERE run_id = $1`, runID); err != nil {

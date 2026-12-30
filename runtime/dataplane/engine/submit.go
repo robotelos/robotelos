@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/robotelos/robotelos/runtime/internal/obs"
 	"github.com/robotelos/robotelos/runtime/internal/pglock"
@@ -64,6 +65,9 @@ type Request struct {
 	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
 	// a model, and needs no text.
 	Press *PressRef `json:"press,omitempty"`
+	// AdmissionsPerMinute is how many new goals the owner may start within a minute (ADR 0065 decision 6), from the agent's settings;
+	// zero selects DefaultAdmissionsPerMinute. It is the admission's, so it is not stored with the request.
+	AdmissionsPerMinute int `json:"-"`
 	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
 	Cancel *CancelRef `json:"cancel,omitempty"`
 }
@@ -108,12 +112,17 @@ func RunID(r Request) string {
 	return "run_" + hex.EncodeToString(sum[:12])
 }
 
-// MaxOpenGoals is how many pieces of work one conversation can have open at the same time. The limit is for what one message can start: a
-// person who asks for more is told to finish or drop something first.
-const MaxOpenGoals = 5
+// DefaultAdmissionsPerMinute is how many new goals one owner may start within a minute when the agent and the installation name no other
+// number (ADR 0065 decision 6). There is no limit on how many goals are open: the rate only keeps a runaway client, or words repeated
+// in a loop, from starting work faster than a person asks for it. One message starts at most one goal, so it also bounds each turn.
+const DefaultAdmissionsPerMinute = 10
 
-// ErrTooManyGoals is returned when the conversation has MaxOpenGoals pieces of work open already.
-var ErrTooManyGoals = errors.New("engine: the conversation has too many pieces of work open")
+// admissionWindow is the window the rate counts in.
+const admissionWindow = time.Minute
+
+// ErrAdmissionRate is returned when the owner started as many new goals within the last minute as the rate allows: nothing was started,
+// and the same request a moment later is admitted.
+var ErrAdmissionRate = errors.New("engine: the owner started as many goals as the rate allows; ask again in a moment")
 
 // Submit records a request as a run for the engine to pick up. It connects as the
 // application role, bound to the account by row level security, and it is safe to
@@ -158,7 +167,7 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 			return "", false, fmt.Errorf("engine: lock the owner: %w", pglock.Classify(err))
 		}
 	}
-	// The count and the insert are one decision per conversation: two requests that arrive together must not both see room for one.
+	// The lineage root and the insert are one decision per conversation (below).
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/"+r.ConversationID); err != nil {
 		return "", false, fmt.Errorf("engine: lock the conversation: %w", pglock.Classify(err))
 	}
@@ -168,16 +177,9 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	// An answer to a question takes the place of the request that asked it: it is no new piece of work, and a request that was made
 	// already is not made twice.
-	if !known && r.WaitID == "" {
-		var open int
-		if err := tx.QueryRowContext(ctx, `
-			SELECT count(*) FROM robotelos_engine_runs r LEFT JOIN robotelos_goals g ON g.goal_id = r.goal_id
-			 WHERE r.conversation_id = $1 AND r.status IN ('RUNNING', 'PAUSED')
-			   AND (g.goal_id IS NULL OR g.status IN ('PROPOSED', 'ACTIVE', 'BLOCKED', 'SUSPENDED')) AND NOT `+foundNothing("r"), r.ConversationID).Scan(&open); err != nil {
-			return "", false, fmt.Errorf("engine: count the open work of %s: %w", r.ConversationID, err)
-		}
-		if open >= MaxOpenGoals {
-			return "", false, ErrTooManyGoals
+	if o := OwnerOf(r); !known && r.WaitID == "" && o.Principal != "" {
+		if err := admitAtRate(ctx, tx, r.AccountID, o, r.AdmissionsPerMinute); err != nil {
+			return "", false, err
 		}
 	}
 	if before != nil {

@@ -60,6 +60,7 @@ func (c shareCase) world(t *testing.T, people int, shared bool) (*world, *Source
 	}
 	src := &Source{Answers: c.answers}
 	w := newWorld(t, plans...)
+	w.crowd()
 	w.catalog = sharedCatalog(t, shared)
 	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, c.capability: src}
 	w.interp.On(c.request, InterpretWork)
@@ -182,6 +183,7 @@ func TestR2_ALeadWhoseEngineDiesHoldsNobodyUp(t *testing.T) {
 	}
 	src := &Source{Answers: c.answers}
 	w := newWorld(t, plans...)
+	w.crowd()
 	w.catalog = sharedCatalog(t, true)
 	w.providers = map[string]engine.Provider{"restaurant.reserve": w.rest, "taxi.book": w.taxi, c.capability: src}
 	w.interp.On(c.request, InterpretWork)

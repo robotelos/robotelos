@@ -40,6 +40,9 @@ type Agent struct {
 	Conversations store.Store // to read the conversation's home account
 	DB            *sql.DB     // connects as robotelos_app; used to submit runs
 	AgentID       string
+	// AdmissionsPerMinute is how many new goals one owner may start with this agent within a minute (ADR 0065 decision 6); zero selects
+	// engine.DefaultAdmissionsPerMinute.
+	AdmissionsPerMinute int
 	// Environment is the environment the agent serves (ADR 0063). It goes into every request, so that the work has an owner
 	// (ADR 0065: account, environment, agent and the verified principal). Empty where the installation states none.
 	Environment string
@@ -225,7 +228,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	// 4. Only a request for work creates anything durable. The planner is given the
 	// user's own words, never the interpreter's restatement.
 	req := engine.Request{
-		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Environment: a.Environment, Text: requestText(text, said), Origin: origin,
+		AccountID: account, ConversationID: last.ConversationID, TriggerEventID: last.EventID, AgentID: a.AgentID, Environment: a.Environment, AdmissionsPerMinute: a.AdmissionsPerMinute, Text: requestText(text, said), Origin: origin,
 	}
 	// A wish that is about one piece of work (stop, wait, go on) while several are open: which one is decided before anything is recorded.
 	runID := ""
@@ -506,9 +509,9 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 			}
 		}
 		switch _, _, err := engine.Submit(ctx, a.DB, req); {
-		case errors.Is(err, engine.ErrTooManyGoals):
-			// The conversation holds as much as it can: nothing was started, and the person is told so.
-			facts = append(facts, narrator.Fact{ID: "w1", Kind: narrator.KindWorkLimit, Data: map[string]any{"limit": engine.MaxOpenGoals}})
+		case errors.Is(err, engine.ErrAdmissionRate):
+			// The person started as many goals as the rate allows within a minute: nothing was started, and the person is told so.
+			facts = append(facts, workLimit("w1"))
 		case err != nil:
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the run: %w", err)
 		default:

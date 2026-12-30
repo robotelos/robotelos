@@ -722,3 +722,25 @@ func TestPersonalAgentsAreNamedAndNeedTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// The installation's rate of new goals per person (ADR 0065 decision 6) is a whole number from 1 to 120; unset leaves the engine's default.
+func TestTheRateOfNewGoalsIsReadWithinItsBounds(t *testing.T) {
+	cfg, err := LoadConfig(env(valid()))
+	if err != nil || cfg.GoalAdmissionsPerMinute != 0 {
+		t.Fatalf("unset: %d %v", cfg.GoalAdmissionsPerMinute, err)
+	}
+	for v, want := range map[string]int{"1": 1, "30": 30, "120": 120} {
+		e := valid()
+		e["ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE"] = v
+		if cfg, err := LoadConfig(env(e)); err != nil || cfg.GoalAdmissionsPerMinute != want {
+			t.Errorf("%s: %d %v", v, cfg.GoalAdmissionsPerMinute, err)
+		}
+	}
+	for _, v := range []string{"0", "121", "-3", "ten", "2.5"} {
+		e := valid()
+		e["ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE"] = v
+		if _, err := LoadConfig(env(e)); err == nil || !strings.Contains(err.Error(), "ROBOTELOS_GATEWAY_GOAL_ADMISSIONS_PER_MINUTE") {
+			t.Errorf("%s was taken: %v", v, err)
+		}
+	}
+}

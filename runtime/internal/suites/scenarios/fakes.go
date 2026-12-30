@@ -752,7 +752,7 @@ func (s *ScriptedNarrator) Generate(ctx context.Context, req narrator.Request) (
 		return answer("Because something changed, I am planning the rest again.", narrator.AssertWorkRevised, rv.ID), nil
 	}
 	if wl, ok := by[narrator.KindWorkLimit]; ok {
-		return answer("There is too much open at once. Finish or drop something first.", narrator.AssertWorkLimit, wl.ID), nil
+		return answer("You started a lot just now. Ask me again in a moment.", narrator.AssertWorkLimit, wl.ID), nil
 	}
 	if ww, ok := by[narrator.KindWhichWork]; ok {
 		return answer("Which one do you mean?", narrator.AssertWhichWork, ww.ID), nil
