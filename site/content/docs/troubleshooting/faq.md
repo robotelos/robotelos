@@ -10,7 +10,7 @@ Parts of it work today, and parts are experimental. The conversation protocol, d
 
 ## What do I need to try it?
 
-Go 1.27 and Docker. Run `robotelos dev doctor` to check. See [Requirements and support](/docs/getting-started/requirements/).
+Docker, and the Robotelos programs. The Quickstart downloads them from a signed pre-release. Building from source needs Go 1.27. Run `robotelos dev doctor` to check. See [Requirements and support](/docs/getting-started/requirements/).
 
 ## Do I need Kubernetes?
 

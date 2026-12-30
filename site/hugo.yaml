@@ -123,7 +123,7 @@ menu:
     - name: "Quickstart"
       parent: developers
       url: "/docs/getting-started/quickstart/"
-      pre: "A running instance in about five minutes"
+      pre: "Run an instance locally and chat with an agent"
       weight: 1
     - name: "Documentation"
       parent: developers

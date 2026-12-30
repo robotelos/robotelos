@@ -5,6 +5,7 @@ package softphone
 
 import (
 	"errors"
+	"log/slog"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -174,10 +175,15 @@ func TestABadAnswerEndsTheCallBeforeItIsAnswered(t *testing.T) {
 			p := newSIPPeer(t)
 			p.behave(behavior{inviteStatus: "200 OK", sections: sections})
 			phone, rec := testPhone(t, p)
+			logs := &logBuffer{}
+			phone.cfg.Log = slog.New(slog.NewJSONHandler(logs, nil))
 			call, err := phone.Dial(t.Context(), room, WithMediaSections(channel()))
 			var failed *DialError
 			if !errors.As(err, &failed) || call != nil {
 				t.Fatalf("dial: %v, want a DialError", err)
+			}
+			if lines := answerLines(t, logs); len(lines) != 1 {
+				t.Errorf("%d lines about the media of the answer, want 1 although its sections are refused", len(lines))
 			}
 			p.await("ACK", 1)
 			if len(p.received("BYE")) != 1 || rec.answered != 0 || len(rec.ends()) != 1 {

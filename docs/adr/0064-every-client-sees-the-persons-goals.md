@@ -8,7 +8,7 @@
   identifiers do not reach clients and that a goal keeps one handle on every channel of the person (decision 1); that only the owner
   sees their goals, in no group; and that goals belong to an owner, not a conversation (ADR 0065). Two independent reviews (2026-12-29)
   set the keys, the publication and the status rules.
-- **Implemented:** in part (robotelos/robotelos#594 slice 1a, plan section 3.77): the `robotelos.goal` state event under a handle,
+- **Implemented:** in part (robotelos/robotelos#594 slice 1a, plan section 3.78): the `robotelos.goal` state event under a handle,
   marked in the transaction of every cause and published into the owner's own conversations. A mark is kept per owner, not per goal: the
   publisher computes all of an owner's goals and appends those that differ. When a watch looks again is not in the event, because it
   moves with every look. Not built yet: the capabilities and results of a goal, the handles of the goals that follow each other, a

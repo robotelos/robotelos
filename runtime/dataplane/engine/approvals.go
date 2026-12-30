@@ -109,7 +109,7 @@ func OpenApprovals(ctx context.Context, db *sql.DB, account, conversation string
 }
 
 // withoutPin is the payload of an approval as what was asked: the booking an approval pins, and the steps pinned with it (pinnedRowsKey),
-// are the engine's (bindPinned), not a fact for anyone who reads the question.
+// are the engine's (bindPinned), as is that a yes is a new request (newRequestKey), not a fact for anyone who reads the question.
 func withoutPin(payload string) json.RawMessage {
 	var data map[string]json.RawMessage
 	if json.Unmarshal([]byte(payload), &data) != nil {
@@ -117,11 +117,13 @@ func withoutPin(payload string) json.RawMessage {
 	}
 	_, pin := data[pinnedBookingKey]
 	_, set := data[pinnedRowsKey]
-	if !pin && !set {
+	_, again := data[newRequestKey]
+	if !pin && !set && !again {
 		return json.RawMessage(payload)
 	}
 	delete(data, pinnedBookingKey)
 	delete(data, pinnedRowsKey)
+	delete(data, newRequestKey)
 	return mustJSON(data)
 }
 
@@ -225,6 +227,8 @@ type approvalRow struct {
 	ExpiresAt                                    time.Time
 	// Asked is how many approvals the run has had for this node; this row is the newest of them.
 	Asked int
+	// NewRequest says that a yes to the question is a new request to the provider (donebefore.go).
+	NewRequest bool
 }
 
 // resolutionPlanChanged is what a question says that was closed because a change of the work took its step away.
@@ -264,7 +268,7 @@ func (a approvalRow) state() string {
 func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	st.Approvals = map[string]approvalRow{}
 	rows, err := e.cfg.DB.QueryContext(ctx, `
-		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at
+		SELECT wait_id, node_key, status, resolution, fingerprint, expires_at, COALESCE(payload::jsonb -> '`+newRequestKey+`' = 'true', false)
 		  FROM robotelos_engine_waits WHERE run_id = $1 AND kind = 'APPROVAL' ORDER BY created_at, wait_id`, st.ID)
 	if err != nil {
 		return fmt.Errorf("engine: load approvals of %s: %w", st.ID, err)
@@ -273,7 +277,7 @@ func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	byID, asked := map[string]approvalRow{}, map[string]int{}
 	for rows.Next() {
 		var a approvalRow
-		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.NodeKey, &a.Status, &a.Resolution, &a.Fingerprint, &a.ExpiresAt, &a.NewRequest); err != nil {
 			return fmt.Errorf("engine: scan approval: %w", err)
 		}
 		byID[a.ID] = a
@@ -521,6 +525,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	if err != nil {
 		return err
 	}
+	var hidden []string
 	var details any = map[string]any{}
 	_ = json.Unmarshal(e.shownInput(step.Capability, input), &details)
 	if m, ok := details.(map[string]any); ok {
@@ -529,6 +534,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			if producer, found := planStep(st.Plan, b.Step); found {
 				if def, known := e.capDef(producer.Capability); known && slices.Contains(def.Internal, b.Output) {
 					delete(m, field)
+					hidden = append(hidden, field)
 				}
 			}
 		}
@@ -582,8 +588,18 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			// The step would make a second thing beside one that took effect and that nothing ends: the person is told what stays.
 			data["stays"] = stays
 		}
+		earlier, err := e.doneBefore(ctx, tx, st, step.Capability, input, hidden)
+		if err != nil {
+			return err
+		}
+		if earlier.mine {
+			data[doneBeforeKey] = true
+		}
 		data = concerns.addTo(data)
 		stored := map[string]any{}
+		if earlier.any {
+			stored[newRequestKey] = true
+		}
 		if ending {
 			// The person is shown what they would lose and never its identifier, which is pinned in the wait, where only the bind after
 			// the yes reads it (bindPinned).

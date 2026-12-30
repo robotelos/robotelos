@@ -18,7 +18,7 @@ import (
 )
 
 // Every goal reaches the owner's own conversation as a state event that a client can show (ADR 0064, robotelos/robotelos#594 slice 1,
-// plan 3.77): one per goal under a random handle, appended when what a client sees changed, never where others read along.
+// plan 3.78): one per goal under a random handle, appended when what a client sees changed, never where others read along.
 
 type goalEvent struct {
 	key, id string

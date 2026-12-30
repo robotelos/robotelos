@@ -19,12 +19,11 @@ import { pathToFileURL } from "node:url";
 // `source` names it, or null when that field is absent (then the notice says no holder is named). Never write a holder
 // the metadata does not give: collect() checks it against the installed package.json and fails on a mismatch.
 export const exceptions = new Map([
-  ["@uiw/codemirror-extensions-basic-setup@4.25.14", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
-  ["@uiw/codemirror-theme-github@4.25.14", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
-  ["@uiw/codemirror-themes@4.25.14", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
-  ["@uiw/react-codemirror@4.25.14", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
+  ["@uiw/codemirror-extensions-basic-setup@4.25.15", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
+  ["@uiw/codemirror-theme-github@4.25.15", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
+  ["@uiw/codemirror-themes@4.25.15", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
+  ["@uiw/react-codemirror@4.25.15", { holder: "kenny wong <wowohoo@qq.com>", source: "author" }],
   ["client-only@0.0.1", { holder: null, source: "author" }],
-  ["react-remove-scroll-bar@2.3.8", { holder: "Anton Korzunov <thekashey@gmail.com>", source: "author" }],
   ["server-only@0.0.1", { holder: null, source: "author" }],
 ]);
 

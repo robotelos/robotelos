@@ -6,7 +6,7 @@
 goals:
   - goal: "Ich möchte es ausprobieren"
     title: "Robotelos auf Ihrem Rechner ausführen"
-    text: "Prüfen Sie Ihren Rechner, starten Sie mit einem Befehl eine lokale Instanz und chatten Sie in etwa fünf Minuten mit einem Agent."
+    text: "Prüfen Sie Ihren Rechner, starten Sie mit einem Befehl eine lokale Instanz und chatten Sie mit einem Agent."
     url: "docs/getting-started/quickstart/"
   - goal: "Ich möchte es verstehen"
     title: "Was Robotelos ist und warum es existiert"

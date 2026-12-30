@@ -269,7 +269,7 @@ developers:
   kicker: "開発者体験"
   title: "最初の永続的なエージェントは、ここから。"
   lead: "まずはローカルで始めます。アプリケーションをつなぎます。準備ができたら、エージェントを定義して公開します。"
-  note: "ステップ 1 と 2 はお使いのノート PC で動きます。ステップ 3、エージェントの定義と公開には Robotelos のコントロールプレーンが必要です。[エージェントを公開する](/docs/operate/ship-an-agent/)を参照してください。"
+  note: "ステップ 1 はお使いのノート PC で動き、`robotelos dev up` はそこでサインイン用のコントロールプレーンも起動します。ステップ 2、エージェントの定義と公開の手順は[エージェントを公開する](/docs/operate/ship-an-agent/)を参照してください。"
   cta: { label: "クイックスタートに進む", url: "docs/getting-started/quickstart/" }
 
 closing:

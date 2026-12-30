@@ -12,15 +12,15 @@ hero:
 
 quickstart:
   kicker: "Quickstart"
-  title: "Eine laufende Instanz in etwa fünf Minuten"
-  lead: "Sie brauchen Go und Docker. <code>robotelos dev up</code> startet PostgreSQL, wendet die Migrationen an und betreibt ein Gateway mit einem deterministischen Mock-Agent, der Freigaben in Aktion zeigt."
+  title: "Eine lokale Instanz starten und mit einem Agent chatten"
+  lead: "Sie brauchen Docker. <code>robotelos dev up</code> startet PostgreSQL, wendet die Migrationen an und betreibt ein Gateway mit einem deterministischen Mock-Agent, der Freigaben in Aktion zeigt."
   steps_label: "Vom Laptop in die Produktion"
   steps:
     - { key: install, verb: "Lokal starten", short: "robotelos dev up startet PostgreSQL, ein Gateway und einen Mock-Agent." }
     - { key: chat, verb: "App anbinden", short: "Verfolgen Sie die Unterhaltung über SSE, WebSocket oder gRPC." }
     - { key: define, verb: "Agent definieren", short: "Beschreiben Sie ihn in YAML und wenden Sie ihn auf eine Control Plane an." }
     - { key: release, verb: "Deployen", short: "Neue Versionen deklarativ ausrollen." }
-  note: "Schritt eins und zwei laufen auf Ihrem Laptop. Einen Agent zu definieren und auszuliefern setzt eine Robotelos Control Plane voraus; {link} zeigt, wie."
+  note: "Schritt eins und zwei laufen auf Ihrem Laptop. <code>robotelos dev up</code> startet dort auch eine Control Plane für die Anmeldung. {link} zeigt, wie Sie einen Agent definieren und ausliefern."
   note_link: { label: "Agent ausliefern", url: "docs/operate/ship-an-agent/" }
   primary: { label: "Dem Quickstart folgen", url: "docs/getting-started/quickstart/" }
   secondary: { label: "Fehlerbehebung", url: "docs/troubleshooting/common-problems/" }
