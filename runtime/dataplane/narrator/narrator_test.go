@@ -312,3 +312,13 @@ func TestTheFallbackNamesWhatStillStands(t *testing.T) {
 		t.Errorf("what still stands is not named: %q", text)
 	}
 }
+
+// Work that was not started is told with its own reason: somebody who is not signed in is not told to ask again (ADR 0065 decision 2).
+func TestTheFallbackTellsWhyWorkWasNotStarted(t *testing.T) {
+	for reason, want := range map[string]string{"RATE": "Ask me again in a moment.", "NOT_SIGNED_IN": "someone who is signed in"} {
+		text, ok := Fallback(Fact{ID: "f1", Kind: KindWorkLimit, Data: map[string]any{"reason": reason}})
+		if !ok || !strings.Contains(text, want) || reason != "RATE" && strings.Contains(text, "again") {
+			t.Errorf("%s: %q", reason, text)
+		}
+	}
+}

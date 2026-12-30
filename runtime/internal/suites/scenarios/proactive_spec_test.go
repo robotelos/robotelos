@@ -290,7 +290,7 @@ var proactiveProfiles = map[string]profile{
 		shop: func() *Source { return &Source{Answers: prices(900)} },
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Brief me on the camera price",
 				Every: time.Second, Until: time.Now().Add(time.Minute), MaxSlots: 3,
 			}
 		},
@@ -300,7 +300,7 @@ var proactiveProfiles = map[string]profile{
 		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Tell me the status of the permit",
 				Every: time.Second, Until: time.Now().Add(time.Minute), MaxSlots: 3,
 			}
 		},
@@ -313,7 +313,7 @@ var proactiveProfiles = map[string]profile{
 		shop: func() *Source { return &Source{Answers: prices(900)} },
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Brief me on the camera price",
 				Every: time.Second, Until: time.Now().Add(4500 * time.Millisecond), CatchUp: engine.CatchUpAll,
 			}
 		},
@@ -326,7 +326,7 @@ var proactiveProfiles = map[string]profile{
 		shop: func() *Source { return &Source{Answers: []string{`{"status":"in_review"}`}} },
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Tell me the status of the permit",
 				Every: time.Second, Until: time.Now().Add(4500 * time.Millisecond), CatchUp: engine.CatchUpAll,
 			}
 		},
@@ -337,7 +337,7 @@ var proactiveProfiles = map[string]profile{
 		engineAfter: 4500 * time.Millisecond,
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Brief me on the camera price",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Brief me on the camera price",
 				Every: time.Second, Until: time.Now().Add(4900 * time.Millisecond),
 			}
 		},
@@ -348,7 +348,7 @@ var proactiveProfiles = map[string]profile{
 		engineAfter: 4500 * time.Millisecond,
 		standing: func(c string) engine.Standing {
 			return engine.Standing{
-				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Text: "Tell me the status of the permit",
+				ID: "std_spec", AccountID: alice.Account, ConversationID: c, AgentID: "concierge", Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Text: "Tell me the status of the permit",
 				Every: time.Second, Until: time.Now().Add(4900 * time.Millisecond),
 			}
 		},

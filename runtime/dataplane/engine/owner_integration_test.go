@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -135,7 +136,7 @@ func TestOpenWorkFromBeforeTheOwnerGetsItsOwnerAndTheEngineGivesItsEnvironment(t
 }
 
 // TestASubmittedRequestRecordsItsOwner: a request of a verified principal records the principal, the agent and the environment; one
-// without a principal records no owner.
+// without a principal or an agent is refused.
 func TestASubmittedRequestRecordsItsOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -148,20 +149,26 @@ func TestASubmittedRequestRecordsItsOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anonymous, _, err := Submit(ctx, app, Request{AccountID: "acct_1", ConversationID: "conv_2", TriggerEventID: "evt_2", AgentID: "concierge", Text: "a table"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if e, a, p := owners(t, admin, "robotelos_engine_runs", "run_id", owned); e.String != "stg" || a.String != "concierge" || p.String != "user:ada" {
 		t.Errorf("owner %v/%v/%v, want stg/concierge/user:ada", e, a, p)
 	}
-	if e, a, p := owners(t, admin, "robotelos_engine_runs", "run_id", anonymous); e.Valid || a.Valid || p.Valid {
-		t.Errorf("a request without a principal has the owner %v/%v/%v", e, a, p)
+	// New work that nobody can own is refused, and nothing of it is stored (ADR 0065 decision 2).
+	for name, r := range map[string]Request{
+		"no principal": {AccountID: "acct_1", ConversationID: "conv_2", TriggerEventID: "evt_2", AgentID: "concierge", Text: "a table"},
+		"no agent":     {AccountID: "acct_1", ConversationID: "conv_3", TriggerEventID: "evt_3", Text: "a table", Origin: Origin{Subject: "user:ada"}},
+	} {
+		if _, _, err := Submit(ctx, app, r); !errors.Is(err, ErrNoOwner) {
+			t.Errorf("%s: %v, want ErrNoOwner", name, err)
+		}
+	}
+	var stored int
+	if err := admin.QueryRowContext(ctx, `SELECT count(*) FROM robotelos_engine_runs`).Scan(&stored); err != nil || stored != 1 {
+		t.Errorf("%d runs are stored (%v), want the owned one only", stored, err)
 	}
 }
 
 // TestAnOwnersAdmissionsAreOneAfterTheOther is ADR 0065 decision 4: what one owner takes on is decided under one lock, whatever the
-// conversation; another owner, or a request without one, is not held up by it.
+// conversation; another owner is not held up by it.
 func TestAnOwnersAdmissionsAreOneAfterTheOther(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -187,7 +194,7 @@ func TestAnOwnersAdmissionsAreOneAfterTheOther(t *testing.T) {
 		}()
 		return done
 	}
-	for name, done := range map[string]<-chan error{"another owner": submit("conv_bo", "user:bo"), "no owner": submit("conv_none", "")} {
+	for name, done := range map[string]<-chan error{"another owner": submit("conv_bo", "user:bo")} {
 		select {
 		case err := <-done:
 			if err != nil {

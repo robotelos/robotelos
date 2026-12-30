@@ -38,6 +38,17 @@ printf 'req42' > "$allowed/req42/index.html"
 add_metamodel_fixture "$allowed"
 bash "$check_script" "$allowed" "$inventory"
 
+new_page="$fixture_root/new-page"
+cp -a "$allowed" "$new_page"
+mkdir -p "$new_page/functional-requirements/FR-999-written-here" "$fixture_root/wiki/functional-requirements"
+printf 'requirements' > "$new_page/functional-requirements/FR-999-written-here/index.html"
+if bash "$check_script" "$new_page" "$inventory" "$fixture_root/wiki" >/dev/null 2>&1; then
+	printf 'publication check accepted a route without a wiki page\n' >&2
+	exit 1
+fi
+touch "$fixture_root/wiki/functional-requirements/FR-999-written-here.md"
+bash "$check_script" "$new_page" "$inventory" "$fixture_root/wiki"
+
 unreviewed_route="$fixture_root/unreviewed-route"
 cp -a "$allowed" "$unreviewed_route"
 mkdir -p "$unreviewed_route/page/goals/unreviewed-goal"

@@ -33,7 +33,7 @@ func (f found) Lookup(context.Context, Call) (json.RawMessage, bool, error) {
 func TestThePrivateEntriesOfAResultAreToldOnlyToThePersonAlone(t *testing.T) {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	ctx := context.Background()
-	if _, err := Stand(ctx, pgtest.OpenDB(t, sch.App, 2), Standing{ID: "std_1", AccountID: "acct_1", ConversationID: "conv_1", Text: "List the photos", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: Origin{Subject: "par_ann"}}); err != nil {
+	if _, err := Stand(ctx, pgtest.OpenDB(t, sch.App, 2), Standing{ID: "std_1", AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_1", Text: "List the photos", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: Origin{Subject: "par_ann"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pgtest.OpenDB(t, sch.Admin, 1).ExecContext(ctx, `

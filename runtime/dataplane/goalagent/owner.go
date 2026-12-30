@@ -50,3 +50,8 @@ func ownerOf(ctx context.Context) engine.Owner {
 func workLimit(id string) narrator.Fact {
 	return narrator.Fact{ID: id, Kind: narrator.KindWorkLimit, Data: map[string]any{"reason": "RATE"}}
 }
+
+// workNoOwner says that a request was not started because no verified person asked for it (ADR 0065 decision 2).
+func workNoOwner(id string) narrator.Fact {
+	return narrator.Fact{ID: id, Kind: narrator.KindWorkLimit, Data: map[string]any{"reason": "NOT_SIGNED_IN"}}
+}

@@ -23,7 +23,7 @@ import (
 func (w *supersedeWorld) runIn(account, conversation, root string) *runState {
 	w.t.Helper()
 	w.n++
-	id, _, err := Submit(w.ctx, w.app, Request{AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", LineageRoot: root})
+	id, _, err := Submit(w.ctx, w.app, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", LineageRoot: root})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestANullRootRowIsPartOfItsConversationsLedger(t *testing.T) {
 	w := newSupersedeWorld(t, true)
 	first := w.bookIn("acct_1", "conv_a", "", "R1")
 	w.forgetRoots("conv_a")
-	st, err := w.e.load(w.ctx, RunID(Request{AccountID: "acct_1", ConversationID: "conv_a", TriggerEventID: "evt_1"}))
+	st, err := w.e.load(w.ctx, RunID(Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_a", TriggerEventID: "evt_1"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestConcurrentFirstSubmitsStoreOneRoot(t *testing.T) {
 	errs := make([]error, n)
 	for i := range n {
 		wg.Go(func() {
-			ids[i], _, errs[i] = Submit(w.ctx, w.app, Request{AccountID: "acct_1", ConversationID: "conv_c", TriggerEventID: fmt.Sprintf("evt_c%d", i), Text: "x", LineageRoot: fmt.Sprintf("conv_root%d", i)})
+			ids[i], _, errs[i] = Submit(w.ctx, w.app, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_c", TriggerEventID: fmt.Sprintf("evt_c%d", i), Text: "x", LineageRoot: fmt.Sprintf("conv_root%d", i)})
 		})
 	}
 	wg.Wait()
