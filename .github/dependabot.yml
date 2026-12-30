@@ -17,6 +17,15 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Substrate 1.1.0 requires Kubernetes 0.38, which moved to
+    # structured-merge-diff v7. controller-runtime 0.25 does not compile
+    # with it, so the operator does not build. Remove both entries when a
+    # controller-runtime release supports Kubernetes 0.38.
+    ignore:
+      - dependency-name: "go.ate.dev/substrate"
+        versions: [">=1.1.0"]
+      - dependency-name: "k8s.io/*"
+        versions: [">=0.38.0-alpha.0"]
     groups:
       go-dependencies:
         patterns: ["*"]
