@@ -150,16 +150,6 @@ menu:
       url: "/architecture/"
       pre: "Goals and requirements with direct traceability"
       weight: 6
-    - name: "Functional requirements"
-      parent: developers
-      url: "/req42/functional-requirements/"
-      pre: "Goal coverage, hierarchy and requirement details"
-      weight: 7
-    - name: "Architecture views"
-      parent: developers
-      url: "/arc42/"
-      pre: "Building blocks, deployment, runtime and crosscutting concepts"
-      weight: 8
     - identifier: ecosystem
       name: "Ecosystem"
       url: "/ecosystem/"
