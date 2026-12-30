@@ -1,5 +1,7 @@
 # ADR 0036: Party access to agents
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: decision 9 uses one token store and one broker in the fleet, not a broker in the control plane, and members may have connections too. Its threat model is [threat-model-personal-connections.md](../architecture/threat-model-personal-connections.md); parties need a review of their own.
+
 - **Status:** Accepted as direction, 2026-11-30 (owner decisions). The detailed design is open. Agreed are only "Agreed decisions" and the amendment of ADR 0029 that the owner confirmed (first paragraph of "Amendments and conflicts").
 - **Implemented:** no. TARGET. Nothing of it is built.
 - **Date:** 2026-11-30

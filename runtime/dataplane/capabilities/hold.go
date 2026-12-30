@@ -35,14 +35,20 @@ func testHold() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: TestHold, Version: "1",
 		Description: "For tests only: waits for a number of seconds and then reports that it is done. Use it when the request asks to wait.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"seconds"},
-			"properties": map[string]any{
-				"seconds": map[string]any{"type": "integer", "minimum": 0.0, "maximum": float64(MaxHold), "description": "How many seconds to wait."},
+		Kind:        taskplanner.KindQuery,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"seconds"},
+				"properties": map[string]any{
+					"seconds": map[string]any{"type": "integer", "minimum": 0.0, "maximum": float64(MaxHold), "description": "How many seconds to wait."},
+				},
 			},
 		},
-		Outputs: []string{"status"}, RetrySafe: true, Kind: taskplanner.KindQuery,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"done"`)},
+		Result: taskplanner.Result{
+			Outputs: []string{"status"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"done"`)},
+		},
+		Rules: taskplanner.Rules{RetrySafe: true},
 	}
 }
 

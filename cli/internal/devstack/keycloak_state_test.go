@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// startKeycloakRecordingState runs startKeycloak against the fake Docker and returns the state file as it was when the container was
+// startKeycloakRecordingState runs prepareResources (both databases external: Keycloak alone) against the fake Docker and returns the state file as it was when the container was
 // created.
 func startKeycloakRecordingState(t *testing.T, f *fakeDocker, o Options) State {
 	t.Helper()
@@ -28,7 +28,7 @@ func startKeycloakRecordingState(t *testing.T, f *fakeDocker, o Options) State {
 		}
 		return f.run(ctx, args...)
 	}
-	if err := startKeycloak(t.Context(), o, &st, slog.New(slog.DiscardHandler)); err != nil {
+	if _, _, err := prepareResources(t.Context(), o, &st, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 	if !created {
@@ -63,8 +63,10 @@ func TestTheKeycloakPortIsRecordedBeforeCreateAndStatusPrintsIt(t *testing.T) {
 func TestAChangedKeycloakPortIsSaved(t *testing.T) {
 	f := installFakeDocker(t)
 	o := keycloakOptions(t, t.TempDir()).withDefaults()
-	writeState(t, o, func(s *State) { s.KeycloakContainer, s.KeycloakPort = o.KeycloakContainerName, 1111 })
-	f.containers[o.KeycloakContainerName] = "running"
+	writeState(t, o, func(s *State) {
+		s.KeycloakContainer, s.KeycloakFrom, s.KeycloakPort = o.KeycloakContainerName, provenanceCreated, 1111
+	})
+	f.addContainer(o.KeycloakContainerName, "running", "", readStateFile(t, o).InstallationID)
 	atCreate := startKeycloakRecordingState(t, f, o)
 	if atCreate.KeycloakPort != o.KeycloakPort {
 		t.Fatalf("at create the state must hold the new port %d, got %d", o.KeycloakPort, atCreate.KeycloakPort)
@@ -78,7 +80,7 @@ func TestAChangedKeycloakPortIsSaved(t *testing.T) {
 func TestAnOldStateWithoutTheKeycloakPortPrintsNoURL(t *testing.T) {
 	f := installFakeDocker(t)
 	o := keycloakOptions(t, t.TempDir()).withDefaults()
-	writeState(t, o, func(s *State) { s.KeycloakContainer = o.KeycloakContainerName })
+	writeState(t, o, func(s *State) { s.KeycloakContainer, s.KeycloakFrom = o.KeycloakContainerName, provenanceLegacy })
 	raw, err := os.ReadFile(statePath(o.StateDir))
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +88,7 @@ func TestAnOldStateWithoutTheKeycloakPortPrintsNoURL(t *testing.T) {
 	if bytes.Contains(raw, []byte("keycloak_port")) {
 		t.Fatalf("an old state has no keycloak_port field:\n%s", raw)
 	}
-	f.containers[o.KeycloakContainerName] = "running"
+	f.addContainer(o.KeycloakContainerName, "running", "", "")
 	var out bytes.Buffer
 	if err := Status(t.Context(), o, &out); err != nil {
 		t.Fatal(err)
@@ -119,9 +121,9 @@ func TestDownReportsOnlyAKeycloakContainerItRemoved(t *testing.T) {
 			f := installFakeDocker(t)
 			o := keycloakOptions(t, t.TempDir())
 			o.DatabaseURL = "postgres://x@127.0.0.1:5999/robotelos" // external: Down touches only Keycloak
-			writeState(t, o.withDefaults(), func(s *State) { s.KeycloakContainer = o.KeycloakContainerName })
+			writeState(t, o.withDefaults(), func(s *State) { s.KeycloakContainer, s.KeycloakFrom = o.KeycloakContainerName, provenanceLegacy })
 			if tc.exists {
-				f.containers[o.KeycloakContainerName] = "running"
+				f.addContainer(o.KeycloakContainerName, "running", "", "")
 			}
 			var out bytes.Buffer
 			if err := Down(t.Context(), o, false, &out); err != nil {

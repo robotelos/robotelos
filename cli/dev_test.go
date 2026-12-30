@@ -349,3 +349,37 @@ func TestTheControlDatabaseURLComesFromTheFileOrTheEnvironment(t *testing.T) {
 		t.Errorf("an unreadable file names the flag: %v", err)
 	}
 }
+
+// --adopt-database exists for dev up only, and has no use with an external database. No case here reaches Docker: the external database
+// of the environment keeps down, status and doctor away from it, should one of them take the flag.
+func TestAdoptDatabaseBelongsToDevUpWithItsOwnDatabase(t *testing.T) {
+	dir := t.TempDir()
+	env := func(k string) string {
+		switch k {
+		case "ROBOTELOS_CONFIG":
+			return filepath.Join(dir, "config")
+		case "ROBOTELOS_DEV_DATABASE_URL":
+			return "postgres://owner@127.0.0.1:1/db"
+		}
+		return ""
+	}
+	for _, sub := range []string{"down", "status"} {
+		var out, errOut bytes.Buffer
+		err := run(t.Context(), []string{"dev", sub, "--adopt-database"}, &out, &errOut, env)
+		if err == nil || !strings.Contains(err.Error()+errOut.String(), "adopt-database") {
+			t.Errorf("dev %s must refuse --adopt-database: %v", sub, err)
+		}
+	}
+	var out, errOut bytes.Buffer
+	err := run(t.Context(), []string{"dev", "up", "--adopt-database"}, &out, &errOut, env)
+	if err == nil || !strings.Contains(err.Error(), "--adopt-database") || !strings.Contains(err.Error(), "external") {
+		t.Errorf("dev up refuses it with an external database: %v", err)
+	}
+	if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
+		t.Errorf("nothing may be written: %v %v", entries, readErr)
+	}
+	out.Reset()
+	if err := run(t.Context(), []string{"help", "dev"}, &out, &errOut, env); err != nil || !strings.Contains(out.String(), "--adopt-database") {
+		t.Errorf("the help names the flag: %v", err)
+	}
+}

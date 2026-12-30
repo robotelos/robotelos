@@ -23,10 +23,11 @@ while IFS= read -r -d '' emitted_path; do
 	fi
 done < <(find "$public_dir" -mindepth 1 -print0)
 
-node - "$public_dir" "$inventory" <<'NODE'
+wiki=${3:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)/architecture/arc/wiki"}
+node - "$public_dir" "$inventory" "$wiki" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
-const [root, inventoryPath] = process.argv.slice(2);
+const [root, inventoryPath, wiki] = process.argv.slice(2);
 const [header, ...rows] = fs.readFileSync(inventoryPath, 'utf8').trimEnd().split(/\r?\n/);
 const columns = header.split('\t');
 const routeColumn = columns.indexOf('public_route_custom_domain');
@@ -73,7 +74,17 @@ function artifactsOnDisk(type) {
 }
 for (const type of expected.keys()) {
   const routes = expected.get(type);
+  // A page written after the former site has no inventory row. Its wiki page is the proof
+  // that it belongs to the specification.
+  const prefix = type === 'goal' ? 'page/goals' : 'functional-requirements';
+  const source = path.join(wiki, type === 'goal' ? 'goals' : 'functional-requirements');
   const actual = routesOnDisk(type);
+  for (const route of actual) {
+    const slug = route.slice(prefix.length + 2, -1);
+    if (!routes.has(route) && !slug.includes('/') && fs.existsSync(path.join(source, `${slug}.md`))) {
+      routes.set(route, `${prefix}/${slug}/index.html`);
+    }
+  }
   const missing = [...routes.keys()].filter((route) => !fs.existsSync(path.join(root, routes.get(route))));
   const extra = [...actual].filter((route) => !routes.has(route));
   if (missing.length || extra.length || actual.size !== routes.size) {

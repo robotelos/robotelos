@@ -137,7 +137,7 @@ func TestEveryADRHasItsEntryAndIsPublished(t *testing.T) {
 	for _, finding := range findings {
 		t.Error(finding)
 	}
-	if err := model.UseLegacyPublicRoutes(strings.NewReader("public_route_custom_domain\tartifact_path\n")); err != nil {
+	if err := model.UseLegacyPublicRoutes(strings.NewReader("public_route_custom_domain\tartifact_path\n/decisions/\tdecisions/index.html\n")); err != nil {
 		t.Fatal(err)
 	}
 	if err := model.UseCanonicalADRReferences(directory); err != nil {

@@ -1,13 +1,13 @@
 # Robotelos architecture and requirements
 
-This repository describes **what [Robotelos](https://github.com/robotelos/robotelos)
+This folder describes **what [Robotelos](https://github.com/robotelos/robotelos)
 must do and how it is built**, in a form you can read without opening the code.
 Robotelos is an open-source platform for the full AI agent lifecycle, from development and evaluation to deployment and operation. Its target is durable, goal-driven and proactive agents with native multimodal interaction, inspired by autonomous robotics and independent of a mandatory Kubernetes deployment.
 
 The carrier communications target adds numberless web/app access, native IMS, qualified multimedia participation and external CCaaS handover, without a mandatory communications vendor. See [SOL-018](wiki/solution-strategy/SOL-018-carrier-multimedia-communication-and-external-handover.md).
 
-**Browse it:** [arc.robotelos.dev](https://arc.robotelos.dev/)
-(rebuilt on every push to `main`).
+**Browse it:** [robotelos.dev/architecture](https://robotelos.dev/architecture/)
+(rebuilt on every change on `main`).
 
 ## Where to start
 
@@ -20,7 +20,7 @@ The carrier communications target adds numberless web/app access, native IMS, qu
 | How well it must do it | [`wiki/quality-requirements/`](wiki/quality-requirements/): durability, no duplicate effects, tenant isolation, voice latency and more, each as a testable scenario |
 | The big architecture choices, in short | [`wiki/solution-strategy/`](wiki/solution-strategy/), starting with [SOL-001](wiki/solution-strategy/SOL-001-durable-engine-with-separate-planes-on-postgresql.md) |
 | The parts and how they fit | [building blocks](wiki/building-blocks/), [runtime scenarios](wiki/runtime-scenarios/), [deployment nodes](wiki/deployment-nodes/), [crosscutting concepts](wiki/crosscutting-concepts/) |
-| Why a decision was made | [`wiki/decisions/`](wiki/decisions/): one page per robotelos ADR, with problem, options and outcome |
+| Why a decision was made | [Architecture Decisions](https://robotelos.dev/decisions/): one page per ADR, generated from [`docs/adr/`](../../docs/adr/) |
 | What a word means | [`wiki/domain-terms/`](wiki/domain-terms/): Run, Goal, Task, Effect, Operation ledger, fencing, release, rollout, R-DYN… |
 
 Every page links the sources it was derived from (`raw/sources/`) and the pages it
@@ -29,9 +29,9 @@ and the decision behind that.
 
 ## How it relates to the robotelos repository
 
-The [robotelos repository](https://github.com/robotelos/robotelos) is the authority.
-Its PRD, ADRs and architecture documents win wherever this wiki disagrees, and the
-decision records here mirror its ADRs instead of making new ones
+This folder is part of the [robotelos repository](https://github.com/robotelos/robotelos).
+The PRD, the ADRs and the architecture documents in `docs/` win wherever this wiki
+disagrees. A decision exists only as an ADR; `wiki/decisions/` holds its ID and links
 ([custom/conventions.md](custom/conventions.md)). This wiki is a structured,
 cross-linked view of those documents, the open issues and the code, kept readable
 for developers and architects who are new to the code base.
@@ -77,6 +77,7 @@ Run these commands from the root of the robotelos repository. They replace the
 Systems42 dashboard and its scripts, which are not kept here.
 
 - **Check the pages:** `go run ./cmd/robotelos-arc lint`
+- **Add the entry of an ADR:** `go run ./cmd/robotelos-arc spec decision docs/adr/<file> --write`
 - **Draft a page or an issue:** `go run ./cmd/robotelos-arc spec draft --help` and
   `go run ./cmd/robotelos-arc issue --help`
 - **Publish:** the Hugo site in `site/` generates the public pages from this folder.
