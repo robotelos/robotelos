@@ -2284,3 +2284,36 @@ starter store it as the release before did, and a schedule from before owners st
 conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
 fails NO1.
 
+### 3.77 Every goal reaches its owner's own conversation (robotelos/robotelos#594, ADR 0064 decisions 1 and 5, slice 1a)
+
+> (the app, opened again the next morning) A table, then a taxi: waits for your yes. The permit: checked every two hours, next at 14:00.
+
+A client saw messages, questions and a progress line that was gone after a reconnect. Now every goal and standing goal of an owner has
+one `robotelos.goal` state event, and each change that a client sees appends a revision. It is for showing only: nothing is steered
+through it.
+
+- **Handle.** The state key is a random name (`gl_…`, a question `ask_…`) stored once per owner and internal key. A goal that asked
+  for a value before it had a plan keeps its handle when the answer carries it on. No run, goal, wait or account id is in an event.
+- **Marks.** Triggers, deferred to the commit, raise the version of the owner's row in `robotelos_goal_marks` on every change of a
+  run, goal, standing goal, step, question, command or round. A row with something newer than what was told is what is still to tell,
+  so a process that dies loses nothing and no periodic sweep is needed yet.
+- **Publisher.** `goalagent.GoalPublisher`, called from the engine's clock, computes the owner's goals from the same views that answer
+  "how is it going?", and appends an event when what a client sees differs from the latest one. The event id is a digest of the handle,
+  the previous event and the content. A conversation that fails is tried again later and holds up no other.
+- **Where.** The primary conversation of a personal assistant, else the conversations the owner's goals started in; only those in which
+  the owner is the one person. A member who joins such a conversation later reads its history, these events included, as they read its
+  messages.
+- **A watch** is watched also while it takes a reading, in the answer to "how is it going?" too, and when it looks again is not told:
+  either would append an event with every look.
+- **Not built yet:** publishing again after a rollover (slice 1b), results, capabilities, the handles of follow-ups, the timeline.
+
+**Design fit check (3.14).** Goal manager: owns the states that are told; the publisher reads them and decides nothing. Task planner,
+behavior tree and capability graph: unchanged.
+
+**Evals.** No spec: the events hold codes and the planner's statement, no words written for them, and a spec grades what is said.
+
+Tests: **EV1** (a table and a taxi: the question, the run through, one handle, no id, a second telling appends nothing), **EV2** (a
+standing goal), **EV3** (nothing where others read along), **EV4** (the handle stays across an answered question), **EV5** (completing
+one goal appends nothing to another that waits). The soak test of watches fails if events grow with the looks. pgTAP
+`goal-publication.test.sql`.
+

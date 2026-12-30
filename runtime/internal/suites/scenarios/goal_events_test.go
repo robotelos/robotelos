@@ -7,6 +7,7 @@ package scenarios
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -35,7 +36,7 @@ func (w *world) goalEvents(conversation string) []goalEvent {
 			}
 			e := goalEvent{key: *se.Event.StateKey, id: se.Event.EventID}
 			if err := json.Unmarshal(se.Event.Content, &e.content); err != nil {
-				return err
+				return fmt.Errorf("read a goal event: %w", err)
 			}
 			out = append(out, e)
 		}
@@ -119,6 +120,8 @@ func TestEV1_AGoalIsToldAsItGoesUnderOneHandle(t *testing.T) {
 	w.goalsTold()
 	before := w.appended(conv)
 	w.exec(`UPDATE robotelos_goal_marks SET published = 0`) // as after a crash between the append and the record of it
+	w.goalsTold()
+	w.exec(`UPDATE robotelos_goal_marks SET version = version + 1`) // a change that no client sees
 	w.goalsTold()
 	if after := w.appended(conv); after != before {
 		t.Errorf("telling the same again appended %d events", after-before)
