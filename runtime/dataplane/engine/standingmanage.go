@@ -62,7 +62,7 @@ type StandingView struct {
 
 	// For the runtime only.
 	id, starter   string    // the standing goal, and the principal who set it up
-	number        int       // its place among all the standing goals of the conversation, ended or not: it stays the same
+	number        int       // its place among all the standing goals read (the conversation's and the owner's), ended or not
 	next, updated time.Time // when its next round falls due, and when it last changed
 }
 
@@ -107,32 +107,34 @@ func roundOutcome(decision, runStatus string) (outcome, why string) {
 
 // ListStanding lists the standing goals of a conversation that have not ended, oldest first.
 func ListStanding(ctx context.Context, db *sql.DB, account, conversation string) ([]StandingView, error) {
-	return listStanding(ctx, db, account, conversation, "", 0)
+	return listStanding(ctx, db, account, conversation, "", Owner{}, 0)
 }
 
 // ListStandingFor lists the standing goals that have not ended of a conversation and, when subject is set, those that this person set up in
 // any other conversation of the account (robotelos/robotelos#597): what runs for a person, wherever they asked for it. Those are marked
 // Elsewhere. Oldest first.
 func ListStandingFor(ctx context.Context, db *sql.DB, account, conversation, subject string) ([]StandingView, error) {
-	return listStanding(ctx, db, account, conversation, subject, 0)
+	return listStanding(ctx, db, account, conversation, subject, Owner{}, 0)
 }
 
-// listStanding is ListStandingFor; it also lists the last ended ones of the conversation, at most ended of them. The number of a goal counts
-// within its own conversation; for a goal from elsewhere it counts only what the subject set up there, and nothing reads it.
-func listStanding(ctx context.Context, q querier, account, conversation, subject string, ended int) ([]StandingView, error) {
+// listStanding is ListStandingFor, and also lists the standing goals of the owner in every conversation (ADR 0065); it also lists the last
+// ended ones of the conversation, at most ended of them. The number of a goal counts all the standing goals read, ended or not, oldest
+// first, so that two goals of two conversations never share one (GoalViews reads it; ListStandingFor does not).
+func listStanding(ctx context.Context, q querier, account, conversation, subject string, owner Owner, ended int) ([]StandingView, error) {
+	in, args := scope{account, conversation, owner}.runs("robotelos_standing_goals", 5)
 	rows, err := q.QueryContext(ctx, `
 		SELECT g.standing_id, g.number, g.next_slot_at, g.updated_at, g.request, g.every_seconds, g.calendar, to_jsonb(g.trigger_keys), g.max_per_period, g.limit_period_seconds, g.until_at, g.status, g.end_reason, g.max_slots,
 		       (SELECT count(*) FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id AND s.decision = 'SPAWNED'),
 		       l.due_at, COALESCE(l.decision, ''), COALESCE(`+roundStatus+`, ''), g.conversation_id <> $2
-		  FROM (SELECT *, row_number() OVER (PARTITION BY conversation_id ORDER BY created_at, standing_id) AS number,
+		  FROM (SELECT *, row_number() OVER (ORDER BY created_at, standing_id) AS number,
 		               row_number() OVER (PARTITION BY conversation_id, status = 'ENDED' ORDER BY updated_at DESC, standing_id) AS latest
 		          FROM robotelos_standing_goals
-		         WHERE account_id = $1 AND (conversation_id = $2 OR ($3 <> '' AND request->'origin'->>'Subject' = $3))) g
+		         WHERE account_id = $1 AND (`+in+` OR ($3 <> '' AND request->'origin'->>'Subject' = $3))) g
 		  LEFT JOIN LATERAL (SELECT s.due_at, s.decision, s.run_id FROM robotelos_standing_slots s WHERE s.standing_id = g.standing_id
 		                      ORDER BY s.slot DESC LIMIT 1) l ON true
 		  LEFT JOIN robotelos_engine_runs r ON r.run_id = l.run_id
 		 WHERE g.status <> 'ENDED' OR (g.conversation_id = $2 AND g.latest <= $4)
-		 ORDER BY g.created_at, g.standing_id`, account, conversation, subject, ended)
+		 ORDER BY g.created_at, g.standing_id`, append([]any{account, conversation, subject, ended}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: list the schedules of %s: %w", conversation, err)
 	}

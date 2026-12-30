@@ -159,3 +159,54 @@ func TestASubmittedRequestRecordsItsOwner(t *testing.T) {
 		t.Errorf("a request without a principal has the owner %v/%v/%v", e, a, p)
 	}
 }
+
+// TestAnOwnersAdmissionsAreOneAfterTheOther is ADR 0065 decision 4: what one owner takes on is decided under one lock, whatever the
+// conversation; another owner, or a request without one, is not held up by it.
+func TestAnOwnersAdmissionsAreOneAfterTheOther(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
+	app := pgtest.OpenDB(t, sch.App, 4)
+	ada := Owner{Environment: "stg", Agent: "concierge", Principal: "user:ada"}
+	held, err := app.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback() }()
+	if _, err := held.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, ownerLockSpace, ownerLock("acct_1", ada)); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(conversation, subject string) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, _, err := Submit(ctx, app, Request{
+				AccountID: "acct_1", ConversationID: conversation, TriggerEventID: "evt_" + conversation, AgentID: "concierge", Environment: "stg", Text: "a table",
+				Origin: Origin{Subject: subject},
+			})
+			done <- err
+		}()
+		return done
+	}
+	for name, done := range map[string]<-chan error{"another owner": submit("conv_bo", "user:bo"), "no owner": submit("conv_none", "")} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s waits for the lock of ada", name)
+		}
+	}
+	waiting := submit("conv_phone", ada.Principal)
+	select {
+	case err := <-waiting:
+		t.Fatalf("ada's request in another conversation was admitted while her admissions were locked: %v", err)
+	case <-time.After(time.Second):
+	}
+	if err := held.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waiting; err != nil {
+		t.Fatal(err)
+	}
+}

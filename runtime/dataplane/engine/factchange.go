@@ -67,5 +67,5 @@ func RequestFactChange(ctx context.Context, db *sql.DB, c FactChange) (ReplanRec
 		return ReplanReceipt{}, fmt.Errorf("engine: encode the change of a fact: %w", err)
 	}
 	sum := sha256.Sum256([]byte("fact\x1f" + c.AccountID + "\x1f" + c.ConversationID + "\x1f" + c.EventID))
-	return recordChange(ctx, db, c.AccountID, c.ConversationID, "cmd_"+hex.EncodeToString(sum[:12]), "FACT_CHANGED", "", string(payload), nil, "")
+	return recordChange(ctx, db, c.AccountID, c.ConversationID, "cmd_"+hex.EncodeToString(sum[:12]), "FACT_CHANGED", "", string(payload), nil, "", Owner{})
 }

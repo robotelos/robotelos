@@ -27,6 +27,9 @@ type ChangeRequest struct {
 	// By is the principal that said it: only the one that started the run may change what it does (ErrNotYourWork). RunID names the work the
 	// change is about; empty is the only piece of work there is, and with several it is ErrAmbiguous.
 	By, RunID string
+	// Owner is the owner of the principal that said it (ADR 0065): the wish can be about the owner's work in any conversation. Zero: the
+	// work of the conversation only.
+	Owner Owner
 }
 
 // ChangeReceipt says which command records the change.
@@ -64,7 +67,7 @@ func ChangeValues(ctx context.Context, db *sql.DB, r ChangeRequest) (ChangeRecei
 	case !errors.Is(err, sql.ErrNoRows):
 		return ChangeReceipt{}, fmt.Errorf("engine: look for the command %s: %w", id, err)
 	}
-	item, err := resolveWork(ctx, tx, r.ConversationID, r.RunID, replannable)
+	item, err := resolveWork(ctx, tx, scope{r.AccountID, r.ConversationID, r.Owner}, r.RunID, replannable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 		return ChangeReceipt{}, ErrNothingToAnswer

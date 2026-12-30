@@ -152,7 +152,11 @@ func runSpec(t *testing.T, spec evals.Spec) (evals.Result, *world) {
 		}
 		if utt.Device != device {
 			device = utt.Device
-			use(w.connect(w.personalGateway("prod"), alice))
+			if spec.Personal {
+				use(w.connect(w.personalGateway("prod"), alice))
+			} else {
+				use(w.client) // another conversation of the same person (ADR 0065)
+			}
 			add("event", "the person went on on "+device, "", branch)
 		}
 		w.interp.On(utt.Say, interpretationFor(utt))

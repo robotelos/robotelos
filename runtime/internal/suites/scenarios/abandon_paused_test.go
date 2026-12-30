@@ -366,7 +366,7 @@ func TestAPausedRunWhoseGoalIsAchievedIsNotOffered(t *testing.T) {
 		t.Fatal(err)
 	}
 	account, conversation := w.ids()
-	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation)
+	items, err := engine.OpenWorkItems(w.ctx, w.appDB(), account, conversation, engine.Owner{})
 	if err != nil || len(items) != 0 {
 		t.Errorf("open work %+v %v, want none", items, err)
 	}

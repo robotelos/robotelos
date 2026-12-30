@@ -314,8 +314,9 @@ type ScriptedInterpreter struct {
 	works [][]string
 	// goals is what each call was told the person can ask about.
 	goals [][]interaction.KnownGoal
-	// stopped is what each call was told stopped by itself and can only be dropped.
+	// stopped is what each call was told stopped by itself and can only be dropped, and paused what waits because the person said so.
 	stopped [][]string
+	paused  [][]string
 	// fields is what each call was told the assistant waits for, by name, and known what it was told the person may change.
 	fields [][]interaction.OpenField
 	known  [][]interaction.KnownField
@@ -411,6 +412,7 @@ func (s *ScriptedInterpreter) record(req interaction.Request) interaction.Model 
 	s.approvals = append(s.approvals, req.OpenApproval)
 	s.works = append(s.works, req.OpenWork)
 	s.stopped = append(s.stopped, req.OpenStopped)
+	s.paused = append(s.paused, req.OpenPaused)
 	s.goals = append(s.goals, req.Goals)
 	s.fields = append(s.fields, req.OpenFields)
 	s.known = append(s.known, req.KnownFields)
@@ -444,6 +446,13 @@ func (s *ScriptedInterpreter) Goals() [][]interaction.KnownGoal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]interaction.KnownGoal(nil), s.goals...)
+}
+
+// OpenPaused is, for every call in order, the work the interpreter was told waits because the person asked it to.
+func (s *ScriptedInterpreter) OpenPaused() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]string(nil), s.paused...)
 }
 
 // OpenStopped is, for every call in order, what the interpreter was told stopped by itself.

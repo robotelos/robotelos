@@ -37,6 +37,9 @@ type ReplanRequest struct {
 	// RunID names the work the change is about. Empty: the only piece of work that could be changed; with several, ErrAmbiguous and nothing is
 	// recorded.
 	RunID string
+	// Owner is the owner of the principal that said it (ADR 0065): the wish can be about the owner's work in any conversation. Zero: the
+	// work of the conversation only.
+	Owner Owner
 }
 
 // MaxPlanRevisions is how often the plan of one run may be revised: a run that keeps being changed is
@@ -61,12 +64,12 @@ func RequestReplan(ctx context.Context, db *sql.DB, r ReplanRequest) (ReplanRece
 		return ReplanReceipt{}, errors.New("engine: a change needs account, conversation, message and words")
 	}
 	sum := sha256.Sum256([]byte("replan\x1f" + r.AccountID + "\x1f" + r.ConversationID + "\x1f" + r.TriggerEventID + runPart(r.RunID)))
-	return recordChange(ctx, db, r.AccountID, r.ConversationID, "cmd_"+hex.EncodeToString(sum[:12]), "REPLAN", strings.TrimSpace(r.Words), "{}", &r.By, r.RunID)
+	return recordChange(ctx, db, r.AccountID, r.ConversationID, "cmd_"+hex.EncodeToString(sum[:12]), "REPLAN", strings.TrimSpace(r.Words), "{}", &r.By, r.RunID, r.Owner)
 }
 
 // recordChange records a command that asks for the plan of the working run of the conversation to be
 // changed, once: the same id is the same command. It connects as the application role.
-func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, kind, reason, payload string, asker *string, runID string) (ReplanReceipt, error) {
+func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, kind, reason, payload string, asker *string, runID string, owner Owner) (ReplanReceipt, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return ReplanReceipt{}, fmt.Errorf("engine: begin the change: %w", err)
@@ -99,7 +102,7 @@ func recordChange(ctx context.Context, db *sql.DB, account, conversation, id, ki
 	} else {
 		// The work the person's words can be about: a run that is going on, or stopped revisable, has a plan, and nobody has asked to stop or
 		// to change already.
-		item, err := resolveWork(ctx, tx, conversation, runID, WorkItem.Amendable)
+		item, err := resolveWork(ctx, tx, scope{account, conversation, owner}, runID, WorkItem.Amendable)
 		switch {
 		case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNoSuchWork):
 			return ReplanReceipt{}, ErrNothingToChange

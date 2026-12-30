@@ -62,7 +62,7 @@ func knownGoals(views []engine.GoalView) []interaction.KnownGoal {
 // other wishes of the turn were recorded, so that it never tells a state the turn itself has just changed. With unchanged, the run of a
 // goal the person asked to change and that could not be, the fact is about that goal and says so.
 func (a *Agent) goalStatus(ctx context.Context, account string, last protocol.Event, prior []protocol.Event, unchanged string) (narrator.Fact, error) {
-	views, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender)
+	views, err := engine.GoalViews(ctx, a.DB, account, last.ConversationID, last.Sender, ownerOf(ctx))
 	if err != nil {
 		return narrator.Fact{}, fmt.Errorf("goalagent: read how the goals stand: %w", err)
 	}

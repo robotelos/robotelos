@@ -142,7 +142,7 @@ func TestABookingThatIsOnlyRequestedIsKeptAndHoldsWhatDependsOnIt(t *testing.T) 
 		t.Errorf("what depends on the table is not sent: %d", n)
 	}
 	// Asked how it goes, the table is not called done.
-	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs`), alice.ID)
+	views, err := engine.GoalViews(w.ctx, w.appDB(), alice.Account, w.str(`SELECT conversation_id FROM robotelos_engine_runs`), alice.ID, engine.Owner{})
 	if err != nil || len(views) != 1 || slices.Contains(views[0].Done, "table") {
 		t.Errorf("the goal as it stands: %+v, %v", views, err)
 	}
