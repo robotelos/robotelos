@@ -5,6 +5,9 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -78,5 +81,40 @@ func newTemplatesCommand(rootDir *string) *cobra.Command {
 			return nil
 		},
 	})
+	command.AddCommand(newTemplatesFormsCommand(rootDir))
+	return command
+}
+
+func newTemplatesFormsCommand(rootDir *string) *cobra.Command {
+	var write bool
+	command := &cobra.Command{
+		Use:   "forms",
+		Short: "Preview or write the GitHub web forms of the issue catalog",
+		Long: "Preview or write the GitHub web forms of the issue catalog.\n\n" +
+			"Forms are made for epic, story, task, spike and e2e-scenario. It replaces only files it has generated.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			forms, err := arcspec.IssueForms(filepath.Join(*rootDir, "architecture", "backlog", "v1", "template-catalog.yaml"))
+			if err != nil {
+				return err
+			}
+			if write {
+				if err := arcspec.WriteIssueForms(*rootDir, forms); err != nil {
+					return err
+				}
+			}
+			verb := "would write "
+			if write {
+				verb = "wrote "
+			}
+			for _, name := range slices.Sorted(maps.Keys(forms)) {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), verb+name); err != nil {
+					return fmt.Errorf("write result: %w", err)
+				}
+			}
+			return nil
+		},
+	}
+	command.Flags().BoolVar(&write, "write", false, "write the files; default is preview only")
 	return command
 }

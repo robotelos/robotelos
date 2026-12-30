@@ -4,10 +4,15 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/robotelos/robotelos/internal/arcspec"
 )
 
 func TestTemplatesListShowAndExport(t *testing.T) {
@@ -85,5 +90,48 @@ func TestAnOwnPageTemplateReplacesTheStandardOne(t *testing.T) {
 	}
 	if _, err := run("lint"); err == nil {
 		t.Fatal("lint accepted an invalid override")
+	}
+}
+
+func TestTheWebFormsOfThisRepositoryMatchItsCatalog(t *testing.T) {
+	root := filepath.Join("..", "..")
+	forms, err := arcspec.IssueForms(filepath.Join(root, "architecture", "backlog", "v1", "template-catalog.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(forms) != 5 {
+		t.Fatalf("want five forms, got %d", len(forms))
+	}
+	for name, want := range forms {
+		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s is out of date; run `go run ./cmd/robotelos-arc templates forms --write`: %v", name, err)
+		}
+		var form struct {
+			Name, Description string
+			Body              []map[string]any
+		}
+		if err := yaml.Unmarshal(want, &form); err != nil || form.Name == "" || form.Description == "" || len(form.Body) < 2 {
+			t.Errorf("%s is not a web form: %v", name, err)
+		}
+	}
+}
+
+func TestWebFormsNeverReplaceAHandWrittenFile(t *testing.T) {
+	root := t.TempDir()
+	if out, err := runRoot(t, "templates", "forms", "--root", root); err != nil || !strings.Contains(out, "would write .github/ISSUE_TEMPLATE/epic.yml") {
+		t.Fatalf("preview: %v %s", err, out)
+	}
+	for range 2 {
+		if out, err := runRoot(t, "templates", "forms", "--write", "--root", root); err != nil {
+			t.Fatalf("write: %v %s", err, out)
+		}
+	}
+	own := filepath.Join(root, ".github", "ISSUE_TEMPLATE", "task.yml")
+	if err := os.WriteFile(own, []byte("name: ours\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runRoot(t, "templates", "forms", "--write", "--root", root); err == nil || !strings.Contains(err.Error(), "not overwritten") {
+		t.Fatalf("a hand-written form: %v", err)
 	}
 }
