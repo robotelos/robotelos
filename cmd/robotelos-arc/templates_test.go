@@ -160,6 +160,12 @@ func TestIssuesAreNotDraftedWithStandardTemplatesFromASubfolder(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "pass --root") {
 		t.Fatalf("from a subfolder: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(sub, ".git"), []byte("gitdir: elsewhere\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runRoot(t, "issue", "create", "--root", sub, "--repo", "owner/name", "--request-id", "nested", "--type", "task", "--title", "t", "--section", "objective=o", "--section", "work=w", "--section", "verification=v", "--dry-run"); err != nil {
+		t.Fatalf("a nested repository: %v %s", err, out)
+	}
 }
 
 func TestTemplatesFollowTheProjectLanguageAndLintChecksIt(t *testing.T) {

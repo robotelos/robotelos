@@ -221,6 +221,10 @@ func refuseSubdirectory(specification string) error {
 	// specification is <repository>/architecture/arc.
 	current := filepath.Dir(filepath.Dir(absolute))
 	for parent := filepath.Dir(current); parent != current; current, parent = parent, filepath.Dir(parent) {
+		// Another repository's templates do not apply to a nested repository.
+		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+			return nil
+		}
 		for _, name := range []string{"architecture/arc/_system", catalogPath} {
 			if _, err := os.Stat(filepath.Join(parent, filepath.FromSlash(name))); err == nil {
 				return fmt.Errorf("%s has %s; run from there or pass --root %s", parent, name, parent)
