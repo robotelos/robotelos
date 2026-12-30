@@ -269,7 +269,7 @@ developers:
   kicker: "Developer experience"
   title: "Your first durable agent starts here."
   lead: "Start locally. Connect your application. Define and ship your agent when you are ready."
-  note: "Steps one and two run on your laptop. Step three, defining and shipping an agent, needs a Robotelos control plane: see [Ship an agent](/docs/operate/ship-an-agent/)."
+  note: "Step one runs on your laptop, and `robotelos dev up` also starts a control plane there, for sign-in. Step two, defining and shipping an agent, is shown in [Ship an agent](/docs/operate/ship-an-agent/)."
   cta: { label: "Follow the Quickstart", url: "docs/getting-started/quickstart/" }
 
 closing:
