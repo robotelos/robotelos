@@ -205,6 +205,8 @@ type op struct {
 	// OutcomeCode is the evidence of how the Operation ended (issue #46): codeNotApplied,
 	// codeResultUnreadable, or empty.
 	OutcomeCode string
+	// KeySuffix is put at the end of the idempotency key of an Operation that is made now (onceMoreKey). It is not read back.
+	KeySuffix string
 	// UpdatedAt is when the Operation last changed, by the clock of the database.
 	UpdatedAt time.Time
 	// CreatedAt is when the Operation was stored, which is before it was sent.
@@ -722,7 +724,7 @@ func (e *Engine) executing(ctx context.Context, st *runState, goal goals.Goal) (
 				return done, rerr
 			}
 		} else {
-			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input})
+			err = e.createOp(ctx, st, op{Key: key, Kind: "capability", Capability: in.Capability, Input: input, KeySuffix: onceMoreKey(st, in.StepKey)})
 		}
 		if errors.Is(err, errSupersedeUnknown) {
 			// The same path as any outcome that is not known: the run stops and the person is told; the step is not sent under the old key.
@@ -1149,7 +1151,8 @@ func (e *Engine) createOp(ctx context.Context, st *runState, o op) error {
 
 // idemKeyFor is the key the provider is sent for an Operation. A step of a capability (opKeyFor, "c/...") names what it does and
 // nothing of its run, so in one conversation the same step with the same input is one Operation for the provider: when the person asks
-// for the same thing again in a new run, the provider sees the key it already knows and does not book twice. The digest of the input
+// for the same thing again in a new run, the provider sees the key it already knows and does not book twice, unless they said yes to doing
+// it once more, which gives the step a key of its own (onceMoreKey, robotelos/robotelos#56). The digest of the input
 // that is sent is part of the key, because a step may take a value from an earlier step that is another in a later run: a changed
 // input is another booking. Any other Operation (a model call, the report) belongs to its run.
 //
@@ -1187,6 +1190,7 @@ func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) e
 		}
 		o.IdemKey += released + undone
 	}
+	o.IdemKey += o.KeySuffix
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'AUTHORIZED')
@@ -1366,12 +1370,11 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 		return e.sendMarked(ctx, st, o, attempt, func(callCtx context.Context) (json.RawMessage, bool, error) {
 			mr := ModelRequest{Kind: kind, Input: o.Input}
 			if e.cfg.Agents != nil && st.Request.AgentID != "" {
-				agent, aerr := e.cfg.Agents.Admit(callCtx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+				agent, aerr := e.admitForPlanner(callCtx, st)
 				if aerr != nil {
-					// Nothing was sent: the agent is not available to this conversation, which is an answer and not an unknown.
-					return nil, false, &notSent{err: fmt.Errorf("admit the agent: %w", aerr)}
+					return nil, false, aerr
 				}
-				mr.Agent = &agent
+				mr.Agent = agent
 			}
 			modelCtx, cancelModel := context.WithTimeout(callCtx, e.cfg.ModelTimeout)
 			defer cancelModel()
@@ -1793,4 +1796,19 @@ func (e *Engine) retryDelay(ctx context.Context, runID string) float64 {
 		return 1
 	}
 	return min(30, float64(int(1)<<min(attempts-1, 5)))
+}
+
+// admitForPlanner admits the agent of a planner call. Nothing was sent when it fails: the agent is not available to
+// this conversation, which is an answer and not an unknown. A release of the react strategy is never planned by
+// the goal path (ADR 0020, decision 3): with the process option on the admission carries it, so it is refused here
+// instead of reaching a planner that ignores the strategy.
+func (e *Engine) admitForPlanner(ctx context.Context, st *runState) (*Agent, error) {
+	agent, err := e.cfg.Agents.Admit(ctx, st.Account, st.Request.AgentID, st.Conversation, st.Request.Origin)
+	if err != nil {
+		return nil, &notSent{err: fmt.Errorf("admit the agent: %w", err)}
+	}
+	if agent.Strategy == steps.StrategyReact {
+		return nil, &notSent{err: fmt.Errorf("admit the agent: %w: the goal path does not run a react release", ErrRefused)}
+	}
+	return &agent, nil
 }

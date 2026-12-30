@@ -560,13 +560,22 @@ func (c *sharedCall) giveNotice() (err error) {
 	return nil
 }
 
-// play paces 24 kHz speech into a leg, a few frames ahead.
+// play paces 24 kHz speech into a leg, a few frames ahead. After a stall (GC, scheduler, host load) it re-anchors its clock, so that
+// the frame at hand is due now: pushing all overdue frames at once would overflow the short playout queue of the leg. No frame of the
+// notice is dropped; a stall can only leave a short gap.
 func play(ctx context.Context, transport voice.Transport, pcm []int16) error {
 	const frame, ahead = voice.TTSRate / 50, 3
 	began := time.Now()
 	for i := 0; i*frame < len(pcm); i++ {
-		if err := sleep(ctx, time.Until(began.Add(time.Duration(i-ahead)*frameTime))); err != nil {
+		due := began.Add(time.Duration(i-ahead) * frameTime)
+		if err := sleep(ctx, time.Until(due)); err != nil {
 			return err
+		}
+		if due.Before(began) { // the frames sent ahead at the start are not late
+			due = began
+		}
+		if now := time.Now(); now.Sub(due) > frameTime {
+			began = now.Add(-time.Duration(max(0, i-ahead)) * frameTime)
 		}
 		samples := make([]int16, frame)
 		copy(samples, pcm[i*frame:])

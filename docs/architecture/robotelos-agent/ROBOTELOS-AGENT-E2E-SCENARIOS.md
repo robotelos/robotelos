@@ -1303,8 +1303,8 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
   result of a run that was given up is kept: the table is booked all the same.
 - **Read** through `engine.Things`, by account, person and agent; section 3.59 uses it.
 - An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
-- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
-  (ADR 0059 decision 11).
+- **Off by default.** Outside the environments `local` and `dev`, `ROBOTELOS_ENGINE_KEEP_THINGS` needs a retention period in
+  `ROBOTELOS_THINGS_RETENTION` (ADR 0066 decision 6).
 
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
@@ -2284,3 +2284,18 @@ starter store it as the release before did, and a schedule from before owners st
 conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
 fails NO1.
 
+### 3.77 The same wish again says that it was done before (robotelos/robotelos#56)
+
+> Book a table for two at 19:00 … yes … I would like a table for two at 19:00, please … (I already booked that for you. Once more?)
+
+The question for the yes says when the person already got exactly this in the conversation and still has it. A yes does it once more,
+whatever step key the planner wrote; a no leaves the one that is there. The rule and what it leaves out are in
+[section 9 of the superseding design](../design-superseding-capabilities.md).
+
+**Evals.** Not measured with a real model: that the narrator says `done_before` in the person's language is checked only by the prompt's
+words and by the fixed sentence.
+
+Tests: integration `TestDB1` (three yeses are three tables, with the same and with another step key), `TestDB2` (a no), `TestDB3` (another
+input, a first question answered no and another conversation are not said to be done before), `TestDB4` (a table cancelled since is not),
+`TestDB5` (a crash after the second booking was sent does not make a third), `TestDB6` (another person of the conversation gets a booking
+of their own and is not told of the first), `TestWhatWasDoneBeforeIsToldToItsPersonOnly` (what counts); unit tests of the fixed sentence and of the prompt.
