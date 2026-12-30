@@ -207,12 +207,12 @@ func TestRA1_APersonsNewGoalsAreAdmittedAtARate(t *testing.T) {
 	if run, created, err := submit("conv_phone", "evt_a", alice.ID); err != nil || created || run != runs[0] {
 		t.Errorf("a repeated delivery: %s %v %v", run, created, err)
 	}
-	// Another person has a rate of their own, and work asked without a person is not counted.
+	// Another person has a rate of their own, and work asked without a person is not taken at all (ADR 0065 decision 2).
 	if _, _, err := submit("conv_bob", "evt_bob", bob.ID); err != nil {
 		t.Errorf("another person: %v", err)
 	}
-	if _, _, err := submit("conv_nobody", "evt_nobody", ""); err != nil {
-		t.Errorf("work without a person: %v", err)
+	if _, _, err := submit("conv_nobody", "evt_nobody", ""); !errors.Is(err, engine.ErrNoOwner) {
+		t.Errorf("work without a person: %v, want ErrNoOwner", err)
 	}
 	// The window moves on: the first goal is older than a minute, and the sixth is admitted with all five still open.
 	if _, err := w.admin.ExecContext(w.ctx, `UPDATE robotelos_engine_runs SET created_at = now() - interval '2 minutes' WHERE run_id = $1`, runs[0]); err != nil {

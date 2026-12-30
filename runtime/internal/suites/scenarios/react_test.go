@@ -469,7 +469,7 @@ func TestManyReactRunsAreAdmittedAndComplete(t *testing.T) {
 	}
 	submit := func(i int) error {
 		_, _, err := engine.Submit(w.ctx, w.appDB(), engine.Request{
-			AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: fmt.Sprintf("%s/%d", conv.ID(), i),
+			Origin: engine.Origin{Subject: "par_test"}, AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: fmt.Sprintf("%s/%d", conv.ID(), i),
 			AgentID: "concierge", Text: "What is the capital of France?", Strategy: steps.StrategyReact,
 		})
 		return err

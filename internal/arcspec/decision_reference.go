@@ -72,11 +72,6 @@ func (model *Model) UseCanonicalADRReferences(directory string) error {
 		if document.title != "" {
 			entity.Title = document.title
 		}
-		if entity.LocalAuthoring && entity.publicRouteReviewed {
-			entity.LocalAuthoring = false
-			entity.legacyPublicRoute = "/page/decisions/" + urlPath(slug(entity)) + "/"
-			model.legacyPublicRoutes[entity.legacyPublicRoute] = true
-		}
 		routes[file] = entityURL(entity)
 	}
 	for id, document := range documents {

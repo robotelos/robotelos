@@ -512,6 +512,8 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		case errors.Is(err, engine.ErrAdmissionRate):
 			// The person started as many goals as the rate allows within a minute: nothing was started, and the person is told so.
 			facts = append(facts, workLimit("w1"))
+		case errors.Is(err, engine.ErrNoOwner):
+			facts = append(facts, workNoOwner("w1"))
 		case err != nil:
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: submit the run: %w", err)
 		default:

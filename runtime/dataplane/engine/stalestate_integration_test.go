@@ -86,7 +86,7 @@ func newStaleRig(t *testing.T) *staleRig {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	r := &staleRig{t: t, ctx: ctx, sch: sch, admin: pgtest.OpenDB(t, sch.Admin, 2), provider: &staleProvider{}}
 	id, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
-		AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it",
+		AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_stale", Text: "order it",
 	})
 	if err != nil {
 		t.Fatal(err)

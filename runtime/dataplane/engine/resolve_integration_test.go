@@ -135,7 +135,7 @@ func TestOnlyThePersonsOwnThingsCanBeEnded(t *testing.T) {
 	for name, st := range map[string]*runState{
 		"another account": w.ending("acct_1", supersedeConv, "alice"),
 		"another person":  w.ending("acct_2", supersedeConv, "bob"),
-		"nobody":          w.ending("acct_2", supersedeConv, ""),
+		"nobody":          unasked(w.ending("acct_2", supersedeConv, "alice")),
 	} {
 		if id, listed, err := w.means(st, "1"); !errors.Is(err, errBookingUnknown) || listed != nil {
 			t.Errorf("%s: %q, %v, want errBookingUnknown without a question", name, id, err)
@@ -169,7 +169,7 @@ func TestAnIdentifierGoesOnlyToItsOwnSource(t *testing.T) {
 	}
 	// The same identifier at both sources: the cancel ends the one it was sent to.
 	w.cancelled("acct_1", "R1", "SUCCEEDED")
-	by := ThingReader{Account: "acct_1", Owner: "alice"}
+	by := ThingReader{Account: "acct_1", Owner: "alice", Agent: "agent"}
 	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, by, []string{"reservation"}, nil, nil, w.e.now(), 10)
 	if err != nil || len(left) != 1 || left[0].Source != "other.example" {
 		t.Errorf("after the cancel there are %+v, %v", left, err)
@@ -343,4 +343,10 @@ func TestAReportedRefusalIsNotResolvedAgain(t *testing.T) {
 	if err := w.admin.QueryRowContext(w.ctx, `SELECT status FROM robotelos_engine_runs WHERE run_id = $1`, st.ID).Scan(&status); err != nil || status != "CANCELLED" {
 		t.Errorf("run status = %q, %v; want CANCELLED", status, err)
 	}
+}
+
+// unasked is a run of work from before owners were recorded: nobody is named as the one who asked (ADR 0065 decision 10).
+func unasked(st *runState) *runState {
+	st.Request.Origin.Subject = ""
+	return st
 }

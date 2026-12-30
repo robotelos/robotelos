@@ -221,6 +221,9 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 	if len(s.On) == 0 && first.After(s.Until) { // an event may come at any time before the end
 		return false, ErrStandingNoRound
 	}
+	if OwnerOf(request).Principal == "" {
+		return false, ErrNoOwner
+	}
 	ownerEnv, ownerAgent, ownerPrincipal := OwnerOf(request).Columns()
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO robotelos_standing_goals (standing_id, account_id, conversation_id, agent_id, request, every_seconds, calendar, trigger_keys, next_slot_at, until_at, max_slots, catch_up, overlap, catch_up_window_seconds, jitter_seconds, max_per_period, limit_period_seconds,
