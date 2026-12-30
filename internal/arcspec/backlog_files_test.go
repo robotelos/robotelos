@@ -64,3 +64,28 @@ func TestReadBacklogFileNeverReplacesAFileThatIsThere(t *testing.T) {
 		t.Fatal("a file without a standard was made up")
 	}
 }
+
+func TestSnapshotOfARepositoryWithoutSpecification(t *testing.T) {
+	catalog := filepath.Join(t.TempDir(), "architecture", "backlog", "v1", "template-catalog.yaml")
+	model, err := LoadModelIfPresent(filepath.Join(t.TempDir(), "architecture", "arc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := RenderIssueDraft(catalog, model, IssueDraftInput{Kind: "epic", Title: "An epic", Sections: map[string]string{"outcome": "o", "scope": "s", "acceptanceCriteria": "AC-01: a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := RemoteIssue{Number: 1, Title: draft.Title, Body: draft.Body, State: "open", UpdatedAt: "2026-12-30T00:00:00Z", URL: "https://github.com/owner/name/issues/1", NativeParentCapability: "unsupported"}
+	snapshot, err := BuildIssueSnapshot(catalog, model, "owner/name", "2026-12-30T00:00:00Z", "state=all", 1, true, nil, []RemoteIssue{remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.Completeness.Complete || len(snapshot.Issues) != 1 {
+		t.Fatalf("the epic without goals was not accepted: %+v", snapshot.Completeness)
+	}
+
+	broken := t.TempDir()
+	if _, err := LoadModelIfPresent(broken); err == nil {
+		t.Fatal("a broken specification was treated as none")
+	}
+}

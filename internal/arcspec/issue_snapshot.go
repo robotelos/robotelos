@@ -118,7 +118,7 @@ func ParseIssueTraceBody(catalogPath string, model *Model, body string) (IssueTr
 	if err != nil {
 		return IssueTracePayload{}, err
 	}
-	schema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	schema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return IssueTracePayload{}, err
 	}
@@ -197,7 +197,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 	if err != nil {
 		return IssueSnapshot{}, err
 	}
-	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return IssueSnapshot{}, err
 	}
@@ -277,7 +277,7 @@ func BuildIssueSnapshot(catalogPath string, model *Model, repository, retrievedA
 		Completeness:   SnapshotCompleteness{Complete: complete && len(errorsSafe) == 0, PageCount: pageCount, IssueCount: len(issues), Errors: errorsSafe},
 		Issues:         issues,
 	}
-	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), snapshot); err != nil {
+	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), model, snapshot); err != nil {
 		return IssueSnapshot{}, err
 	}
 	return snapshot, nil
@@ -355,14 +355,14 @@ func ValidateIssueSnapshot(catalogPath string, model *Model, snapshot IssueSnaps
 			return errors.New("snapshot contains an unsafe diagnostic")
 		}
 	}
-	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), snapshot); err != nil {
+	if err := validateSnapshotSchema(filepath.Join(filepath.Dir(catalogPath), "snapshot.schema.json"), model, snapshot); err != nil {
 		return err
 	}
 	catalog, err := loadIssueTemplateCatalog(catalogPath)
 	if err != nil {
 		return err
 	}
-	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema)
+	traceSchema, err := loadIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model)
 	if err != nil {
 		return err
 	}
@@ -684,7 +684,7 @@ func isCanonicalIssueURL(parsed *url.URL, repository string, issueNumber int) bo
 	return len(parts) == 5 && parts[0] == "" && strings.EqualFold(parts[1]+"/"+parts[2], repository) && parts[3] == "issues" && parts[4] == strconv.Itoa(issueNumber)
 }
 
-func validateSnapshotSchema(schemaPath string, snapshot IssueSnapshot) error {
+func validateSnapshotSchema(schemaPath string, model *Model, snapshot IssueSnapshot) error {
 	data, err := readBacklogFile(schemaPath)
 	if err != nil {
 		return fmt.Errorf("open issue snapshot schema: %w", err)
@@ -702,6 +702,7 @@ func validateSnapshotSchema(schemaPath string, snapshot IssueSnapshot) error {
 	if err := json.Unmarshal(traceSchemaBytes, &traceSchema); err != nil {
 		return fmt.Errorf("decode issue trace schema for snapshot validation: %w", err)
 	}
+	relaxTraceSchema(traceSchema, model)
 	traceSchemaID, ok := traceSchema["$id"].(string)
 	if !ok || traceSchemaID == "" {
 		return errors.New("issue trace schema has no $id")

@@ -67,7 +67,7 @@ func newIssueUpdateBodyCommand(rootDir *string, newStore func() issueBodyUpdateS
 			if err != nil {
 				return err
 			}
-			model, err := arcspec.LoadModel(filepath.Join(*rootDir, "architecture", "arc"))
+			model, err := loadIssueModel(cmd, filepath.Join(*rootDir, "architecture", "arc"))
 			if err != nil {
 				return fmt.Errorf("load architecture model: %w", err)
 			}

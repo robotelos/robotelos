@@ -159,6 +159,9 @@ type relationRule struct {
 
 // Model is the canonical in-memory index for imported architecture pages.
 type Model struct {
+	// WithoutSpecification is set for a repository that has no specification.
+	WithoutSpecification bool
+
 	Entities            map[string]*Entity
 	Backlinks           map[string][]Backlink
 	aliases             map[string]string
@@ -190,6 +193,16 @@ func (model *Model) RequirementSnapshot(id string) ([]byte, bool) {
 }
 
 var relationWikiLinkPattern = regexp.MustCompile(`^\s*\[\[([^\]]+)\]\]\s*$`)
+
+// LoadModelIfPresent loads the specification below root. A repository that has
+// none gets an empty model, which relaxes what only pages can satisfy. A
+// specification that is there but broken stays an error.
+func LoadModelIfPresent(root string) (*Model, error) {
+	if _, err := os.Lstat(root); errors.Is(err, fs.ErrNotExist) {
+		return &Model{WithoutSpecification: true}, nil
+	}
+	return LoadModel(root)
+}
 
 // LoadModel reads every wiki entity and raw source metadata from the source tree.
 // Raw source bodies remain outside the projection model. It indexes IDs and

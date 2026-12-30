@@ -135,7 +135,7 @@ func RenderIssueDraft(catalogPath string, model *Model, input IssueDraftInput) (
 	if err != nil {
 		return IssueDraft{}, err
 	}
-	if err := validateIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, schemaInput); err != nil {
+	if err := validateIssueTraceSchema(filepath.Dir(catalogPath), catalog.TraceSchema, model, schemaInput); err != nil {
 		return IssueDraft{}, err
 	}
 	if err := validateIssueTrace(&trace, kind, model, catalogPath); err != nil {
@@ -276,15 +276,15 @@ func validateIssueTemplateCatalog(catalog issueTemplateCatalog) error {
 	return nil
 }
 
-func validateIssueTraceSchema(catalogDirectory, schemaName string, payload []byte) error {
-	schema, err := loadIssueTraceSchema(catalogDirectory, schemaName)
+func validateIssueTraceSchema(catalogDirectory, schemaName string, model *Model, payload []byte) error {
+	schema, err := loadIssueTraceSchema(catalogDirectory, schemaName, model)
 	if err != nil {
 		return err
 	}
 	return validateIssueTraceAgainstSchema(schema, payload)
 }
 
-func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Schema, error) {
+func loadIssueTraceSchema(catalogDirectory, schemaName string, model *Model) (*jsonschema.Schema, error) {
 	if !filepath.IsLocal(schemaName) || filepath.Base(schemaName) != schemaName {
 		return nil, errors.New("trace schema path must be a local file name")
 	}
@@ -297,6 +297,7 @@ func loadIssueTraceSchema(catalogDirectory, schemaName string) (*jsonschema.Sche
 	if err := json.Unmarshal(schemaBytes, &document); err != nil {
 		return nil, fmt.Errorf("decode trace payload schema: %w", err)
 	}
+	relaxTraceSchema(document, model)
 	if err := requireLocalSchemaReferences(document); err != nil {
 		return nil, err
 	}
@@ -499,6 +500,9 @@ func validateIssueTrace(payload *IssueTracePayload, kind issueKindTemplate, mode
 			}
 			entity, exists := model.Entities[id]
 			if !exists {
+				if model.WithoutSpecification {
+					return fmt.Errorf("%s trace ID %s cannot be resolved: this repository has no specification", field, id)
+				}
 				return fmt.Errorf("unresolved %s trace ID %s", field, id)
 			}
 			if entity.Type != entityType || prefix != "" && !strings.HasPrefix(id, prefix+"-") {
@@ -530,7 +534,7 @@ func validateIssueTrace(payload *IssueTracePayload, kind issueKindTemplate, mode
 		}
 	}
 	for _, field := range kind.RequiredTrace {
-		if !traceFieldPresent(payload.Trace, field) {
+		if !model.WithoutSpecification && !traceFieldPresent(payload.Trace, field) {
 			return fmt.Errorf("issue kind %s requires trace field %s", payload.Kind, field)
 		}
 	}
@@ -679,4 +683,12 @@ func headingName(section string) string {
 
 func containsString(values []string, value string) bool {
 	return slices.Contains(values, value)
+}
+
+// relaxTraceSchema drops the conditions that require a reference to a page where
+// there are no pages. They are the only conditions of the trace schema.
+func relaxTraceSchema(document map[string]any, model *Model) {
+	if model != nil && model.WithoutSpecification {
+		delete(document, "allOf")
+	}
 }
