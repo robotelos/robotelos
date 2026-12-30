@@ -100,7 +100,7 @@ func (w *world) asksToCancel(starts string, questions int) {
 			}
 		}
 	}
-	gone, _ := last["went_with"].(map[string]any)
+	gone, _ := last["no_longer_takes_place"].(map[string]any)
 	about, _ := last["details"].(map[string]any)
 	if gone["type"] != capabilities.ThingReservation || gone["starts"] != "2030-06-15T19:00" || about["type"] != capabilities.ThingRide || about["starts"] != starts || last["booking"] != true {
 		w.t.Errorf("the narrator is told %v, want the ride at %s and that it went with the table", last, starts)

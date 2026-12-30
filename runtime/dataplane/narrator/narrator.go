@@ -537,7 +537,7 @@ func Fallback(f Fact) (text string, ok bool) {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
 	what = madeForIt(f.Data) + what + stillStands(f.Data)
-	if gone, ok := f.Data["went_with"].(map[string]any); ok {
+	if gone, ok := f.Data["no_longer_takes_place"].(map[string]any); ok {
 		// The person did not ask for this step: something it went with is gone, so they are asked whether they still want it.
 		starts, _ := gone["starts"].(string)
 		name := strings.TrimSpace(fmt.Sprint(gone["type"]) + " " + starts)
@@ -563,7 +563,7 @@ func Fallback(f Fact) (text string, ok bool) {
 			values = append(values, fmt.Sprint(facts[k]))
 		}
 		ask := "May I go ahead? "
-		if f.Data["went_with"] != nil {
+		if f.Data["no_longer_takes_place"] != nil {
 			ask = "" // the question is in what
 		}
 		return ask + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true

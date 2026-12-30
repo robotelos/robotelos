@@ -2272,8 +2272,8 @@ said so, but nobody asked, and no capability of the product could cancel a taxi.
   of the request is asked about, because it may be for that one. At most three things are asked about.
 - **How.** Each question is a run that starts in the transaction that ends the run before it, so a crash neither loses nor repeats it. Its identity is built
   from the ended run and the thing. The run is the cancellation of one pinned thing, which exists since robotelos/robotelos#1007. Only a yes cancels, once.
-- **What is said.** The question carries `went_with`, the thing that is gone. The narrator (prompt 66, rule 13) says that it no longer takes place, that this
-  one was arranged as well, and asks. Without a model the fixed words do.
+- **What is said.** The question carries `no_longer_takes_place`, the thing that is gone. The narrator (prompt 66, rule 43 and two examples) says that it no
+  longer takes place, that this one is still booked, and asks. Without a model the fixed words do.
 - **`taxi.cancel`** cancels a ride at the simulated taxi service, where things are kept (`local` and `dev`). It is `CapabilityDef.EngineOnly`: no model that plans is shown it.
 
 **Limits.** "Cancel the taxi" in words is still told as not possible, because `qwen3:8b` missed the bar for picking the thing from words (section 3.60). A
@@ -2282,5 +2282,11 @@ reminder is not asked about, because no capability ends one. A taxi is not moved
 **Tests.** `wentwith_test.go`: **WW1**, after a no one question about the taxi, and a yes, a no and no answer to it; after a yes to the new table no question;
 **WW2**, engines die before the question, before the answer and during the cancellation: one question, one cancellation; **WW3**, the cases that ask nothing (nothing can
 cancel it, it is cancelled already, it is over, it is for another table, another table of the request stands); **WW4**, no answer about the table asks nothing;
-**WW5**, a table that cannot be booked again; **WW6**, a taxi that another request made for the table; **WW7**, no model is shown `taxi.cancel`. `TC1` (section 3.61) now expects the
-question after a no.
+**WW5**, a table that cannot be booked again; **WW6**, a taxi that another request made for the table; **WW7**, no model is shown `taxi.cancel`. `TC1` and `TC3` (section 3.61) now expect
+the question.
+
+**Evals.** Seven narrator cases (`went-with-*` in `evalkit/testdata/narrator-proactive.json`), measured on 2026-12-30 with `qwen3:8b` (Q4_K_M, on a CPU, one run
+for each case). With prompt 65, which has no rule for the question, none of the seven said both that the first thing is gone and what is still booked. With prompt 66 all seven
+did. Four of them were used to write the rule and the examples; the three `held` ones were written afterwards and run once. A rule without examples was not enough (1 of 4), and
+examples in one language only made the model answer in that language. The ten other cases that ask for a yes went from 6 to 9 good ones; `made-for-own-cancel-de`
+fails with both prompts. The other narrator cases were not run with prompt 66.

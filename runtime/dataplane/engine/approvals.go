@@ -578,8 +578,8 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
 		if gone != nil { // the person did not ask for this step: they are told why they are asked
-			data["went_with"] = gone
-			markForeign(data, "went_with")
+			data["no_longer_takes_place"] = gone
+			markForeign(data, "no_longer_takes_place")
 		}
 		addStanding(data, stands)
 		if len(found.list) > 0 {

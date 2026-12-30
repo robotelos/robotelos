@@ -294,8 +294,8 @@ func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
 func TestTheFallbackAsksAboutWhatWentWithWhatIsGone(t *testing.T) {
 	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
 		"what": "Cancels a taxi that was booked earlier.", "booking": true,
-		"details":   map[string]any{"type": "ride", "starts": "2030-06-15T18:30", "cancel": map[string]any{"fee": "unknown"}},
-		"went_with": map[string]any{"type": "reservation", "starts": "2030-06-15T19:00"},
+		"details":               map[string]any{"type": "ride", "starts": "2030-06-15T18:30", "cancel": map[string]any{"fee": "unknown"}},
+		"no_longer_takes_place": map[string]any{"type": "reservation", "starts": "2030-06-15T19:00"},
 	}})
 	for _, want := range []string{"This no longer takes place: reservation 2030-06-15T19:00.", "Shall I cancel that too?", "ride", "2030-06-15T18:30", "What cancelling costs is not known.", "yes or no"} {
 		if !ok || !strings.Contains(text, want) {
