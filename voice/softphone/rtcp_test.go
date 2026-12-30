@@ -4,7 +4,10 @@
 package softphone
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"runtime"
@@ -145,6 +148,7 @@ type rtcpRig struct {
 	rec                *recorder
 	call               *Call
 	media, next, other *inbox
+	logs               *logBuffer     // the log of the phone, one JSON object a line
 	to                 netip.AddrPort // the audio socket of the phone
 }
 
@@ -163,6 +167,8 @@ func newRTCPRig(t *testing.T, interval time.Duration, answer func(b *behavior, o
 	r.p.behave(b)
 	r.phone, r.rec = testPhone(t, r.p)
 	r.phone.reportInterval = interval
+	r.logs = &logBuffer{}
+	r.phone.cfg.Log = slog.New(slog.NewJSONHandler(r.logs, nil))
 	r.call = dial(t, r.phone)
 	eventually(t, "the first packet of the phone", func() bool { return len(r.media.packets()) > 0 })
 	r.media.mu.Lock()
@@ -662,7 +668,22 @@ func TestBeforeAnythingWasSentTheReportIsAReceiverReport(t *testing.T) {
 	}
 }
 
-func TestMediaStatsNameTheCodecAndTheMux(t *testing.T) {
+// answerLines returns the lines `phone: answer media` of a JSON log.
+func answerLines(t *testing.T, logs *logBuffer) (lines []map[string]any) {
+	t.Helper()
+	for text := range strings.Lines(logs.String()) {
+		var line map[string]any
+		if err := json.Unmarshal([]byte(text), &line); err != nil {
+			t.Fatal(err)
+		}
+		if line["msg"] == "phone: answer media" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func TestMediaStatsAndTheLogNameTheCodecAndTheMux(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer func(b *behavior, other int)
 		codec  string
@@ -670,6 +691,8 @@ func TestMediaStatsNameTheCodecAndTheMux(t *testing.T) {
 	}{
 		"PCMA without mux": {func(b *behavior, _ int) { b.audio, b.noRTCP = "8", true }, "PCMA", false},
 		"PCMU with mux":    {nil, "PCMU", true},
+		"PCMA with mux":    {func(b *behavior, _ int) { b.audio = "8" }, "PCMA", true},
+		"PCMU without mux": {func(b *behavior, _ int) { b.noRTCP = true }, "PCMU", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRTCPRig(t, never, tc.answer)
@@ -679,6 +702,18 @@ func TestMediaStatsNameTheCodecAndTheMux(t *testing.T) {
 			r.hangup()
 			if got := r.call.MediaStats(); got.Codec != tc.codec || got.RTCPMux != tc.mux {
 				t.Errorf("stats after Done %+v, want codec %s and mux %v", got, tc.codec, tc.mux)
+			}
+			lines := answerLines(t, r.logs)
+			if len(lines) != 1 {
+				t.Fatalf("%d lines about the answer, want 1:\n%s", len(lines), r.logs)
+			}
+			delete(lines[0], "time")
+			want := map[string]any{
+				"level": "INFO", "msg": "phone: answer media", "call_id": r.call.ID(), "codec": tc.codec, "rtcp_mux": tc.mux,
+				"audio": r.media.conn.LocalAddr().String(),
+			}
+			if !maps.Equal(lines[0], want) {
+				t.Errorf("line %v, want %v", lines[0], want)
 			}
 		})
 	}

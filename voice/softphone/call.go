@@ -161,6 +161,7 @@ func (c *Call) dial(ctx context.Context) error {
 	c.mu.Lock()
 	c.events, c.codec, c.mux = audio.events, audio.codec, audio.mux
 	c.mu.Unlock()
+	c.cfg.Log.Info("phone: answer media", "call_id", c.id, "codec", audio.codec.name, "rtcp_mux", audio.mux, "audio", audio.peer.String())
 	if len(c.offered) > 0 { // without sections, nothing more of the answer is read
 		if c.sections, err = answeredSections(string(answer.Body()), c.offered); err != nil {
 			return err
