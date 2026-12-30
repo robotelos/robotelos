@@ -685,53 +685,18 @@ func isCanonicalIssueURL(parsed *url.URL, repository string, issueNumber int) bo
 }
 
 func validateSnapshotSchema(schemaPath string, snapshot IssueSnapshot) error {
-	file, err := openRegularFileNoSymlinks(schemaPath)
+	data, err := readBacklogFile(schemaPath)
 	if err != nil {
 		return fmt.Errorf("open issue snapshot schema: %w", err)
-	}
-	const maxBytes = 1 << 20
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return fmt.Errorf("stat issue snapshot schema: %w", err)
-	}
-	if info.Size() > maxBytes {
-		_ = file.Close()
-		return fmt.Errorf("issue snapshot schema exceeds %d bytes", maxBytes)
-	}
-	data, readErr := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	closeErr := file.Close()
-	if readErr != nil || closeErr != nil {
-		return fmt.Errorf("read issue snapshot schema: %w", errors.Join(readErr, closeErr))
-	}
-	if len(data) > maxBytes {
-		return fmt.Errorf("issue snapshot schema exceeds %d bytes", maxBytes)
 	}
 	var document map[string]any
 	if err := json.Unmarshal(data, &document); err != nil {
 		return fmt.Errorf("decode issue snapshot schema: %w", err)
 	}
 	traceSchemaPath := filepath.Join(filepath.Dir(schemaPath), "trace-payload.schema.json")
-	traceSchemaFile, err := openRegularFileNoSymlinks(traceSchemaPath)
+	traceSchemaBytes, err := readBacklogFile(traceSchemaPath)
 	if err != nil {
 		return fmt.Errorf("open issue trace schema for snapshot validation: %w", err)
-	}
-	traceSchemaInfo, statErr := traceSchemaFile.Stat()
-	if statErr != nil {
-		_ = traceSchemaFile.Close()
-		return fmt.Errorf("stat issue trace schema for snapshot validation: %w", statErr)
-	}
-	if traceSchemaInfo.Size() > maxBytes {
-		_ = traceSchemaFile.Close()
-		return fmt.Errorf("issue trace schema exceeds %d bytes", maxBytes)
-	}
-	traceSchemaBytes, readErr := io.ReadAll(io.LimitReader(traceSchemaFile, maxBytes+1))
-	closeErr = traceSchemaFile.Close()
-	if readErr != nil || closeErr != nil {
-		return fmt.Errorf("read issue trace schema for snapshot validation: %w", errors.Join(readErr, closeErr))
-	}
-	if len(traceSchemaBytes) > maxBytes {
-		return fmt.Errorf("issue trace schema exceeds %d bytes", maxBytes)
 	}
 	var traceSchema map[string]any
 	if err := json.Unmarshal(traceSchemaBytes, &traceSchema); err != nil {

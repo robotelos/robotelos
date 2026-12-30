@@ -94,7 +94,7 @@ components:
   # Standalone architecture and agent onboarding tools. Production components
   # have no dependency on this component.
   - name: arc-tooling
-    paths: [cmd/robotelos-arc, internal/arcspec, internal/agentinit]
+    paths: [cmd/robotelos-arc, internal/arcspec, internal/agentinit, architecture/backlog/v1]
     mayImport: [clikit]
   - name: internal
     paths: [internal]
