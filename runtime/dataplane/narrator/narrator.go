@@ -537,6 +537,12 @@ func Fallback(f Fact) (text string, ok bool) {
 		what = "I was told that what you asked for earlier no longer stands. I have not checked that. The next step: " + what
 	}
 	what = madeForIt(f.Data) + what + stillStands(f.Data)
+	if gone, ok := f.Data["went_with"].(map[string]any); ok {
+		// The person did not ask for this step: something it went with is gone, so they are asked whether they still want it.
+		starts, _ := gone["starts"].(string)
+		name := strings.TrimSpace(fmt.Sprint(gone["type"]) + " " + starts)
+		what = "This no longer takes place: " + name + ". Something else was arranged with it and still stands. Shall I cancel that too? " + madeForIt(f.Data)
+	}
 	if booking, _ := f.Data["booking"].(bool); booking {
 		// A step about a booking states the booking's facts, or it does not ask: a yes must be to a booking the person was shown.
 		facts, _ := f.Data["details"].(map[string]any)
@@ -556,7 +562,11 @@ func Fallback(f Fact) (text string, ok bool) {
 			}
 			values = append(values, fmt.Sprint(facts[k]))
 		}
-		return "May I go ahead? " + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
+		ask := "May I go ahead? "
+		if f.Data["went_with"] != nil {
+			ask = "" // the question is in what
+		}
+		return ask + what + " The booking: " + strings.Join(values, ", ") + "." + cancelCost(facts) + " Please answer yes or no.", true
 	}
 	return "May I go ahead? " + what + staysBeside(f.Data) + " Please answer yes or no.", true
 }

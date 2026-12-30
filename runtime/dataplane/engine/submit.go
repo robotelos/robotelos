@@ -68,7 +68,7 @@ type Request struct {
 	// AdmissionsPerMinute is how many new goals the owner may start within a minute (ADR 0065 decision 6), from the agent's settings;
 	// zero selects DefaultAdmissionsPerMinute. It is the admission's, so it is not stored with the request.
 	AdmissionsPerMinute int `json:"-"`
-	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
+	// Cancel says that the run asks whether to cancel a thing: one that a stop found to stand (leftover.go), or that went with what is gone (wentwith.go). The engine makes it, never a message.
 	Cancel *CancelRef `json:"cancel,omitempty"`
 }
 
@@ -82,6 +82,8 @@ type RedoRef struct {
 type CancelRef struct {
 	ThingID string `json:"thing_id"`
 	Type    string `json:"type"`
+	// Gone is the thing it went with, when that is why the person is asked (wentwith.go).
+	Gone string `json:"gone,omitempty"`
 }
 
 // unattended says that no person started the run: it is a round of a standing goal, or does work again that the world undid.

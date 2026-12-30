@@ -477,6 +477,36 @@ func TestTheCancelOfATableIsOfferedOnlyForTestsAndOnlyWithTheRestaurant(t *testi
 	}
 }
 
+// A ride is cancelled by the service that booked it, where the engine keeps things, and no model is shown the capability.
+func TestCatalogAndProvidersServeTheTaxiCancelOnlyWhereThingsAreKept(t *testing.T) {
+	const url = "http://127.0.0.1:9999"
+	for name, tc := range map[string]struct {
+		cfg   EngineConfig
+		offer bool
+	}{
+		"things kept":        {EngineConfig{Zone: "UTC", TaxiURL: url, KeepThings: true}, true},
+		"things not kept":    {EngineConfig{Zone: "UTC", TaxiURL: url}, false},
+		"no taxi service":    {EngineConfig{Zone: "UTC", RestaurantURL: url, KeepThings: true}, false},
+		"tests, things kept": {EngineConfig{Zone: "UTC", TaxiURL: url, KeepThings: true, TestCapabilities: true}, true},
+	} {
+		cfg := tc.cfg
+		reg, providers, _, err := catalogAndProviders(cfg, nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		def, offered := reg.Lookup(capabilities.TaxiCancel)
+		if _, served := providers[capabilities.TaxiCancel]; offered != tc.offer || served != tc.offer || (offered && !def.EngineOnly) {
+			t.Errorf("%s: offered %v, served %v, for the engine only %v, want %v", name, offered, served, def.EngineOnly, tc.offer)
+		}
+		// What was cancelled while the engine kept things stays cancelled.
+		if known, err := knownCapabilities(cfg); err != nil {
+			t.Fatal(err)
+		} else if _, ok := known.Lookup(capabilities.TaxiCancel); !ok {
+			t.Errorf("%s: an earlier cancellation of a ride would not count", name)
+		}
+	}
+}
+
 // The engine calls no MCP server unless the operator lists it: unset, the rules refuse every URL.
 func TestTheEngineListsNoMCPTargetUnlessTheOperatorDoes(t *testing.T) {
 	cfg, err := LoadEngineConfig(env(engineEnv()))

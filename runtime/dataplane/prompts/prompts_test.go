@@ -499,6 +499,19 @@ func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 	}
 }
 
+// The question about what went with a cancelled thing is the person's to decide (ADR 0059 decision 14), and the prompt version moved with it.
+func TestTheNarratorPromptAsksAboutWhatWentWithIt(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`With "went_with", the user did not ask for this step`, "do not say that it is to be cancelled"} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 66 {
+		t.Errorf("the narrator prompt version is %q, want 66 or later", p.Version)
+	}
+}
+
 // When only a part of what was asked for is done again, the rest is said to stand (ADR 0052 decision 4), and the prompt version moved with it.
 func TestTheNarratorPromptSaysWhatStillStands(t *testing.T) {
 	p := Narrator()

@@ -564,8 +564,23 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 			return err
 		}
 	}
+	var gone *taskplanner.ListedThing
+	if c := st.Request.Cancel; c != nil && c.Gone != "" {
+		t, ok, err := e.thingByID(ctx, ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}, c.Gone)
+		if err != nil {
+			return err
+		}
+		if ok {
+			l := listed(t, e.zone())
+			l.Values, gone = shortened(l.Values), &l
+		}
+	}
 	err = e.decide(ctx, st, func(tx *sql.Tx) error {
 		data := map[string]any{"objective": objective, "what": what, "details": details}
+		if gone != nil { // the person did not ask for this step: they are told why they are asked
+			data["went_with"] = gone
+			markForeign(data, "went_with")
+		}
 		addStanding(data, stands)
 		if len(found.list) > 0 {
 			data["overlaps"] = found.list
@@ -668,7 +683,19 @@ func (e *Engine) cancelAfterStop(ctx context.Context, st *runState, reason strin
 			return fmt.Errorf("engine: give up the goal: %w", aerr)
 		}
 	}
-	err := e.decide(ctx, st, func(tx *sql.Tx) error { return e.endCancelled(ctx, tx, st, g, revision, evs) })
+	var offers []Request
+	if strings.EqualFold(reason, stopDeclined) { // the person does not want it again; one who did not answer is not asked more
+		var err error
+		if offers, err = e.wentWith(ctx, st); err != nil {
+			return err
+		}
+	}
+	err := e.decide(ctx, st, func(tx *sql.Tx) error {
+		if err := e.endCancelled(ctx, tx, st, g, revision, evs); err != nil {
+			return err
+		}
+		return askLater(ctx, tx, offers)
+	})
 	if err == nil {
 		e.runEnded(ctx, st, "cancelled")
 	}

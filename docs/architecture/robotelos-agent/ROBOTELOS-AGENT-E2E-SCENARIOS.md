@@ -2129,8 +2129,8 @@ stood. A plan that named the step in another way booked a second taxi. With a re
 
 **Limits.** An action that is done again after a press of a button keeps its own path (section 3.35). A run that was started before this change plans the
 whole request once more. Relations of the undone thing stay with it: a taxi that was made for the first table is not moved to the new one. That a taxi
-belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands and does not ask whether it is
-still wanted. The new rules of the narrator were not measured with a real model.
+belongs to the table of the same request is not known (ADR 0059 decision 14), so the message says that the taxi stands; whether it is still wanted is asked
+after a no (section 3.76). The new rules of the narrator were not measured with a real model.
 
 **Tests.** `redo_test.go`: **RD1**, a table, a taxi and a reminder, the table cancelled: one question about the table alone, the taxi and the reminder said to
 stand, no planner call, one taxi and one reminder after a yes and after a no, also when things are not kept, and the status names all that stands;
@@ -2254,3 +2254,33 @@ of the agent's setting, of the installation's setting, of the control plane refu
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
 person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
 the agent's rate ignored, and the goal agent not passing it on.
+
+### 3.76 What went with a cancelled thing is asked about (robotelos/robotelos#1123, ADR 0059 decision 14)
+
+> Book a table for two on Friday at 19:00 and a taxi there at 18:30. … No, no new table.
+
+**Why.** The restaurant cancels the table, and the person does not want another one (section 3.72). The taxi of the same request stayed booked. The message
+said so, but nobody asked, and no capability of the product could cancel a taxi.
+
+**Design.** After a no to the new table, the person is asked whether the taxi is to be cancelled too. It is a goal of its own with a yes of its own.
+
+- **When.** A provider undid a thing, and the person said no to having it again, or it cannot be arranged again (`UNDONE`). A yes asks nothing, because the
+  taxi may be for the new table. No answer asks nothing either.
+- **About what** (`engine/wentwith.go`). Code picks it, and no model is asked. A thing is asked about when a served capability can end it, it still stands and
+  is not over, its maker declares that it can be for a thing of the cancelled type (`CapabilityDef.Refers`), and one of two holds: it is
+  related to the cancelled thing, or it was made in the same request and is related to nothing. When another thing of the cancelled type stands from that request, nothing
+  of the request is asked about, because it may be for that one. At most three things are asked about.
+- **How.** Each question is a run that starts in the transaction that ends the run before it, so a crash neither loses nor repeats it. Its identity is built
+  from the ended run and the thing. The run is the cancellation of one pinned thing, which exists since robotelos/robotelos#1007. Only a yes cancels, once.
+- **What is said.** The question carries `went_with`, the thing that is gone. The narrator (prompt 66, rule 13) says that it no longer takes place, that this
+  one was arranged as well, and asks. Without a model the fixed words do.
+- **`taxi.cancel`** cancels a ride at the simulated taxi service, where things are kept (`local` and `dev`). It is `CapabilityDef.EngineOnly`: no model that plans is shown it.
+
+**Limits.** "Cancel the taxi" in words is still told as not possible, because `qwen3:8b` missed the bar for picking the thing from words (section 3.60). A
+reminder is not asked about, because no capability ends one. A taxi is not moved when the new table is at another time. A person who does not answer keeps the taxi and is not asked again.
+
+**Tests.** `wentwith_test.go`: **WW1**, after a no one question about the taxi, and a yes, a no and no answer to it; after a yes to the new table no question;
+**WW2**, engines die before the question, before the answer and during the cancellation: one question, one cancellation; **WW3**, the cases that ask nothing (nothing can
+cancel it, it is cancelled already, it is over, it is for another table, another table of the request stands); **WW4**, no answer about the table asks nothing;
+**WW5**, a table that cannot be booked again; **WW6**, a taxi that another request made for the table; **WW7**, no model is shown `taxi.cancel`. `TC1` (section 3.61) now expects the
+question after a no.

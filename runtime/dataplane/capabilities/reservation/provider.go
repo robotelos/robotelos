@@ -233,7 +233,7 @@ func validResult(raw json.RawMessage) bool { return validResultFor(engineReserva
 // booking says one of the ways it can stand, and all name the reservation.
 func validResultFor(capability string, raw json.RawMessage) bool {
 	switch capability {
-	case capabilities.RestaurantCancel:
+	case capabilities.RestaurantCancel, capabilities.TaxiCancel:
 		return standsAs(raw, "cancelled")
 	case capabilities.RestaurantStatus:
 		return standsAs(raw, "requested", "confirmed", "declined", "cancelled", "cancel_requested")
@@ -248,7 +248,7 @@ func (p *Provider) valid(raw json.RawMessage) bool {
 	}
 	// A booking is taken as "requested", a cancel as "cancel_requested": the reading of a booking says either.
 	taken := "requested"
-	if p.capability == capabilities.RestaurantCancel {
+	if p.capability == capabilities.RestaurantCancel || p.capability == capabilities.TaxiCancel {
 		taken = "cancel_requested"
 	}
 	return p.requests && standsAs(raw, taken)
