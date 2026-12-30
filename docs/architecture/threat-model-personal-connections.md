@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Threat model: personal connections and the credential broker
 
-> Status: PROPOSED | 2026-12-30 | Built: none of the subject. Read against `main` at 3f4d177 and [ADR 0060](../adr/0060-personal-connections-and-the-credential-broker.md) in its revision of pull request robotelos/robotelos#942; nothing was run. It is the threat model that [ADR 0036](../adr/0036-party-access-to-agents.md) decision 9 and the section "Open gate" of ADR 0060 ask for. The open points in section 6 need the owner.
+> Status: PROPOSED | 2026-12-30 | Built: none of the subject. Read against `main` at 3f4d177 and [ADR 0060](../adr/0060-personal-connections-and-the-credential-broker.md) in its revision of pull request robotelos/robotelos#942; nothing was run. It is the threat model that [ADR 0036](../adr/0036-party-access-to-agents.md) decision 9 and the section "Open gate" of ADR 0060 ask for. The owner answered the two questions of section 6 on 2026-12-30.
 
 This document says what can go wrong when Robotelos keeps a person's access to their calendar or mailbox, which control answers it, which test proves the control, and what stays. The whole system has its own model in [security-assessment.md](security-assessment.md); its method and its scales for likelihood and impact (section 1 there) apply here and are not repeated. Decision numbers without a document are those of ADR 0060, test numbers those of its table "Verification". `N1` to `N11` are tests this document adds.
 
@@ -123,18 +123,18 @@ Four boundaries carry the risk: the browser (it is not ours), the hand-over from
 | T23 | Nobody can say later who read what | M / M | The ledger names connection and secret version (11). **Proposed for Gate B:** the person can see per connection which agent used it and when | none yet | None once built |
 | T24 | Erasure leaves something behind | M / M | Order of decision 18 | Gate B | Backups until they expire, and what the model provider kept |
 
-## 6. Questions for the owner
+## 6. Questions to the owner, answered
 
 1. **Must the connected account belong to the person's sign-in address? (T6, T7)**
-   Recommended: yes by default. The verified address of the provider account has to equal the verified address the person signs in to Robotelos with. An operator can switch it off for an installation, and then accepts T6.
-   - Needed for it: the control plane puts address, sign-in issuer and time of the sign-in into the signed grant (decision 12.3 does not have them today). The operator declares which sign-in issuers prove an address; one that lets people type in their own does not. The broker checks the provider's identity token in full (signature, issuer, audience, `nonce`, expiry). Without a proven address, connecting is refused.
+   **Decided by the owner on 2026-12-30: yes, by default.** The verified address of the provider account has to equal the verified address the person signs in to Robotelos with. An operator can switch it off for an installation, and then accepts T6.
+   - Needed for it: the control plane puts address, sign-in issuer and time of the sign-in into the signed grant (decision 12.3). The operator declares which sign-in issuers prove an address; one that lets people type in their own does not. The broker checks the provider's identity token in full (signature, issuer, audience, `nonce`, expiry). Without a proven address, connecting is refused.
    - It is one check at connect time. Afterwards the connection is bound to the provider's permanent account id (`sub`), and connecting again must give the same one. Google advises against the address as an identifier, because it can change ([reference](https://developers.google.com/identity/openid-connect/reference?hl=en)).
    - A Google account can have an address of another provider. How well Google proves such an address was not verified.
    - It needs the scopes `openid email` beside the calendar scope.
    - Price: a person who signs in with a work address cannot connect a private calendar.
    - Alternative: only warn. That does not help against T6, because the attacker sees the warning.
 2. **Does an agent that gets a new way to send data out, or another model provider, need the person's consent again? (T18)**
-   Recommended: yes. A new prompt or a new source that sends nothing out asks nothing.
+   **Decided by the owner on 2026-12-30: yes.** A new prompt or a new source that sends nothing out asks nothing.
    - Price: one more question after such a release; until it is answered the agent works without the connection.
 
 T11 (which servers may be in the catalog) is a rule and not a question: without it the read-only scopes are the only limit on a foreign server.
@@ -163,12 +163,12 @@ Built on `main` and available to the controls above: no redirects and an address
 
 | Step | Result |
 |---|---|
-| **Gate A, busy times, throwaway account** | Acceptable once tests 1 to 14 and N1 to N7, N9 and N10 pass, and question 1 is answered |
+| **Gate A, busy times, throwaway account** | Acceptable once tests 1 to 14 and N1 to N7, N9 and N10 pass |
 | **Gate A, mail, throwaway account** | Not before N11 passes as well |
 | **Open until Gate B** | T4 (broker in the engine's process), T14 (one master key), T15 (restore), T19 (terms of the model provider), T21 (fresh sign-in), T23 (who read what), T24 (erasure). Acceptable only because no real person's account is connected before |
 | **Stays after Gate B** | T4a (a taken-over gateway), T19, and what the column "What stays" says |
 
-ADR 0060 has to name the tests N1 to N11 in its gates; until then its Gate A is too weak. This was read, not tested. The review of the complete path that Gate B demands is still needed.
+The gates of ADR 0060 name the tests N1 to N11. This was read, not tested. The review of the complete path that Gate B demands is still needed.
 
 ## 9. When this is reviewed again
 

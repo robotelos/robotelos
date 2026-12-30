@@ -272,7 +272,7 @@ Every file under `docs/` appears once. The class repeats the document's banner; 
 | [fault-injection-strategy.md](architecture/fault-injection-strategy.md) | TARGET | Fault tiers and phases; phase 0 built |
 | [open-source-security.md](architecture/open-source-security.md) | PROPOSED | Security checks in CI; Dependency Review, OSV-Scanner and DCO gate PRs; CodeQL merge protection is a repository ruleset |
 | [security-assessment.md](architecture/security-assessment.md) | PROPOSED | Whole-system security assessment and threat model: assets, trust boundaries, ranked threats, gaps |
-| [threat-model-personal-connections.md](architecture/threat-model-personal-connections.md) | PROPOSED | Threat model for personal connections and the credential broker (ADR 0060): threats, controls, tests N1 to N11, two owner questions |
+| [threat-model-personal-connections.md](architecture/threat-model-personal-connections.md) | PROPOSED | Threat model for personal connections and the credential broker (ADR 0060): threats, controls, tests N1 to N11 |
 | [trust-zones-and-principal-scope.md](architecture/trust-zones-and-principal-scope.md) | PROPOSED | Trust zones and cross-zone calls, cross-account database roles and definer functions, principal scope of async, cache, replay and artifact paths (issue 408) |
 | [control-plane-test-coverage.md](architecture/control-plane-test-coverage.md) | HISTORICAL (record) | Coverage measurement of 2026-11-19 |
 | [feature-candidates.md](architecture/feature-candidates.md) | HISTORICAL (record) | Features considered from Centrifuge, Centrifugo and Watermill |
