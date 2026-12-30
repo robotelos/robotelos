@@ -243,7 +243,9 @@ func TestAControlPlaneOfAnotherVersionIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
 	fakeBinary(t, dir, "robotelos-control-plane", fakeConfig{Version: versionLine("robotelos-control-plane", "9.9.9"), Record: record, Block: true})
-	err := upOnce(t, testOptions(t, dir))
+	o := testOptions(t, dir)
+	o.runVersion = nil
+	err := upOnce(t, o)
 	if err == nil || !strings.Contains(err.Error(), "robotelos-control-plane") || !strings.Contains(err.Error(), "9.9.9") || !strings.Contains(err.Error(), "1.2.3") {
 		t.Fatalf("the refusal must name the control plane and both versions: %v", err)
 	}
@@ -257,7 +259,9 @@ func TestAMissingControlPlaneIsNamedWithTheServerArchive(t *testing.T) {
 	record := filepath.Join(dir, "record.txt")
 	fakeBinary(t, dir, "robotelos-migrate", fakeConfig{Version: versionLine("robotelos-migrate", "1.2.3"), Record: record})
 	fakeBinary(t, dir, "robotelos-data-plane", fakeConfig{Version: versionLine("robotelos-data-plane", "1.2.3"), Record: record, Block: true})
-	err := upOnce(t, testOptions(t, dir))
+	o := testOptions(t, dir)
+	o.runVersion = nil
+	err := upOnce(t, o)
 	if err == nil || !strings.Contains(err.Error(), "robotelos-control-plane") || !strings.Contains(err.Error(), "robotelos-server_1.2.3_") {
 		t.Fatalf("a missing control plane must be named with the archive: %v", err)
 	}

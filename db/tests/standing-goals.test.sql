@@ -15,7 +15,7 @@ SELECT is_empty(
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced on both tables'
 );
-SELECT policies_are('robotelos_standing_goals', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_standing_goals', ARRAY['account_isolation', 'engine_all', 'retention_read']);
 SELECT policies_are('robotelos_standing_slots', ARRAY['account_isolation', 'engine_all']);
 SELECT table_privs_are('robotelos_standing_slots', 'robotelos_app', ARRAY['SELECT'], 'the application only reads the slots of its own account');
 

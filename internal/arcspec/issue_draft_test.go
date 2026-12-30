@@ -60,7 +60,7 @@ func TestRenderIssueDraftRejectsMissingSectionsDuplicateCriteriaAndBadTrace(t *t
 	}
 	base.TraceJSON = `{"schemaVersion":1,"kind":"story","trace":{"functionalRequirements":["FR-010"]}}`
 	delete(base.Sections, "userStory")
-	if _, err := RenderIssueDraft("../../architecture/backlog/v1/template-catalog.yaml", model, base); err == nil || !strings.Contains(err.Error(), "required section") {
+	if _, err := RenderIssueDraft("../../architecture/backlog/v1/template-catalog.yaml", model, base); err == nil || !strings.Contains(err.Error(), "required sections of story are missing: userStory;") {
 		t.Fatalf("missing section error = %v", err)
 	}
 	base.Sections["userStory"] = "As an operator I want safe commands."

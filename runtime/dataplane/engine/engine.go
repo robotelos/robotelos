@@ -1408,12 +1408,18 @@ func (e *Engine) dispatch(ctx context.Context, st *runState, o op) error {
 			outcome, providerErr := typed.InvokeOutcome(callCtx, call)
 			result, state, reason := interpretOutcome(outcome, providerErr)
 			refused, err := typedOutcomeError(state, reason)
+			if err == nil {
+				result, err = e.told(callCtx, st, o.Capability, result)
+			}
 			return result, refused, err
 		}
 		// Compatibility path for existing synchronous capabilities. A
 		// successful legacy return is treated as the adapter's applied
 		// receipt; new effectful adapters should implement OutcomeProvider.
 		result, err := p.Invoke(callCtx, call)
+		if err == nil {
+			result, err = e.told(callCtx, st, o.Capability, result)
+		}
 		return result, false, err
 	}, e.record)
 }
@@ -1700,6 +1706,9 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			result, state, reason = interpretOutcome(outcome, lookupErr)
 			switch state {
 			case steps.StateSucceeded:
+				if result, err = e.told(ctx, st, o.Capability, result); err != nil {
+					return e.lookupFailed(ctx, st, o, err)
+				}
 				facts, ferr := factsFor(st.Plan, o, result)
 				if ferr != nil {
 					return e.recordTx(ctx, st, o, o.Attempt, steps.StateUnknown, ferr.Error(), nil, nil, codeResultUnreadable)
@@ -1717,7 +1726,7 @@ func (e *Engine) reconcile(ctx context.Context, st *runState, o op) error {
 			}
 		}
 	} else {
-		result, found, err = p.Lookup(ctx, callFor(st, o, o.Attempt))
+		result, found, err = e.lookup(ctx, st, p, o, o.Attempt)
 	}
 	if err != nil {
 		return e.lookupFailed(ctx, st, o, err)

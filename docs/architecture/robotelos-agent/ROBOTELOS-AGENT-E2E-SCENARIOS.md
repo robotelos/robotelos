@@ -1071,7 +1071,7 @@ the Sunday round; an event of the shared folder's key makes a round at once, key
 Planner prompt 16 writes the time and `"on"` together when the person asks for both.
 
 **Private items where others read along.** `documents.dates` tells the owner's private items only where the owner reads alone and the run
-is not a round, the rule of 3.33 applied to each item (`capabilities.AloneWith`, which `schedule.list` now uses too). Elsewhere it answers
+is not a round, the rule of 3.33 applied to each item (since robotelos/robotelos#993 both this and `schedule.list` declare `taskplanner.Private`, and the engine applies it before it keeps the result). Elsewhere it answers
 `private_count`, and narrator prompt 43 says only that there are that many private items.
 
 Fit check (3.14): (a) news, the calendar with events and the audience know no documents; any list capability can declare news. (b) A
@@ -1439,7 +1439,7 @@ quotes.record asks for the time a service offers instead of when it can come (a 
 | The narrator has one rule per capability output shape (rules 29, 30, 33, 34, 35, 38) | robotelos/robotelos#990 |
 | offers.compare parses English words for needs, costs and terms | robotelos/robotelos#991 |
 | The offers query has a tariff shape; the browser-agent task is English prose in Go | robotelos/robotelos#992 |
-| Hiding private members lives in one provider | robotelos/robotelos#993 |
+| Hiding private members lives in one provider (done: `CapabilityDef.Private`, applied by the engine) | robotelos/robotelos#993 |
 | One made thing is declared three times (Makes, Lasting, Supersedes; since 3.60 Supersedes is gone and Ends names only the type; since robotelos/robotelos#994 `Lasting` takes its key and its time from `Makes`, and the registry refuses one that disagrees) | robotelos/robotelos#994 |
 | restaurant.search, the document item kinds and catalog texts in Go need owner decisions | robotelos/robotelos#995 |
 
@@ -2254,3 +2254,33 @@ of the agent's setting, of the installation's setting, of the control plane refu
 reading it. The scenarios that stand for many people asking at once send every request as the one test person, so they raise that
 person's rate to the bound. Mutations killed (5 of 5): a rate that never refuses, a count without its window, a count of every person,
 the agent's rate ignored, and the goal agent not passing it on.
+
+### 3.76 No goal without a verified principal (robotelos/robotelos#594, ADR 0065 decision 2, slice 0b)
+
+> (a caller nobody knows) Book a table for Friday. … I can only take that on for someone who is signed in. I can still answer questions.
+
+A goal belongs to its owner, so work that nobody can own is not taken. Until now such work was stored without an owner and ran under
+the rules of its conversation.
+
+- **The rule is the engine's.** `Submit` refuses a new request, and `Stand` a new schedule, that names no verified principal or no
+  agent (`ErrNoOwner`), as it refuses one without an account. A request that was made already is not refused, and neither is the
+  answer to a question of work from before owners were recorded. Such work finishes as before (ADR 0065 decision 10).
+- **The answer.** The goal agent reports `work.limit` with the reason `NOT_SIGNED_IN`, for words and for a pressed button, and the
+  narrator says in words that this is only taken on for someone who is signed in (prompt 66), and so does the fixed sentence that
+  stands in when the model fails. A schedule that work without an owner plans is told the same way. Answering questions is unchanged.
+- **Today** every sender of the protocol is authenticated, so no client can reach this. It holds the rule before a channel with
+  anonymous callers exists. What an anonymous caller may use is robotelos/robotelos#1122.
+
+**Design fit check (3.14).** Goal manager: admits no goal without an owner. Task planner, behavior tree and capability graph:
+unchanged, nothing is planned for refused work.
+
+**Evals.** No new spec and no narrator case: no client of a spec can speak without being authenticated.
+
+Tests: **NO1** (`no_owner_test.go`), for a table and for a ride, the person is told and nothing is stored or planned; an agent that
+does not name itself stands in for the anonymous sender; **NO2**, work from before owners sets up no schedule and says why. The
+engine tests check that a request without a principal and one without
+an agent are refused and leave nothing, and that a schedule without a principal is refused (SS3). The scenarios about work without a
+starter store it as the release before did, and a schedule from before owners still makes its rounds and can be paused from its
+conversation. Mutation checks: taking the refusal out of the engine, or its case out of the agent,
+fails NO1.
+

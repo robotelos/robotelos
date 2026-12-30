@@ -41,7 +41,7 @@ func (w *world) schedules() *capabilities.Schedules {
 func (w *world) change(s *capabilities.Schedules, conv, capability, input, key string) (string, error) {
 	w.t.Helper()
 	out, err := s.Invoke(w.ctx, engine.Call{
-		AccountID: alice.Account, ConversationID: conv, Capability: capability, Input: json.RawMessage(input), IdempotencyKey: key,
+		AccountID: alice.Account, ConversationID: conv, Subject: alice.ID, Capability: capability, Input: json.RawMessage(input), IdempotencyKey: key,
 	})
 	if err != nil {
 		return "", err
@@ -96,13 +96,12 @@ func TestSM1_ASchedulesIsNamedByItsWordsWithinItsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var list struct {
-		Count     int                   `json:"count"`
 		Schedules []engine.StandingView `json:"schedules"`
 	}
 	if err := json.Unmarshal(out, &list); err != nil {
 		t.Fatal(err)
 	}
-	if list.Count != 2 || list.Schedules[0].Task != "Tell me the camera price" || list.Schedules[1].Task != "Tell me the status of the permit" {
+	if len(list.Schedules) != 2 || list.Schedules[0].Task != "Tell me the camera price" || list.Schedules[1].Task != "Tell me the status of the permit" {
 		t.Fatalf("the list is %s, want the two schedules of the conversation", out)
 	}
 	if list.Schedules[1].Every["unit"] != "hours" || list.Schedules[1].Status != "ACTIVE" {
@@ -360,8 +359,10 @@ func TestSM6_APersonInspectsTheirResponsibilitiesAndPausesOneWhileItRuns(t *test
 	w.stand("std_watch", conv.ID(), 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) { s.Text = "Watch for a cancellation at the dentist" })
 	// Each has had a round: the briefing's is running now, the watch's was skipped because it came too late.
 	w.exec(`
-		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root, wake_at)
-		VALUES ('run_brief_1', $1, $2, '{"text":"Give me the weekly briefing"}', 'RUNNING', 0, $2, now() + interval '1 day')`, alice.Account, conv.ID())
+		INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request, status, fact_seq, lineage_root, wake_at, owner_environment, owner_agent, owner_principal)
+		SELECT 'run_brief_1', $1, $2, json_build_object('text', 'Give me the weekly briefing', 'agent_id', agent_id, 'environment', owner_environment, 'origin', request::jsonb->'origin'),
+		       'RUNNING', 0, $2, now() + interval '1 day', owner_environment, owner_agent, owner_principal
+		  FROM robotelos_standing_goals WHERE standing_id = 'std_brief'`, alice.Account, conv.ID())
 	w.exec(`
 		INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id)
 		VALUES ('std_brief', 1, $1, '2026-12-21 06:00+00', 'SPAWNED', 'run_brief_1'), ('std_watch', 1, $1, '2026-12-22 03:00+00', 'SKIPPED_LATE', NULL)`, alice.Account)

@@ -396,7 +396,7 @@ The layer exists for `goal_task` only (O2). It answers three questions with data
 
 ### 8.1 What exists: the contract and H1 to H4
 
-`taskplanner.CapabilityDef` is the contract: id, version, description, input schema in a restricted profile, outputs, the outcome that makes a step count as done, kind (`QUERY` or `ACTION`), `RetrySafe`, `Approval` (when a step waits for the person's yes; an `ACTION` must declare it), `Serves`, and typed inputs and outputs. VERIFIED (`runtime/dataplane/planning/taskplanner/plan.go`). Nothing in it names a technology.
+`taskplanner.CapabilityDef` is the contract: id, version, description, input schema in a restricted profile, outputs, the outcome that makes a step count as done, kind (`QUERY` or `ACTION`), `RetrySafe`, `Approval` (when a step waits for the person's yes; an `ACTION` must declare it), `Serves`, and typed inputs and outputs. VERIFIED (`runtime/dataplane/planning/taskplanner/plan.go`). A declaration puts its settings in groups: `Input`, `Result`, `Rules`, `Effect` (the things it makes or ends) and `Repetition`, beside `Presents` for the widget. When a declaration is wrong, the start fails and names the capability and the group. In a stored catalog the settings stand beside each other without the groups. Nothing in it names a technology.
 
 | Slice | Content | State |
 |---|---|---|

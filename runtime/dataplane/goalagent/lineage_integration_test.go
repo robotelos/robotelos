@@ -90,7 +90,7 @@ func TestATurnInASuccessorStoresThePredecessorsRoot(t *testing.T) {
 	w.seed(t, "conv_a", "")
 	w.seed(t, "conv_b", "conv_a")
 	// conv_a itself took the root of an earlier segment: its stored root is not its id.
-	if _, _, err := engine.Submit(t.Context(), w.app, engine.Request{AccountID: "acct_1", ConversationID: "conv_a", TriggerEventID: "evt_a", Text: "x", LineageRoot: "conv_root"}); err != nil {
+	if _, _, err := engine.Submit(t.Context(), w.app, engine.Request{AgentID: "agent", Origin: engine.Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_a", TriggerEventID: "evt_a", Text: "x", LineageRoot: "conv_root"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.agent(scenarios.InterpretWork).Reply(t.Context(), lineageMessage(t, "conv_b")); err != nil {
@@ -121,7 +121,7 @@ func TestAFailedRootReadLeavesTheOpenQuestionOpen(t *testing.T) {
 	w := newLineageWorld(t)
 	w.seed(t, "conv_a", "")
 	w.seed(t, "conv_b", "conv_a")
-	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a table"})
+	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{AgentID: "agent", Origin: engine.Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a table"})
 	if err != nil {
 		t.Fatal(err)
 	}

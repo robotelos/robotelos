@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +23,8 @@ func schedules(t *testing.T) *capabilities.Schedules {
 	t.Helper()
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	for _, s := range []engine.Standing{
-		{ID: "std_1", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the camera price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour)},
-		{ID: "std_2", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the lens price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour)},
+		{ID: "std_1", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the camera price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
+		{ID: "std_2", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the lens price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
 	} {
 		if _, err := engine.Stand(context.Background(), pgtest.OpenDB(t, sch.App, 2), s); err != nil {
 			t.Fatal(err)
@@ -37,7 +38,7 @@ func schedules(t *testing.T) *capabilities.Schedules {
 }
 
 func scheduleCall(capability, key, input string) engine.Call {
-	return engine.Call{RunID: "run_1", OpKey: "c/s", Capability: capability, AccountID: "acct_1", ConversationID: "conv_1", IdempotencyKey: key, Input: json.RawMessage(input), Attempt: 1}
+	return engine.Call{RunID: "run_1", Subject: "par_ann", OpKey: "c/s", Capability: capability, AccountID: "acct_1", ConversationID: "conv_1", IdempotencyKey: key, Input: json.RawMessage(input), Attempt: 1}
 }
 
 // The provider lists, changes once by the key of the call, refuses a change that names no schedule or several, and finds a change in
@@ -49,7 +50,7 @@ func TestTheScheduleProviderChangesOnceAndRefusesWhatNamesNoSchedule(t *testing.
 		t.Error("a provider without a database was built")
 	}
 	list, err := s.Invoke(ctx, scheduleCall(capabilities.ScheduleList, "l1", `{}`))
-	if err != nil || !strings.Contains(string(list), `"count":2`) {
+	if err != nil || !strings.Contains(string(list), `"refs":["std_1","std_2"]`) {
 		t.Fatalf("list: %s %v", list, err)
 	}
 	if got, found, err := s.Lookup(ctx, scheduleCall(capabilities.ScheduleList, "l1", `{}`)); got != nil || found || err != nil {
@@ -85,57 +86,47 @@ func TestTheScheduleProviderChangesOnceAndRefusesWhatNamesNoSchedule(t *testing.
 	}
 }
 
-// What a person set up in another conversation is told only where they read alone, in work they started: with others in the conversation,
-// with nobody known, or in a round of a schedule, it is counted (robotelos/robotelos#597).
-func TestTheScheduleListTellsWhatWasSetUpElsewhereOnlyToThePersonAlone(t *testing.T) {
+// The provider marks what a person set up in another conversation; the engine tells it only where they read alone (robotelos/robotelos#597,
+// robotelos/robotelos#993; engine/private_integration_test.go).
+func TestTheScheduleListMarksWhatWasSetUpElsewhere(t *testing.T) {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	app, eng := pgtest.OpenDB(t, sch.App, 2), pgtest.OpenDB(t, sch.Engine, 4)
 	for _, s := range []engine.Standing{
-		{ID: "std_here", AccountID: "acct_1", ConversationID: "conv_1", Text: "Remind me to take out the bins", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
-		{ID: "std_there", AccountID: "acct_1", ConversationID: "conv_2", Text: "Watch for a cancellation at the dentist", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
+		{ID: "std_here", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Remind me to take out the bins", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
+		{ID: "std_there", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_2", Text: "Watch for a cancellation at the dentist", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
 	} {
 		if _, err := engine.Stand(context.Background(), app, s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	list := func(people []string, err error, run string) (told bool, counted float64) {
-		t.Helper()
-		s, e := capabilities.NewSchedules(eng)
-		if e != nil {
-			t.Fatal(e)
-		}
-		s.WithPeople(func(context.Context, string, string) ([]string, error) { return people, err })
-		c := scheduleCall(capabilities.ScheduleList, "l", `{}`)
-		c.Subject, c.RunID = "par_ann", run
-		out, e := s.Invoke(context.Background(), c)
-		if e != nil {
-			if err == nil {
-				t.Fatal(e)
-			}
-			return false, -1
-		}
-		var got map[string]any
-		_ = json.Unmarshal(out, &got)
-		n, _ := got["elsewhere_count"].(float64)
-		return strings.Contains(string(out), "dentist"), n
-	}
-	if told, n := list([]string{"par_ann"}, nil, "run_1"); !told || n != 0 {
-		t.Errorf("Ann alone: told %v, counted %v", told, n)
-	}
-	for name, people := range map[string][]string{"with Bob": {"par_ann", "par_bob"}, "Bob alone": {"par_bob"}, "nobody": nil} {
-		if told, n := list(people, nil, "run_1"); told || n != 1 {
-			t.Errorf("%s: told %v, counted %v; want counted only", name, told, n)
-		}
-	}
-	if told, _ := list(nil, errors.New("store down"), "run_1"); told {
-		t.Error("told although the people could not be read")
-	}
-	// A round of a schedule runs unattended: what it says is not an answer to the person.
-	if _, err := pgtest.OpenDB(t, sch.Admin, 1).ExecContext(context.Background(), `
-		INSERT INTO robotelos_standing_slots (standing_id, slot, account_id, due_at, decision, run_id) VALUES ('std_here', 1, 'acct_1', now(), 'SPAWNED', 'run_round')`); err != nil {
+	s, err := capabilities.NewSchedules(eng)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if told, n := list([]string{"par_ann"}, nil, "run_round"); told || n != 1 {
-		t.Errorf("in a round: told %v, counted %v; want counted only", told, n)
+	c := scheduleCall(capabilities.ScheduleList, "l", `{}`)
+	c.Subject = "par_ann"
+	raw, err := s.Invoke(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, _ := capabilities.Registry().Lookup(capabilities.ScheduleList)
+	for _, w := range []struct {
+		alone            bool
+		count, elsewhere int
+		refs             []string
+	}{{true, 2, 0, []string{"std_here", "std_there"}}, {false, 1, 1, []string{"std_here"}}} {
+		out, err := def.Private.Told(raw, w.alone)
+		var got struct {
+			Count     int      `json:"count"`
+			Elsewhere int      `json:"elsewhere_count"`
+			Refs      []string `json:"refs"`
+		}
+		if err == nil {
+			err = json.Unmarshal(out, &got)
+		}
+		slices.Sort(got.Refs)
+		if err != nil || got.Count != w.count || got.Elsewhere != w.elsewhere || !slices.Equal(got.Refs, w.refs) || strings.Contains(string(out), "dentist") != w.alone {
+			t.Errorf("alone %v: %s (%v)", w.alone, out, err)
+		}
 	}
 }

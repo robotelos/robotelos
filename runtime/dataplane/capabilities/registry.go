@@ -54,22 +54,32 @@ func restaurantReserve() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: RestaurantReserve, Version: "1",
 		Description: "Reserves a table at a restaurant for a party of people on a day at a time of the day. The person says how many people come, on which day and at what time; the name of the restaurant may be given.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false,
-			"required": []any{"date", "party_size", "time"},
-			"properties": map[string]any{
-				"party_size":      map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people come."},
-				"time":            map[string]any{"type": "string", "format": "local-time", "description": "The time of the day, HH:MM on the 24-hour clock."},
-				"date":            map[string]any{"type": "string", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."},
-				"restaurant_name": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The restaurant, as the person named it."},
+		Kind:        taskplanner.KindAction,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false,
+				"required": []any{"date", "party_size", "time"},
+				"properties": map[string]any{
+					"party_size":      map[string]any{"type": "integer", "minimum": 1.0, "maximum": 12.0, "description": "How many people come."},
+					"time":            map[string]any{"type": "string", "format": "local-time", "description": "The time of the day, HH:MM on the 24-hour clock."},
+					"date":            map[string]any{"type": "string", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."},
+					"restaurant_name": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 100, "description": "The restaurant, as the person named it."},
+				},
 			},
 		},
-		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Approval: taskplanner.AskAlways, // a booking commits the person
-		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-		// The restaurant can cancel the table until the time of the booking, and reports it under the name "booking".
-		Lasting: cancellable("booking/{reservation_id}"),
-		Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  taskplanner.AskAlways, // a booking commits the person
+		},
+		Effect: taskplanner.Effect{
+			// The restaurant can cancel the table until the time of the booking, and reports it under the name "booking".
+			Lasting: cancellable("booking/{reservation_id}"),
+			Makes:   &taskplanner.Thing{Type: ThingReservation, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"restaurant_name", "party_size"}},
+		},
 	}
 }
 
@@ -85,10 +95,14 @@ func restaurantCancel() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: RestaurantCancel, Version: "2",
 		Description: "For tests only: cancels a table that was reserved earlier. It takes no input: the system finds the table the user means.",
-		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"status", "reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction, Approval: taskplanner.AskAlways,
-		Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
-		Ends:    &taskplanner.Ending{Type: ThingReservation, Input: "reservation_id"},
+		Kind:        taskplanner.KindAction,
+		Input:       taskplanner.Input{InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "reservation_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"cancelled"`)},
+		},
+		Rules:  taskplanner.Rules{RetrySafe: true, Approval: taskplanner.AskAlways},
+		Effect: taskplanner.Effect{Ends: &taskplanner.Ending{Type: ThingReservation, Input: "reservation_id"}},
 	}
 }
 
@@ -96,30 +110,40 @@ func taxiBook() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: TaxiBook, Version: "1",
 		Description: "Books a taxi to pick the user up at a time and bring them to a place.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false,
-			"required": []any{"date", "time"},
-			"properties": map[string]any{
-				"time":        map[string]any{"type": "string", "format": "local-time", "description": "The time of the day, HH:MM on the 24-hour clock."},
-				"date":        map[string]any{"type": "string", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."},
-				"destination": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 200, "description": "Where the person wants to go."},
+		Kind:        taskplanner.KindAction,
+		Serves:      []string{"transport"},
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false,
+				"required": []any{"date", "time"},
+				"properties": map[string]any{
+					"time":        map[string]any{"type": "string", "format": "local-time", "description": "The time of the day, HH:MM on the 24-hour clock."},
+					"date":        map[string]any{"type": "string", "format": "date", "description": "The day, YYYY-MM-DD. Always give it: the day the person named, or today's date when they mean today."},
+					"destination": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 200, "description": "Where the person wants to go."},
+				},
 			},
 		},
-		Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Approval: taskplanner.AskAlways, // a booking commits the person
-		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
-		Serves:   []string{"transport"},
-		// The taxi company can drop the ride until its time, and reports it under the name "taxi".
-		Lasting: cancellable("taxi/{reservation_id}"),
-		Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
-		// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
-		// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
-		Refers: &taskplanner.Reference{
-			Relation: taskplanner.RelationFor, Types: []string{ThingReservation},
-			Takes: []taskplanner.Take{
-				{Type: ThingReservation, Input: "date", Starts: true},
-				{Type: ThingReservation, Input: "destination", Value: "restaurant_name"},
-				{Type: ThingReservation, Input: "time", Starts: true, Suggest: true},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "reservation_id"}, Internal: []string{"reservation_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"confirmed"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  taskplanner.AskAlways, // a booking commits the person
+		},
+		Effect: taskplanner.Effect{
+			// The taxi company can drop the ride until its time, and reports it under the name "taxi".
+			Lasting: cancellable("taxi/{reservation_id}"),
+			Makes:   &taskplanner.Thing{Type: ThingRide, ID: "reservation_id", Starts: []string{"date", "time"}, Keeps: []string{"destination"}},
+			// A taxi for a table goes to the restaurant on the day of the table. When it has to come only the person knows: the time of the
+			// table is on offer (robotelos/robotelos#1055, decided by the owner on 2026-12-29).
+			Refers: &taskplanner.Reference{
+				Relation: taskplanner.RelationFor, Types: []string{ThingReservation},
+				Takes: []taskplanner.Take{
+					{Type: ThingReservation, Input: "date", Starts: true},
+					{Type: ThingReservation, Input: "destination", Value: "restaurant_name"},
+					{Type: ThingReservation, Input: "time", Starts: true, Suggest: true},
+				},
 			},
 		},
 	}
@@ -148,20 +172,30 @@ func reminderCreate() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ReminderCreate, Version: "1",
 		Description: "Creates a reminder for the user at a local date and time.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false, "required": []any{"text", "at"},
-			"properties": map[string]any{
-				"text": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 200.0},
-				"at":   map[string]any{"type": "string", "format": "local-date-time"},
+		Kind:        taskplanner.KindAction,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false, "required": []any{"text", "at"},
+				"properties": map[string]any{
+					"text": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 200.0},
+					"at":   map[string]any{"type": "string", "format": "local-date-time"},
+				},
 			},
 		},
-		Outputs: []string{"status", "reminder_id"}, Internal: []string{"reminder_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Approval: taskplanner.AskNever, // a reminder says something to the person and changes nothing else
-		// A reminder at a wrong time is put right by saying so. No other capability says this.
-		WrongDateIsCheap: true,
-		Outcome:          &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
-		Makes:            &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}, Tells: true},
-		Refers:           &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation, ThingRide}},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "reminder_id"}, Internal: []string{"reminder_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  taskplanner.AskNever, // a reminder says something to the person and changes nothing else
+			// A reminder at a wrong time is put right by saying so. No other capability says this.
+			WrongDateIsCheap: true,
+		},
+		Effect: taskplanner.Effect{
+			Makes:  &taskplanner.Thing{Type: ThingReminder, ID: "reminder_id", Starts: []string{"at"}, Keeps: []string{"text"}, Tells: true},
+			Refers: &taskplanner.Reference{Relation: taskplanner.RelationFor, Types: []string{ThingReservation, ThingRide}},
+		},
 	}
 }
 
@@ -175,18 +209,26 @@ func AgentCreateDraftDef() taskplanner.CapabilityDef {
 		ID: AgentCreateDraft, Version: "1",
 		Description: "Creates a draft of a new agent in the person's account: a name, a short description and the model it uses. " +
 			"The model is the person's choice: never pick one for them, ask which model, and use the model version id they name.",
-		InputSchema: map[string]any{
-			"type": "object", "additionalProperties": false,
-			"required": []any{"name", "model_version_id"},
-			"properties": map[string]any{
-				"name":             map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64},
-				"description":      map[string]any{"type": "string", "maxLength": 500},
-				"model_version_id": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 128},
+		Kind: taskplanner.KindAction,
+		Input: taskplanner.Input{
+			InputSchema: map[string]any{
+				"type": "object", "additionalProperties": false,
+				"required": []any{"name", "model_version_id"},
+				"properties": map[string]any{
+					"name":             map[string]any{"type": "string", "minLength": 1.0, "maxLength": 64},
+					"description":      map[string]any{"type": "string", "maxLength": 500},
+					"model_version_id": map[string]any{"type": "string", "minLength": 1.0, "maxLength": 128},
+				},
 			},
 		},
-		Outputs: []string{"status", "agent_id", "model_version_id"}, Internal: []string{"agent_id"}, RetrySafe: true, Kind: taskplanner.KindAction,
-		Approval: taskplanner.AskUnattended, // a draft serves nobody until a person releases it
-		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		Result: taskplanner.Result{
+			Outputs: []string{"status", "agent_id", "model_version_id"}, Internal: []string{"agent_id"},
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"created"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  taskplanner.AskUnattended, // a draft serves nobody until a person releases it
+		},
 	}
 }
 

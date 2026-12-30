@@ -5,7 +5,6 @@ package devstack
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,92 +19,6 @@ import (
 	"time"
 )
 
-// fakeDocker replaces the one docker function for every call of the package, data side included. Each call is recorded. A call that
-// names a real robotelos-dev-* container or volume fails the test: the tests use random names of their own.
-type fakeDocker struct {
-	t          *testing.T
-	calls      [][]string
-	containers map[string]string // name -> status
-	volumes    map[string]bool
-	ports      map[string]string   // name -> published "127.0.0.1:PORT"
-	onRun      func(args []string) // called for "docker run"
-	inputs     [][]byte            // the stdin of each docker call with input (docker cp -)
-}
-
-func installFakeDocker(t *testing.T) *fakeDocker {
-	t.Helper()
-	f := &fakeDocker{t: t, containers: map[string]string{}, volumes: map[string]bool{}, ports: map[string]string{}}
-	prev, prevInput := docker, dockerInput
-	docker = f.run
-	dockerInput = func(ctx context.Context, stdin []byte, args ...string) (string, error) {
-		f.inputs = append(f.inputs, slices.Clone(stdin))
-		return f.run(ctx, args...)
-	}
-	t.Cleanup(func() { docker, dockerInput = prev, prevInput })
-	return f
-}
-
-func (f *fakeDocker) run(_ context.Context, args ...string) (string, error) {
-	f.calls = append(f.calls, slices.Clone(args))
-	for _, a := range args {
-		if strings.HasPrefix(a, "robotelos-dev-") {
-			f.t.Errorf("a test called docker with a real name: %v", args)
-			return "", errors.New("refused by the test")
-		}
-	}
-	switch {
-	case args[0] == "version":
-		return "99.0", nil
-	case args[0] == "inspect":
-		name := args[len(args)-1]
-		if s, ok := f.containers[name]; ok {
-			return s, nil
-		}
-		return "", errors.New("docker inspect: Error: No such object: " + name)
-	case args[0] == "volume" && args[1] == "inspect":
-		name := args[len(args)-1]
-		if f.volumes[name] {
-			return name, nil
-		}
-		return "", errors.New("docker volume: Error: No such volume: " + name)
-	case args[0] == "run":
-		if f.onRun != nil {
-			f.onRun(args)
-		}
-		name := args[slices.Index(args, "--name")+1]
-		f.containers[name] = "running"
-		f.volumes[strings.Split(args[slices.Index(args, "-v")+1], ":")[0]] = true
-		p := args[slices.Index(args, "-p")+1]
-		f.ports[name] = p[:strings.LastIndex(p, ":")]
-		return "abc", nil
-	case args[0] == "create":
-		f.containers[args[slices.Index(args, "--name")+1]] = "created"
-		return "abc", nil
-	case args[0] == "port":
-		return f.ports[args[1]], nil
-	case args[0] == "start":
-		f.containers[args[1]] = "running"
-		return "", nil
-	case args[0] == "rm":
-		delete(f.containers, args[len(args)-1])
-		return "", nil
-	case args[0] == "volume" && args[1] == "rm":
-		delete(f.volumes, args[len(args)-1])
-		return "", nil
-	}
-	return "", nil
-}
-
-// touched reports whether any docker call named name.
-func (f *fakeDocker) touched(name string) bool {
-	for _, c := range f.calls {
-		if slices.Contains(c, name) {
-			return true
-		}
-	}
-	return false
-}
-
 func writeState(t *testing.T, o Options, mutate func(*State)) {
 	t.Helper()
 	st, err := LoadOrCreateState(o.StateDir)
@@ -116,6 +29,11 @@ func writeState(t *testing.T, o Options, mutate func(*State)) {
 	if err := saveState(o.StateDir, st); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// createdRecord is the record of a container and a volume that this installation created.
+func createdRecord(container, volume string) ContainerRecord {
+	return ContainerRecord{Container: container, Volume: volume, ContainerFrom: provenanceCreated, VolumeFrom: provenanceCreated}
 }
 
 func readStateFile(t *testing.T, o Options) State {
@@ -376,7 +294,7 @@ func TestDownWithAnExternalDataDatabaseCallsNoDocker(t *testing.T) {
 		f := installFakeDocker(t)
 		o := testOptions(t, t.TempDir())
 		writeState(t, o, func(st *State) {
-			st.ControlContainer = ContainerRecord{Container: o.ControlContainerName, Volume: o.ControlVolumeName}
+			st.ControlContainer = createdRecord(o.ControlContainerName, o.ControlVolumeName)
 		})
 		o.IssuerURL = ""
 		var out bytes.Buffer
@@ -400,16 +318,14 @@ func TestDownWithoutARecordMakesNoControlDockerCall(t *testing.T) {
 	f := installFakeDocker(t)
 	o := testOptions(t, t.TempDir())
 	o.DatabaseURL, o.IssuerURL = "", ""
-	f.containers[o.ContainerName] = "running"
+	f.addContainer(o.ContainerName, "running", o.VolumeName, "")
 	if err := Down(t.Context(), o, true, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if f.touched(o.ControlContainerName) || f.touched(o.ControlVolumeName) {
 		t.Fatalf("a control call without a record: %v", f.calls)
 	}
-	if !f.touched(o.ContainerName) || !f.touched(o.VolumeName) {
-		t.Fatalf("the data container and volume are removed as on main: %v", f.calls)
-	}
+	wantNoWrites(t, f) // the data container is not recorded either: it is left alone
 	if _, err := os.Stat(filepath.Join(o.StateDir, "state.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("down must not create the state: %v", err)
 	}
@@ -420,16 +336,15 @@ func TestDownRemovesExactlyTheRecordedControlContainer(t *testing.T) {
 	f := installFakeDocker(t)
 	o := testOptions(t, t.TempDir())
 	o.DatabaseURL = ""
-	recorded := ContainerRecord{Container: "r297-test-recorded-" + randomSuffix(t), Volume: "r297-test-recorded-vol-" + randomSuffix(t)}
+	recorded := createdRecord("r297-test-recorded-"+randomSuffix(t), "r297-test-recorded-vol-"+randomSuffix(t))
 	writeState(t, o, func(st *State) { st.ControlContainer = recorded })
-	f.containers[recorded.Container] = "running"
-	f.volumes[recorded.Volume] = true
+	f.addContainer(recorded.Container, "running", recorded.Volume, readStateFile(t, o).InstallationID)
 	o.IssuerURL = "" // a second terminal knows no issuer
 
 	if err := Down(t.Context(), o, false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f.containers[recorded.Container]; ok || !f.volumes[recorded.Volume] {
+	if _, ok := f.containers[recorded.Container]; ok || f.volumes[recorded.Volume] == nil {
 		t.Fatalf("down removes the container and keeps the volume: %v", f.calls)
 	}
 	if f.touched(o.ControlContainerName) || f.touched(o.ControlVolumeName) {
@@ -441,7 +356,7 @@ func TestDownRemovesExactlyTheRecordedControlContainer(t *testing.T) {
 	if err := Down(t.Context(), o, true, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if f.volumes[recorded.Volume] {
+	if f.volumes[recorded.Volume] != nil {
 		t.Fatalf("down --volumes removes the recorded volume: %v", f.calls)
 	}
 	if !readStateFile(t, o).ControlContainer.zero() {
@@ -458,9 +373,9 @@ func TestUpRefusesAForeignControlContainerOrVolume(t *testing.T) {
 			record := fakeServer(t, dir)
 			o := containerOptions(t, dir)
 			if kind == "container" {
-				f.containers[o.ControlContainerName] = "exited"
+				f.addContainer(o.ControlContainerName, "exited", "", "")
 			} else {
-				f.volumes[o.ControlVolumeName] = true
+				f.addVolume(o.ControlVolumeName, "")
 			}
 			err := upOnce(t, o)
 			name := map[string]string{"container": o.ControlContainerName, "volume": o.ControlVolumeName}[kind]
@@ -511,7 +426,7 @@ func TestUpRecordsTheControlContainerBeforeCreatingIt(t *testing.T) {
 	if err := r.wait(t); err != nil {
 		t.Fatal(err)
 	}
-	want := ContainerRecord{Container: o.ControlContainerName, Volume: o.ControlVolumeName}
+	want := createdRecord(o.ControlContainerName, o.ControlVolumeName)
 	if recordedAtRun != want {
 		t.Fatalf("the record must exist before docker run: %+v", recordedAtRun)
 	}
@@ -532,15 +447,15 @@ func TestUpRecordsTheControlContainerBeforeCreatingIt(t *testing.T) {
 func TestTheControlContainerBuilders(t *testing.T) {
 	o := testOptions(t, t.TempDir()).withDefaults()
 	o.ControlPostgresPort = 15434
-	args := dockerRunArgs(o.controlContainer())
+	args := dockerRunArgs(o.controlContainer(), otherInstallation)
 	want := []string{
-		"run", "-d", "--name", o.ControlContainerName, "--env-file", filepath.Join(o.StateDir, "control-postgres.env"),
+		"run", "-d", "--name", o.ControlContainerName, "--label", "dev.robotelos.installation=" + otherInstallation, "--env-file", filepath.Join(o.StateDir, "control-postgres.env"),
 		"-p", "127.0.0.1:15434:5432", "-v", o.ControlVolumeName + ":/var/lib/postgresql/data", "postgres:16-alpine",
 	}
 	if !slices.Equal(args, want) {
 		t.Fatalf("args:\n got %v\nwant %v", args, want)
 	}
-	if data := dockerRunArgs(o.dataContainer()); slices.Contains(data, o.ControlContainerName) || !slices.Contains(data, o.ContainerName) {
+	if data := dockerRunArgs(o.dataContainer(), otherInstallation); slices.Contains(data, o.ControlContainerName) || !slices.Contains(data, o.ContainerName) {
 		t.Fatalf("data args: %v", data)
 	}
 	st := State{PostgresPassword: "datapw", ControlPostgresPassword: "controlpw"}

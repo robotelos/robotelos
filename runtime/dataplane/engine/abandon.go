@@ -316,7 +316,7 @@ func (e *Engine) settleEffect(ctx context.Context, st *runState, o op) error {
 		return e.setState(ctx, st, o, steps.StateFailed, "no provider to ask for evidence")
 	}
 	attempt := max(o.Attempt, 1)
-	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
+	result, found, err := e.lookup(ctx, st, p, o, attempt)
 	if err != nil {
 		return e.lookupFailed(ctx, st, o, err)
 	}
@@ -336,7 +336,7 @@ func (e *Engine) lookUpEffect(ctx context.Context, st *runState, o op) (bool, er
 		return false, nil
 	}
 	attempt := max(o.Attempt, 1)
-	result, found, err := p.Lookup(ctx, callFor(st, o, attempt))
+	result, found, err := e.lookup(ctx, st, p, o, attempt)
 	if err != nil {
 		if o.Age >= unclearAfter {
 			return false, nil // the person who stopped it is not kept waiting for a provider that is away: the report says it may have happened

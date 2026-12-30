@@ -81,9 +81,6 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 	for _, entity := range model.Entities {
 		entity.publicRouteReviewed = true
 		entity.legacyPublicRoute = ""
-		if entity.LocalAuthoring {
-			continue
-		}
 		var route string
 		switch entity.Type {
 		case "goal":
@@ -91,22 +88,39 @@ func (model *Model) UseLegacyPublicRoutes(input io.Reader) error {
 		case "functional-requirement":
 			route = "/functional-requirements/" + urlPath(slug(entity)) + "/"
 		}
-		if legacyRoutes[route] {
-			entity.legacyPublicRoute = route
-		}
+		model.publish(entity, route, goalAndRequirementSections[entity.Type])
 	}
 	for _, projection := range &legacyProjections {
 		for _, entity := range sortedEntities(model, projection.entityType) {
-			if entity.LocalAuthoring || !strings.HasPrefix(entity.Path, "wiki/"+projection.folder+"/") {
+			if !strings.HasPrefix(entity.Path, "wiki/"+projection.folder+"/") {
 				continue
 			}
-			route := "/page/" + projection.folder + "/" + urlPath(slug(entity)) + "/"
-			if routes[route] {
-				entity.legacyPublicRoute = route
+			section := "/req42/scope/" // context and external interfaces have no index of their own
+			if projection.indexPath != "" {
+				section = "/" + strings.TrimSuffix(projection.indexPath, "_index.md")
 			}
+			model.publish(entity, "/page/"+projection.folder+"/"+urlPath(slug(entity))+"/", section)
 		}
 	}
 	return nil
+}
+
+var goalAndRequirementSections = map[string]string{"goal": "/goals/", "functional-requirement": "/req42/functional-requirements/"}
+
+// publish gives a page its route. A page of the former site keeps the route that the
+// inventory names, and a page without one stays unpublished. A page written here is
+// public like any other wiki page of a published section.
+func (model *Model) publish(entity *Entity, route, section string) {
+	if route == "" {
+		return
+	}
+	if entity.LocalAuthoring && strings.HasPrefix(entity.Path, "wiki/") && model.legacyPublicRoutes[section] {
+		entity.LocalAuthoring = false
+		model.legacyPublicRoutes[route] = true
+	}
+	if model.legacyPublicRoutes[route] {
+		entity.legacyPublicRoute = route
+	}
 }
 
 // RenderViews produces deterministic Hugo Markdown for the supported

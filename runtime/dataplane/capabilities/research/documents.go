@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -103,7 +102,6 @@ const (
 const (
 	maxDocuments  = 200
 	maxItemsRead  = 400 // items of all documents that are looked at
-	maxItemsTold  = 40
 	maxQuote      = 400
 	minQuote      = 8
 	maxItemTitle  = 120
@@ -140,7 +138,7 @@ type ItemLeftOut struct {
 	Document string `json:"document"`
 	Reason   string `json:"reason"`
 	// Private says that the document is the owner's private one: where the owner does not read alone, not even its title is told.
-	Private bool `json:"-"`
+	Private bool `json:"private,omitempty"`
 }
 
 // DatesRequest is what dated items are read for.
@@ -329,17 +327,9 @@ func isClock(s string) bool {
 
 // Documents is the provider of documents.dates over any DocumentSource.
 type Documents struct {
-	source   DocumentSource
-	calls    *caller
-	zone     *time.Location
-	audience capabilities.Audience
-}
-
-// WithAudience lets the provider tell the owner's private items where the owner reads alone (ADR 0056 decision 7). Without it, and
-// wherever others read along or a round tells whoever is there, a private item is only counted.
-func (p *Documents) WithAudience(a capabilities.Audience) *Documents {
-	p.audience = a
-	return p
+	source DocumentSource
+	calls  *caller
+	zone   *time.Location
 }
 
 var _ engine.Provider = (*Documents)(nil)
@@ -397,35 +387,7 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, err
 	}
 	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
-	alone := false
-	if p.audience != nil && (slices.ContainsFunc(found.Items, func(it DatedItem) bool { return it.Private }) ||
-		slices.ContainsFunc(found.LeftOut, func(l ItemLeftOut) bool { return l.Private })) {
-		var err error
-		if alone, err = p.audience(ctx, c); err != nil {
-			return nil, fmt.Errorf("research: who reads along: %w", err)
-		}
-	}
-	hidden := 0
-	if !alone {
-		found.Items = slices.DeleteFunc(found.Items, func(it DatedItem) bool {
-			if it.Private {
-				hidden++
-			}
-			return it.Private
-		})
-		// What was left out of a private document is not told either, nor counted by its reason: only as private.
-		found.LeftOut = slices.DeleteFunc(found.LeftOut, func(l ItemLeftOut) bool {
-			if l.Private {
-				hidden++
-			}
-			return l.Private
-		})
-	}
-	out := datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source)
-	if hidden > 0 {
-		out["private_count"] = hidden
-	}
-	return encode(out)
+	return encode(datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source))
 }
 
 // Lookup implements engine.Provider: a read has no effect, so there is no evidence of an earlier one; the engine asks again.
@@ -433,13 +395,10 @@ func (p *Documents) Lookup(context.Context, engine.Call) (json.RawMessage, bool,
 	return nil, false, nil
 }
 
-// datesResult is what the read says to the plan and to the person. timed holds the events with a time of day, which the engine compares
-// with the other times of the goal.
+// datesResult is what the read says to the plan and to the person, private entries marked; the engine takes those out where others read
+// along, and counts and cuts the lists (taskplanner.Private). timed holds the events with a time of day, which the engine compares with
+// the other times of the goal.
 func datesResult(d Dates, q DocumentQuery, now time.Time, source string) map[string]any {
-	reasons := map[string]int{}
-	for _, l := range d.LeftOut {
-		reasons[l.Reason]++
-	}
 	timed := []DatedItem{}
 	for _, it := range d.Items {
 		if it.StartsAt != "" {
@@ -447,9 +406,7 @@ func datesResult(d Dates, q DocumentQuery, now time.Time, source string) map[str
 		}
 	}
 	return map[string]any{
-		"items": append([]DatedItem{}, d.Items[:min(len(d.Items), maxItemsTold)]...), "count": len(d.Items),
-		"timed":    timed[:min(len(timed), maxItemsTold)],
-		"left_out": append([]ItemLeftOut{}, d.LeftOut[:min(len(d.LeftOut), maxLeftOut)]...), "left_out_count": reasons,
+		"items": append([]DatedItem{}, d.Items...), "timed": timed, "left_out": append([]ItemLeftOut{}, d.LeftOut...),
 		"basis":        map[string]any{"from": q.From, "to": q.To, "words": append([]string{}, q.Words...)},
 		"retrieved_at": now.Format(time.RFC3339), "source": source,
 	}

@@ -159,7 +159,7 @@ func TestARunIsLinkedToTheTraceOfTheRequestThatMadeIt(t *testing.T) {
 	want := span.SpanContext().TraceID()
 	app := w.appDB()
 	if _, _, err := engine.Submit(ctx, app, engine.Request{
-		AccountID: "acct_1", ConversationID: c.conv.ID(), TriggerEventID: "evt_trigger", AgentID: "concierge", Text: "Book a table for two at 19:00",
+		Origin: engine.Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: c.conv.ID(), TriggerEventID: "evt_trigger", AgentID: "concierge", Text: "Book a table for two at 19:00",
 	}); err != nil {
 		t.Fatal(err)
 	}
