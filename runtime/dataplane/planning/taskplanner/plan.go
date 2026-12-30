@@ -105,6 +105,9 @@ type Rules struct {
 	// unknown only if the capability is retry-safe and the provider has no record
 	// of it.
 	RetrySafe bool `json:"retrySafe"`
+	// EngineOnly says that no model plans with the capability and none is shown it: only a plan that the engine writes has it, about a thing
+	// that code found (wentwith.go in package engine).
+	EngineOnly bool `json:"engineOnly,omitempty"`
 	// WrongDateIsCheap says that a wrong date costs little to put right: a day that the person's words gave and nothing known confirms is
 	// then set without asking, and the person is told which date it is (DESIGN-TYPED-DATE-ANSWERS.md). Unset, such a day is asked back.
 	WrongDateIsCheap bool `json:"wrongDateIsCheap,omitempty"`

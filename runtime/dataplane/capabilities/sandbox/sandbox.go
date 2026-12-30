@@ -33,7 +33,7 @@ func NewServer() *providerstub.Server { return newServer(nil) }
 // the devtools build sets it (refuse_devtools.go).
 func newServer(refused func(capability string, input json.RawMessage) error) *providerstub.Server {
 	srv := providerstub.NewServer()
-	bookings := providerstub.NewBookings()
+	issued := map[string]*providerstub.Bookings{capabilities.RestaurantReserve: providerstub.NewBookings(), capabilities.TaxiBook: providerstub.NewBookings()}
 	reg := capabilities.Registry()
 	for _, id := range Capabilities {
 		def, ok := reg.Lookup(id)
@@ -52,9 +52,7 @@ func newServer(refused func(capability string, input json.RawMessage) error) *pr
 			}
 			sum := sha256.Sum256([]byte(id + "\x00" + key))
 			reservationID := "res_" + hex.EncodeToString(sum[:8])
-			if id == capabilities.RestaurantReserve {
-				bookings.Issue(reservationID) // only tables can be cancelled
-			}
+			issued[id].Issue(reservationID)
 			return json.Marshal(map[string]string{"status": "confirmed", "reservation_id": reservationID})
 		}))
 		if err != nil {
@@ -62,8 +60,11 @@ func newServer(refused func(capability string, input json.RawMessage) error) *pr
 		}
 	}
 	// A table that was booked can be cancelled by its id (restaurant.cancel exists for tests only: the engine offers it on request).
-	if err := srv.Register(providerstub.RestaurantCancel, bookings.CancelHandler()); err != nil {
-		panic(err) // fixed name, registered once
+	// A taxi can be cancelled by its id too, and neither service knows the bookings of the other.
+	for id, bookings := range map[string]*providerstub.Bookings{providerstub.RestaurantCancel: issued[capabilities.RestaurantReserve], capabilities.TaxiCancel: issued[capabilities.TaxiBook]} {
+		if err := srv.Register(id, bookings.CancelHandler()); err != nil {
+			panic(err) // fixed names, registered once
+		}
 	}
 	return srv
 }

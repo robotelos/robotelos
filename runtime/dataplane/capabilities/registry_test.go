@@ -178,6 +178,25 @@ func TestTheCancelCapabilityExistsForTestsOnlyAndEndsAReservation(t *testing.T) 
 	}
 }
 
+// The cancellation of a ride is for the engine alone: neither the catalog of the product nor the ids the interpreter is oriented by name it.
+func TestTheTaxiCancelIsForTheEngineOnly(t *testing.T) {
+	def := capabilities.TaxiCancelDef()
+	if !def.EngineOnly || def.Approval != taskplanner.AskAlways || def.Ends == nil || def.Ends.Type != capabilities.ThingRide {
+		t.Errorf("it is for the engine only %v, approval %v, ends %+v", def.EngineOnly, def.Approval, def.Ends)
+	}
+	for name, reg := range map[string]*taskplanner.Registry{"product": capabilities.Registry(), "tests": capabilities.RegistryWithTest()} {
+		if _, ok := reg.Lookup(def.ID); ok {
+			t.Errorf("the catalog for %s names %s", name, def.ID)
+		}
+	}
+	if slices.Contains(capabilities.IDs(), def.ID) || slices.Contains(capabilities.IDsWithTest(), def.ID) {
+		t.Error("the interpreter is told that a taxi can be cancelled")
+	}
+	if _, err := taskplanner.NewRegistry(append(capabilities.Registry().List(), def)...); err != nil {
+		t.Error(err)
+	}
+}
+
 // The model is shown no input that could name a table: which one is meant is a question of its own, and the engine puts the identifier in.
 func TestTheCancelHasNoInputForTheModel(t *testing.T) {
 	def, _ := capabilities.RegistryWithTest().Lookup(capabilities.RestaurantCancel)
