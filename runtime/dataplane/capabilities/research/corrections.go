@@ -252,11 +252,11 @@ func (p *Corrections) Invoke(ctx context.Context, c engine.Call) (json.RawMessag
 	if err := read(capabilities.DocumentsCorrect, c, &in); err != nil {
 		return nil, err
 	}
-	if c.Subject == "" {
+	if c.Principal == "" {
 		return nil, refuse(errors.New("research: only the person who shared the documents corrects them"))
 	}
 	corr := Correction{
-		Owner: c.Subject, Document: clean(in.Document, maxItemTitle), Title: clean(in.Title, maxItemTitle), Day: in.Day, Field: in.Field,
+		Owner: c.Principal, Document: clean(in.Document, maxItemTitle), Title: clean(in.Title, maxItemTitle), Day: in.Day, Field: in.Field,
 		Value: strings.TrimSpace(in.Value), Words: clean(in.Words, maxWords),
 	}
 	// The same day as at every read: the day the item was told for.
@@ -285,7 +285,7 @@ func (p *Corrections) Invoke(ctx context.Context, c engine.Call) (json.RawMessag
 
 // Lookup implements engine.Provider: the source says whether it kept a correction under the call's key.
 func (p *Corrections) Lookup(ctx context.Context, c engine.Call) (json.RawMessage, bool, error) {
-	id, found, err := p.source.Corrected(ctx, c.Subject, c.IdempotencyKey)
+	id, found, err := p.source.Corrected(ctx, c.Principal, c.IdempotencyKey)
 	if err != nil || !found {
 		return nil, false, err
 	}

@@ -34,7 +34,7 @@ func TestAMessageQueuesATurnWithTheSubjectOfItsSender(t *testing.T) {
 	if len(turns) != 1 {
 		t.Fatalf("a message queues %d turns, want 1", len(turns))
 	}
-	if turns[0].Subject != alice.ID {
-		t.Fatalf("the turn's subject = %q, want the sender %q", turns[0].Subject, alice.ID)
+	if turns[0].Principal != alice.ID {
+		t.Fatalf("the turn's subject = %q, want the sender %q", turns[0].Principal, alice.ID)
 	}
 }

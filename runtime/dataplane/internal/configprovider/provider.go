@@ -55,9 +55,9 @@ type Sizes struct {
 	Configs int
 }
 
-// ErrSubjectNotAllowed is the refusal of a call from a subject the release does not allow: a personal agent runs for
+// ErrPrincipalNotAllowed is the refusal of a call from a principal the release does not allow: a personal agent runs for
 // its owner only.
-var ErrSubjectNotAllowed = errors.New("the subject may not run this agent")
+var ErrPrincipalNotAllowed = errors.New("the principal may not run this agent")
 
 // New returns a Provider over a router.
 func New(router Router, sizes Sizes, opts ...Option) (*Provider, error) {
@@ -113,9 +113,9 @@ func (p *Provider) Admit(ctx context.Context, accountID, agentID, environment st
 			return Admission{}, fmt.Errorf("route the conversation: %w", err)
 		}
 	}
-	// A release that allows one subject runs for that subject only, for a new conversation and for one already pinned.
-	if choice.Release.AllowedSubject != "" && c.Attributes.Subject != choice.Release.AllowedSubject {
-		return Admission{}, ErrSubjectNotAllowed
+	// A release that allows one principal runs for that principal only, for a new conversation and for one already pinned.
+	if choice.Release.AllowedPrincipal != "" && c.Attributes.Principal != choice.Release.AllowedPrincipal {
+		return Admission{}, ErrPrincipalNotAllowed
 	}
 	strategy, err := validateRelease(environment, choice.Release)
 	if err != nil {

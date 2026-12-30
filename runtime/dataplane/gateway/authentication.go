@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/robotelos/robotelos/protocol"
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/protocol/server"
 	"github.com/robotelos/robotelos/protocol/server/auth"
 )
@@ -22,7 +23,7 @@ func loadGatewayCredentials(getenv func(string) string, cfg *Config, problems []
 	if v := strings.TrimSpace(getenv("ROBOTELOS_GATEWAY_CREDENTIALS")); v != "" {
 		for entry := range strings.SplitSeq(v, ",") {
 			account, id, ok := strings.Cut(strings.TrimSpace(entry), "/")
-			if !ok || account == "" || !strings.HasPrefix(id, "par_") || id == "par_" || strings.ContainsAny(account+id, "/ \t\r\n") {
+			if !ok || account == "" || !principalid.Valid(id) || strings.ContainsAny(account+id, "/ \t\r\n") {
 				problems = append(problems, fmt.Sprintf("ROBOTELOS_GATEWAY_CREDENTIALS: %q is not account/id, for example acct_1/par_gw-shop", entry))
 				continue
 			}

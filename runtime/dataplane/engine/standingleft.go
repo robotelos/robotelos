@@ -23,10 +23,10 @@ import (
 // its effect was undone), that the person it acts for is no longer in the conversation, and that it can end where it is.
 func (e *Engine) starterLeft(ctx context.Context, st *runState) (bool, error) {
 	r := st.Request
-	if e.cfg.Joined == nil || (r.Slot == nil && r.Notice == nil && r.Follows == "") || r.Origin.Subject == "" || e.mayHaveActed(st) {
+	if e.cfg.Joined == nil || (r.Slot == nil && r.Notice == nil && r.Follows == "") || r.Origin.Principal == "" || e.mayHaveActed(st) {
 		return false, nil
 	}
-	in, err := e.cfg.Joined(ctx, r.AccountID, r.ConversationID, r.Origin.Subject)
+	in, err := e.cfg.Joined(ctx, r.AccountID, r.ConversationID, r.Origin.Principal)
 	if err != nil {
 		return false, fmt.Errorf("engine: is the person of %s in its conversation: %w", st.ID, err)
 	}

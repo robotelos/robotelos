@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/runtime/controlplane/accounts"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 	"github.com/robotelos/robotelos/runtime/internal/domain/apiidentity"
@@ -139,10 +140,7 @@ func (i *Issuer) Issue(ctx context.Context, principal apiidentity.Principal, req
 	if err != nil {
 		return Token{}, fmt.Errorf("resolve the fleet of a conversation token: %w", err)
 	}
-	participantID := principal.UserID
-	if !strings.HasPrefix(participantID, "par_") {
-		participantID = "par_" + participantID
-	}
+	participantID := principalid.OfSubject(principal.UserID)
 	displayName := principal.DisplayName
 	if displayName == "" {
 		displayName = principal.Email

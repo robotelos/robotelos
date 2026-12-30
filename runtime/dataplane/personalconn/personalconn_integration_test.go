@@ -118,7 +118,7 @@ func (r *rig) connect(principal, kind, token string) string {
 func (r *rig) request(principal string) engine.Request {
 	return engine.Request{
 		AccountID: r.account, ConversationID: "conv_" + principal, TriggerEventID: uuid.NewString(), AgentID: "concierge", Environment: "dev", Text: "work",
-		Origin: engine.Origin{Subject: principal, Via: server.ViaDirect}, AdmissionsPerMinute: 1000,
+		Origin: engine.Origin{Principal: principal, Via: server.ViaDirect}, AdmissionsPerMinute: 1000,
 	}
 }
 

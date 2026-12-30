@@ -17,7 +17,7 @@ import (
 
 func requestOf(t *testing.T, subject string) []byte {
 	t.Helper()
-	b, err := json.Marshal(Request{AccountID: "acct_1", ConversationID: "conv_1", TriggerEventID: "evt_1", Text: "book a table", Origin: Origin{Subject: subject}})
+	b, err := json.Marshal(Request{AccountID: "acct_1", ConversationID: "conv_1", TriggerEventID: "evt_1", Text: "book a table", Origin: Origin{Principal: subject}})
 	if err != nil {
 		t.Fatal(err)
 	}

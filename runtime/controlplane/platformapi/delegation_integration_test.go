@@ -199,7 +199,7 @@ func TestTheEngineActsForTheParticipantOfTheRunThroughTheProvidersOwnDelegation(
 	spec := d.spec()
 	callAs := func(subject, key, name string) (engine.ProviderOutcome, error) {
 		c := callFor(d.tn.Account.ID, key, spec, name)
-		c.Subject = subject
+		c.Principal = subject
 		return p.InvokeOutcome(context.Background(), c)
 	}
 
@@ -239,7 +239,7 @@ func TestAMembershipThatIsRemovedOrDemotedStopsTheNextDelegatedAttempt(t *testin
 	spec := d.spec()
 	attempt := func(key, name string) (engine.ProviderOutcome, error) {
 		c := callFor(d.tn.Account.ID, key, spec, name)
-		c.Subject = "par_" + d.tn.Developer.UserID
+		c.Principal = "par_" + d.tn.Developer.UserID
 		return p.InvokeOutcome(context.Background(), c)
 	}
 
@@ -262,7 +262,7 @@ func TestAMembershipThatIsRemovedOrDemotedStopsTheNextDelegatedAttempt(t *testin
 	}
 	// An operation that was already applied before the removal stays reconcilable only through what the user may still read.
 	retry := callFor(d.tn.Account.ID, "m-1", spec, "before-change")
-	retry.Subject, retry.Attempt = "par_"+d.tn.Developer.UserID, 2
+	retry.Principal, retry.Attempt = "par_"+d.tn.Developer.UserID, 2
 	if out, err := p.InvokeOutcome(context.Background(), retry); err == nil || out.Status != engine.OutcomeUnknown {
 		t.Fatalf("a replay by a removed member = %+v, %v; want UNKNOWN: the draft exists, the member may no longer read it, and nothing is disclosed", out, err)
 	}
@@ -284,7 +284,7 @@ func TestTheEngineRolesOwnProviderCreatesTheDraftOverARealConnection(t *testing.
 	defer closeConn()
 
 	c := callFor(a.tn.Account.ID, "engine-role-1", a.spec(), "from-the-engine-role")
-	c.Subject = "par_" + a.tn.Developer.UserID
+	c.Principal = "par_" + a.tn.Developer.UserID
 	out, err := provider.InvokeOutcome(context.Background(), c)
 	if err != nil || out.Status != engine.OutcomeApplied {
 		t.Fatalf("InvokeOutcome = %+v, %v; want APPLIED", out, err)
@@ -299,7 +299,7 @@ func TestTheEngineRolesOwnProviderCreatesTheDraftOverARealConnection(t *testing.
 	wrong, closeWrong, _ := agentauthoring.Connect(b.addr, priv)
 	defer closeWrong()
 	bad := callFor(b.tn.Account.ID, "engine-role-2", b.spec(), "must-not-exist")
-	bad.Subject = "par_" + b.tn.Developer.UserID
+	bad.Principal = "par_" + b.tn.Developer.UserID
 	if out, err := wrong.InvokeOutcome(context.Background(), bad); err == nil && out.Status == engine.OutcomeApplied {
 		t.Fatalf("a Control API that does not trust the engine's key applied the call: %+v", out)
 	}
@@ -356,14 +356,14 @@ func TestAnEnginesKeyActsOnlyInTheAccountsItIsRegisteredFor(t *testing.T) {
 	}
 	defer closeConn()
 	registered := callFor(a.tn.Account.ID, "ring-1", a.spec(), "in-its-account")
-	registered.Subject = "par_" + a.tn.Developer.UserID
+	registered.Principal = "par_" + a.tn.Developer.UserID
 	if out, err := provider.InvokeOutcome(context.Background(), registered); err != nil || out.Status != engine.OutcomeApplied {
 		t.Fatalf("in the registered account = %+v, %v; want APPLIED", out, err)
 	}
 	// The same key and id, for another tenant's account: valid signature, not registered for that account.
 	stranger := a.s.NewTenant()
 	foreign := callFor(stranger.Account.ID, "ring-2", a.spec(), "in-another-account")
-	foreign.Subject = "par_" + stranger.Developer.UserID
+	foreign.Principal = "par_" + stranger.Developer.UserID
 	out, err := provider.InvokeOutcome(context.Background(), foreign)
 	if err != nil || out.Status != engine.OutcomeNotApplied {
 		t.Fatalf("in another account = %+v, %v; want NOT_APPLIED", out, err)
@@ -375,7 +375,7 @@ func TestAnEnginesKeyActsOnlyInTheAccountsItIsRegisteredFor(t *testing.T) {
 	noID, closeNoID, _ := agentauthoring.Connect(a.addr, privEU)
 	defer closeNoID()
 	again := callFor(a.tn.Account.ID, "ring-3", a.spec(), "no-key-id")
-	again.Subject = "par_" + a.tn.Developer.UserID
+	again.Principal = "par_" + a.tn.Developer.UserID
 	if out, err := noID.InvokeOutcome(context.Background(), again); err == nil && out.Status == engine.OutcomeApplied {
 		t.Fatalf("an engine that names no key id was accepted by a ring: %+v", out)
 	}

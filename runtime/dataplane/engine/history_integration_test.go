@@ -16,7 +16,7 @@ import (
 )
 
 func historyRequest(trigger string, h []HistoryItem) Request {
-	return Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_history", TriggerEventID: trigger, Text: "and now?", History: h}
+	return Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_history", TriggerEventID: trigger, Text: "and now?", History: h}
 }
 
 func TestSubmitKeepsOnlyTheLast20HistoryItems(t *testing.T) {

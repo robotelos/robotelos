@@ -82,7 +82,7 @@ const ViaDirect = "direct"
 // "direct" apart from a direct login.
 func ViaGateway(credentialID string) string { return "gateway:" + credentialID }
 
-// SameIdentity reports whether both credentials represent the same account and subject, by the same path.
+// SameIdentity reports whether both credentials are the same principal of the same account, by the same path.
 func (p Principal) SameIdentity(other Principal) bool {
 	return p.ID == other.ID && p.Account == other.Account && p.Via == other.Via
 }
@@ -594,7 +594,7 @@ func (s *Server) enqueueReplies(ctx context.Context, tx store.Tx, convID, sender
 		tx.EnqueueTurn(store.Turn{
 			ID: protocol.NewID("trn"), ConversationID: convID, Kind: store.TurnReply,
 			ParticipantID: id, AgentID: m.AgentID, TriggerEventID: triggerEventID, HistoryUpTo: head,
-			Subject:     sender,
+			Principal:   sender,
 			Traceparent: traceparent,
 			RunID:       runID,
 		})
@@ -1052,6 +1052,6 @@ func (s *Server) withUsageOrigin(ctx context.Context, t *store.Turn) context.Con
 	}
 	return usageorigin.WithOrigin(ctx, &usageorigin.Origin{
 		AccountID: t.AccountID, ConversationID: t.ConversationID, TurnID: t.ID, Attempt: t.Attempts,
-		AgentID: t.AgentID, MemberID: t.Subject, TrafficClass: class,
+		AgentID: t.AgentID, MemberID: t.Principal, TrafficClass: class,
 	})
 }

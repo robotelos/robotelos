@@ -135,7 +135,7 @@ func (r *fakeRows) Next(dest []driver.Value) error {
 var registered atomic.Int32
 
 // me is a caller who is a joined member of the conversation, unless the fake says otherwise.
-var me = inspect.Caller{Account: "acct_1", Participant: "par_1"}
+var me = inspect.Caller{Account: "acct_1", Principal: "par_1"}
 
 func open(t *testing.T, db *fakeDB) *sql.DB {
 	t.Helper()
@@ -198,7 +198,7 @@ func TestAFailureOfTheDatabaseIsAnErrorAndNeverHalfAnAnswer(t *testing.T) {
 func TestTheHandlerRefusesTheCallerWhoIsNotKnownAndSaysNothingOfTheDatabaseWhenItFails(t *testing.T) {
 	ok := &fakeDB{byTable: map[string][][2]any{"robotelos_goals": {{"ACTIVE", 1}}}}
 	authn := func(r *http.Request) (inspect.Caller, bool) {
-		return inspect.Caller{Account: "acct", Participant: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
+		return inspect.Caller{Account: "acct", Principal: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
 	}
 	h := inspect.Handler(inspect.Reader{DB: open(t, ok)}, authn)
 	serve := func(h http.Handler, token string) *httptest.ResponseRecorder {
@@ -217,7 +217,7 @@ func TestTheHandlerRefusesTheCallerWhoIsNotKnownAndSaysNothingOfTheDatabaseWhenI
 	if rec := serve(h, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("%d", rec.Code)
 	}
-	empty := inspect.Handler(inspect.Reader{DB: open(t, ok)}, func(*http.Request) (inspect.Caller, bool) { return inspect.Caller{Participant: "par_1"}, true })
+	empty := inspect.Handler(inspect.Reader{DB: open(t, ok)}, func(*http.Request) (inspect.Caller, bool) { return inspect.Caller{Principal: "par_1"}, true })
 	if rec := serve(empty, "t"); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a caller without an account is not known: %d", rec.Code)
 	}
@@ -236,7 +236,7 @@ func TestEveryRequestOfTheInspectionIsCountedByItsResultAndNeverByWhoOrWhat(t *t
 	o := obstest.New(t)
 	ok := &fakeDB{byTable: map[string][][2]any{"robotelos_goals": {{"ACTIVE", 1}}}}
 	authn := func(r *http.Request) (inspect.Caller, bool) {
-		return inspect.Caller{Account: "acct", Participant: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
+		return inspect.Caller{Account: "acct", Principal: "par_1"}, r.Header.Get("Authorization") == "Bearer t"
 	}
 	good := inspect.Handler(inspect.Reader{DB: open(t, ok), Telemetry: o.Providers}, authn)
 	bad := inspect.Handler(inspect.Reader{DB: open(t, &fakeDB{failOn: "robotelos_goals", byTable: map[string][][2]any{}}), Telemetry: o.Providers}, authn)

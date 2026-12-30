@@ -14,8 +14,8 @@ import (
 
 func binding() Scope {
 	return Scope{
-		Call: "call", Owner: Subject{Tenant: "tenant", Principal: "owner"},
-		Other: Subject{Tenant: "guest", Principal: "other"}, Agent: "agent-release", Audience: "shared",
+		Call: "call", Owner: Principal{Account: "tenant", ID: "owner"},
+		Other: Principal{Account: "guest", ID: "other"}, Agent: "agent-release", Audience: "shared",
 	}
 }
 
@@ -44,7 +44,7 @@ func TestReserveRequiresBindingAndCurrentConsent(t *testing.T) {
 	request.ConsentRevision = allowBoth(t, s, scope)
 	for _, change := range []func(*Scope){
 		func(s *Scope) { s.Call = "wrong-call" }, func(s *Scope) { s.Agent = "wrong-agent" },
-		func(s *Scope) { s.Audience = "private" }, func(s *Scope) { s.Owner.Tenant = "wrong-tenant" },
+		func(s *Scope) { s.Audience = "private" }, func(s *Scope) { s.Owner.Account = "wrong-tenant" },
 	} {
 		wrong := request
 		change(&wrong.Scope)
@@ -204,7 +204,7 @@ func TestMembershipChangeFencesOldLeaseAndRequiresNewConsent(t *testing.T) {
 	if _, err := openMedia(a); err != nil {
 		t.Fatal(err)
 	}
-	next := Subject{Tenant: "guest", Principal: "replacement"}
+	next := Principal{Account: "guest", ID: "replacement"}
 	revision, err := s.ReplaceOther(scope.Other, next, req.ConsentRevision)
 	if err != nil {
 		t.Fatal(err)

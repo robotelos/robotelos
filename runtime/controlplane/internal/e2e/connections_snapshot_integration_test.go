@@ -95,8 +95,8 @@ func TestTheSnapshotAllowsOnlyTheOwnerOfAPersonalAgent(t *testing.T) {
 	}
 	for _, it := range snap.Items {
 		if it.AgentID == a.ID {
-			if want := "par_" + tn.Developer.UserID; it.AllowedSubject != want {
-				t.Fatalf("the snapshot allows subject %q for the personal agent, want its owner's %q", it.AllowedSubject, want)
+			if want := "par_" + tn.Developer.UserID; it.AllowedPrincipal != want {
+				t.Fatalf("the snapshot allows subject %q for the personal agent, want its owner's %q", it.AllowedPrincipal, want)
 			}
 			return
 		}

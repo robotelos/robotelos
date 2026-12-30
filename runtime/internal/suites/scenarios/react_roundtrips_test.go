@@ -149,7 +149,7 @@ func TestAReactAndAGoalRunMakeAKnownNumberOfDatabaseRoundTrips(t *testing.T) {
 				t.Fatal(err)
 			}
 			runID, _, err := engine.Submit(w.ctx, w.appDB(), engine.Request{
-				Origin: engine.Origin{Subject: "par_test"}, AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: conv.ID() + "/1",
+				Origin: engine.Origin{Principal: "par_test"}, AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: conv.ID() + "/1",
 				AgentID: "concierge", Text: "Book a table for two at 19:00",
 			})
 			if err != nil {

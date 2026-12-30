@@ -68,9 +68,9 @@ func (g grouping) where() string {
 	return " AND " + g.filter
 }
 
-// Caller is who asks: the account and the participant id of their credentials, never of the request.
+// Caller is who asks: the account and the principal of their credentials, never of the request.
 type Caller struct {
-	Account, Participant string
+	Account, Principal string
 }
 
 // ErrNotFound is the answer for a conversation the caller may not count: one that does not exist,
@@ -84,7 +84,7 @@ var ErrNotFound = errors.New("inspect: conversation not found")
 // account that the caller has not joined is refused here. Both are ErrNotFound, and nothing is
 // counted for them.
 func (r Reader) Conversation(ctx context.Context, c Caller, conversation string) (Counts, error) {
-	if c.Account == "" || c.Participant == "" {
+	if c.Account == "" || c.Principal == "" {
 		return nil, ErrNotFound
 	}
 	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -97,7 +97,7 @@ func (r Reader) Conversation(ctx context.Context, c Caller, conversation string)
 	}
 	var member bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM robotelos_conversation_members
-		WHERE conversation_id = $1 AND participant_id = $2 AND membership = 'join')`, conversation, c.Participant).Scan(&member); err != nil {
+		WHERE conversation_id = $1 AND participant_id = $2 AND membership = 'join')`, conversation, c.Principal).Scan(&member); err != nil {
 		return nil, fmt.Errorf("inspect: check membership: %w", err)
 	}
 	if !member {
@@ -231,7 +231,7 @@ func Handler(r Reader, authenticate func(*http.Request) (Caller, bool)) http.Han
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		caller, ok := authenticate(req)
-		if !ok || caller.Account == "" || caller.Participant == "" {
+		if !ok || caller.Account == "" || caller.Principal == "" {
 			count(req, "unauthorized")
 			w.Header().Set("WWW-Authenticate", `Bearer realm="robotelos"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

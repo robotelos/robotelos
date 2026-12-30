@@ -32,7 +32,7 @@ type Shared struct {
 
 // DocumentQuery is what a source of documents is asked.
 type DocumentQuery struct {
-	// Owner is the principal the run acts for (engine.Call.Subject), whose shared folders are read; empty when no principal started it.
+	// Owner is the principal the run acts for (engine.Call.Principal), whose shared folders are read; empty when no principal started it.
 	Owner string `json:"owner"`
 	From  string `json:"from"` // YYYY-MM-DD
 	To    string `json:"to"`   // YYYY-MM-DD
@@ -365,7 +365,7 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, refuse(errors.New("research: the last day must come after the first, within 62 days"))
 	case slices.ContainsFunc(in.Words, identifies):
 		return nil, refuse(errIdentifier)
-	case c.Subject == "":
+	case c.Principal == "":
 		// The owner's choice of folders is the only basis for reading them (ADR 0056 decision 2): a run that no person started reads none.
 		return nil, refuse(errors.New("research: documents are read only for the person who shared them"))
 	}
@@ -373,7 +373,7 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	if lo, hi := time.Date(today.Year()-1, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC), time.Date(today.Year()+2, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC); from.Before(lo) || to.After(hi) {
 		return nil, refuse(errors.New("research: documents are read for days from a year back to two years ahead"))
 	}
-	q := DocumentQuery{Owner: c.Subject, From: in.From, To: in.To}
+	q := DocumentQuery{Owner: c.Principal, From: in.From, To: in.To}
 	for _, w := range in.Words {
 		if w = strings.TrimSpace(w); w != "" {
 			q.Words = append(q.Words, w)
@@ -386,7 +386,7 @@ func (p *Documents) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 	}); err != nil {
 		return nil, err
 	}
-	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Subject}, p.zone)
+	found := ReadDates(got.Documents, got.Corrections[max(0, len(got.Corrections)-maxCorrections):], DatesRequest{From: from, To: to, Owner: c.Principal}, p.zone)
 	return encode(datesResult(found, q, p.calls.cfg.Now().UTC(), p.calls.cfg.Source))
 }
 

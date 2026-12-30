@@ -51,7 +51,7 @@ func loadSlotGoal(ctx context.Context, tx *sql.Tx, id, account, conversation, ag
 		return nil, err
 	}
 	g.failed = failed
-	if g.tmpl.Environment == "" && g.tmpl.Origin.Subject != "" {
+	if g.tmpl.Environment == "" && g.tmpl.Origin.Principal != "" {
 		// A standing goal made before requests carried the environment: its rounds take the one its owner was given (ADR 0065), so a
 		// round has the owner of its standing goal.
 		var env sql.NullString

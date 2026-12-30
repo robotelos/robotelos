@@ -19,10 +19,10 @@ func TestNewRefusesAnIncompleteBindingOrLimits(t *testing.T) {
 		"no call":           func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Call = "" },
 		"no agent":          func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Agent = "" },
 		"no audience":       func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Audience = "" },
-		"owner tenant":      func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Owner.Tenant = "" },
-		"owner principal":   func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Owner.Principal = "" },
-		"other tenant":      func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Other.Tenant = "" },
-		"other principal":   func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Other.Principal = "" },
+		"owner tenant":      func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Owner.Account = "" },
+		"owner principal":   func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Owner.ID = "" },
+		"other tenant":      func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Other.Account = "" },
+		"other principal":   func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Other.ID = "" },
 		"owner is other":    func(s *Scope, _ *context.Context, _ *time.Duration, _ *int) { s.Other = s.Owner },
 		"zero lease":        func(_ *Scope, _ *context.Context, lease *time.Duration, _ *int) { *lease = 0 },
 		"negative lease":    func(_ *Scope, _ *context.Context, lease *time.Duration, _ *int) { *lease = -time.Second },
@@ -63,10 +63,10 @@ func TestReplaceOtherRefusesTheOwnerAnInvalidOrAnUnchangedSubject(t *testing.T) 
 		t.Fatal(err)
 	}
 	revision := allowBoth(t, s, scope)
-	for name, next := range map[string]Subject{
+	for name, next := range map[string]Principal{
 		"owner":           scope.Owner,
-		"no tenant":       {Principal: "replacement"},
-		"no principal":    {Tenant: "guest"},
+		"no tenant":       {ID: "replacement"},
+		"no principal":    {Account: "guest"},
 		"same as current": scope.Other,
 	} {
 		if got, err := s.ReplaceOther(scope.Other, next, revision); !errors.Is(err, ErrDenied) || got != revision {

@@ -146,7 +146,7 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 		cases[i].seed(conv)
 		exec(`INSERT INTO robotelos_conversations (conversation_id, account_id) VALUES ($1, 'acct_1') ON CONFLICT DO NOTHING`, conv)
 		exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES ($1, 'par_1', 'acct_1', 'user', 'owner', 'join')`, conv)
-		got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, conv)
+		got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Principal: "par_1"}, conv)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +154,7 @@ func TestRunsWorkingCountsWhatIsStillToBeDoneWithoutThePerson(t *testing.T) {
 			t.Errorf("%s: runs_working = %d (reported %v), want %d", c.name, n, ok, c.want)
 		}
 		// Row level security: another account sees nothing at work there, not even a zero.
-		if other, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Participant: "par_1"}, conv); !errors.Is(err, inspect.ErrNotFound) || other != nil {
+		if other, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Principal: "par_1"}, conv); !errors.Is(err, inspect.ErrNotFound) || other != nil {
 			t.Errorf("%s: another account sees %v %v", c.name, other, err)
 		}
 	}

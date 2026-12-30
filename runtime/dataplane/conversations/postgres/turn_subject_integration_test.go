@@ -25,7 +25,7 @@ func TestATurnCarriesTheSubjectOfTheMessageThatCausedIt(t *testing.T) {
 		tx.EnqueueTurn(store.Turn{
 			ID: "turn_subject", ConversationID: "conv_subject", Kind: store.TurnReply,
 			ParticipantID: "par_agent", AgentID: "mock", TriggerEventID: "evt_subject", HistoryUpTo: 1,
-			Subject: "par_alice",
+			Principal: "par_alice",
 		})
 		return nil
 	}); err != nil {

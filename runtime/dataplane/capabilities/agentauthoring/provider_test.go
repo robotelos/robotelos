@@ -311,8 +311,8 @@ func TestTheControlPlaneUserIsTheParticipantWithoutItsPrefix(t *testing.T) {
 		if (err == nil) != tc.ok || got != tc.want {
 			t.Errorf("%s: UserIDOf(%q) = %q, %v; want %q ok=%v", name, tc.subject, got, err, tc.want, tc.ok)
 		}
-		if err != nil && !errors.Is(err, agentauthoring.ErrNoSubject) {
-			t.Errorf("%s: err = %v, want ErrNoSubject", name, err)
+		if err != nil && !errors.Is(err, agentauthoring.ErrNoUser) {
+			t.Errorf("%s: err = %v, want ErrNoUser", name, err)
 		}
 	}
 }
@@ -328,7 +328,7 @@ func TestDelegationSignsOneAssertionForTheSubjectOfTheAttemptAndNothingElse(t *t
 		t.Fatal(err)
 	}
 	c := call("key-1", input)
-	c.Subject = "par_" + user
+	c.Principal = "par_" + user
 	if _, err := p.Invoke(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestACallWithoutAControlPlaneUserIsNotAppliedBeforeAnyEffect(t *testing.T) 
 	p, _ := agentauthoring.New(api, agentauthoring.WithDelegation(signer, delegation.WithInsecureTransport()))
 	for _, subject := range []string{"", "par_not-a-uuid"} {
 		c := call("key-1", input)
-		c.Subject = subject
+		c.Principal = subject
 		out, err := p.InvokeOutcome(context.Background(), c)
 		if err != nil || out.Status != engine.OutcomeNotApplied || api.creates != 0 {
 			t.Fatalf("subject %q: %+v, %v, creates %d; want NOT_APPLIED and no API call", subject, out, err, api.creates)

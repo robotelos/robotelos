@@ -75,7 +75,7 @@ func (w *world) submitReact(text string) (runID, convID string) {
 	}
 	runID, _, err = engine.Submit(w.ctx, w.appDB(), engine.Request{
 		AccountID: alice.Account, ConversationID: conv.ID(), TriggerEventID: conv.ID() + "/1",
-		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact, Origin: engine.Origin{Subject: alice.ID},
+		AgentID: "concierge", Text: text, Strategy: steps.StrategyReact, Origin: engine.Origin{Principal: alice.ID},
 	})
 	if err != nil {
 		w.t.Fatal(err)

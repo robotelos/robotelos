@@ -101,7 +101,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 		return protocol.AgentTurn{}, err
 	}
 	// The run acts for the principal that sent the message that triggered it, and keeps the path by which they came in.
-	origin.Subject, origin.Via = last.Sender, last.Via
+	origin.Principal, origin.Via = last.Sender, last.Via
 	ctx = withOwner(ctx, a.turnOwner(ctx, account, last.ConversationID, last.Sender))
 	open, err := engine.OpenInput(ctx, a.DB, account, last.ConversationID, last.Sender)
 	if err != nil {
@@ -731,10 +731,10 @@ func firstText(e protocol.Event) string {
 	return ""
 }
 
-// originOf is the origin of a run in a conversation: its channel, caller class and labels, and the subject of the
+// originOf is the origin of a run in a conversation: its channel, caller class and labels, and the principal of the
 // message that triggered the run.
-func originOf(c protocol.ConversationContent, subject string) engine.Origin {
-	return engine.Origin{Channel: c.Channel, CallerClass: c.CallerClass, Labels: c.Labels, Subject: subject}
+func originOf(c protocol.ConversationContent, principal string) engine.Origin {
+	return engine.Origin{Channel: c.Channel, CallerClass: c.CallerClass, Labels: c.Labels, Principal: principal}
 }
 
 func (a *Agent) lineageReader() lineageReader {
@@ -812,7 +812,7 @@ var _ server.Acknowledger = (*Agent)(nil)
 // pause records the wish to let the work wait, or to go on with it. The engine tells the person when it has applied it; when there is
 // nothing to wait or to go on (or the work is another person's) the person is told that nothing is running.
 func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runID string) ([]narrator.Fact, error) {
-	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx)}
+	pr := engine.PauseRequest{AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Principal, RunID: runID, Owner: ownerOf(ctx)}
 	var err error
 	if resume {
 		_, err = engine.RequestResume(ctx, a.DB, pr)
@@ -831,7 +831,7 @@ func (a *Agent) pause(ctx context.Context, req engine.Request, resume bool, runI
 
 func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wait, runID string) ([]narrator.Fact, error) {
 	_, err := engine.RequestAbandon(ctx, a.DB, engine.AbandonRequest{
-		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Subject, RunID: runID, Owner: ownerOf(ctx),
+		AccountID: req.AccountID, ConversationID: req.ConversationID, TriggerEventID: req.TriggerEventID, Reason: req.Text, By: req.Origin.Principal, RunID: runID, Owner: ownerOf(ctx),
 	})
 	stopped := err == nil
 	// Work that another person started is not this person's to stop: for them nothing is running.
@@ -845,7 +845,7 @@ func (a *Agent) cancel(ctx context.Context, req engine.Request, open *engine.Wai
 	}
 	if open != nil {
 		// A question that another member was asked is not this person's to stop: for them nothing was asked.
-		switch err := engine.CancelWait(ctx, a.DB, req.AccountID, req.ConversationID, open.ID, req.Origin.Subject); {
+		switch err := engine.CancelWait(ctx, a.DB, req.AccountID, req.ConversationID, open.ID, req.Origin.Principal); {
 		case errors.Is(err, engine.ErrNotYourWork):
 			open = nil
 		case err != nil:

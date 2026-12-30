@@ -23,7 +23,7 @@ const inspectPath = "/v1/inspect/"
 func inspectRoute(db *sql.DB, who func(*http.Request) (server.Principal, bool), ids []string) func(http.Handler) http.Handler {
 	h := inspect.Handler(inspect.Reader{DB: db, Capabilities: ids}, func(r *http.Request) (inspect.Caller, bool) {
 		p, ok := who(r)
-		return inspect.Caller{Account: p.Account, Participant: p.ID}, ok
+		return inspect.Caller{Account: p.Account, Principal: p.ID}, ok
 	})
 	mux := http.NewServeMux()
 	mux.Handle("GET "+inspectPath+"conversations/{id}", h)

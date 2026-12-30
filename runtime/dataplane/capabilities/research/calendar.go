@@ -74,7 +74,7 @@ func (p *Busy) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 	if err := read(capabilities.CalendarBusy, c, &in); err != nil {
 		return nil, err
 	}
-	if c.Subject == "" {
+	if c.Principal == "" {
 		return nil, refuse(errors.New("research: only the person whose calendar it is reads it"))
 	}
 	on, err := time.ParseInLocation(localDateTime, in.On, p.zone)
@@ -83,7 +83,7 @@ func (p *Busy) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, erro
 	}
 	from := time.Date(on.Year(), on.Month(), on.Day(), 0, 0, 0, 0, p.zone)
 	to := from.AddDate(0, 0, 1)
-	got, err := p.calendar.Busy(ctx, BusyQuery{Owner: c.Subject, From: from.Format(time.RFC3339), To: to.Format(time.RFC3339)})
+	got, err := p.calendar.Busy(ctx, BusyQuery{Owner: c.Principal, From: from.Format(time.RFC3339), To: to.Format(time.RFC3339)})
 	if err != nil {
 		if errors.Is(err, ErrRejected) {
 			return nil, refuse(err)
@@ -140,7 +140,7 @@ func (p *Appointments) Invoke(ctx context.Context, c engine.Call) (json.RawMessa
 	if err := read(capabilities.AppointmentRecord, c, &in); err != nil {
 		return nil, err
 	}
-	if c.Subject == "" {
+	if c.Principal == "" {
 		return nil, refuse(errors.New("research: only the person whose calendar it is enters an appointment"))
 	}
 	at, err := time.ParseInLocation(localDateTime, in.At, p.zone)
@@ -151,7 +151,7 @@ func (p *Appointments) Invoke(ctx context.Context, c engine.Call) (json.RawMessa
 	if with == "" {
 		return nil, refuse(errors.New("research: an appointment names who comes"))
 	}
-	id, err := p.calendar.Keep(ctx, AppointmentRequest{Key: c.IdempotencyKey, Owner: c.Subject, QuoteID: in.QuoteID, With: with, Start: at.Format(time.RFC3339)})
+	id, err := p.calendar.Keep(ctx, AppointmentRequest{Key: c.IdempotencyKey, Owner: c.Principal, QuoteID: in.QuoteID, With: with, Start: at.Format(time.RFC3339)})
 	if err != nil {
 		if errors.Is(err, ErrRejected) {
 			return nil, refuse(err)
@@ -174,10 +174,10 @@ func (p *Appointments) Lookup(ctx context.Context, c engine.Call) (json.RawMessa
 	if err != nil {
 		return nil, false, nil //nolint:nilerr // as above
 	}
-	if c.Subject == "" {
+	if c.Principal == "" {
 		return nil, false, nil // nobody's calendar: the call refuses it
 	}
-	id, found, err := p.calendar.Kept(ctx, c.Subject, c.IdempotencyKey)
+	id, found, err := p.calendar.Kept(ctx, c.Principal, c.IdempotencyKey)
 	if err != nil || !found {
 		return nil, false, err
 	}

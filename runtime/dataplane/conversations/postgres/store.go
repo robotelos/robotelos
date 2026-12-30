@@ -873,7 +873,7 @@ func (s *Store) create(ctx context.Context, key store.ReceiptKey, id string, fn 
 	// Retain the pre-migration lock key so old and new binaries still serialize
 	// retries during a rolling deployment. The composite receipt primary key
 	// scopes visibility and uniqueness by account; this legacy lock can cause
-	// brief cross-account contention for the same subject and command ID.
+	// brief cross-account contention for the same principal and command ID.
 	lock := key.Sender + "\x1f" + key.ConversationID + "\x1f" + key.CommandID
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lock); err != nil {
 		return nil, fmt.Errorf("lock command: %w", err)
@@ -1558,7 +1558,7 @@ func (r *rw) EnqueueTurn(t store.Turn) {
 		`INSERT INTO robotelos_agent_turns (turn_id, account_id, conversation_id, kind, participant_id, agent_id, trigger_event_id, history_up_to, resume, traceparent, subject, run_id)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		 ON CONFLICT (conversation_id, trigger_event_id, kind, participant_id) DO NOTHING`,
-		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Subject, t.RunID)
+		t.ID, r.account, r.conv, string(t.Kind), t.ParticipantID, t.AgentID, t.TriggerEventID, int64(t.HistoryUpTo), resume, t.Traceparent, t.Principal, t.RunID)
 	if err != nil {
 		r.fail(fmt.Errorf("enqueue turn: %w", err))
 		return

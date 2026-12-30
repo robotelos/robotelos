@@ -53,7 +53,7 @@ func (r rig) serve(t *testing.T, account, env, art, subject, state string) {
 	t.Helper()
 	it := fleet.Item{
 		AccountID: account, AgentID: uuid.NewString(), Environment: env, Generation: 1, State: "ACTIVE",
-		ReleaseID: uuid.NewString(), Digest: fleet.ReleaseDigest([]byte(art)), SchemaVersion: 1, Artifact: art, AllowedSubject: subject,
+		ReleaseID: uuid.NewString(), Digest: fleet.ReleaseDigest([]byte(art)), SchemaVersion: 1, Artifact: art, AllowedPrincipal: subject,
 	}
 	if err := r.w.Load(ctx, it); err != nil {
 		t.Fatalf("Load: %v", err)

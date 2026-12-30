@@ -71,7 +71,7 @@ func (c *Call) write(what string, step func(own participationstore.Ownership) er
 
 // Reserve implements [participation.Record]. The account and the call of the scope have to be those of this Call.
 func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participation.Stored, error) {
-	if e.Scope.Owner.Tenant != c.config.Key.Account || e.Scope.Call != c.config.Key.Call || e.ConsentRevision > math.MaxInt64 ||
+	if e.Scope.Owner.Account != c.config.Key.Account || e.Scope.Call != c.config.Key.Call || e.ConsentRevision > math.MaxInt64 ||
 		!strings.HasPrefix(e.ResourceID, c.prefix) {
 		return participation.Stored{}, fmt.Errorf("%w: the request does not fit this call", participation.ErrDenied)
 	}
@@ -114,7 +114,7 @@ func (c *Call) Reserve(ctx context.Context, e participation.Entry) (participatio
 // storeRequest is what the store keeps for the entry. It is the only place that builds a request of the store.
 func storeRequest(e participation.Entry, provider string) participationstore.Request {
 	return participationstore.Request{
-		ID: e.ID, Principal: e.Scope.Owner.Principal, Agent: e.Scope.Agent, Audience: e.Scope.Audience, Grant: e.Grant,
+		ID: e.ID, Principal: e.Scope.Owner.ID, Agent: e.Scope.Agent, Audience: e.Scope.Audience, Grant: e.Grant,
 		Other: otherOf(e.Scope.Other), ConsentRevision: int64(e.ConsentRevision), Permission: e.Permission, Provider: provider,
 		Resource: e.ResourceID,
 	}
@@ -122,8 +122,8 @@ func storeRequest(e participation.Entry, provider string) participationstore.Req
 
 // otherOf is the other person as the store keeps it. The length keeps the end of the tenant from being read as the start of
 // the principal.
-func otherOf(s participation.Subject) string {
-	return fmt.Sprintf("%d:%s:%s", len(s.Tenant), s.Tenant, s.Principal)
+func otherOf(s participation.Principal) string {
+	return fmt.Sprintf("%d:%s:%s", len(s.Account), s.Account, s.ID)
 }
 
 // kept is an error when the loop has ended. It requires mu.

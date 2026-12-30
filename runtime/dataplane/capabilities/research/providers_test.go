@@ -51,7 +51,7 @@ func config(b Budget) Config {
 }
 
 func call(capability, input string, attempt int) engine.Call {
-	return engine.Call{RunID: "run_1", AccountID: "acct_1", ConversationID: "conv_1", Subject: "p_1", OpKey: "c/s", IdempotencyKey: "k", Capability: capability, Input: json.RawMessage(input), Attempt: attempt}
+	return engine.Call{RunID: "run_1", AccountID: "acct_1", ConversationID: "conv_1", Principal: "p_1", OpKey: "c/s", IdempotencyKey: "k", Capability: capability, Input: json.RawMessage(input), Attempt: attempt}
 }
 
 type webOutput struct {

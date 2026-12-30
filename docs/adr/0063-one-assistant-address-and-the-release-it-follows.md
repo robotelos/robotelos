@@ -105,7 +105,7 @@ When a rollout has a candidate, an assistant is in it or not as a whole. Its cha
 ### 4. One instance record for personal and shared agents
 
 An **assistant instance** is the key (account, environment, agent, verified principal). For an owner-only personal agent the principal
-is its owner (`AllowedSubject`); for an agent shared by many people of an account, each verified principal has their own instance on the
+is its owner (`AllowedPrincipal`); for an agent shared by many people of an account, each verified principal has their own instance on the
 same definition and release. This is the only registry of assistants; robotelos/robotelos#642 keeps only what personalizes an instance.
 
 - Each instance has exactly one **primary conversation**. Resolving it is atomic and idempotent: concurrent first calls from two new
@@ -115,7 +115,7 @@ same definition and release. This is the only registry of assistants; robotelos/
 - An instance is opt-in per agent (a personal profile). Every goal the instance's principal starts with it, in the primary conversation
   or in another conversation of the instance, follows decision 1. Ordinary sessions, group conversations, task conversations of other
   agents and agent-to-agent calls keep working as today, with the first-pin rule.
-- A principal who leaves the account, or an owner-only agent whose `AllowedSubject` changes, loses the instance at once: its goals stop
+- A principal who leaves the account, or an owner-only agent whose `AllowedPrincipal` changes, loses the instance at once: its goals stop
   with the existing reason for a revoked authority, nothing more is sent, and the instance answers "unknown". Its rows are kept for the
   account's retention, not handed to the new owner.
 - No process per person: an instance is rows, served by the shared gateway and engine.

@@ -59,7 +59,7 @@ func (p runPolicy) Authorize(ctx context.Context, q taskplanner.Question) (taskp
 
 // ask is Authorize with the pin that was read already.
 func (p runPolicy) ask(ctx context.Context, q taskplanner.Question, carried *Carried) (taskplanner.Ruling, error) {
-	q.Account, q.Person = p.st.Account, p.st.Request.Origin.Subject
+	q.Account, q.Principal = p.st.Account, p.st.Request.Origin.Principal
 	if carried != nil {
 		q.Server, q.Tool = carried.Pin.ServerID, carried.Pin.Tool
 	}

@@ -283,7 +283,7 @@ var events = map[string]func(k *keeping, a *Activation) error{
 		return errors.Join(err, again)
 	},
 	"the other person replaced": func(k *keeping, _ *Activation) error {
-		_, err := k.session.ReplaceOther(k.req.Scope.Other, Subject{Tenant: "guest", Principal: "new"}, k.req.ConsentRevision)
+		_, err := k.session.ReplaceOther(k.req.Scope.Other, Principal{Account: "guest", ID: "new"}, k.req.ConsentRevision)
 		return err
 	},
 	"stopped": func(_ *keeping, a *Activation) error { a.Stop(); return nil },

@@ -1203,7 +1203,7 @@ func (e *Engine) insertOp(ctx context.Context, tx *sql.Tx, st *runState, o op) e
 }
 
 func callFor(st *runState, o op, attempt int) Call {
-	return Call{RunID: st.ID, ConversationID: st.Request.ConversationID, AccountID: st.Account, OpKey: o.Key, Capability: o.Capability, Input: o.Input, IdempotencyKey: o.IdemKey, Attempt: attempt, Subject: st.Request.Origin.Subject}
+	return Call{RunID: st.ID, ConversationID: st.Request.ConversationID, AccountID: st.Account, OpKey: o.Key, Capability: o.Capability, Input: o.Input, IdempotencyKey: o.IdemKey, Attempt: attempt, Principal: st.Request.Origin.Principal}
 }
 
 // advanceOp moves an unfinished Operation one step.

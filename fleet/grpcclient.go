@@ -155,7 +155,7 @@ func SnapshotFromProto(r *fleetv1.Snapshot) Snapshot {
 			AccountID: i.GetAccountId(), AgentID: i.GetAgentId(), Environment: i.GetEnvironment(), Generation: i.GetGeneration(),
 			State: i.GetState(), ReleaseID: i.GetReleaseId(), Digest: i.GetDigest(), SchemaVersion: int(i.GetSchemaVersion()), Artifact: i.GetArtifact(),
 			Candidate: candidateFromProto(i.GetCandidate()), Connections: connectionsFromProto(i.GetConnections()),
-			AllowedSubject: i.GetAllowedSubject(), EffectiveRevision: i.GetEffectiveRevision(),
+			AllowedPrincipal: i.GetAllowedSubject(), EffectiveRevision: i.GetEffectiveRevision(),
 		})
 	}
 	for _, p := range r.GetPools() {

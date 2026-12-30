@@ -186,12 +186,12 @@ func (p *Photos) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, er
 		return nil, refuse(errors.New("research: a photo is read for one to eight facts"))
 	case in.Earlier < 0 || in.Earlier > capabilities.MaxPhotosBack:
 		return nil, refuse(errors.New("research: a photo is read from the latest four back"))
-	case c.Subject == "" || c.ConversationID == "":
+	case c.Principal == "" || c.ConversationID == "":
 		return nil, refuse(errors.New("research: a photo is read only for the person who shared it, in the conversation they shared it in"))
 	case p.photos == nil:
 		return nil, refuse(errors.New("research: photos.read cannot find the photos of a conversation"))
 	}
-	found, err := p.photos(ctx, c.AccountID, c.ConversationID, c.Subject, in.Earlier)
+	found, err := p.photos(ctx, c.AccountID, c.ConversationID, c.Principal, in.Earlier)
 	if err != nil {
 		return nil, err
 	}

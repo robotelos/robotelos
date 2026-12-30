@@ -119,7 +119,7 @@ func TestSS3_OnlyAScheduleThatStillStandsForThePersonIsTheSame(t *testing.T) {
 	stand := func(id, conversation, subject string) error {
 		_, err := engine.Stand(w.ctx, w.appDB(), engine.Standing{
 			ID: id, AccountID: alice.Account, ConversationID: conversation, AgentID: "concierge", Text: "Brief me",
-			Origin: engine.Origin{Subject: subject}, Every: time.Hour, Until: time.Now().Add(48 * time.Hour),
+			Origin: engine.Origin{Principal: subject}, Every: time.Hour, Until: time.Now().Add(48 * time.Hour),
 		})
 		return err
 	}
@@ -148,7 +148,7 @@ func TestSS3_OnlyAScheduleThatStillStandsForThePersonIsTheSame(t *testing.T) {
 	}
 	// The one that has no round left does not stand in the way of the new one, whose words are the same.
 	if got, err := engine.ChangeStanding(w.ctx, pgtest.OpenDB(t, w.sch.Engine, 2), engine.StandingChange{
-		Account: alice.Account, Conversation: conv, Subject: "par_ann", Words: "brief", Action: engine.StandingPause, Key: "k1",
+		Account: alice.Account, Conversation: conv, Principal: "par_ann", Words: "brief", Action: engine.StandingPause, Key: "k1",
 	}); err != nil || got != "PAUSED" {
 		t.Errorf("pause the new one by its words: %q %v", got, err)
 	}
@@ -171,7 +171,7 @@ func TestSS4_RequestsThatRaceNeitherDoubleAScheduleNorPassTheLimit(t *testing.T)
 				task := text(i)
 				created, err := engine.Stand(w.ctx, db, engine.Standing{
 					ID: fmt.Sprintf("std_%s_%d", strings.ReplaceAll(task, " ", "_"), i), AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Text: task,
-					Origin: engine.Origin{Subject: "par_ann"}, Every: time.Hour, Until: time.Now().Add(48 * time.Hour),
+					Origin: engine.Origin{Principal: "par_ann"}, Every: time.Hour, Until: time.Now().Add(48 * time.Hour),
 				})
 				switch {
 				case err == nil && created:
@@ -207,7 +207,7 @@ func TestSS6_ThePersonIsToldTheLimitAndThatTheSameIsPaused(t *testing.T) {
 	conv := w.converse()
 	for i := range engine.MaxStandings {
 		w.stand(fmt.Sprintf("std_%d", i), conv.conv.ID(), time.Hour, 48*time.Hour, func(s *engine.Standing) {
-			s.Text, s.Origin.Subject = fmt.Sprintf("Task %d", i), alice.ID
+			s.Text, s.Origin.Principal = fmt.Sprintf("Task %d", i), alice.ID
 		})
 	}
 	w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_0'`)

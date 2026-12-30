@@ -1,12 +1,12 @@
 # ADR 0023: Agent visibility, addressing and tenant isolation on the data plane
 
 - **Status:** Accepted, 2026-11-25. The project owner's answer Q10, the binding answer to design note D1 and requirement R-DYN of `REACT-STRATEGY-PLAN.md` (sections 1, 1a and 4), and consolidation decision O3 on the visibility default, all of 2026-11-25. **Amended in the fix round of 2026-11-25:** O3-fix (personal agents, decision 8) and the owner's ruling that serving `goal_task` releases through the directory is required (decision 3).
-- **Implemented:** partly. The release store, row level security on it and the owner-only rule (`AllowedSubject`) are built. The agent directory, the visibility field outside the control database and the run-time resolution in the gateway are not. Checked against the code on 2026-11-25 (read, not run).
+- **Implemented:** partly. The release store, row level security on it and the owner-only rule (`AllowedPrincipal`) are built. The agent directory, the visibility field outside the control database and the run-time resolution in the gateway are not. Checked against the code on 2026-11-25 (read, not run).
 - **Date:** 2026-11-25
 - **Amended by:** [ADR 0063](0063-one-assistant-address-and-the-release-it-follows.md) (2026-12-28), for assistant conversations: the pinned release can move at the next turn (decision 1).
 - **Scope:** How a client names the agent it talks to, which agents a client may reach, where the data plane learns which agents exist, and what must never be read from process configuration. Not the rollout that decides which release of an agent serves a conversation (ADR 0018), not sub-agent calls.
 - **Depends on:** ADR 0011 (two servers), ADR 0013 (release store, admission reads local data), ADR 0015 (fleet sync), ADR 0018 (rollouts, canary, the per-conversation pin).
-- **Evidence:** read on 2026-11-25, nothing executed: `db/control/migrations/20261117100001_control_plane_resources.sql` (`agents.visibility`, `agent_versions.visibility`), `fleet/types.go` (`Item.AllowedSubject`), `releasestore/releasestore.go`, `db/data/migrations/20261118090000_release_store.sql` and `20261119180000_serving_allowed_subject.sql`, `runtime/dataplane/internal/configprovider/provider.go`, `runtime/dataplane/gateway/agents.go`, `runtime/dataplane/gateway/config.go`, `protocol/server/server.go` (`Config.Agents`, the `agents` map). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
+- **Evidence:** read on 2026-11-25, nothing executed: `db/control/migrations/20261117100001_control_plane_resources.sql` (`agents.visibility`, `agent_versions.visibility`), `fleet/types.go` (`Item.AllowedPrincipal`), `releasestore/releasestore.go`, `db/data/migrations/20261118090000_release_store.sql` and `20261119180000_serving_allowed_subject.sql`, `runtime/dataplane/internal/configprovider/provider.go`, `runtime/dataplane/gateway/agents.go`, `runtime/dataplane/gateway/config.go`, `protocol/server/server.go` (`Config.Agents`, the `agents` map). The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
 ## In short
 
@@ -26,7 +26,7 @@ The gateway serves a fixed agent (VERIFIED): `gateway.agents` returns one `serve
 
 The control database has had `agents.visibility` since the first resource migration: `text NOT NULL DEFAULT 'internal'` with the values `public` and `internal`. No Go code, proto field or fleet item reads or writes it. `agent_versions` has a second, unrelated `visibility` column with the default `private`, also unused.
 
-One addressing rule is built: `fleet.Item.AllowedSubject` travels to `serving_releases.allowed_subject`, and `configprovider` admits a call to such a release only from that subject (the owner of a personal agent).
+One addressing rule is built: `fleet.Item.AllowedPrincipal` travels to `serving_releases.allowed_subject`, and `configprovider` admits a call to such a release only from that subject (the owner of a personal agent).
 
 ## Decision
 
@@ -38,13 +38,13 @@ One addressing rule is built: `fleet.Item.AllowedSubject` travels to `serving_re
 
 4. **Tenant isolation comes from the caller's token.** The directory is asked for the principal's account, and the store is read as `robotelos_app`, bound to one account by row level security. An agent of another account is **unknown**, never forbidden: the answer does not reveal that it exists.
 
-5. **A client names the agent it talks to, and not every principal may reach every agent.** A personal agent is reachable only by its owner (`AllowedSubject`, built). A team agent is reachable by the members of the account that the rollout's selector admits.
+5. **A client names the agent it talks to, and not every principal may reach every agent.** A personal agent is reachable only by its owner (`AllowedPrincipal`, built). A team agent is reachable by the members of the account that the rollout's selector admits.
 
 6. **Visibility has two values.** `public`: a client may address the agent. `internal`: the agent is usable only as a sub-agent and is never addressable by a client. The directory answers "known" only for a `public` agent with an active release in the environment, whose account matches the token and whose subject rule admits the principal.
 
-7. **Visibility is a property of the deployed item, not of the release artifact.** Like `AllowedSubject` it travels Control API field, desired state, fleet item, serving row, admission. Changing it needs no new release and does not change a digest.
+7. **Visibility is a property of the deployed item, not of the release artifact.** Like `AllowedPrincipal` it travels Control API field, desired state, fleet item, serving row, admission. Changing it needs no new release and does not change a digest.
 
-8. **Default and migration (O3, O3-fix).** New agents default to `internal`, and the field is explicit in the Control API and in the manifest. The migration that carries visibility to the data plane sets every existing agent with an active rollout to `public`, team agents and personal agents alike, so that **no deployed agent becomes unreachable**. A personal agent keeps its owner rule (`AllowedSubject`) unchanged: it is `public` and reachable by its owner only. Visibility and the subject rule are independent, and both must admit the caller. The unused `agent_versions.visibility` column is dropped or documented as unused.
+8. **Default and migration (O3, O3-fix).** New agents default to `internal`, and the field is explicit in the Control API and in the manifest. The migration that carries visibility to the data plane sets every existing agent with an active rollout to `public`, team agents and personal agents alike, so that **no deployed agent becomes unreachable**. A personal agent keeps its owner rule (`AllowedPrincipal`) unchanged: it is `public` and reachable by its owner only. Visibility and the subject rule are independent, and both must admit the caller. The unused `agent_versions.visibility` column is dropped or documented as unused.
 
 ## Alternatives considered
 

@@ -93,7 +93,7 @@ The API identity is `apiidentity.Principal` (`runtime/internal/domain/apiidentit
 | G1 | Capability policy is allow-all, so PRD invariant 9 (authority is not availability) is not met for `goal_task` | Confirmed | Every account may use every capability of the engine process |
 | G2 | The policy is not asked at dispatch, resume or retry. [Target architecture](../robotelos-agent/ROBOTELOS-AGENT-ARCHITECTURE.md) section 9 says "before planning and dispatch"; the code asks at admission only | Confirmed; document is wrong on this point | A policy change does not reach an admitted plan |
 | G3 | The release capability list (ADR 0019 decision 2) is not built | Confirmed (ADR: Implemented no) | No per-agent upper bound |
-| G4 | No task-scoped grant. A run carries the subject (`Request.Origin.Subject`, `engine/engine.go:710`), no actor chain | Confirmed for the fields read | Nothing to attenuate or revoke per task |
+| G4 | No task-scoped grant. A run carries the subject (`Request.Origin.Principal`, `engine/engine.go:710`), no actor chain | Confirmed for the fields read | Nothing to attenuate or revoke per task |
 | G5 | Data-plane effects (not through the Control API) have no check of the invoking user's current permission | Confirmed by design of ADR 0013 | A removed member's running work continues |
 | G6 | `SubmitAnswer` and `CancelWait` take no principal; any joined member whose message reaches the agent can answer or close another person's open question | Open question; possibly against ADR 0029 decision 8 | `engine/waits.go:96-144`; `runtime/dataplane/goalagent/agent.go:350,366,535` |
 | G7 | A responder removed from the account or conversation between recording and applying an answer keeps the answer | Open question | `engine/obligation.go:108-123` |
@@ -270,7 +270,7 @@ Rules:
 | Component | Enforces | With | State |
 |---|---|---|---|
 | Control Plane (Control API, MCP server, web, CLI) | Every RPC: authentication, scope, role permission, ownership, RLS | `core.InTx`, `Require`, `apiaccess.Enforce` | Built; add the RPC-permission test |
-| Data Plane (release admission) | Release exists for the account, subject rule | `configprovider`, `AllowedSubject` (ADR 0023) | Built |
+| Data Plane (release admission) | Release exists for the account, subject rule | `configprovider`, `AllowedPrincipal` (ADR 0023) | Built |
 | Conversation Layer (gateway) | Membership for command, snapshot, replay, subscription; responders for obligations | `protocol/server` (`AuthorizationPolicy` of the [protocol proposal](../protocol-v1-proposal.md)) | Built as checks |
 | Goal Manager | A goal is activated only for a subject allowed to start it; one account | Engine admission; creates the root grant | PROPOSED |
 | Task Planner | Sees only the effective catalog; admission refuses others | `Policy.Authorize`, release list | Seam built; policy allow-all |

@@ -84,7 +84,7 @@ func (e *Engine) endable(ctx context.Context, q querier, st *runState, def taskp
 	if !e.cfg.KeepThings {
 		return nil, nil
 	}
-	by := ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}
+	by := ThingReader{Account: st.Account, Principal: st.Request.Origin.Principal, Agent: st.Request.AgentID}
 	var own []string
 	for _, s := range st.Plan.Steps {
 		if s.Instead {
@@ -289,7 +289,7 @@ func (e *Engine) bindPinned(ctx context.Context, tx *sql.Tx, st *runState, def t
 			shown = f.Data.Details
 		}
 	}
-	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(def.ID), def.Ends.Type, pin)
+	id := thingID(st.Account, st.Request.Origin.Principal, e.sourceOf(def.ID), def.Ends.Type, pin)
 	t, err := e.standing(ctx, tx, st, def, id, errBookingChanged)
 	if err != nil {
 		return "", err

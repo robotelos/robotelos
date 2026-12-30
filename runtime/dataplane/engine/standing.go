@@ -105,7 +105,7 @@ const (
 )
 
 // MaxStandings is how many schedules one person may have in an account that are not over: each of them starts whole runs for as long as it
-// stands. A goal without a person (Origin.Subject) counts with the others of its conversation that have none.
+// stands. A goal without a person (Origin.Principal) counts with the others of its conversation that have none.
 const MaxStandings = 20
 
 // Why a standing goal is not recorded (robotelos/robotelos#918). Nothing was stored, and the person can do something about it.
@@ -248,7 +248,7 @@ func Stand(ctx context.Context, db *sql.DB, s Standing) (created bool, err error
 // already under another id or that is beyond MaxStandings. A lock makes the look and the insert that follows one decision for the person.
 // A goal that will have no round any more is over for this, though nothing has marked it yet.
 func standable(ctx context.Context, tx *sql.Tx, s Standing, now time.Time) (exists bool, err error) {
-	owner := s.Origin.Subject
+	owner := s.Origin.Principal
 	if owner == "" {
 		owner = "conversation/" + s.ConversationID
 	}
@@ -266,7 +266,7 @@ func standable(ctx context.Context, tx *sql.Tx, s Standing, now time.Time) (exis
 		     , status = 'PAUSED'
 		  FROM robotelos_standing_goals
 		 WHERE account_id = $1 AND COALESCE(request->'origin'->>'Subject', '') = $2 AND ($2 <> '' OR conversation_id = $3)
-		   AND status <> 'ENDED' AND until_at > now()`, s.AccountID, s.Origin.Subject, s.ConversationID)
+		   AND status <> 'ENDED' AND until_at > now()`, s.AccountID, s.Origin.Principal, s.ConversationID)
 	if err != nil {
 		return false, fmt.Errorf("engine: look at the schedules of %s: %w", owner, err)
 	}

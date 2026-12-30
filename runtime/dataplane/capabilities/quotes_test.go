@@ -16,7 +16,7 @@ import (
 )
 
 func quoteCall(input string) engine.Call {
-	return engine.Call{Capability: capabilities.QuotesRecord, Input: json.RawMessage(input), IdempotencyKey: "run_1/answer", AccountID: "acct_1", Subject: "p_1"}
+	return engine.Call{Capability: capabilities.QuotesRecord, Input: json.RawMessage(input), IdempotencyKey: "run_1/answer", AccountID: "acct_1", Principal: "p_1"}
 }
 
 // A quote keeps what the person said a service answered, in the person's zone, and a repeat of the call or the lookup after a crash gives the

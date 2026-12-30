@@ -179,7 +179,7 @@ func TestRA1_APersonsNewGoalsAreAdmittedAtARate(t *testing.T) {
 	submit := func(conversation, event, who string) (string, bool, error) {
 		return engine.Submit(w.ctx, db, engine.Request{
 			AccountID: "acct_1", ConversationID: conversation, TriggerEventID: event, AgentID: "concierge", Environment: "test", Text: "Get me a ride " + event,
-			Origin: engine.Origin{Subject: who}, AdmissionsPerMinute: rate,
+			Origin: engine.Origin{Principal: who}, AdmissionsPerMinute: rate,
 		})
 	}
 	var runs []string

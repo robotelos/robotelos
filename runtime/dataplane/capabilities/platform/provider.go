@@ -206,7 +206,7 @@ func fail(op Operation, err error) error {
 // run and the operation, and only the one scope the operation needs. A run without a control-plane user is refused before any call.
 func WithDelegation(signer *delegation.Signer, options ...delegation.CredentialsOption) Option {
 	return WithCallOptions(func(call engine.Call, scope string) ([]grpc.CallOption, error) {
-		user, err := agentauthoring.UserIDOf(call.Subject)
+		user, err := agentauthoring.UserIDOf(call.Principal)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", engine.ErrRefused, err)
 		}

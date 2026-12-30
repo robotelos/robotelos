@@ -77,9 +77,9 @@ type Origin struct {
 	Channel     string
 	CallerClass string
 	Labels      map[string]string
-	// Subject is the principal that sent the message which triggered the run. The admission of an agent that only
-	// its owner may run checks it; empty when no principal sent it.
-	Subject string
+	// Principal is the id of the principal that sent the message which triggered the run. The admission of an agent that only
+	// its owner may run checks it; empty when no principal sent it. A stored request holds it as "Subject", which queries read.
+	Principal string `json:"Subject"`
 	// Via is the path by which that principal came in, as the server recorded it on the message (protocol.Event.Via). It is stored
 	// beside the owner of the run (owner_via); empty when it was not recorded, which nothing may read as a direct sign-in.
 	Via string
@@ -113,9 +113,9 @@ type Call struct {
 	Input          json.RawMessage
 	IdempotencyKey string
 	Attempt        int
-	// Subject is the principal the run acts for: the sender of the message that started it (Origin.Subject). A
+	// Principal is the id of the principal the run acts for: the sender of the message that started it (Origin.Principal). A
 	// provider that must act for that person at another service reads it here; it is empty when no principal sent it.
-	Subject string
+	Principal string
 	// Carried is set for a capability that a pinned tool carries out (ToolCarried): the release of the run and its pin.
 	Carried *Carried
 }
@@ -248,10 +248,10 @@ type Config struct {
 	Hooks       Hooks
 	// Joined says whether a person has joined a conversation. A round of a standing goal is made only while the person who set it up is
 	// in the conversation it reports to (standingleft.go). Without it that is not looked at.
-	Joined func(ctx context.Context, account, conversation, subject string) (bool, error)
+	Joined func(ctx context.Context, account, conversation, principal string) (bool, error)
 	// Alone says whether a person is the only one who has joined a conversation. What they made in other conversations is named only to them
 	// alone (affected.go). Without it nobody is.
-	Alone func(ctx context.Context, account, conversation, subject string) (bool, error)
+	Alone func(ctx context.Context, account, conversation, principal string) (bool, error)
 	// Agents, when set, admits a run that names an agent to that agent's release before the model is asked, and
 	// hands the release to the model. A run whose agent cannot be admitted fails without calling the model.
 	Agents AgentAdmitter

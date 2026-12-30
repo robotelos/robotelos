@@ -41,7 +41,7 @@ func (w *world) schedules() *capabilities.Schedules {
 func (w *world) change(s *capabilities.Schedules, conv, capability, input, key string) (string, error) {
 	w.t.Helper()
 	out, err := s.Invoke(w.ctx, engine.Call{
-		AccountID: alice.Account, ConversationID: conv, Subject: alice.ID, Capability: capability, Input: json.RawMessage(input), IdempotencyKey: key,
+		AccountID: alice.Account, ConversationID: conv, Principal: alice.ID, Capability: capability, Input: json.RawMessage(input), IdempotencyKey: key,
 	})
 	if err != nil {
 		return "", err
@@ -459,7 +459,7 @@ func TestSM7_APersonManagesWhatRunsForThemFromAnotherConversation(t *testing.T) 
 		t.Fatal(err)
 	}
 	by := func(subject string) func(*engine.Standing) {
-		return func(s *engine.Standing) { s.Origin = engine.Origin{Subject: subject} }
+		return func(s *engine.Standing) { s.Origin = engine.Origin{Principal: subject} }
 	}
 	w.stand("std_dentist", health.ID(), 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
 		by(alice.ID)(s)
@@ -550,10 +550,10 @@ func TestSM8_InAGroupWhatThePersonSetUpElsewhereIsCountedNotTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.stand("std_dentist", health.ID(), 6*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
-		s.Origin, s.Text = engine.Origin{Subject: alice.ID}, "Watch for a cancellation at the dentist"
+		s.Origin, s.Text = engine.Origin{Principal: alice.ID}, "Watch for a cancellation at the dentist"
 	})
 	w.stand("std_bins", group.ID(), 24*time.Hour, 30*24*time.Hour, func(s *engine.Standing) {
-		s.Origin, s.Text = engine.Origin{Subject: alice.ID}, "Remind us to take out the bins"
+		s.Origin, s.Text = engine.Origin{Principal: alice.ID}, "Remind us to take out the bins"
 	})
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	var agent string // in a group the agent answers when it is addressed

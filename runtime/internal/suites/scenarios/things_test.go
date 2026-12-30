@@ -76,7 +76,7 @@ func (w *world) keptThings() int {
 	return w.count(`SELECT count(*) FROM robotelos_things`)
 }
 
-var aliceHere = engine.ThingReader{Account: alice.Account, Owner: alice.ID, Agent: "concierge"}
+var aliceHere = engine.ThingReader{Account: alice.Account, Principal: alice.ID, Agent: "concierge"}
 
 func TestTH1_ATableARideAndAReminderOfThreeGoalsAreThreeThings(t *testing.T) {
 	w := newWorld(t, ReserveAnswer, taxiPlan, remindPlan)
@@ -126,12 +126,12 @@ func TestTH1_ATableARideAndAReminderOfThreeGoalsAreThreeThings(t *testing.T) {
 
 	// Nobody else reads them, and who does not say who they are reads nothing.
 	for who, by := range map[string]engine.ThingReader{
-		"another account":  {Account: "acct_2", Owner: alice.ID, Agent: "concierge"},
-		"another person":   {Account: alice.Account, Owner: "par_bob", Agent: "concierge"},
-		"another agent":    {Account: alice.Account, Owner: alice.ID, Agent: "waiter"},
-		"no agent named":   {Account: alice.Account, Owner: alice.ID},
+		"another account":  {Account: "acct_2", Principal: alice.ID, Agent: "concierge"},
+		"another person":   {Account: alice.Account, Principal: "par_bob", Agent: "concierge"},
+		"another agent":    {Account: alice.Account, Principal: alice.ID, Agent: "waiter"},
+		"no agent named":   {Account: alice.Account, Principal: alice.ID},
 		"no person named":  {Account: alice.Account, Agent: "concierge"},
-		"no account named": {Owner: alice.ID, Agent: "concierge"},
+		"no account named": {Principal: alice.ID, Agent: "concierge"},
 	} {
 		if leaked := w.things(by); len(leaked) != 0 {
 			t.Errorf("%s reads %+v", who, leaked)

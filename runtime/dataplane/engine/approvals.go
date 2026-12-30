@@ -244,8 +244,8 @@ func (a approvalRow) absent(current string) bool {
 	return a.Fingerprint != current || a.Resolution == resolutionPlanChanged
 }
 
-// approvalCmd is the person's yes or no that the engine has not decided on yet.
-type approvalCmd struct{ ID, Kind, Subject string }
+// approvalCmd is the person's yes or no that the engine has not decided on yet. About is the approval it answers (column subject).
+type approvalCmd struct{ ID, Kind, About string }
 
 // state is the approval's state in the words of the lifecycle: the table keeps a closed approval as
 // RESOLVED with what it was resolved to.
@@ -304,7 +304,7 @@ func (e *Engine) loadApprovals(ctx context.Context, st *runState) error {
 	defer func() { _ = cmds.Close() }()
 	for cmds.Next() {
 		var c approvalCmd
-		if err := cmds.Scan(&c.ID, &c.Kind, &c.Subject); err != nil {
+		if err := cmds.Scan(&c.ID, &c.Kind, &c.About); err != nil {
 			return fmt.Errorf("engine: scan approval command: %w", err)
 		}
 		st.ApprovalCmds = append(st.ApprovalCmds, c)
@@ -387,7 +387,7 @@ func (e *Engine) applyApprovalCommand(ctx context.Context, st *runState, cmd app
 	}
 	var row *approvalRow
 	for _, a := range st.Approvals {
-		if a.ID == cmd.Subject {
+		if a.ID == cmd.About {
 			a := a
 			row = &a
 		}
@@ -572,7 +572,7 @@ func (e *Engine) openApproval(ctx context.Context, st *runState, aw behavior.Awa
 	}
 	var gone *taskplanner.ListedThing
 	if c := st.Request.Cancel; c != nil && c.Gone != "" {
-		t, ok, err := e.thingByID(ctx, ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}, c.Gone)
+		t, ok, err := e.thingByID(ctx, ThingReader{Account: st.Account, Principal: st.Request.Origin.Principal, Agent: st.Request.AgentID}, c.Gone)
 		if err != nil {
 			return err
 		}

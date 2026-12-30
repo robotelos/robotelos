@@ -148,7 +148,7 @@ func TestCloseClosesTheAudioFirst(t *testing.T) {
 func TestReserveRefusesWhatDoesNotFitTheCall(t *testing.T) {
 	owned(t, func(w *world) {
 		for name, change := range map[string]func(*participation.Entry){
-			"another account":                    func(e *participation.Entry) { e.Scope.Owner.Tenant += "x" },
+			"another account":                    func(e *participation.Entry) { e.Scope.Owner.Account += "x" },
 			"another call":                       func(e *participation.Entry) { e.Scope.Call += "x" },
 			"a consent beyond the column":        func(e *participation.Entry) { e.ConsentRevision = math.MaxInt64 + 1 },
 			"a resource of another installation": func(e *participation.Entry) { e.ResourceID = "rbt-test2-one" },
@@ -172,7 +172,7 @@ func TestReserveRefusesWhatDoesNotFitTheCall(t *testing.T) {
 		if got != want {
 			w.t.Errorf("got  %+v\nwant %+v", got, want)
 		}
-		e.Scope.Other.Tenant, e.Scope.Other.Principal = "tenant-secret:other-secret", ""
+		e.Scope.Other.Account, e.Scope.Other.ID = "tenant-secret:other-secret", ""
 		_, err = w.call.Reserve(w.t.Context(), e)
 		w.refused("the same ID for another person", err, participation.ErrConflict)
 	})

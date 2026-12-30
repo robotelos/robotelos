@@ -168,7 +168,7 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: the input of %s breaks its contract: %v", c.Capability, issues)
 	}
 	if c.Capability == ScheduleList {
-		list, err := engine.ListStandingFor(ctx, s.db, c.AccountID, c.ConversationID, c.Subject)
+		list, err := engine.ListStandingFor(ctx, s.db, c.AccountID, c.ConversationID, c.Principal)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 		return nil, fmt.Errorf("capabilities: read the input: %w", err)
 	}
 	status, err := engine.ChangeStanding(ctx, s.db, engine.StandingChange{
-		Account: c.AccountID, Conversation: c.ConversationID, Subject: c.Subject, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey, Joined: s.joined(),
+		Account: c.AccountID, Conversation: c.ConversationID, Principal: c.Principal, Words: in.Task, Ref: in.Ref, Action: action, More: in.More, Key: c.IdempotencyKey, Joined: s.joined(),
 	})
 	switch {
 	case errors.Is(err, engine.ErrStandingNotFound), errors.Is(err, engine.ErrStandingAmbiguous),
@@ -208,16 +208,16 @@ func (s *Schedules) Invoke(ctx context.Context, c engine.Call) (json.RawMessage,
 }
 
 // joined says whether a person is among the people of a conversation; nil when the provider cannot ask.
-func (s *Schedules) joined() func(ctx context.Context, account, conversation, subject string) (bool, error) {
+func (s *Schedules) joined() func(ctx context.Context, account, conversation, principal string) (bool, error) {
 	if s.people == nil {
 		return nil
 	}
-	return func(ctx context.Context, account, conversation, subject string) (bool, error) {
+	return func(ctx context.Context, account, conversation, principal string) (bool, error) {
 		people, err := s.people(ctx, account, conversation)
 		if errors.Is(err, store.ErrNotFound) { // the conversation is gone, and so is everybody in it
 			return false, nil
 		}
-		return slices.Contains(people, subject), err
+		return slices.Contains(people, principal), err
 	}
 }
 

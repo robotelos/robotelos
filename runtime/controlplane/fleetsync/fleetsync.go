@@ -218,7 +218,7 @@ func (c *Coordinator) Snapshot(ctx context.Context, fleetID string) (Snapshot, e
 		var cSchema, cPercent *int
 		var cMatch *string
 		if err := rows.Scan(&it.AccountID, &it.AgentID, &it.Environment, &it.Generation, &it.State, &it.ReleaseID, &it.Digest, &it.SchemaVersion, &it.Artifact,
-			&cID, &cDigest, &cSchema, &cArtifact, &cPercent, &cMatch, &it.AllowedSubject); err != nil {
+			&cID, &cDigest, &cSchema, &cArtifact, &cPercent, &cMatch, &it.AllowedPrincipal); err != nil {
 			rows.Close()
 			return snap, err
 		}

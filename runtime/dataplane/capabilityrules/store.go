@@ -59,7 +59,7 @@ func (p *Policy) read(ctx context.Context, account string) (int64, []Rule, error
 	for rows.Next() {
 		var r Rule
 		var effect string
-		if err := rows.Scan(&version, &r.ID, &effect, &r.Person, &r.Capability, &r.Class, &r.Server, &r.Tool); err != nil {
+		if err := rows.Scan(&version, &r.ID, &effect, &r.Principal, &r.Capability, &r.Class, &r.Server, &r.Tool); err != nil {
 			return 0, nil, fmt.Errorf("capabilityrules: read a rule: %w", err)
 		}
 		if r.ID == "" {

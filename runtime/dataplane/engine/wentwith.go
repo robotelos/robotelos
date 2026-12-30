@@ -28,7 +28,7 @@ func (e *Engine) wentWith(ctx context.Context, st *runState) ([]Request, error) 
 	if st.Request.Redo == nil || !e.cfg.KeepThings {
 		return nil, nil
 	}
-	by := ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}
+	by := ThingReader{Account: st.Account, Principal: st.Request.Origin.Principal, Agent: st.Request.AgentID}
 	gone, ok, err := e.goneThing(ctx, st, by)
 	if err != nil || !ok {
 		return nil, err

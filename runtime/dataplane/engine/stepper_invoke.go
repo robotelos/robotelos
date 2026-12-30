@@ -34,7 +34,7 @@ func (e *Engine) invokeTool(ctx context.Context, st *runState, req steps.Invoke,
 	// The call is linked. Two checks come before it is sent, in this order: the account may use
 	// tools at all, then the arguments are one JSON object within bounds (the MCP server judges them against the
 	// schema of the tool).
-	if _, err := e.cfg.Policy.Authorize(ctx, taskplanner.Question{Account: st.Account, Person: st.Request.Origin.Subject, Capability: steps.ToolKindMCP}); err != nil {
+	if _, err := e.cfg.Policy.Authorize(ctx, taskplanner.Question{Account: st.Account, Principal: st.Request.Origin.Principal, Capability: steps.ToolKindMCP}); err != nil {
 		if !errors.Is(err, taskplanner.ErrNotAuthorized) {
 			// Nothing is written, so the decision is made again. Asking again is harmless: the
 			// policy is only read, and once the row exists its stored result wins.

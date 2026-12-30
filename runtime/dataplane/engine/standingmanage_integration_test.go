@@ -38,7 +38,7 @@ func newManageRig(t *testing.T) *manageRig {
 
 func (r *manageRig) stand(id, text string, tune func(*Standing)) {
 	r.t.Helper()
-	s := Standing{ID: id, AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_1", Text: text, Every: time.Hour, Until: time.Now().Add(24 * time.Hour)}
+	s := Standing{ID: id, AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_1", Text: text, Every: time.Hour, Until: time.Now().Add(24 * time.Hour)}
 	if tune != nil {
 		tune(&s)
 	}
@@ -48,7 +48,7 @@ func (r *manageRig) stand(id, text string, tune func(*Standing)) {
 }
 
 func (r *manageRig) change(words, action string, more int, key string) (string, error) {
-	return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_1", Subject: "par_test", Words: words, Action: action, More: more, Key: key})
+	return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_1", Principal: "par_test", Words: words, Action: action, More: more, Key: key})
 }
 
 func TestChangeStandingRefusesWhatItCannotDo(t *testing.T) {
@@ -221,7 +221,7 @@ func TestAChangeSaysWhetherARoundIsRunning(t *testing.T) {
 func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
 	r := newManageRig(t)
 	in := func(conv, subject string) func(*Standing) {
-		return func(s *Standing) { s.ConversationID, s.Origin = conv, Origin{Subject: subject} }
+		return func(s *Standing) { s.ConversationID, s.Origin = conv, Origin{Principal: subject} }
 	}
 	r.stand("std_brief", "Give me the weekly briefing", in("conv_1", "par_ann"))
 	r.stand("std_dentist", "Watch for a cancellation at the dentist", in("conv_2", "par_ann"))
@@ -248,7 +248,7 @@ func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
 		t.Errorf("Bob in Ann's conversation: %s, want the conversation's and his own", got)
 	}
 	change := func(conv, subject, words, key string) (string, error) {
-		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: conv, Subject: subject, Words: words, Action: StandingPause, Key: key})
+		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: conv, Principal: subject, Words: words, Action: StandingPause, Key: key})
 	}
 	if got, err := change("conv_1", "par_ann", "dentist", "k1"); err != nil || got != "PAUSED" {
 		t.Errorf("Ann pauses the dentist watch from another conversation: %q %v", got, err)
@@ -275,12 +275,12 @@ func TestAPersonSeesAndChangesTheirSchedulesFromAnyConversation(t *testing.T) {
 	if _, err := change("conv_3", "par_ann", "weekly briefing", "k6"); !errors.Is(err, ErrStandingAmbiguous) {
 		t.Errorf("from a third conversation both match: %v, want ambiguous", err)
 	}
-	if got, err := ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_2", Conversation: "conv_9", Subject: "par_ann", Words: "dentist", Action: StandingEnd, Key: "k7"}); !errors.Is(err, ErrStandingNotFound) {
+	if got, err := ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_2", Conversation: "conv_9", Principal: "par_ann", Words: "dentist", Action: StandingEnd, Key: "k7"}); !errors.Is(err, ErrStandingNotFound) {
 		t.Errorf("the same person in another account: %q %v, want not found", got, err)
 	}
 	// A goal named by its identifier is that goal, whatever its words match, and is changed only by the person whose it is.
 	byRef := func(ref, action, key string) (string, error) {
-		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_3", Subject: "par_ann", Ref: ref, Action: action, Key: key})
+		return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_3", Principal: "par_ann", Ref: ref, Action: action, Key: key})
 	}
 	if got, err := byRef("std_brief_2", StandingPause, "k8"); err != nil || got != "PAUSED" {
 		t.Errorf("one of two briefings by its identifier: %q %v", got, err)

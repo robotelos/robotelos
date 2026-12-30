@@ -53,8 +53,8 @@ type Attributes struct {
 	Channel     string
 	CallerClass string
 	Labels      map[string]string
-	// Subject is the principal the call comes from. It is not a label: no rollout matches on it.
-	Subject string
+	// Principal is the principal the call comes from. It is not a label: no rollout matches on it.
+	Principal string
 	// Follows is set by the server for a conversation of a personal agent (ADR 0063 decision 1): it runs the release the
 	// rollout makes eligible at each admission, not the one it was first pinned to. It counts only at the first admission,
 	// when the pin is written.

@@ -233,7 +233,7 @@ func (e *Engine) keepTerms(ctx context.Context, tx *sql.Tx, st *runState, o op, 
 	if thing.CancelTerms == nil || !ok {
 		return nil
 	}
-	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(capability), thing.Type, external)
+	id := thingID(st.Account, st.Request.Origin.Principal, e.sourceOf(capability), thing.Type, external)
 	kept := thing.Kept(nil, result)
 	for _, name := range []string{taskplanner.KeptFee, taskplanner.KeptFreeUntil} {
 		value := "null"

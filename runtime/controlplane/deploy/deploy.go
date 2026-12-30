@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/runtime/controlplane/core"
 )
 
@@ -263,8 +264,8 @@ func loadEnv(ctx context.Context, tx pgx.Tx, name string) (envRow, error) {
 type versionRow struct {
 	versionID, releaseID, digest string
 	number                       int
-	// scope and ownerUserID are the agent's; ownerSubject is the subject a personal agent's deployment allows.
-	scope, ownerUserID, ownerSubject string
+	// scope and ownerUserID are the agent's; ownerPrincipal is the id of the principal a personal agent's deployment allows.
+	scope, ownerUserID, ownerPrincipal string
 	// preview marks a test build of a draft: it runs in dev and is never promoted.
 	preview bool
 }
@@ -286,10 +287,10 @@ func loadVersion(ctx context.Context, tx pgx.Tx, agentID string, number int) (ve
 	if err != nil {
 		return v, fmt.Errorf("load version: %w", err)
 	}
-	// A personal agent is its owner's: the owner deploys it, and the deployment allows only the owner's subject.
+	// A personal agent is its owner's: the owner deploys it, and the deployment allows only the owner's principal.
 	// The version is visible to the owner alone, so another member gets not found before this check runs.
 	if v.scope == "personal" {
-		v.ownerSubject = "par_" + v.ownerUserID
+		v.ownerPrincipal = principalid.OfSubject(v.ownerUserID)
 	}
 	return v, nil
 }
@@ -405,10 +406,10 @@ func activate(ctx context.Context, tx pgx.Tx, actor core.Actor, in activation) (
 		}
 		return Deployment{}, fmt.Errorf("write active version: %w", err)
 	}
-	// The generation allows the owner's subject when the agent is personal, and no subject otherwise.
+	// The generation allows the owner's principal when the agent is personal, and names none otherwise.
 	if _, err := tx.Exec(ctx, `UPDATE agent_rollouts SET allowed_subject = $3 WHERE agent_id = $1 AND environment_id = $2`,
-		in.agentID, in.env.id, in.version.ownerSubject); err != nil {
-		return Deployment{}, fmt.Errorf("record the subject the deployment allows: %w", err)
+		in.agentID, in.env.id, in.version.ownerPrincipal); err != nil {
+		return Deployment{}, fmt.Errorf("record the principal the deployment allows: %w", err)
 	}
 	if state == "ACTIVE" {
 		if err := writeConnections(ctx, tx, actor.AccountID, in, cur, exists, generation); err != nil {

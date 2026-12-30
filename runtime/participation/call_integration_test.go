@@ -324,7 +324,7 @@ func newVisit(p *process) *visit {
 func (v *visit) request(id string) (*participation.Activation, bool, error) {
 	v.t.Helper()
 	var revision uint64
-	for _, person := range []participation.Subject{v.scope.Owner, v.scope.Other} {
+	for _, person := range []participation.Principal{v.scope.Owner, v.scope.Other} {
 		var err error
 		if revision, err = v.Consent(person, true); err != nil {
 			v.t.Fatal(err)

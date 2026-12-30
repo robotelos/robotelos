@@ -116,7 +116,7 @@ func (e *Engine) handOver(ctx context.Context, st *runState, step taskplanner.St
 			INSERT INTO robotelos_engine_waits (wait_id, account_id, conversation_id, run_id, kind, request, payload, asked, expires_at, task_key, version, responders)
 			VALUES ($1, $2, $3, $4, 'INPUT', $5, $6, $7, now() + $8 * interval '1 second', $9, 1, $10::text[])`,
 			wait, st.Account, st.Conversation, st.ID, taskplanner.RequestWithAnswers(st.Request.Text, st.Request.Answers), string(payload), st.Request.Asked+1,
-			int64(step.Handoff.Within()/time.Second), step.Key, respondersOf(st.Request.Origin.Subject)); err != nil {
+			int64(step.Handoff.Within()/time.Second), step.Key, respondersOf(st.Request.Origin.Principal)); err != nil {
 			return fmt.Errorf("engine: hand over %s: %w", step.Key, err)
 		}
 		return e.insertOp(ctx, tx, st, op{Key: key, Kind: "capability", Capability: ReportCapability, Input: in})

@@ -23,8 +23,8 @@ func schedules(t *testing.T) *capabilities.Schedules {
 	t.Helper()
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	for _, s := range []engine.Standing{
-		{ID: "std_1", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the camera price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
-		{ID: "std_2", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the lens price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
+		{ID: "std_1", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the camera price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Principal: "par_ann"}},
+		{ID: "std_2", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Tell me the lens price", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Principal: "par_ann"}},
 	} {
 		if _, err := engine.Stand(context.Background(), pgtest.OpenDB(t, sch.App, 2), s); err != nil {
 			t.Fatal(err)
@@ -38,7 +38,7 @@ func schedules(t *testing.T) *capabilities.Schedules {
 }
 
 func scheduleCall(capability, key, input string) engine.Call {
-	return engine.Call{RunID: "run_1", Subject: "par_ann", OpKey: "c/s", Capability: capability, AccountID: "acct_1", ConversationID: "conv_1", IdempotencyKey: key, Input: json.RawMessage(input), Attempt: 1}
+	return engine.Call{RunID: "run_1", Principal: "par_ann", OpKey: "c/s", Capability: capability, AccountID: "acct_1", ConversationID: "conv_1", IdempotencyKey: key, Input: json.RawMessage(input), Attempt: 1}
 }
 
 // The provider lists, changes once by the key of the call, refuses a change that names no schedule or several, and finds a change in
@@ -92,8 +92,8 @@ func TestTheScheduleListMarksWhatWasSetUpElsewhere(t *testing.T) {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	app, eng := pgtest.OpenDB(t, sch.App, 2), pgtest.OpenDB(t, sch.Engine, 4)
 	for _, s := range []engine.Standing{
-		{ID: "std_here", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Remind me to take out the bins", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
-		{ID: "std_there", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_2", Text: "Watch for a cancellation at the dentist", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Subject: "par_ann"}},
+		{ID: "std_here", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_1", Text: "Remind me to take out the bins", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Principal: "par_ann"}},
+		{ID: "std_there", AgentID: "concierge", AccountID: "acct_1", ConversationID: "conv_2", Text: "Watch for a cancellation at the dentist", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: engine.Origin{Principal: "par_ann"}},
 	} {
 		if _, err := engine.Stand(context.Background(), app, s); err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func TestTheScheduleListMarksWhatWasSetUpElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := scheduleCall(capabilities.ScheduleList, "l", `{}`)
-	c.Subject = "par_ann"
+	c.Principal = "par_ann"
 	raw, err := s.Invoke(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)

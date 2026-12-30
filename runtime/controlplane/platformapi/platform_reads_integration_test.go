@@ -22,7 +22,7 @@ import (
 )
 
 func readCall(account, user, capability, input string) engine.Call {
-	return engine.Call{RunID: "run-r", AccountID: account, OpKey: "r1", Capability: capability, Input: json.RawMessage(input), IdempotencyKey: "run-r/c/h/r1", Subject: "par_" + user}
+	return engine.Call{RunID: "run-r", AccountID: account, OpKey: "r1", Capability: capability, Input: json.RawMessage(input), IdempotencyKey: "run-r/c/h/r1", Principal: "par_" + user}
 }
 
 // The reads of the platform, over a real connection, with the delegation the engine signs for the person of the run and only the one scope
@@ -47,7 +47,7 @@ func TestThePlatformReadsRunThroughTheRealControlAPIForThePersonOfTheRun(t *test
 	}
 	defer closeAuthor()
 	create := callFor(a.tn.Account.ID, "reads-1", a.spec(), "readable-agent")
-	create.Subject = "par_" + a.tn.Developer.UserID
+	create.Principal = "par_" + a.tn.Developer.UserID
 	if out, err := author.InvokeOutcome(context.Background(), create); err != nil || out.Status != engine.OutcomeApplied {
 		t.Fatalf("the agent was not made: %+v, %v", out, err)
 	}
@@ -106,7 +106,7 @@ func TestThePlatformWritesAreFencedByTheVersionThePersonSaw(t *testing.T) {
 	}
 	defer closeAuthor()
 	create := callFor(a.tn.Account.ID, "writes-1", a.spec(), "fenced-agent")
-	create.Subject = "par_" + a.tn.Developer.UserID
+	create.Principal = "par_" + a.tn.Developer.UserID
 	if out, err := author.InvokeOutcome(context.Background(), create); err != nil || out.Status != engine.OutcomeApplied {
 		t.Fatalf("the agent was not made: %+v, %v", out, err)
 	}

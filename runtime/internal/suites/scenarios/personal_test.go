@@ -57,7 +57,7 @@ func (p personalSource) Invoke(ctx context.Context, c engine.Call) (json.RawMess
 		return nil, fmt.Errorf("make the request: %w", err)
 	}
 	req.Header.Set("Authorization", cred.Token())
-	req.Header.Set("Subject", c.Subject) // who the engine says the call is for, to compare with the credential
+	req.Header.Set("Subject", c.Principal) // who the engine says the call is for, to compare with the credential
 	res, err := p.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("call the service: %w", err)

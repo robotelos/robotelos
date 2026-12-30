@@ -67,14 +67,14 @@ var participationCases = []participationCase{
 
 var scope = participation.Scope{
 	Call: "call", Agent: "agent", Audience: "both people",
-	Owner: participation.Subject{Tenant: "tenant", Principal: "owner"},
-	Other: participation.Subject{Tenant: "guests", Principal: "other"},
+	Owner: participation.Principal{Account: "tenant", ID: "owner"},
+	Other: participation.Principal{Account: "guests", ID: "other"},
 }
 
 // admission is the part of participation.Session that decides.
 type admission interface {
-	Consent(subject participation.Subject, allowed bool) (uint64, error)
-	Reserve(subject participation.Subject, req participation.Request) (*participation.Activation, bool, error)
+	Consent(subject participation.Principal, allowed bool) (uint64, error)
+	Reserve(subject participation.Principal, req participation.Request) (*participation.Activation, bool, error)
 }
 
 // product replaces parts of the package participation with wrong ones. Only a test sets a field.
@@ -411,7 +411,7 @@ func (v *visit) refusedBeforeAttach() error {
 }
 
 // revocationEndsTheAudio counts every frame between the people from before the assistant comes until after it left.
-func revocationEndsTheAudio(person participation.Subject) func(*visit) error {
+func revocationEndsTheAudio(person participation.Principal) func(*visit) error {
 	return func(v *visit) error {
 		v.earA, v.earB = listen(v.a), listen(v.b)
 		whole := v.peopleOnEars()
@@ -444,7 +444,7 @@ func revocationEndsTheAudio(person participation.Subject) func(*visit) error {
 
 // revoke takes back one consent and does nothing else. The audio must end in both directions, while the assistant goes on
 // trying, the backend goes on delivering and the resource stays.
-func (v *visit) revoke(person participation.Subject) error {
+func (v *visit) revoke(person participation.Principal) error {
 	ws := append(v.peopleOnEars(), v.atTap(v.a, v.b))
 	for _, w := range ws[:2] {
 		if err := v.mustEnd(w, w.ear.position(0), assistantTone); err != nil {

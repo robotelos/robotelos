@@ -170,15 +170,15 @@ func TestOW3_APersonsScheduleIsToldInTheirOtherConversation(t *testing.T) {
 			s.ask(goals)
 			here := s.c.conv.ID()
 			s.stand("std_daily", here, 24*time.Hour, 30*24*time.Hour, func(st *engine.Standing) {
-				st.Text, st.Environment, st.Origin = set.schedule, "test", engine.Origin{Subject: alice.ID}
+				st.Text, st.Environment, st.Origin = set.schedule, "test", engine.Origin{Principal: alice.ID}
 			})
 			s.stand("std_bobs", here, 24*time.Hour, 30*24*time.Hour, func(st *engine.Standing) {
-				st.Text, st.Environment, st.Origin = set.schedule+" for bob", "test", engine.Origin{Subject: bob.ID}
+				st.Text, st.Environment, st.Origin = set.schedule+" for bob", "test", engine.Origin{Principal: bob.ID}
 			})
 
 			s.c = s.converse()
 			s.stand("std_weekly", s.c.conv.ID(), 7*24*time.Hour, 30*24*time.Hour, func(st *engine.Standing) {
-				st.Text, st.Environment, st.Origin = set.schedule+", weekly", "test", engine.Origin{Subject: alice.ID}
+				st.Text, st.Environment, st.Origin = set.schedule+", weekly", "test", engine.Origin{Principal: alice.ID}
 			})
 			got := s.how("What is going on?", "", set.watching.objective+": WATCHING; "+set.schedule+": REPEATS")
 			if strings.Contains(got, "for bob") || !strings.Contains(got, set.schedule+", weekly: REPEATS") {

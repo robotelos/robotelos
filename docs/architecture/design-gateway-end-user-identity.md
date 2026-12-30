@@ -81,7 +81,7 @@ For a marked credential with a verified end-user token:
 
 ## 4. The engine: origin, commands and calls
 
-- `engine.Origin` (`runtime/dataplane/engine/types.go:70-77`) gets `Via`, copied by `goalagent` from the triggering message event's stored `via` next to `Subject = last.Sender` (`agent.go:90`). Every command the agent derives from a message (`By: last.Sender` at `agent.go:331`, `:372`, `obligations.go:205`, `:242`, `:271`, `:326`; `req.Origin.Subject` at `:630`, `:649`, `:663`) carries the `Via` of that message the same way.
+- `engine.Origin` (`runtime/dataplane/engine/types.go:70-77`) gets `Via`, copied by `goalagent` from the triggering message event's stored `via` next to `Principal = last.Sender` (`agent.go:90`). Every command the agent derives from a message (`By: last.Sender` at `agent.go:331`, `:372`, `obligations.go:205`, `:242`, `:271`, `:326`; `req.Origin.Principal` at `:630`, `:649`, `:663`) carries the `Via` of that message the same way.
 - **Advancing a run** (answer, approval, change, replan, resume, `KeepPartial`): `requireStarter`, `requireResponder` and `Obligation.admits` compare Subject **and** Via with the run's stored origin. A command through another path, or with unknown Via, or for a run with unknown Via or no subject, is `ErrNotYourWork` / `ErrWrongResponder`. A run is advanced only through the path it was started on. This extends the ADR 0050 rule in `starter.go`; it does not relax it.
 - **Responders stay ID lists** (`robotelos_engine_waits.responders`, `Obligation.Responders`, `obligation.go:83-85`). The Via check reads the asking run's origin through the wait's `run_id`. No migration of waits.
 - **Reducing a run** (suspend, abandon, `CancelWait`): compare Subject only, because they only reduce effects. A non-empty subject is still required (ADR 0050 decision 3). Decided (O6). Suspend and resume share `requestPause` (`suspend.go:69-122`), so the check there depends on the kind.
@@ -159,7 +159,7 @@ The per-principal key (`limits.go:160`) becomes the end user. So a second set of
 
 Operator steps: list gateway credentials; mark them, each with the client IDs of its end-user tokens (O8); configure the identity audience and have the issuer mint end-user tokens for it with `azp` or `client_id`; drain gateway traffic; deploy; check the 401 metric (`robotelos.auth.requests` result `denied`). Decided (O2): old gateway-owned conversations stay in the database and are unreachable. *(Changed 2026-12-17: the client lists and the issuer check are replaced, see the note at the top.)*
 
-**Runs without a subject.** ADR 0050 open question 2 (whether `engine.Submit` refuses an empty subject) is still open; `submit` does not require one (`submit.go:88-89`). Whether any production path creates such a run is **not verified** (`goalagent` sets `Subject = last.Sender`, `agent.go:90`; whether a sender can be empty was not traced). Such a run cannot be commanded by any person (section 4) and never delegates (empty subject and unknown Via are both refused).
+**Runs without a subject.** ADR 0050 open question 2 (whether `engine.Submit` refuses an empty subject) is still open; `submit` does not require one (`submit.go:88-89`). Whether any production path creates such a run is **not verified** (`goalagent` sets `Principal = last.Sender`, `agent.go:90`; whether a sender can be empty was not traced). Such a run cannot be commanded by any person (section 4) and never delegates (empty subject and unknown Via are both refused).
 
 ## 11. Build slices, in order
 

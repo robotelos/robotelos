@@ -64,7 +64,7 @@ type Config struct {
 const (
 	msgNotDeployed  = "This agent is not deployed here."
 	msgCannotRun    = "This release of the agent cannot run in this deployment."
-	msgSubject      = "You are not allowed to talk to this agent."
+	msgPrincipal    = "You are not allowed to talk to this agent."
 	msgConversation = "This conversation cannot be used with this agent."
 	msgIntegrity    = "This release of the agent failed an integrity check and was not run."
 	msgUnreadable   = "This release of the agent uses settings this deployment cannot read."
@@ -143,7 +143,7 @@ func (a *Agent) Reply(ctx context.Context, history []protocol.Event) (protocol.A
 	adm, err := a.cfg.Admitter.Admit(ctx, conv.HomeAccount, a.cfg.AgentID, a.cfg.Environment, split.Conversation{
 		ID: last.ConversationID,
 		Attributes: split.Attributes{
-			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Subject: last.Sender, Follows: a.assistant(conv),
+			Channel: conv.Channel, CallerClass: conv.CallerClass, Labels: conv.Labels, Principal: last.Sender, Follows: a.assistant(conv),
 			Cohort: a.cohort(conv, last.Sender),
 		},
 	})
@@ -214,8 +214,8 @@ func admitRefusal(err error) string {
 		errors.Is(err, fleet.ErrUnsupportedSchema), errors.Is(err, configprovider.ErrUnsupportedSchema),
 		errors.Is(err, configprovider.ErrCapabilityPin):
 		return msgCannotRun
-	case errors.Is(err, configprovider.ErrSubjectNotAllowed):
-		return msgSubject
+	case errors.Is(err, configprovider.ErrPrincipalNotAllowed):
+		return msgPrincipal
 	case errors.Is(err, split.ErrInvalidConversation):
 		return msgConversation
 	case errors.Is(err, releasestore.ErrDigestMismatch):

@@ -42,7 +42,7 @@ func approvalWaiting(t *testing.T) *spokenWorld {
 	w := &spokenWorld{lineageWorld: newLineageWorld(t)}
 	w.seed(t, "conv_b", "")
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a taxi", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a taxi", Origin: engine.Origin{Principal: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestASpokenNoIsRecorded(t *testing.T) {
 func TestAnUnheardSpokenYesCarriesAnUntoldQuestion(t *testing.T) {
 	w := approvalWaiting(t)
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_q", Text: "book a table", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_q", Text: "book a table", Origin: engine.Origin{Principal: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)

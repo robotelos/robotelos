@@ -68,19 +68,32 @@ is decided in ADR 0026 (Persistence of Task and Effect, [../adr/](../adr/)). **S
 
 ### 2.3a Who acts
 
+A token names a **subject**. The gateway checks the token and makes a **principal** of it. From there on the data plane knows the principal only:
+runs, goals, allowances, things and personal connections belong to one. The claim and the principal are not the same: the claim is what an issuer
+wrote, the principal is what Robotelos relies on. Its id has a prefix, it belongs to one account, and it carries the path it came by.
+
 | Term | Meaning | As built (verified 2026-12-30) |
 |---|---|---|
 | **Account** | The tenant: a company or a personal workspace. All data is separated by it. | `account_id` on every tenant row, with row level security; claim `account` of the token. |
-| **Principal** | The verified identity behind a connection to the gateway, in one account. Its id comes from the token's `sub` by default. "Person" is prose for a human principal and no name in code. | `server.Principal` (`protocol/server/server.go`), built in `protocol/server/auth/jwt.go`. |
-| **Path (`Via`)** | How the principal came in: `direct` with their own sign-in, `gateway:<credential>` when a gateway acts for them. Empty means unknown and never counts as direct. | `server.Principal.Via`, `protocol.Event.Via`, `owner_via` on runs. |
-| **Participant** | A member of one conversation: a human, an agent, a party or the system. | `protocol.ParticipantContent`. |
+| **Subject** | The claim `sub` of an OAuth 2 or OpenID Connect token, before it is a principal. No name for the identity after the check. | `oidcverify.Identity.Subject`, the claim structs of the token packages. |
+| **User** | A person who is registered in the control plane, found by the issuer and the subject of their sign-in. A user may belong to several accounts; the membership holds the role. | `apiidentity.Principal.UserID` is the verified caller of the Control API, `core.Actor` that caller in one account. |
+| **Principal** | The verified identity in one account of the data plane, a human or a service. Today it is exactly one identity; a group as a principal is planned and not built (ADR 0065 decision 2, robotelos/robotelos#1076). Its id is the token's subject with the prefix `par_`, added when it is missing. In a token of the control plane that is `par_` and the user's id, so the two ids give each other. A development token states the id itself. "Person" is prose for a human principal and no name in code. | `server.Principal` (`protocol/server/server.go`), built in `protocol/server/auth`; the form of the id in `protocol/principalid`. |
+| **Path (`Via`)** | How the principal came in: `direct` with their own sign-in, `gateway:<credential>` when a gateway acts for them. Empty means unknown and never counts as direct. It says nothing about how strong the sign-in was. | `server.Principal.Via`, `protocol.Event.Via`, `owner_via` on runs. |
+| **Participant** | A member of one conversation: a human, an agent, a party or the system. A human takes part under the id of their principal, an agent under one of its own that begins with `par_` too: the prefix alone proves no principal. | `protocol.ParticipantContent`. |
+
+`internal/architecture/principal_names_test.go` fails when a text field of the data plane is named after a subject or a person, or when code builds or cuts
+the prefix itself. Stored names are older than this rule and stay, because migrations are additive and the wire formats are contracts. These hold the
+id of a principal: `subject` of `robotelos_agent_turns`, `Subject` in the stored request of a run, `person_id` of
+`robotelos_capability_rules`, `principal_id` of allowances and notifications, `owner_id` of `robotelos_things`, `sender` of events and
+receipts when a principal sent them (an agent sends under its participant id), `allowed_subject` of rollouts and serving releases, `member_id` of usage records. In `usage_member_budgets`, `member_id` is the id of a user. The column `subject` of
+`robotelos_engine_commands` does not: it is the question or approval that the command is about.
 
 ### 2.4 Words with more than one meaning
 
 | Word | Meanings, and which one to write |
 |---|---|
 | **owner** | (a) The owner of work: environment, agent and principal a run, goal or standing goal belongs to (`goals.Owner`, columns `owner_environment`, `owner_agent`, `owner_principal`; `owner_via` is the path that principal came by). (b) The engine process that holds a run (`robotelos_engine_runs.owner`): write "lease holder". (c) A role in a conversation, and the member who added an agent (`ParticipantContent.Role`, `.Owner`). (d) The user a personal resource belongs to in the control plane (`owner_user_id`). Say which one. |
-| **subject** | The claim `sub` of an OAuth 2 or OpenID Connect token. The engine also calls the principal a run acts for `Subject` (`engine.Origin`, `engine.Call`). Write **principal** in new names; keep "subject" for the token. |
+| **subject** | The claim `sub` of a token (section 2.3a). In `capabilities/research` it is what a person wants to know about, and the meter calls an account its subject. For a verified identity write "principal". |
 | **connection** | (a) Where the MCP server of a release is and how it is spoken to, the same for everyone who uses the agent (`runtime/dataplane/mcpconn`): write "MCP connection". (b) One principal's access to an outside service (`runtime/dataplane/personalconn`, ADR 0060): write "personal connection". It does not depend on MCP. |
 | **catalog** | (a) The capability catalog: the set of capabilities a `goal_task` release may use. (b) `evalkit/internal/catalog`: the manifest of the acceptance scenarios S1 to S50. Write "capability catalog" or "scenario catalog". |
 | **SDK** | (a) The protocol SDKs (client, server, test, conformance): [sdk-strategy.md](sdk-strategy.md). (b) The agent authoring contract (AgentSpec, manifest, CLI): [robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md](robotelos-agent/ROBOTELOS-AGENT-SDK-DESIGN.md). (c) The directory `agent-sdk/`: not a supported surface (`execution-sdk/` was removed 2026-11-27); see [../README.md](../README.md), "Legacy scaffolding". |

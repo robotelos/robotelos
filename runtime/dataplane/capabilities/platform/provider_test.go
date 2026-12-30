@@ -46,7 +46,7 @@ func (c *conn) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.Call
 const person = "par_8a1f3c52-1d0e-4b7a-9c63-0f2e5a7b9d11"
 
 func call(capability, input string) engine.Call {
-	return engine.Call{RunID: "run_1", AccountID: "acct_1", OpKey: "m1", Capability: capability, Input: json.RawMessage(input), IdempotencyKey: "run_1/c/h/s", Subject: person}
+	return engine.Call{RunID: "run_1", AccountID: "acct_1", OpKey: "m1", Capability: capability, Input: json.RawMessage(input), IdempotencyKey: "run_1/c/h/s", Principal: person}
 }
 
 // The account of the call is the account of the run; the model cannot name another. Only the listed outputs come back.

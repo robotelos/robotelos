@@ -141,7 +141,7 @@ func TestOnlyAPhotoThePersonSharedInTheConversationIsRead(t *testing.T) {
 		"none that far back": call(capabilities.PhotosRead, `{"facts":["model"],"earlier":3}`, 1),
 		"no person": func() engine.Call {
 			c := call(capabilities.PhotosRead, `{"facts":["model"]}`, 1)
-			c.Subject = ""
+			c.Principal = ""
 			return c
 		}(),
 		"too many facts":      call(capabilities.PhotosRead, `{"facts":["a1","a2","a3","a4","a5","a6","a7","a8","a9"]}`, 1),

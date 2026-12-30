@@ -224,7 +224,7 @@ func (s *Server) answerObligation(ctx context.Context, tx store.Tx, p Principal,
 		tx.EnqueueTurn(store.Turn{
 			ID: protocol.NewID("trn"), ConversationID: cmd.ConversationID, Kind: store.TurnResume,
 			ParticipantID: pa.ParticipantID, AgentID: pa.AgentID, TriggerEventID: evs[0].Event.EventID, HistoryUpTo: pa.HistoryUpTo,
-			Subject:     p.ID,
+			Principal:   p.ID,
 			Resume:      &store.ResumeData{Request: pa.Request, Approved: in.Answer.Kind == protocol.AnswerApprove, AnswerEventID: evs[0].Event.EventID},
 			Traceparent: traceparentOf(ctx),
 			RunID:       runIDFrom(ctx),

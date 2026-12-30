@@ -83,8 +83,8 @@ type Photo struct {
 	Bytes     []byte
 }
 
-// Photos finds the photos the person shared in one conversation, the latest first: at most back+1 of them.
-type Photos func(ctx context.Context, account, conversation, person string, back int) ([]Photo, error)
+// Photos finds the photos the principal shared in one conversation, the latest first: at most back+1 of them.
+type Photos func(ctx context.Context, account, conversation, principal string, back int) ([]Photo, error)
 
 // photoPage is how many timeline events one read of the journal holds, and photoWindow how many are looked through at most: a message
 // may be up to the message limit, so the journal is read back a page at a time, and stops when enough photos were found.
@@ -96,12 +96,12 @@ const (
 // ConversationPhotos finds photos in the journal of the conversation: only the person's own messages, never an agent's, and only parts
 // that are photos. A photo of another participant is never found.
 func ConversationPhotos(st store.Store) Photos {
-	return func(ctx context.Context, account, conversation, person string, back int) ([]Photo, error) {
+	return func(ctx context.Context, account, conversation, principal string, back int) ([]Photo, error) {
 		var out []Photo
 		err := st.View(store.WithAccount(ctx, account), conversation, func(rd store.Reader) error {
 			events, older := rd.TimelineTail(photoPage)
 			for looked := len(events); ; {
-				out = append(out, photosOf(events, person, back+1-len(out))...)
+				out = append(out, photosOf(events, principal, back+1-len(out))...)
 				if len(out) > back || older <= 1 || looked >= photoWindow {
 					return nil
 				}
@@ -120,12 +120,12 @@ func ConversationPhotos(st store.Store) Photos {
 	}
 }
 
-// photosOf is at most n photos the person shared in the events, the latest first.
-func photosOf(events []store.StoredEvent, person string, n int) []Photo {
+// photosOf is at most n photos the principal shared in the events, the latest first.
+func photosOf(events []store.StoredEvent, principal string, n int) []Photo {
 	var out []Photo
 	for i := len(events) - 1; i >= 0 && len(out) < n; i-- {
 		e := events[i].Event
-		if e.Type != protocol.TypeMessage || e.Sender != person {
+		if e.Type != protocol.TypeMessage || e.Sender != principal {
 			continue
 		}
 		var c protocol.MessageContent

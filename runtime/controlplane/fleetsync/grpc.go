@@ -292,7 +292,7 @@ func SnapshotToProto(s fleet.Snapshot) *fleetv1.Snapshot {
 			AccountId: i.AccountID, AgentId: i.AgentID, Environment: i.Environment, Generation: i.Generation,
 			State: i.State, ReleaseId: i.ReleaseID, Digest: i.Digest, SchemaVersion: int32(i.SchemaVersion), Artifact: i.Artifact,
 			Candidate: candidateToProto(i.Candidate), Connections: connectionsToProto(i.Connections),
-			AllowedSubject: i.AllowedSubject, EffectiveRevision: i.EffectiveRevision,
+			AllowedSubject: i.AllowedPrincipal, EffectiveRevision: i.EffectiveRevision,
 		})
 	}
 	for _, p := range s.Pools {

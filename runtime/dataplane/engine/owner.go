@@ -21,10 +21,10 @@ type Owner = goals.Owner
 // answer, a follow-up) is made from a request that carries the origin and the environment of the run it comes from, so it has the
 // same owner.
 func OwnerOf(r Request) Owner {
-	if r.Origin.Subject == "" || r.AgentID == "" {
+	if r.Origin.Principal == "" || r.AgentID == "" {
 		return Owner{}
 	}
-	return Owner{Environment: r.Environment, Agent: r.AgentID, Principal: r.Origin.Subject}
+	return Owner{Environment: r.Environment, Agent: r.AgentID, Principal: r.Origin.Principal}
 }
 
 // pathOf is the column owner_via of a run: the path by which its owner came in. A run without an owner has no path, and a path that was

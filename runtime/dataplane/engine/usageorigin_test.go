@@ -12,7 +12,7 @@ import (
 func TestAModelCallOfARunCarriesTheRunsOrigin(t *testing.T) {
 	st := runState{
 		ID: "run-1", Account: "acc-1", Conversation: "conv-1", Epoch: 3,
-		Request: Request{AgentID: "agent-1", Origin: Origin{Subject: "user-7"}},
+		Request: Request{AgentID: "agent-1", Origin: Origin{Principal: "user-7"}},
 	}
 	ctx := withRunUsageOrigin(t.Context(), &st)
 	o, ok := usage.From(ctx)

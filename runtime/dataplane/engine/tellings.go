@@ -55,7 +55,7 @@ func (e *Engine) tellingWindow() time.Duration {
 
 // keepTelling records, in the transaction of a succeeded Operation's result, that the person is to be told when the thing it made
 // starts. The same thing recorded again changes nothing. A thing without a readable start has no telling, and neither has the result of a
-// run without a person (Origin.Subject): there is nobody to tell. A round of a schedule that a person set up has one.
+// run without a person (Origin.Principal): there is nobody to tell. A round of a schedule that a person set up has one.
 func (e *Engine) keepTelling(ctx context.Context, tx *sql.Tx, st *runState, o op, result json.RawMessage) error {
 	made, ok := e.madeBy(st, o, result)
 	if !ok || !made.def.Tells {
@@ -85,7 +85,7 @@ func (e *Engine) endTelling(ctx context.Context, tx *sql.Tx, st *runState, o op,
 	if def.Outcome != nil && (json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields)) {
 		return nil
 	}
-	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
+	id := thingID(st.Account, st.Request.Origin.Principal, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_tellings SET decision = $3, decided_at = now() WHERE account_id = $1 AND telling_id = $2 AND decision IS NULL`,
 		st.Account, id, tellingEnded); err != nil {

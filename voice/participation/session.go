@@ -5,7 +5,7 @@
 // The call owner supplies trusted identities and consent events. SIP dialogs,
 // provider resources, and durable agent work have their own owners.
 //
-// Trust boundary: the Subject passed to Reserve, Consent and ReplaceOther, the
+// Trust boundary: the Principal passed to Reserve, Consent and ReplaceOther, the
 // consent events and the announcement confirmation are trusted inputs from the
 // call controller. This package does not authenticate them. Before any API
 // exposes these operations, the controller must derive each of them from a
@@ -47,18 +47,18 @@ var (
 	ErrStale    = errors.New("participation: activation is no longer current")
 )
 
-// Subject is the identity resolved by the authenticated caller of the controller.
-type Subject struct {
-	Tenant    string
-	Principal string
+// Principal is a verified identity of an account, as the authenticated caller of the controller resolved it.
+type Principal struct {
+	Account string
+	ID      string
 }
 
 // Scope is the provisioned binding for one established call. Human participant
 // identities come from the trusted call owner, independently of SIP headers.
 type Scope struct {
 	Call  string
-	Owner Subject
-	Other Subject
+	Owner Principal
+	Other Principal
 	Agent string
 	// Audience identifies the shared audience of the call: everyone who hears
 	// the assistant. Reserve enforces it only by scope equality, so a request
@@ -126,7 +126,7 @@ func New(ctx context.Context, scope Scope, record Record, installation string, p
 	prefix, err := ResourcePrefix(installation)
 	if err != nil || ctx == nil || record == nil ||
 		scope.Call == "" || scope.Agent == "" || scope.Audience == "" ||
-		!validSubject(scope.Owner) || !validSubject(scope.Other) ||
+		!validPrincipal(scope.Owner) || !validPrincipal(scope.Other) ||
 		scope.Owner == scope.Other || permission <= 0 || maxReceipts <= 0 {
 		return nil, ErrDenied
 	}
@@ -136,17 +136,17 @@ func New(ctx context.Context, scope Scope, record Record, installation string, p
 	}, nil
 }
 
-func validSubject(subject Subject) bool {
-	return subject.Tenant != "" && subject.Principal != ""
+func validPrincipal(principal Principal) bool {
+	return principal.Account != "" && principal.ID != ""
 }
 
 // Consent applies a trusted participant event. Any change cancels the bound
 // participation and fences pending callbacks. Cleanup still owns its reservation.
-func (s *Session) Consent(subject Subject, allowed bool) (uint64, error) {
+func (s *Session) Consent(principal Principal, allowed bool) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var current *bool
-	switch subject {
+	switch principal {
 	case s.scope.Owner:
 		current = &s.ownerConsented
 	case s.scope.Other:
@@ -167,13 +167,13 @@ func (s *Session) Consent(subject Subject, allowed bool) (uint64, error) {
 // ReplaceOther applies a trusted membership change for the same logical call.
 // The expected revision fences a delayed event, including an A-B-A change.
 // The replacement starts without consent and the existing permission ends.
-func (s *Session) ReplaceOther(previous, next Subject, expectedRevision uint64) (uint64, error) {
+func (s *Session) ReplaceOther(previous, next Principal, expectedRevision uint64) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil || previous != s.scope.Other || expectedRevision != s.revision {
 		return s.revision, ErrStale
 	}
-	if !validSubject(next) || next == s.scope.Owner || next == previous {
+	if !validPrincipal(next) || next == s.scope.Owner || next == previous {
 		return s.revision, ErrDenied
 	}
 	s.scope.Other = next
@@ -193,8 +193,8 @@ func (s *Session) ReplaceOther(previous, next Subject, expectedRevision uint64) 
 // When storing fails, the activation ends, and a retry asks the record again. An
 // activation that the record knows from before is not fresh and never opens. Until
 // it has ended it takes the place in the call, and the caller has to Remove it.
-func (s *Session) Reserve(subject Subject, req Request) (activation *Activation, fresh bool, err error) {
-	a, fresh, err := s.reserve(subject, req)
+func (s *Session) Reserve(principal Principal, req Request) (activation *Activation, fresh bool, err error) {
+	a, fresh, err := s.reserve(principal, req)
 	if !fresh {
 		return a, false, err
 	}
@@ -234,10 +234,10 @@ func limited(ctx context.Context, request func(context.Context) error) error {
 }
 
 // reserve takes the place in the call. A fresh activation is busy until the record has answered.
-func (s *Session) reserve(subject Subject, req Request) (activation *Activation, fresh bool, err error) {
+func (s *Session) reserve(principal Principal, req Request) (activation *Activation, fresh bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if subject != s.scope.Owner || req.Scope.Owner != subject || req.Scope.Call != s.scope.Call || req.ID == "" || len(req.ID) > 128 ||
+	if principal != s.scope.Owner || req.Scope.Owner != principal || req.Scope.Call != s.scope.Call || req.ID == "" || len(req.ID) > 128 ||
 		req.Grant == "" || utf8.RuneCountInString(req.Grant) > 255 || !utf8.ValidString(req.Grant) {
 		return nil, false, ErrDenied
 	}

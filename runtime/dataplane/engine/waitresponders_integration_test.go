@@ -54,7 +54,7 @@ func (r *responderRig) ask(trigger, by string) Wait {
 		}
 	}
 	id, _, err := Submit(r.ctx, r.app, Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "book a table", Origin: Origin{Subject: by},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "book a table", Origin: Origin{Principal: by},
 	})
 	if err != nil {
 		r.t.Fatal(err)
@@ -97,7 +97,7 @@ func (r *responderRig) answersOf(wait string) int {
 
 func (r *responderRig) answer(w Wait, trigger, by string) error {
 	_, _, err := SubmitAnswer(r.ctx, r.app, w, Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "at 19:00", Origin: Origin{Subject: by},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: trigger, Text: "at 19:00", Origin: Origin{Principal: by},
 	})
 	return err
 }
@@ -173,7 +173,7 @@ func TestAnAnswerFromAnotherConversationDoesNotCloseTheQuestion(t *testing.T) {
 	r := newResponderRig(t)
 	w := r.ask("evt_alice", "par_alice")
 	_, _, err := SubmitAnswer(r.ctx, r.app, w, Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_elsewhere", Text: "at 19:00", Origin: Origin{Subject: "par_alice"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_other", TriggerEventID: "evt_elsewhere", Text: "at 19:00", Origin: Origin{Principal: "par_alice"},
 	})
 	if !errors.Is(err, ErrWaitClosed) {
 		t.Errorf("an answer from another conversation = %v, want ErrWaitClosed", err)
