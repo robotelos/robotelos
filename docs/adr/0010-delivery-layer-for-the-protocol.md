@@ -18,6 +18,18 @@
   proxy, subscription tokens, FAQ). The Centrifugo pages were read through a summarizing fetch; some
   option details are marked unverified below.
 
+## In short
+
+**Problem.** The conversation protocol pushes durable facts that must be replayable after a reconnect, and ephemeral frames (typing, token deltas) that are never replayed. The question was whether to keep the in-house delivery layer or adopt a messaging service.
+
+**Options.**
+
+- A. Keep the in-house delivery layer (WebSocket, SSE, gRPC, a PostgreSQL bus)
+- B. Centrifugo as the connection and fan-out layer under the protocol
+- C. Centrifugo as the protocol itself
+
+**Decision.** Keep the protocol and the PostgreSQL journal, and keep option A for now, because the PostgreSQL bus already covers fan-out across nodes. Centrifugo (option B) is revisited when a measured need appears, such as more connections than one node can serve.
+
 ## Context
 
 MCoP needs to push two kinds of data to connected participants:

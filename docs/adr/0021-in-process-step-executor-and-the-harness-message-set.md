@@ -8,6 +8,18 @@
 - **Supersedes:** the "manual tool requests" decision of ADR-MA-005 is carried here; its title's "compare ADK before framework adoption" is closed (no ADK). The `Strategy` Go interface of `ROBOTELOS-AGENT-SDK-DESIGN.md` section 5 is not built.
 - **Evidence:** read on 2026-11-25, nothing executed: `api/proto/robotelos/harness/v1/harness.proto` (`Start`, `Inspect`), `harness/internal/runtime.go`, `runtime/dataplane/models/tools.go` (`RequestTools`), `runtime/dataplane/engine/engine.go` (`step`, the claim, the lease); `REACT-STRATEGY-PLAN.md` sections 1, 3.1 to 3.4; study sections 1.2 (F3, F5), 4.4, 10. The reports cited as "report A" to "report E" and the final review are the historical records in [`consolidation-2026-11-25/`](../architecture/robotelos-agent/consolidation-2026-11-25/); their numbers were transcribed from extracted text and need a spot check before they are quoted elsewhere.
 
+## In short
+
+**Problem.** The `react` strategy needs a loop: ask the model, run tools, ask again. Four documents described different owners for that loop, and the remote harness stream wasn't built.
+
+**Options.**
+
+- A framework loop (Genkit or ADK)
+- Build the remote harness stream first
+- An engine-owned loop with an in-process step executor
+
+**Decision.** The engine owns the loop. A strategy is a pure decision over committed state, and Genkit performs one model step without running tools. The harness speaks four messages (Model, Invoke, Emit, Yield), executed in-process for now.
+
 ## Context
 
 ADR 0002 says the Harness contract is one bidirectional stream on which a harness sends `Invoke`, `Model`, `Emit` and `Yield`, and the engine answers each from the ledger. That stream is not built: the proto has two unary calls, and the harness runtime keeps receipts and epochs in memory (a prototype, as ADR 0001 says).

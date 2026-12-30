@@ -13,6 +13,18 @@
   - plan section 3.14 (goal manager, task planner, behavior tree, capability graph).
 - **Evidence:** the code on `main` on 2026-12-22.
 
+## In short
+
+**Problem.** Results such as a list of schedules or compared offers reached the person only as words, and the only buttons were approvals and choices.
+
+**Options.**
+
+- The model generates the user interface
+- A fixed widget catalog in code, chosen by each capability's declaration (chosen)
+- Buttons that call capabilities directly, outside the conversation
+
+**Decision.** Code holds a small catalog of widgets; a capability's owner declares which widget shows its result (`Presents`). A surface comes with the report, a press sends only the surface, revision and action id, and runs as a one-step goal through the same engine. Words stay first: every widget has a plain-text fallback, and anything a button does can be done in words.
+
 ## Context
 
 ### What exists

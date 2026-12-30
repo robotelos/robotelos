@@ -3,6 +3,17 @@
 - **Status:** Accepted, 2026-11-26
 - **Scope:** How signed-in users set a profile picture on the personal workspace.
 
+## In short
+
+**Problem.** The Control API exposes a picture URL on personal accounts, but Robotelos has no object store for uploaded files.
+
+**Options.**
+
+- Add an upload and an object store now
+- Accept external HTTPS URLs only
+
+**Decision.** Only external HTTPS URLs are accepted for avatars. No upload is built until a storage backend is chosen in a later record.
+
 ## Context
 
 The Control API exposes `picture_url` on personal accounts (`UpdatePersonalAccount`). Robotelos has no object store for user-uploaded blobs. earlier version used Supabase Storage for avatar files.

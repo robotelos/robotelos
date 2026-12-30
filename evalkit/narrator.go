@@ -228,9 +228,13 @@ type GraderReport struct {
 // narrator's check would have done with it. What others wrote is shielded first (narrator.Shield, with
 // o.Contacts), as the narrator does: the model never reads more than that.
 func RunNarrator(ctx context.Context, model narrator.Model, cases []NarratorCase, o Options, graders ...Grader) GraderReport {
+	return runNarrator(ctx, model, prompts.Narrator(), cases, o, graders...)
+}
+
+// runNarrator is RunNarrator with a prompt to try.
+func runNarrator(ctx context.Context, model narrator.Model, prompt prompts.Prompt, cases []NarratorCase, o Options, graders ...Grader) GraderReport {
 	k := max(o.K, 1)
 	r := GraderReport{Format: GraderReportFormat, Target: "narrator", Model: o.Model, Prompt: o.Prompt, Set: o.Set, K: k, Evidence: o.Evidence}
-	prompt := prompts.Narrator()
 	if r.Prompt == "" {
 		r.Prompt = prompt.Ref()
 	}

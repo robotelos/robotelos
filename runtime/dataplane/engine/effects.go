@@ -23,9 +23,9 @@ import (
 // whose capability declares that it lasts (taskplanner.Lasting) is kept with the goal: the observation key under
 // which its provider reports a change, and the time it matters until, derived by code from the step's typed input. An observation of
 // that key before that time whose value shows the effect undone marks it undone, records goal.undone on the goal, which stays
-// ACHIEVED, and starts one successor run that asks for the same work again and whose goal follows the old one. After that time, or for
+// ACHIEVED, and starts one successor run that does that work again, and no other, and whose goal follows the old one (redo.go). After that time, or for
 // an effect without a time, nothing starts and no model is called. Everything is decided by code in the transaction of the
-// observation; the successor plans from the world as it is then.
+// observation.
 
 // keepEffect keeps the lasting effect that a succeeded Operation made, if its capability declares one and the input gives its horizon. It
 // is kept as soon as the result is recorded, not only when the goal is achieved, so that a report about it that comes while the goal is
@@ -171,9 +171,9 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 		}
 	}
 	if runID == "" {
-		// The same work, asked again by the system: what the person said and answered, or the button they pressed (planned again from the
-		// same report, without a model), and nothing of the waits of the first run. For a goal that was not achieved, a run that only
-		// tells the person.
+		// The work that was undone, asked again by the system: the step that did it (redo.go), or the button they pressed (planned again from the
+		// same report), each without a model, and nothing of the waits of the first run. What the person said and answered goes with it, for the
+		// language of the messages and for a change they may ask for. For a goal that was not achieved, a run that only tells the person.
 		r := Request{
 			AccountID: first.AccountID, ConversationID: first.ConversationID, AgentID: first.AgentID, Environment: first.Environment, Text: first.Text,
 			Origin: first.Origin, Answers: first.Answers, Strategy: first.Strategy, History: first.History, Press: first.Press,
@@ -188,6 +188,9 @@ func follow(ctx context.Context, tx *sql.Tx, o Observation, l liveEffect) (strin
 				return "", err
 			}
 			r.Answers = append(slices.Clone(first.Answers), later...)
+			if first.Press == nil {
+				r.Redo = &RedoRef{RunID: l.runID, Effect: o.Key}
+			}
 		}
 		if !achieved {
 			r = Request{

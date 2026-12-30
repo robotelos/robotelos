@@ -22,7 +22,7 @@ import (
 	"github.com/robotelos/robotelos/protocol/transport"
 )
 
-var principal = server.Principal{ID: "par_faulttest", Account: "acct_faulttest", Display: "Fault test"}
+var principal = server.Principal{ID: "par_faulttest", Account: "acct_faulttest", Display: "Fault test", Via: server.ViaDirect}
 
 // Run runs every scenario on stores made by newStore. Each scenario gets a fresh
 // store.

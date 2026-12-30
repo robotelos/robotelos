@@ -7,6 +7,18 @@
 - **Depends on:** ADR 0002, 0013, 0018 (decision 18), 0019, 0020 (decision 10), 0029.
 - **Evidence:** for the revision of 2026-12-29: read on that day, nothing executed: `runtime/dataplane/engine/planning.go` (`allowedCatalog`), `fire.go` (`fireGate`), `runtime/dataplane/engine_role.go` (`allowAll`), `runtime/controlplane/internal/conversationaccess/issuer.go`, `protocol/server/auth/jwt.go`, `fleet/agent.go`, and the sources under "Practice elsewhere". For the rest: the analysis, model, threat model, plan and test scenarios in [architecture/authorization/README.md](../architecture/authorization/README.md); the relationship model in [architecture/authorization/MODEL.md](../architecture/authorization/MODEL.md). Code was read, not run. External facts are from a research pass of 2026-11-30.
 
+## In short
+
+**Problem.** Robotelos has roles, ownership rules and row-level security, but no rule for what an agent may do for a person. The policy allows every capability, and nothing ties a right to one person and one task.
+
+**Options.**
+
+- Extend the native model in PostgreSQL (chosen)
+- Introduce OpenFGA now
+- Introduce another relationship store
+
+**Decision.** Rights stay in PostgreSQL, next to the ledger, and the engine checks them before every step it sends. An agent never holds more rights than the person it acts for. The data plane does not ask the control plane at run time: the person's right arrives signed, lives one hour and is renewed while the goal runs. If the control plane is down, a right lasts at most 24 hours. After that the goal pauses until it is renewed.
+
 ## Owner decisions behind this ADR
 
 Decided on 2026-11-30:

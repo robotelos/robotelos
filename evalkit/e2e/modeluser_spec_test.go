@@ -140,7 +140,7 @@ func bookingTarget(t *testing.T, agent *bookingAgent) e2e.Target {
 	}
 	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(websocket.Handler(srv, func(*http.Request) (server.Principal, bool) {
-		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E"}, true
+		return server.Principal{ID: "par_e2e", Account: "acct_e2e", Display: "E2E", Via: server.ViaDirect}, true
 	}))
 	t.Cleanup(ts.Close)
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

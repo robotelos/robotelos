@@ -108,7 +108,8 @@ every imported wiki/raw source ID to be registered, reject duplicates across
 both trees, and prevent reuse of any entry later recorded as retired. New
 locally authored pages may be outside the origin index only while they carry
 `local-authoring: true` and the first status of their type (`draft`, or `open` for an issue); promotion requires a reviewed
-history entry. Reviewed renames and retirements must update the index
+history entry. `verify-import` accepts files outside the import manifest under the
+same mark, and only below `wiki/` and `raw/sources/`. Reviewed renames and retirements must update the index
 explicitly. The source Git graph remains available as the authority for
 creation and retirement commits.
 Regenerate the index from the pinned source checkout with
@@ -123,20 +124,20 @@ ID and provenance validation, but raw source bodies are not loaded into the
 public projection model. The current Hugo projection publishes goals, functional
 requirements, 53 quality requirements, 14 constraints, 18 solution
 strategies, 22 building blocks, seven crosscutting concepts, 12 deployment
-nodes, six runtime scenarios, 44 architecture decision references and 33
+nodes, six runtime scenarios, all architecture decisions and 33
 domain terms, one scope record, 12 external interfaces, six stakeholders, six roadmap entries and two historical architecture questions. The quality projection preserves legacy routes, scenario text,
 specification status and testability. Constraint categories and strategy
 states are preserved. Strategy drivers and decisions are shown as
-references, with stable IDs for decision pages whose authority remains with
-the ADRs. The building-block and crosscutting-concept views preserve
+references to the generated decision pages. The building-block and crosscutting-concept views preserve
 implementation locations, architecture states, applicability, dependencies
 and backlinks to other published specifications. The deployment view exposes
 containment, hosting, channels and protocols. Runtime scenarios show direction,
 ordering, messages and notes from the structured source steps. These views keep
 the architecture landing page's five legacy section anchors. The decision
-index and its legacy detail routes link to the authoritative ADRs, show
-their current repository status separately from the imported record status,
-and preserve the imported relationships and provenance. The glossary shows
+index and the page of each decision are generated from the ADRs in `docs/adr/`:
+title, status and full text, with the section "In short" first. An entry in
+`wiki/decisions/` holds only the stable ID, the ADR and the links to other pages.
+Every ADR has one, and `robotelos-arc lint` fails without it. The glossary shows
 definitions, aliases, bounded contexts and agreement state. Its relationship
 view links between reviewed domain terms. Scope and stakeholder views
 preserve the system boundary, roles, stakeholder classifications, and

@@ -4,6 +4,10 @@
 package httpsse
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/robotelos/robotelos/protocol"
@@ -46,5 +50,29 @@ func TestReplicaRoutingRejectsIncompleteSettings(t *testing.T) {
 		if _, err := NewReplicaRouting(cfg.owner, cfg.domain, cfg.port); err == nil {
 			t.Errorf("accepted invalid settings %+v", cfg)
 		}
+	}
+}
+
+// The pod that owns the stream decides about the request again, so it needs both tokens of a gateway.
+func TestTheRelayBringsTheEndUsersTokenToTheOwner(t *testing.T) {
+	got := make(chan http.Header, 1)
+	owner := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got <- r.Header }))
+	defer owner.Close()
+	routing, err := NewReplicaRouting("gateway-1", "gateway-peers.data.svc.cluster.local", 8787)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := routing.transport.(*http.Transport)
+	peer.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, owner.Listener.Addr().String())
+	}
+	defer peer.CloseIdleConnections()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/rpc", http.NoBody)
+	r.Header.Set("Authorization", "Bearer gateway")
+	r.Header.Set("X-Auth-Identity", "Bearer una")
+	routing.relay(httptest.NewRecorder(), r, "gateway-0", []byte("{}"))
+	h := <-got
+	if h.Get("Authorization") != "Bearer gateway" || h.Get("X-Auth-Identity") != "Bearer una" {
+		t.Fatalf("the owner received %v", h)
 	}
 }

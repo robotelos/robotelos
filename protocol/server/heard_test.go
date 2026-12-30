@@ -206,7 +206,7 @@ func TestMarkHeardWritesOneMarkerAndLeavesTheMessageUntouched(t *testing.T) {
 func TestMarkHeardTakesTheSenderFromThePrincipalAndNotFromTheKind(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
 	r.addMember("par_guest", "member", "member", "join")
-	b := dialKind(t, r.srv, Principal{ID: "par_guest", Account: "acct_t"}, "text")
+	b := dialKind(t, r.srv, Principal{ID: "par_guest", Account: "acct_t", Via: ViaDirect}, "text")
 	rc := r.markIn(b, r.conv, "m1", r.agentMsg.EventID, goodHeard("Hello"))
 	wantAccepted(t, rc)
 	if got := r.event(rc.Events[0]).Event.Sender; got != "par_guest" {
@@ -233,7 +233,7 @@ func dialKind(t *testing.T, srv *Server, p Principal, kind string) *client.Clien
 func TestMarkHeardAllowsAnObserverAnEmptyHeardTextAndTheLimitsThemselves(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
 	r.addMember("par_watch", "member", "observer", "join")
-	obs := r.dial(Principal{ID: "par_watch", Account: "acct_t"})
+	obs := r.dial(Principal{ID: "par_watch", Account: "acct_t", Via: ViaDirect})
 	capMs := protocol.HeardTotalCapMs(heardMessageText)
 	cases := []struct {
 		name    string
@@ -281,10 +281,10 @@ func TestMarkHeardRefusals(t *testing.T) {
 		code    string
 		reason  string
 	}{
-		{"not a member", r.dial(Principal{ID: "par_stranger", Account: "acct_t"}), r.conv, r.agentMsg.EventID, ok, protocol.CodeUnknownConversation, ""},
-		{"a member who left", r.dial(Principal{ID: "par_gone", Account: "acct_t"}), r.conv, r.agentMsg.EventID, ok, protocol.CodeUnknownConversation, ""},
-		{"an agent participant", r.dial(Principal{ID: r.agentPar, Account: "acct_t"}), r.conv, r.agentMsg.EventID, ok, protocol.CodeNotAuthorized, "member"},
-		{"another agent participant", r.dial(Principal{ID: "par_agent2", Account: "acct_t"}), r.conv, r.agentMsg.EventID, ok, protocol.CodeNotAuthorized, "member"},
+		{"not a member", r.dial(Principal{ID: "par_stranger", Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, ok, protocol.CodeUnknownConversation, ""},
+		{"a member who left", r.dial(Principal{ID: "par_gone", Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, ok, protocol.CodeUnknownConversation, ""},
+		{"an agent participant", r.dial(Principal{ID: r.agentPar, Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, ok, protocol.CodeNotAuthorized, "member"},
+		{"another agent participant", r.dial(Principal{ID: "par_agent2", Account: "acct_t", Via: ViaDirect}), r.conv, r.agentMsg.EventID, ok, protocol.CodeNotAuthorized, "member"},
 		{"unknown conversation", r.owner, "conv_nope", r.agentMsg.EventID, ok, protocol.CodeUnknownConversation, ""},
 		{"unknown event", r.owner, r.conv, "evt_nope", ok, protocol.CodeUnknownTarget, "target"},
 		{"event of another conversation", r.owner, r.conv, other.agentMsg.EventID, ok, protocol.CodeUnknownTarget, "target"},
@@ -362,7 +362,7 @@ func TestMarkHeardIsIdempotentByCommandID(t *testing.T) {
 func TestMarkHeardLatestMarkerPerSenderCounts(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
 	r.addMember("par_guest", "member", "member", "join")
-	guest := r.dial(Principal{ID: "par_guest", Account: "acct_t"})
+	guest := r.dial(Principal{ID: "par_guest", Account: "acct_t", Via: ViaDirect})
 	m1 := r.mark(r.owner, "m1", r.agentMsg.EventID, protocol.HeardContent{PlayedMs: 100, TotalMs: 1000, Method: protocol.HeardMethodEstimate})
 	g1 := r.mark(guest, "g1", r.agentMsg.EventID, protocol.HeardContent{PlayedMs: 200, TotalMs: 1000, Method: protocol.HeardMethodEstimate})
 	m2 := r.mark(r.owner, "m2", r.agentMsg.EventID, protocol.HeardContent{PlayedMs: 300, TotalMs: 1000, Method: protocol.HeardMethodEstimate})

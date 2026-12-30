@@ -179,7 +179,7 @@ func (r Reporter) compose(ctx context.Context, facts []narrator.Fact) (narrator.
 		ctx, cancel = context.WithTimeout(ctx, r.ComposeTimeout)
 		defer cancel()
 	}
-	return r.Narrator.Compose(ctx, narrator.Input{Facts: facts})
+	return r.Narrator.Compose(ctx, narrator.Input{Facts: facts, Require: narrator.Required(facts)})
 }
 
 func (r Reporter) has(ctx context.Context, c engine.Call, in postInput) (bool, error) {

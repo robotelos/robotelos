@@ -184,7 +184,8 @@ func isLocalSlashPath(value string) bool {
 		!path.IsAbs(value) && path.Clean(value) == value && value != "." && !strings.HasPrefix(value, "../")
 }
 
-// VerifyImport checks that the imported tree contains exactly the manifest files with their recorded Git blobs and modes.
+// VerifyImport checks that the imported tree contains the manifest files with their recorded Git blobs and modes, and
+// besides them only pages marked as authored in this repository.
 func VerifyImport(root string, entries []Entry) error {
 	if len(entries) == 0 {
 		return errors.New("import manifest has no entries")
@@ -232,7 +233,14 @@ func VerifyImport(root string, entries []Entry) error {
 			return fmt.Errorf("relative path for %s: %w", filePath, err)
 		}
 		relative = filepath.ToSlash(relative)
-		if _, ok := manifestPaths[relative]; !ok {
+		if _, ok := manifestPaths[relative]; ok {
+			return nil
+		}
+		local, err := isLocalPage(filePath, strings.TrimPrefix(relative, importPrefix), d)
+		if err != nil {
+			return err
+		}
+		if !local {
 			return fmt.Errorf("unlisted imported file %q", relative)
 		}
 		return nil
@@ -241,6 +249,24 @@ func VerifyImport(root string, entries []Entry) error {
 		return fmt.Errorf("scan import destination: %w", err)
 	}
 	return nil
+}
+
+// isLocalPage reports whether a file outside the manifest is a wiki or source page written in this repository.
+// VerifyHistory checks its ID and that it is still in the first status of its type.
+func isLocalPage(filePath, page string, d fs.DirEntry) (bool, error) {
+	if !d.Type().IsRegular() || path.Ext(page) != ".md" ||
+		!strings.HasPrefix(page, "wiki/") && !strings.HasPrefix(page, "raw/sources/") {
+		return false, nil
+	}
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", filePath, err)
+	}
+	entity, _, _, err := parseModelPage(page, data)
+	if err != nil {
+		return false, fmt.Errorf("unlisted imported file %q: %w", importPrefix+page, err)
+	}
+	return entity.LocalAuthoring, nil
 }
 
 func verifyEntry(root string, entry Entry) error {

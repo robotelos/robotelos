@@ -44,7 +44,8 @@ func TestTelephonyHangupPreservesCompanionAuthorizedWork(t *testing.T) {
 	w.start(w.engine("telephony-test-engine", engine.Hooks{}))
 
 	mixed := telephoneScenarioClient(t, w, server.Principal{
-		ID: "par_lab_mixed", Account: alice.Account, Display: "Shared telephone call",
+		Via: server.ViaDirect,
+		ID:  "par_lab_mixed", Account: alice.Account, Display: "Shared telephone call",
 	}, "voice")
 	if _, err := mixed.Start(w.ctx, "concierge", "Shared call"); err != nil {
 		t.Fatal(err)
@@ -137,7 +138,8 @@ func TestTelephonyHangupRetainsApprovalWithoutDispatch(t *testing.T) {
 	w.start(w.engine("telephony-test-engine", engine.Hooks{}))
 
 	mixed := telephoneScenarioClient(t, w, server.Principal{
-		ID: "par_lab_mixed", Account: alice.Account, Display: "Shared telephone call",
+		Via: server.ViaDirect,
+		ID:  "par_lab_mixed", Account: alice.Account, Display: "Shared telephone call",
 	}, "voice")
 	if _, err := mixed.Start(w.ctx, "concierge", "Shared call"); err != nil {
 		t.Fatal(err)

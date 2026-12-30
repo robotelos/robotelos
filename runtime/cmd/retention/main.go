@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Robotelos contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Command retention closes idle conversations and deletes expired ones (ADR 0004).
+// Command retention closes idle conversations and deletes expired ones (ADR 0004), and deletes things past their period (ADR 0066).
 // It connects as a login role that is a member of robotelos_retention.
 //
 //	ROBOTELOS_RETENTION_DATABASE_URL   required, e.g. postgres://svc_retention:...@host/db
@@ -9,6 +9,7 @@
 //	ROBOTELOS_RETENTION_BATCH_SIZE     conversations per pass, default 100
 //	ROBOTELOS_RETENTION_RECEIPT_TTL    command receipt lifetime, default 720h
 //	ROBOTELOS_RETENTION_TURN_TTL       finished agent turn lifetime, default 744h (not below the receipt TTL)
+//	ROBOTELOS_THINGS_RETENTION         how long a thing is kept after it is over, e.g. 2160h (ADR 0066); unset deletes none
 //
 // It is safe to run several copies: a conversation is claimed with SKIP LOCKED.
 package main
@@ -61,6 +62,9 @@ func run(ctx context.Context, logger *slog.Logger, getenv func(string) string) e
 		return err
 	}
 	if cfg.UsageRetention, err = duration(getenv, "ROBOTELOS_RETENTION_USAGE_RETENTION"); err != nil {
+		return err
+	}
+	if cfg.ThingRetention, err = duration(getenv, "ROBOTELOS_THINGS_RETENTION"); err != nil {
 		return err
 	}
 	if v := getenv("ROBOTELOS_RETENTION_BATCH_SIZE"); v != "" {

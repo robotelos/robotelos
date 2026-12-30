@@ -42,6 +42,9 @@ type JWTConfig struct {
 	// Set both in production: a token for another service must not work here.
 	Issuer   string
 	Audience string
+	// RefusedAudience, when set, refuses a token that carries it, also beside Audience: a token that is meant for
+	// another purpose too is not a credential here.
+	RefusedAudience string
 
 	// Claims that become the Principal. Defaults: "sub", "account", "name".
 	IDClaim      string
@@ -71,6 +74,14 @@ type jwtAuth struct {
 // token with no account would have no home, so it is refused rather than
 // guessed.
 func JWT(cfg JWTConfig) (Authenticator, error) {
+	j, err := newJWT(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return observed("jwt", j), nil
+}
+
+func newJWT(cfg JWTConfig) (*jwtAuth, error) {
 	sources := 0
 	if len(cfg.Secret) > 0 {
 		sources++
@@ -123,7 +134,7 @@ func JWT(cfg JWTConfig) (Authenticator, error) {
 		}
 		j.keys = &jwks{url: cfg.JWKSURL, hc: hc, now: cfg.Now}
 	}
-	return observed("jwt", j), nil
+	return j, nil
 }
 
 type keySource interface {
@@ -144,33 +155,49 @@ func b64(s string) ([]byte, error) {
 
 // Authenticate implements Authenticator.
 func (j *jwtAuth) Authenticate(ctx context.Context, token string) (server.Principal, error) {
-	deny := func(why string) (server.Principal, error) {
-		return server.Principal{}, fmt.Errorf("%w: %s", ErrUnauthenticated, why)
+	t, err := j.verified(ctx, token)
+	if err != nil {
+		return server.Principal{}, err
+	}
+	return j.principal(t)
+}
+
+// verifiedToken is a token whose signature, times, issuer and audience have been checked.
+type verifiedToken struct {
+	header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+		Typ string `json:"typ"`
+	}
+	claims  map[string]any
+	expires time.Time
+}
+
+func (j *jwtAuth) verified(ctx context.Context, token string) (verifiedToken, error) {
+	var t verifiedToken
+	deny := func(why string) (verifiedToken, error) {
+		return verifiedToken{}, fmt.Errorf("%w: %s", ErrUnauthenticated, why)
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return deny("not a JWT")
 	}
-	var header struct {
-		Alg string `json:"alg"`
-		Kid string `json:"kid"`
-	}
 	rawHeader, err := b64(parts[0])
-	if err != nil || json.Unmarshal(rawHeader, &header) != nil {
+	if err != nil || json.Unmarshal(rawHeader, &t.header) != nil {
 		return deny("bad header")
 	}
 	sig, err := b64(parts[2])
 	if err != nil {
 		return deny("bad signature encoding")
 	}
-	key, err := j.keys.key(ctx, header.Kid)
+	key, err := j.keys.key(ctx, t.header.Kid)
 	if err != nil {
 		if errors.Is(err, ErrUnauthenticated) {
 			return deny("unknown key")
 		}
-		return server.Principal{}, err // the provider itself failed
+		return verifiedToken{}, err // the provider itself failed
 	}
-	if !verify(key, header.Alg, []byte(parts[0]+"."+parts[1]), sig) {
+	if !verify(key, t.header.Alg, []byte(parts[0]+"."+parts[1]), sig) {
 		return deny("signature")
 	}
 
@@ -178,30 +205,38 @@ func (j *jwtAuth) Authenticate(ctx context.Context, token string) (server.Princi
 	if err != nil {
 		return deny("bad payload")
 	}
-	var claims map[string]any
-	if json.Unmarshal(raw, &claims) != nil {
+	if json.Unmarshal(raw, &t.claims) != nil {
 		return deny("bad payload")
 	}
 	now := j.cfg.Now()
-	exp, ok := numeric(claims["exp"])
+	exp, ok := numeric(t.claims["exp"])
 	if !ok || !now.Before(time.Unix(exp, 0).Add(j.cfg.Leeway)) {
 		return deny("expired or no exp")
 	}
-	if nbf, ok := numeric(claims["nbf"]); ok && now.Add(j.cfg.Leeway).Before(time.Unix(nbf, 0)) {
+	if nbf, ok := numeric(t.claims["nbf"]); ok && now.Add(j.cfg.Leeway).Before(time.Unix(nbf, 0)) {
 		return deny("not yet valid")
 	}
-	if j.cfg.Issuer != "" && claims["iss"] != j.cfg.Issuer {
+	if j.cfg.Issuer != "" && t.claims["iss"] != j.cfg.Issuer {
 		return deny("issuer")
 	}
-	if j.cfg.Audience != "" && !hasAudience(claims["aud"], j.cfg.Audience) {
+	if j.cfg.Audience != "" && !hasAudience(t.claims["aud"], j.cfg.Audience) {
 		return deny("audience")
 	}
-	id, _ := claims[j.cfg.IDClaim].(string)
-	account, _ := claims[j.cfg.AccountClaim].(string)
-	if id == "" || account == "" {
-		return deny("no subject or account")
+	if j.cfg.RefusedAudience != "" && hasAudience(t.claims["aud"], j.cfg.RefusedAudience) {
+		return deny("audience of another purpose")
 	}
-	display, _ := claims[j.cfg.DisplayClaim].(string)
+	t.expires = time.Unix(exp, 0)
+	return t, nil
+}
+
+// principal reads who a verified token names.
+func (j *jwtAuth) principal(t verifiedToken) (server.Principal, error) {
+	id, _ := t.claims[j.cfg.IDClaim].(string)
+	account, _ := t.claims[j.cfg.AccountClaim].(string)
+	if id == "" || account == "" {
+		return server.Principal{}, fmt.Errorf("%w: no subject or account", ErrUnauthenticated)
+	}
+	display, _ := t.claims[j.cfg.DisplayClaim].(string)
 	if !strings.HasPrefix(id, j.cfg.IDPrefix) {
 		id = j.cfg.IDPrefix + id
 	}
@@ -210,14 +245,14 @@ func (j *jwtAuth) Authenticate(ctx context.Context, token string) (server.Princi
 	}
 	var kept map[string]string
 	for _, name := range j.cfg.LabelClaims {
-		if v, ok := claims[name].(string); ok {
+		if v, ok := t.claims[name].(string); ok {
 			if kept == nil {
 				kept = make(map[string]string, len(j.cfg.LabelClaims))
 			}
 			kept[name] = v
 		}
 	}
-	return server.Principal{ID: id, Account: account, Display: display, Claims: kept, ExpiresAt: time.Unix(exp, 0)}, nil
+	return server.Principal{ID: id, Account: account, Display: display, Claims: kept, ExpiresAt: t.expires}, nil
 }
 
 // verify checks the signature. The algorithm follows the key type; a token whose

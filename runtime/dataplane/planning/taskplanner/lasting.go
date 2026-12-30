@@ -21,10 +21,13 @@ import (
 // shows the effect undone starts a successor of the goal; after then, or for an effect without a time, nothing starts.
 type Lasting struct {
 	// Key is the observation key of the effect: a template whose {name} parts are output fields of the result, such as
-	// "booking/{reservation_id}". The provider reports a change of the effect under the same key.
+	// "booking/{reservation_id}". The provider reports a change of the effect under the same key. A capability that makes a thing may
+	// leave it out: the key is then the type and the identifier of the thing, "reservation/{reservation_id}". One that names another key,
+	// because its provider reports under a name of its own, still names the identifier of the thing and nothing else.
 	Key string `json:"key"`
 	// Until names the inputs that give the time the effect matters until, in the local time of the account: one input of the format
-	// local-date-time, or an input of the format date and one of the format local-time.
+	// local-date-time, or an input of the format date and one of the format local-time. A capability that makes a thing may leave it out
+	// when the start of the thing is given in this form: the effect then matters until the thing starts.
 	Until []string `json:"until"`
 	// Undone is the condition on the value of an observation that says the effect was undone, in the form of an Outcome: its Field is
 	// a field of the observed value.
@@ -32,6 +35,36 @@ type Lasting struct {
 }
 
 var keyPart = regexp.MustCompile(`\{([a-z][a-z0-9_]*)\}`)
+
+// withMade is the declaration with the key and the time that the thing gives, where the effect leaves them out (Lasting.Key, Lasting.Until).
+// What the caller declared is not changed.
+func withMade(d CapabilityDef) CapabilityDef {
+	if d.Lasting == nil || d.Makes == nil {
+		return d
+	}
+	l := *d.Lasting
+	if l.Key == "" {
+		l.Key = d.Makes.Type + "/{" + d.Makes.ID + "}"
+	}
+	if len(l.Until) == 0 && timeInputs(d.InputSchema, d.Makes.Starts) {
+		l.Until = slices.Clone(d.Makes.Starts)
+	}
+	d.Lasting = &l
+	return d
+}
+
+// agreesWithMade refuses an effect that is about another thing, or another time, than the capability says it makes.
+func agreesWithMade(l Lasting, m Thing, schema map[string]any) error {
+	for _, part := range keyPart.FindAllStringSubmatch(l.Key, -1) {
+		if part[1] != m.ID {
+			return fmt.Errorf("the key of the lasting effect names %q, but the thing is identified by %q", part[1], m.ID)
+		}
+	}
+	if timeInputs(schema, m.Starts) && !slices.Equal(l.Until, m.Starts) {
+		return fmt.Errorf("the lasting effect matters until %q, but the thing starts at %q", l.Until, m.Starts)
+	}
+	return nil
+}
 
 func checkLasting(d CapabilityDef) error {
 	l := d.Lasting
@@ -63,6 +96,9 @@ func checkLasting(d CapabilityDef) error {
 	}
 	if l.Undone.Field == "" {
 		return errors.New("the undone condition needs a field of the observed value")
+	}
+	if d.Makes != nil {
+		return agreesWithMade(*l, *d.Makes, d.InputSchema)
 	}
 	return nil
 }

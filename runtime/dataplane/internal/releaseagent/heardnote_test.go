@@ -170,7 +170,9 @@ func TestTheModelRequestCarriesTheNoteThroughTheServer(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ctx := context.Background()
 	near, far := transport.Pipe()
-	go func() { _ = srv.Serve(ctx, far, server.Principal{ID: "par_alice", Account: account}) }()
+	go func() {
+		_ = srv.Serve(ctx, far, server.Principal{ID: "par_alice", Account: account, Via: server.ViaDirect})
+	}()
 	c := client.New(near)
 	t.Cleanup(func() { _ = c.Close() })
 	if _, err := c.Initialize(ctx, protocol.InitializeRequest{Client: protocol.ClientInfo{Name: "t", Kind: protocol.ModalityVoice}}); err != nil {

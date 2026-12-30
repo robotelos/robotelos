@@ -17,7 +17,7 @@ import (
 )
 
 // Bob shares Alice's account: a principal of another account cannot join her conversations.
-var bob = server.Principal{ID: "par_bob", Account: "acct_1", Display: "Bob"}
+var bob = server.Principal{ID: "par_bob", Account: "acct_1", Display: "Bob", Via: server.ViaDirect}
 
 // cutter is a TCP proxy whose connections can all be cut at once, which is what
 // a lost network looks like to a client.

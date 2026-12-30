@@ -16,7 +16,7 @@ SELECT is(
   has_table_privilege('robotelos_app', 'robotelos_engine_operations', 'INSERT, UPDATE, DELETE'), false,
   'and it cannot change an operation'
 );
-SELECT policies_are('robotelos_engine_operations', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_engine_operations', ARRAY['account_isolation', 'engine_all', 'retention_read']);
 
 INSERT INTO robotelos_engine_runs (run_id, account_id, conversation_id, request) VALUES ('r1', 'a', 'c', '{}'), ('r2', 'b', 'c', '{}');
 INSERT INTO robotelos_engine_operations (run_id, op_key, account_id, kind, capability, input, requested_digest, idempotency_key, state) VALUES

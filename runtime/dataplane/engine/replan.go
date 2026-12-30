@@ -327,6 +327,18 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 				call.Input.Done = append(call.Input.Done, d)
 			}
 		}
+		if st.Request.Redo != nil {
+			// The request names more than this run does: what else it asked for was done by the goals before and still stands.
+			stands, err := e.stillStanding(ctx, st)
+			if err != nil {
+				return false, err
+			}
+			for _, s := range stands {
+				if _, taken := planStep(st.Plan, s.step.Key); !taken {
+					call.Input.Done = append(call.Input.Done, taskplanner.DoneStep{Key: s.step.Key, Capability: s.step.Capability, Input: s.shown})
+				}
+			}
+		}
 		call.Input.Change = cmd.Words
 		if !cmd.factChanged() {
 			// What was answered and changed since the request is part of what a step that is planned again has to keep.
@@ -397,6 +409,9 @@ func (e *Engine) replanning(ctx context.Context, st *runState) (bool, error) {
 		return true, e.createOp(ctx, st, op{Key: replanKey(st) + strconv.Itoa(len(calls)+1), Kind: "model", Capability: "planner", Input: in})
 	case taskplanner.DecidePlan:
 		plan, err := e.admitReadingAgain(ctx, st, e.withRefresh(ctx, st, d.Proposal))
+		if errors.Is(err, errNoRuling) {
+			return false, err
+		}
 		if err != nil {
 			if cmd.factChanged() && len(d.Dropped) > 0 {
 				return true, e.stopDroppedOutcome(ctx, st, d.Dropped)

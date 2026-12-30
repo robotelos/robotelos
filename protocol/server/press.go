@@ -62,8 +62,8 @@ func (s *Server) surfaceAction(ctx context.Context, tx store.Tx, p Principal, cm
 	} else if !takesPresses(spec.Agent) {
 		return reject(cmd, protocol.CodeUnknownTarget, "the agent that made the surface takes no presses"), nil
 	}
-	evs, err := s.appendDrafts(tx, cmd.ConversationID, p.ID, cmd.CommandID, []draft{{
-		typ: protocol.TypeSurfacePress, sender: p.ID, stateKey: &key,
+	evs, err := s.appendAs(tx, cmd.ConversationID, p, cmd.CommandID, []draft{{
+		typ: protocol.TypeSurfacePress, stateKey: &key,
 		content: protocol.SurfacePressContent{SurfaceID: target.SurfaceID, Revision: target.Revision, ActionID: in.ActionID, AnchorEventID: sc.AnchorEventID},
 	}})
 	if err != nil {

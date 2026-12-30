@@ -33,6 +33,9 @@ type Thing struct {
 	// Keeps names the few inputs and outputs that a person needs to recognise the thing, such as the name of the restaurant. Nothing else
 	// of the result is copied (decision 13). A name that is an input and an output is taken from the result.
 	Keeps []string `json:"keeps,omitempty"`
+	// Tells says that the person is told when the thing starts, once and without being asked: a reminder (robotelos/robotelos#943). The
+	// engine decides it by the clock (tellings.go in package engine); no model takes part. A thing that tells has a start.
+	Tells bool `json:"tells,omitempty"`
 	// CancelTerms names the outputs that say what a cancel of the thing costs (ADR 0061 decision 3). What the provider does not say is
 	// told to the person as unknown, never as free.
 	CancelTerms *CancelTerms `json:"cancelTerms,omitempty"`
@@ -70,6 +73,8 @@ func checkMakes(d CapabilityDef) error {
 		return errors.New("the thing needs each of its times from one output, from one local-date-time or date input, or from a date input and a local-time input, in that order")
 	case len(m.Ends) > 0 && len(m.Starts) == 0:
 		return errors.New("a thing with an end needs a start")
+	case m.Tells && len(m.Starts) == 0:
+		return errors.New("a thing that the person is told about when it starts needs a start")
 	case len(m.Keeps) > maxKeeps:
 		return fmt.Errorf("a thing keeps at most %d values", maxKeeps)
 	}

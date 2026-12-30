@@ -7,6 +7,12 @@
 - **Depends on:** ADR 0041 (OpenMeter's data model; the data plane never calls OpenMeter), ADR 0013 (two databases).
 - **Prior art:** the prototype, ADRs 0045 to 0050 (allowance per unit, exhaustion per billing product, one shape at both levels, buckets) and its lease (`allowance-lease.ts`, the CCS authorization loop). This ADR takes the concepts and states them in OpenMeter's words, as ADR 0041 requires. It does not take the prototype's TM Forum vocabulary.
 
+## In short
+
+**Problem.** A used-up allowance stopped nothing. The check ran before each model call only, so a turn could be refused halfway, and turns that started together all saw the same balance.
+
+**Decision.** Each feature, such as AI credits or voice minutes, has an allowance of its own. The plan says what happens when it is used up: block, or bill the overage (the default). A turn starts only if the balance, less what other running turns hold, covers the most it can cost plus a buffer. A turn that was admitted finishes; only a suspension or a member's used-up budget interrupts it.
+
 ## Terminology
 
 OpenMeter's words, as in ADR 0041: **feature** (a metered quantity: `ai_credits`, `voice_minutes`), **entitlement** (an account's right to a feature), **grant** (an amount of an entitlement with a priority, a start, an expiry and a reset). The prototype calls a grant a **bucket**; the two are the same idea here. A **lease** is new and is Robotelos's own: a quantity of an allowance that the control plane lends to a data plane for turns that are about to run.

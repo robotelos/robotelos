@@ -17,6 +17,11 @@ import (
 func (w *world) hoursPass(n int) {
 	w.t.Helper()
 	w.exec(`UPDATE robotelos_engine_waits SET created_at = created_at - $1 * interval '1 hour', expires_at = expires_at - $1 * interval '1 hour' WHERE status = 'OPEN' AND kind IN ('APPROVAL', 'INPUT')`, n)
+	// A pass that began before knows the earlier end of the question and puts the run to sleep until then. Wait for it, so that the wake
+	// below reaches that run too.
+	w.eventually("the passes under way to end", func() bool {
+		return w.count(`SELECT count(*) FROM robotelos_engine_runs WHERE status = 'RUNNING' AND lease_until > now()`) == 0
+	})
 	w.exec(`UPDATE robotelos_engine_runs SET wake_at = now() WHERE status = 'RUNNING' AND lease_until IS NULL AND wake_at > now()`)
 }
 
