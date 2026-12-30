@@ -18,7 +18,7 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/narrator"
 )
 
-// After a cancelled table is given up, the person is asked whether to cancel what went with it (ADR 0059 decision 14, plan 3.76,
+// After a cancelled table is given up, the person is asked whether to cancel what went with it (ADR 0059 decision 14, plan 3.77,
 // robotelos/robotelos#1123). Code finds it and no model is asked; without a yes it stays.
 
 // withTaxiCancel lets the taxi service of eveningOut cancel a ride.

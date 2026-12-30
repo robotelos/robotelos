@@ -126,6 +126,10 @@ const admissionWindow = time.Minute
 // and the same request a moment later is admitted.
 var ErrAdmissionRate = errors.New("engine: the owner started as many goals as the rate allows; ask again in a moment")
 
+// ErrNoOwner is returned for new work that nobody can own: no verified principal asked for it, or no agent is named
+// (ADR 0065 decision 2). The engine refuses it as it refuses work without an account.
+var ErrNoOwner = errors.New("engine: new work needs a verified principal and an agent")
+
 // Submit records a request as a run for the engine to pick up. It connects as the
 // application role, bound to the account by row level security, and it is safe to
 // call again for the same request: created is false when the run already existed.
@@ -179,7 +183,11 @@ func submit(ctx context.Context, db *sql.DB, r Request, before func(*sql.Tx) err
 	}
 	// An answer to a question takes the place of the request that asked it: it is no new piece of work, and a request that was made
 	// already is not made twice.
-	if o := OwnerOf(r); !known && r.WaitID == "" && o.Principal != "" {
+	// Work that exists already, and an answer to a question of work from before owners were recorded, go on without one.
+	if o := OwnerOf(r); !known && r.WaitID == "" {
+		if o.Principal == "" {
+			return "", false, ErrNoOwner
+		}
 		if err := admitAtRate(ctx, tx, r.AccountID, o, r.AdmissionsPerMinute); err != nil {
 			return "", false, err
 		}

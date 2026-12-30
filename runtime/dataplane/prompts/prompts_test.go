@@ -507,8 +507,8 @@ func TestTheNarratorPromptAsksAboutWhatWentWithIt(t *testing.T) {
 			t.Errorf("the narrator prompt does not say %q", words)
 		}
 	}
-	if v, err := strconv.Atoi(p.Version); err != nil || v < 66 {
-		t.Errorf("the narrator prompt version is %q, want 66 or later", p.Version)
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 67 {
+		t.Errorf("the narrator prompt version is %q, want 67 or later", p.Version)
 	}
 }
 

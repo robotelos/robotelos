@@ -13,12 +13,12 @@ import (
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 )
 
-// A run that was started without a principal acts with nobody's authority (ADR 0050, decisions 3 and 7). Nobody may make it go on,
+// A run from before owners were recorded that was started without a principal acts with nobody's authority (ADR 0050, decisions 3 and 7). Nobody may make it go on,
 // change it, stop it, pause it or take it up again, and nobody may answer its questions: not a member of the conversation, and not a
 // caller that does not say who asks. A fact that the world reports is not a person's command and still reaches it.
 
-// submitWithoutStarter submits text as a request that no principal sent, as a caller that names no sender does, in a new conversation
-// with the concierge. It returns the conversation and the run.
+// submitWithoutStarter stores text as work from before owners were recorded that no principal sent (the engine takes no such request
+// anymore, ADR 0065), in a new conversation with the concierge. It returns the conversation and the run.
 func (w *world) submitWithoutStarter(text string) (conv, run string) {
 	w.t.Helper()
 	c, err := w.client.Start(w.ctx, "concierge", "Dinner")
@@ -26,8 +26,10 @@ func (w *world) submitWithoutStarter(text string) (conv, run string) {
 		w.t.Fatal(err)
 	}
 	conv = c.ID()
+	w.exec(forgetStarter)
 	run, created, err := engine.Submit(w.ctx, w.appDB(), engine.Request{
 		AccountID: "acct_1", ConversationID: conv, TriggerEventID: "evt_nobody", AgentID: "concierge", Text: text,
+		Origin: engine.Origin{Subject: "par_before_owners"},
 	})
 	if err != nil || !created {
 		w.t.Fatalf("submit without a starter: %v %v", created, err)
@@ -148,3 +150,17 @@ func TestNobodyAnswersTheQuestionOfAStepOfARunWithoutAStarter(t *testing.T) {
 		t.Errorf("the provider was called (%d, %d)", n, inv)
 	}
 }
+
+// forgetStarter makes the database store a request of par_before_owners as a release before owners did without a sender: with no
+// starter and no owner, from the moment the row exists, so that no engine sees it otherwise.
+const forgetStarter = `
+	CREATE OR REPLACE FUNCTION forget_starter() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+		IF NEW.request::jsonb->'origin'->>'Subject' = 'par_before_owners' THEN
+			NEW.request := jsonb_set(NEW.request::jsonb, '{origin,Subject}', '""');
+			NEW.owner_environment := NULL; NEW.owner_agent := NULL; NEW.owner_principal := NULL;
+		END IF;
+		RETURN NEW;
+	END $$;
+	DROP TRIGGER IF EXISTS forget_starter ON robotelos_engine_runs;
+	CREATE TRIGGER forget_starter BEFORE INSERT ON robotelos_engine_runs FOR EACH ROW EXECUTE FUNCTION forget_starter()`
