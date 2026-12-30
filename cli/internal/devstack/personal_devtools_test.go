@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// With the goal agent, the id of the goal agent is accepted and reaches the data plane's config file (AC-01).
+// With the goal agent, the id of the goal agent is accepted and reaches the data plane's config file (robotelos/robotelos#1150, AC-05 for the id, AC-01 for the value reaching the data plane).
 func TestUpWithTheGoalAgentPassesThePersonalSettingToTheDataPlane(t *testing.T) {
 	dir := t.TempDir()
 	record := fakeServer(t, dir)
@@ -31,7 +31,7 @@ func TestUpWithTheGoalAgentPassesThePersonalSettingToTheDataPlane(t *testing.T) 
 	}
 }
 
-// With the goal agent, any other id is refused, and the message names it (AC-03).
+// With the goal agent, any other id is refused, and the message names it (robotelos/robotelos#1150, AC-05).
 func TestUpRefusesAnUnknownPersonalIDWithTheGoalAgentBeforeAnythingStarts(t *testing.T) {
 	for _, tc := range []struct{ name, value, want string }{
 		{"an unknown id", "concierge,sales-bot", "sales-bot"},
@@ -53,5 +53,21 @@ func TestUpRefusesAnUnknownPersonalIDWithTheGoalAgentBeforeAnythingStarts(t *tes
 			}
 			assertNothingStarted(t, o, record)
 		})
+	}
+}
+
+// Spaces around an id are ignored, as the gateway ignores them; the id itself is case sensitive (AC-05).
+func TestThePersonalIDIsTrimmedButCaseSensitive(t *testing.T) {
+	t.Cleanup(func() { lookupEnv = os.Getenv })
+	check := func(value string) error {
+		lookupEnv = lookupFrom(map[string]string{"ROBOTELOS_GATEWAY_AGENT": "goal", "ROBOTELOS_GATEWAY_PERSONAL_AGENTS": value})
+		return requirePersonalAgents()
+	}
+	if err := check(" concierge "); err != nil {
+		t.Errorf("an id with spaces around it was refused: %v", err)
+	}
+	err := check("Concierge")
+	if err == nil || !strings.Contains(err.Error(), "Concierge") {
+		t.Errorf("a differently cased id must be refused by name: %v", err)
 	}
 }

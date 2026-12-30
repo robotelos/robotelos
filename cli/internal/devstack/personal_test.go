@@ -14,7 +14,7 @@ func lookupFrom(m map[string]string) func(string) string {
 }
 
 // The setting of the operator reaches the data plane's environment as it is, and an unset setting leaves the variable out, so the
-// gateway keeps its own default (robotelos/robotelos#1150, AC-01, AC-02).
+// gateway keeps its own default (robotelos/robotelos#1150, the value of AC-01 and the default of AC-04).
 func TestThePersonalAgentSettingReachesTheDataPlaneOnlyWhenSet(t *testing.T) {
 	t.Cleanup(func() { lookupEnv = os.Getenv })
 	const key = "ROBOTELOS_GATEWAY_PERSONAL_AGENTS"
@@ -37,7 +37,7 @@ func TestThePersonalAgentSettingReachesTheDataPlaneOnlyWhenSet(t *testing.T) {
 }
 
 // Only the goal agent can be personal, and only under its own id. Every other setting is refused before anything starts, and the
-// message names the id (robotelos/robotelos#1150, AC-03). The cases of the goal agent are in the devtools build.
+// message names the id (robotelos/robotelos#1150, AC-05). The cases of the goal agent are in the devtools build.
 func TestUpRefusesAPersonalAgentThatIsNotTheGoalAgentBeforeAnythingStarts(t *testing.T) {
 	for _, tc := range []struct {
 		name string

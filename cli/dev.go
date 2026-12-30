@@ -87,6 +87,7 @@ and serves the mock agent only. With the goal agent, up runs the engine in the d
 read back at <sandbox>/v1/effects (robotelos-e2e --effects-url), and the gateway serves the inspection at the --http address (--inspect-url).
 ROBOTELOS_GATEWAY_PERSONAL_AGENTS=concierge makes the goal agent personal: one conversation per person, whatever the connection. It is
 refused unless ROBOTELOS_GATEWAY_AGENT=goal, and no other id is accepted; a refusal starts nothing.
+Unset (the default), every new conversation with the goal agent is a separate one.
 `
 
 const (
