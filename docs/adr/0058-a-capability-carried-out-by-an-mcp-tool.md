@@ -47,7 +47,7 @@ The owner wants the assistant to work against real systems (robotelos/robotelos#
    - A write is never dispatched again. An unclear outcome is `UNKNOWN` ([ADR 0002](0002-engine-owned-progression-and-operation-ledger.md)).
    - A capability backed by MCP never uses a shared answer (`SharedAnswer`). One account's reading must never serve another.
 
-8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and the proposed ADR 0060 ([pull request 942](https://github.com/robotelos/robotelos/pull/942), not merged).
+8. **Related work stays where it is.** Per-account policy stays with robotelos/robotelos#945. Personal credentials stay with the connection issues and [ADR 0060](0060-personal-connections-and-the-credential-broker.md).
 
 9. **This is a narrower path than ADR 0019 stage 2.** It needs no `Capability` resource and no stage 1. ADR 0019 is not changed, and the later import of decision 2 leaves stage 1 open.
 

@@ -1,5 +1,7 @@
 # ADR 0007: Web architecture and identity
 
+> [ADR 0060](0060-personal-connections-and-the-credential-broker.md) (Accepted, 2026-12-30) amends this: "Robotelos does not store credentials" (decision 3) is about logins. A provider token of a person is stored in the fleet.
+
 - **Status:** Proposed, 2026-11-13. The shape (Go control API, embedded React app, identity through standard OIDC) follows the project owner's direction; the choice of a default identity provider (decision 4) and the open questions at the end are not settled.
 - **Implemented:** partly (2026-11-25). The embedded React app is superseded by ADR 0012. Identity by tokens of an OIDC provider is built (`protocol/server/auth`, service `Accounts`). Decision 4 (a default identity provider) and the open questions were not checked.
 - **Date:** 2026-11-13
