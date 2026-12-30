@@ -183,6 +183,10 @@ linters:
         - fieldalignment
         - shadow
       enable-all: true
+    modernize:
+      disable:
+        # It would take the groups out of the declaration of a capability (taskplanner.CapabilityDef), which are there for the reader.
+        - embedlit
     perfsprint:
       int-conversion: true
       err-error: true

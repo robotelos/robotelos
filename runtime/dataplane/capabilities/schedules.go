@@ -39,16 +39,19 @@ func scheduleList() taskplanner.CapabilityDef {
 	return taskplanner.CapabilityDef{
 		ID: ScheduleList, Version: "1",
 		Description: "Lists the things that repeat on a schedule for the person, in this conversation and in any other of theirs (marked elsewhere; only counted when others read along): what each does, when, until when, whether it is paused, when it runs next and how the last time went.",
-		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
-		Outputs:     []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"}, OwnWords: []string{"schedules"},
-		RetrySafe: true, Kind: taskplanner.KindQuery,
-		Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
-		// The answer is said where the person asked. What they set up in their other conversations is theirs: where others read along, or in a
-		// round that runs unattended, it is counted, not told (robotelos/robotelos#597).
-		Private: &taskplanner.Private{
-			Member: "elsewhere", Hidden: "elsewhere_count",
-			Lists: []taskplanner.PrivateList{{Output: "schedules", Refs: "refs", Count: "count"}},
+		Kind:        taskplanner.KindQuery,
+		Input:       taskplanner.Input{InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
+		Result: taskplanner.Result{
+			Outputs: []string{"schedules", "count", "elsewhere_count", "refs"}, OptionalOutputs: []string{"elsewhere_count"}, Internal: []string{"refs"}, OwnWords: []string{"schedules"},
+			Outcome: &taskplanner.Outcome{Field: "count", Op: "exists"},
+			// The answer is said where the person asked. What they set up in their other conversations is theirs: where others read along, or in a
+			// round that runs unattended, it is counted, not told (robotelos/robotelos#597).
+			Private: &taskplanner.Private{
+				Member: "elsewhere", Hidden: "elsewhere_count",
+				Lists: []taskplanner.PrivateList{{Output: "schedules", Refs: "refs", Count: "count"}},
+			},
 		},
+		Rules: taskplanner.Rules{RetrySafe: true},
 		// Each schedule as a row: what it does, when it runs next and until when, an icon for whether it runs, and buttons that pause,
 		// resume or end that schedule and no other: the task is what the person is told, the identifier is what is changed (ADR 0054).
 		Presents: &taskplanner.Presentation{
@@ -81,10 +84,16 @@ func scheduleChange(id, description, done string, approval taskplanner.ApprovalR
 	}
 	return taskplanner.CapabilityDef{
 		ID: id, Version: "1", Description: description,
-		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef},
-		Outputs: outputs, OptionalOutputs: optional, RetrySafe: true, Kind: taskplanner.KindAction,
-		Approval: approval,
-		Outcome:  &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
+		Kind:  taskplanner.KindAction,
+		Input: taskplanner.Input{InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": props}, InternalInputs: []string{scheduleRef}},
+		Result: taskplanner.Result{
+			Outputs: outputs, OptionalOutputs: optional,
+			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"` + done + `"`)},
+		},
+		Rules: taskplanner.Rules{
+			RetrySafe: true,
+			Approval:  approval,
+		},
 	}
 }
 
