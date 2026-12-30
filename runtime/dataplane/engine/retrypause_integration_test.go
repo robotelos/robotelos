@@ -41,8 +41,9 @@ func newPauseRig(t *testing.T, strategy string, fail error) *pauseRig {
 		r.asked.Add(1)
 		return fail
 	})
-	r.e.cfg.Model, r.e.cfg.StepModel, r.e.cfg.Agents = m, m, reactAdmitter{}
+	r.e.cfg.Model, r.e.cfg.StepModel = m, m
 	if strategy == steps.StrategyReact {
+		r.e.cfg.Agents = reactAdmitter{} // the goal path refuses a react release
 		r.exec(`UPDATE robotelos_engine_runs SET request = jsonb_set(request::jsonb, '{strategy}', to_jsonb($2::text))::json WHERE run_id = $1`, r.runID, strategy)
 	}
 	return r
