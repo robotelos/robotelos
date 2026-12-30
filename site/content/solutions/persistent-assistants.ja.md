@@ -57,6 +57,6 @@ architecture:
 next:
   label: "クイックスタートを実行する"
   url: "docs/getting-started/quickstart/"
-  text: "ローカルのインスタンスを起動し、承認の動きを約 5 分で確かめます。"
+  text: "ローカルのインスタンスを起動し、承認の動きを確かめます。"
 related: [customer-service, agentic-automation]
 ---

@@ -6,7 +6,7 @@
 goals:
   - goal: "我想试一试"
     title: "在你的机器上运行 Robotelos"
-    text: "检查你的机器，用一条命令启动本地实例，约五分钟内与智能体对话。"
+    text: "检查你的机器，用一条命令启动本地实例，并与智能体对话。"
     url: "docs/getting-started/quickstart/"
   - goal: "我想了解它"
     title: "Robotelos 是什么，为何存在"
