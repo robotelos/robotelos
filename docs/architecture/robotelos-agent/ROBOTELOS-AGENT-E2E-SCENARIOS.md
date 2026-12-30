@@ -1303,8 +1303,8 @@ the scope `resource`. No model takes part and the engine knows no kind of thing.
   result of a run that was given up is kept: the table is booked all the same.
 - **Read** through `engine.Things`, by account, person and agent; section 3.59 uses it.
 - An effect (`robotelos_goal_effects`) names the thing that its Operation made, also when another goal recorded that thing first.
-- **Off by default.** `ROBOTELOS_ENGINE_KEEP_THINGS` needs the environment `local` or `dev`, because retention and erasure are not decided
-  (ADR 0059 decision 11).
+- **Off by default.** Outside the environments `local` and `dev`, `ROBOTELOS_ENGINE_KEEP_THINGS` needs a retention period in
+  `ROBOTELOS_THINGS_RETENTION` (ADR 0066 decision 6).
 
 **Limits.** One thing for each result; a list of things, and relations within a result, come with the first capability that returns them.
 The identifier and the times are outputs or inputs, not members inside one. A provider has one source: one that serves several
