@@ -1,4 +1,4 @@
-# ADR 0067: The specification templates ship with the CLI under CC BY-SA 4.0
+# ADR 0068: The specification templates ship with the CLI under CC BY-SA 4.0
 
 - **Status:** Accepted, 2026-12-30 (robotelos/robotelos#1125). Decided by the owner.
 - **Date:** 2026-12-30

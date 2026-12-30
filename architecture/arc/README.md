@@ -97,4 +97,4 @@ licensed under [Apache-2.0](LICENSE), like robotelos itself. The Systems42 metho
 files (`_system/`, `docs/`, `.agents/skills/`, `AGENTS.md`) keep their own licence,
 CC BY-SA 4.0; see [ABOUT-SYSTEMS42.md](ABOUT-SYSTEMS42.md). The
 `robotelos-arc` CLI carries the metamodel, the templates and the anchors for
-other repositories, with [their notice](_system/NOTICE.md) (ADR 0067).
+other repositories, with [their notice](_system/NOTICE.md) (ADR 0068).
