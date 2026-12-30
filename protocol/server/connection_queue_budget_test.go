@@ -41,7 +41,7 @@ func TestSubscriptionsShareOneConnectionQueueBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	se := &session{s: srv, p: Principal{ID: "par_a", Account: "acct"}}
+	se := &session{s: srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}}
 	first := newSubscription(se, "conv_one", 0, true)
 	second := newSubscription(se, "conv_two", 0, true)
 	first.live, first.qtail = true, 0
@@ -86,8 +86,8 @@ func TestSessionsShareOneProcessQueueBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	firstSession := &session{s: srv, p: Principal{ID: "par_first", Account: "acct"}}
-	secondSession := &session{s: srv, p: Principal{ID: "par_second", Account: "acct"}}
+	firstSession := &session{s: srv, p: Principal{ID: "par_first", Account: "acct", Via: ViaDirect}}
+	secondSession := &session{s: srv, p: Principal{ID: "par_second", Account: "acct", Via: ViaDirect}}
 	first := newSubscription(firstSession, "conv_one", 0, true)
 	second := newSubscription(secondSession, "conv_two", 0, true)
 	first.live, second.live = true, true
@@ -104,7 +104,7 @@ func TestSessionsShareOneProcessQueueBudget(t *testing.T) {
 		t.Fatal("process-budget overflow must make subscription fall back to journal pulling")
 	}
 	first.remove()
-	third := newSubscription(&session{s: srv, p: Principal{ID: "par_third", Account: "acct"}}, "conv_three", 0, true)
+	third := newSubscription(&session{s: srv, p: Principal{ID: "par_third", Account: "acct", Via: ViaDirect}}, "conv_three", 0, true)
 	third.live = true
 	if !third.offer([]store.StoredEvent{event}, true) {
 		t.Fatal("process budget was not available after the first subscription released its charge")
@@ -130,7 +130,7 @@ func TestDefaultProcessQueueBudgetSaturatesLargeLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(srv.Close)
-			se := &session{s: srv, p: Principal{ID: "par_large", Account: "acct"}}
+			se := &session{s: srv, p: Principal{ID: "par_large", Account: "acct", Via: ViaDirect}}
 			if !se.deliveryQueue().Reserve(maxInt) {
 				t.Fatal("default process budget overflowed below the positive per-connection cap")
 			}
@@ -149,7 +149,7 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	rig := newFeedRig(t, func(c *Config) {
 		c.FeedQueueBytes, c.ConnectionQueueBytes = budget, budget
 	})
-	creator := rig.dial(Principal{ID: "par_a", Account: "acct"})
+	creator := rig.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	convID := rig.conversation(creator)
 	f, err := rig.srv.acquireFeed(t.Context(), convID)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestConnectionQueueBudgetIncludesInFlightSend(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	conn := &blockedQueueConn{entered: make(chan struct{})}
-	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_a", Account: "acct"}, ctx: ctx}
+	se := &session{s: rig.srv, conn: conn, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, ctx: ctx}
 	sub := newSubscription(se, convID, feedPos, true)
 	sub.sentUpToDate = true
 	done := make(chan struct{})

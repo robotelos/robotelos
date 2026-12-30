@@ -159,14 +159,6 @@ func TestTheEngineLeaseMustOutlastTheModelTimeout(t *testing.T) {
 	}
 }
 
-// The policy of the engine role until accounts have entitlements allows every capability of the
-// catalog, and says so in one place.
-func TestTheEnginePolicyAllowsTheCatalog(t *testing.T) {
-	if err := (allowAll{}).Authorize(t.Context(), "acct", "reminder.create"); err != nil {
-		t.Errorf("%v", err)
-	}
-}
-
 // The engine is assembled from its parts: the domain capabilities, the platform capabilities of
 // the report and the progress lines, and the models of planning and of the report.
 func TestTheEngineIsAssembledWithTheDomainAndThePlatformCapabilities(t *testing.T) {

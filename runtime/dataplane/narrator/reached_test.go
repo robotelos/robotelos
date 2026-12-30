@@ -17,6 +17,7 @@ func TestTheFixedSentenceForAReachedGoal(t *testing.T) {
 	}{
 		"plain":            {map[string]any{"objective": "A table for two.", "outputs": map[string]any{"id": "R-1"}}, "This is done: A table for two."},
 		"done again":       {map[string]any{"objective": "A table for two", "again": true}, "What you asked for earlier was undone, and I did it again: A table for two."},
+		"a part again":     {map[string]any{"objective": "A table and a taxi", "again": true, "still_stands": []any{map[string]any{"what": "Books a taxi."}}}, "Part of what you asked for earlier was undone, and I did that part again. The rest still stands."},
 		"times that clash": {map[string]any{"objective": "Plan the day", "overlaps": []any{"x"}}, "This is done: Plan the day. Some of its times are at the same time as something else."},
 		"an internal id":   {map[string]any{"objective": "Look at run_0123456789abcdef01234567"}, "This is done."},
 		"endless words":    {map[string]any{"objective": strings.Repeat("word ", 100)}, "This is done."},

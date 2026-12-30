@@ -105,13 +105,13 @@ func TestSlowFollowerFallsBackToPullingAndLosesNothing(t *testing.T) {
 		c.MeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	})
 	ctx := t.Context()
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
-	fastSub, err := r.dial(Principal{ID: "par_a", Account: "acct"}).Subscribe(ctx, conv, nil)
+	fastSub, err := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect}).Subscribe(ctx, conv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slowClient, gate := r.dialSlow(Principal{ID: "par_a", Account: "acct"})
+	slowClient, gate := r.dialSlow(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	slowSub, err := slowClient.Subscribe(ctx, conv, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -152,9 +152,9 @@ func TestSlowFollowerFallsBackToPullingAndLosesNothing(t *testing.T) {
 func TestResumedFollowerCatchesUpAcrossBatchesAndJoinsTheFeed(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := t.Context()
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
-	early, err := r.dial(Principal{ID: "par_a", Account: "acct"}).Subscribe(ctx, conv, nil)
+	early, err := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect}).Subscribe(ctx, conv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestResumedFollowerCatchesUpAcrossBatchesAndJoinsTheFeed(t *testing.T) {
 	from := prior.Cursor.Sequence
 
 	r.say(alice, conv, 250) // more than two batches of 100
-	late, err := r.dial(Principal{ID: "par_a", Account: "acct"}).Subscribe(ctx, conv, &prior)
+	late, err := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect}).Subscribe(ctx, conv, &prior)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +194,9 @@ func TestResumedFollowerCatchesUpAcrossBatchesAndJoinsTheFeed(t *testing.T) {
 func TestRemovedParticipantIsEndedAndOthersContinue(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := t.Context()
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
-	bob := r.dial(Principal{ID: "par_b", Account: "acct"})
-	carol := r.dial(Principal{ID: "par_c", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
+	bob := r.dial(Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
+	carol := r.dial(Principal{ID: "par_c", Account: "acct", Via: ViaDirect})
 	rc, err := alice.CreateGroup(ctx, "g1", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -249,9 +249,9 @@ func TestFeedIsSharedKeptForAMomentAndThenGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := context.Background()
-		alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+		alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		conv := r.conversation(alice)
-		c1, c2 := r.dial(Principal{ID: "par_a", Account: "acct"}), r.dial(Principal{ID: "par_a", Account: "acct"})
+		c1, c2 := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect}), r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		if _, err := c1.Subscribe(ctx, conv, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -311,12 +311,12 @@ func TestSubscribeAndLeaveChurnLeavesNoFeed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := context.Background()
-		alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+		alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		var convs []string
 		for range 5 {
 			convs = append(convs, r.conversation(alice))
 		}
-		c := r.dial(Principal{ID: "par_a", Account: "acct"})
+		c := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		for i := range 60 {
 			conv := convs[i%len(convs)]
 			if _, err := c.Subscribe(ctx, conv, nil); err != nil {
@@ -357,7 +357,7 @@ func TestFollowersSurviveAnOutageOfTheStore(t *testing.T) {
 		}
 		t.Cleanup(srv.Close)
 		ctx := context.Background()
-		alice, err := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		alice, err := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -366,7 +366,7 @@ func TestFollowersSurviveAnOutageOfTheStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		conv := rc.ConversationID
-		cl, err := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		cl, err := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -412,10 +412,12 @@ func TestFollowersSurviveAnOutageOfTheStore(t *testing.T) {
 func TestEphemeralFramesFollowJournalMembership(t *testing.T) {
 	r := newFeedRig(t, nil)
 	ctx := t.Context()
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	bobConn := func() *client.Client {
 		a, b := transport.Pipe()
-		go func() { _ = r.srv.Serve(context.Background(), b, Principal{ID: "par_b", Account: "acct"}) }()
+		go func() {
+			_ = r.srv.Serve(context.Background(), b, Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
+		}()
 		c := client.New(a)
 		t.Cleanup(func() { _ = c.Close() })
 		if _, err := c.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}, Capabilities: protocol.EphemeralCapabilities()}); err != nil {
@@ -493,7 +495,7 @@ func unitSub(t *testing.T, qtail uint64, queueBytes int) *subscription {
 		t.Fatal(err)
 	}
 	t.Cleanup(srv.Close)
-	se := &session{s: srv, p: Principal{ID: "par_a", Account: "acct"}}
+	se := &session{s: srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}}
 	sub := newSubscription(se, "conv_x", qtail, true)
 	sub.live, sub.qtail = true, qtail
 	return sub
@@ -570,7 +572,7 @@ func TestOfferBoundsTheQueueAndAlwaysTakesOneEvent(t *testing.T) {
 // tryJoin takes a subscription only when it has caught up, is a member, and the feed is running.
 func TestTryJoinConditions(t *testing.T) {
 	r := newFeedRig(t, nil)
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
 	r.say(alice, conv, 3)
 	f, err := r.srv.acquireFeed(t.Context(), conv)
@@ -579,7 +581,7 @@ func TestTryJoinConditions(t *testing.T) {
 	}
 	defer r.srv.releaseFeed(f)
 	head := f.pos
-	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}}
+	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}}
 
 	behind := newSubscription(se, conv, head-1, true)
 	if f.tryJoin(behind, head-1) {
@@ -593,7 +595,7 @@ func TestTryJoinConditions(t *testing.T) {
 	if !f.tryJoin(ahead, head+5) {
 		t.Fatal("a subscription ahead of the feed did not join")
 	}
-	stranger := newSubscription(&session{s: r.srv, p: Principal{ID: "par_x", Account: "acct"}}, conv, head, true)
+	stranger := newSubscription(&session{s: r.srv, p: Principal{ID: "par_x", Account: "acct", Via: ViaDirect}}, conv, head, true)
 	if f.tryJoin(stranger, head) {
 		t.Fatal("a participant who is not a member joined")
 	}
@@ -610,14 +612,14 @@ func TestTryJoinConditions(t *testing.T) {
 // for events that will never be offered.
 func TestStoppedFeedSendsItsSubscriptionsBackToPulling(t *testing.T) {
 	r := newFeedRig(t, nil)
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
 	f, err := r.srv.acquireFeed(t.Context(), conv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.srv.releaseFeed(f)
-	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}}
+	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}}
 	sub := newSubscription(se, conv, f.pos, true)
 	if !f.tryJoin(sub, f.pos) {
 		t.Fatal("did not join")
@@ -637,9 +639,9 @@ func TestAnEarlierTeardownTimerDoesNotCutALaterLingerShort(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := context.Background()
-		alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+		alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		conv := r.conversation(alice)
-		c := r.dial(Principal{ID: "par_a", Account: "acct"})
+		c := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		if _, err := c.Subscribe(ctx, conv, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -720,7 +722,7 @@ func TestUpToDateIsSaidOnlyAtTheHeadOfTheJournal(t *testing.T) {
 	}
 	t.Cleanup(srv.Close)
 	ctx := t.Context()
-	alice, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+	alice, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	rc, err := alice.CreateConversation(ctx, "c", "mock", "t")
 	if err != nil {
 		t.Fatal(err)
@@ -729,7 +731,9 @@ func TestUpToDateIsSaidOnlyAtTheHeadOfTheJournal(t *testing.T) {
 
 	a, b := transport.Pipe()
 	rec := &recConn{Conn: b, pushes: make(chan protocol.FramesPush, 1024)}
-	go func() { _ = srv.Serve(context.Background(), rec, Principal{ID: "par_a", Account: "acct"}) }()
+	go func() {
+		_ = srv.Serve(context.Background(), rec, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
+	}()
 	cl := client.New(a)
 	t.Cleanup(func() { _ = cl.Close() })
 	if _, err := cl.Initialize(ctx, protocol.InitializeRequest{ProtocolVersions: []string{"1"}}); err != nil {
@@ -807,13 +811,13 @@ func TestPullingSubscriptionSurvivesAnOutageOfTheStore(t *testing.T) {
 		t.Cleanup(srv.Close)
 		noFeeds(srv)
 		ctx := context.Background()
-		alice, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		alice, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		rc, err := alice.CreateConversation(ctx, "c", "mock", "t")
 		if err != nil {
 			t.Fatal(err)
 		}
 		conv := rc.ConversationID
-		cl, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct"})
+		cl, _ := dial(t, srv, Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		sub, err := cl.Subscribe(ctx, conv, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -851,8 +855,8 @@ func TestPullingSubscriptionOfARemovedParticipantIsEnded(t *testing.T) {
 	r := newFeedRig(t, nil)
 	noFeeds(r.srv)
 	ctx := t.Context()
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
-	bob := r.dial(Principal{ID: "par_b", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
+	bob := r.dial(Principal{ID: "par_b", Account: "acct", Via: ViaDirect})
 	rc, err := alice.CreateGroup(ctx, "g", "group", "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -889,7 +893,7 @@ func TestUnknownConversationLeavesNothingBehind(t *testing.T) {
 		if r.srv.feedOf("conv_nope") != nil {
 			t.Fatal("a failed feed stayed in the registry")
 		}
-		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: store.WithAccount(context.Background(), "acct")}
+		se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, ctx: store.WithAccount(context.Background(), "acct")}
 		done := make(chan struct{})
 		go func() { newSubscription(se, "conv_nope", 0, true).run(se.ctx); close(done) }()
 		synctest.Wait()
@@ -911,9 +915,9 @@ func TestSubscriptionsEndWithTheirConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := context.Background()
-		alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+		alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		conv := r.conversation(alice)
-		cl := r.dial(Principal{ID: "par_a", Account: "acct"})
+		cl := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		sub, err := cl.Subscribe(ctx, conv, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -1027,8 +1031,8 @@ func TestEphemeralAdmissionIgnoresStaleFeedMembershipAcrossServers(t *testing.T)
 		}
 		t.Cleanup(peer.Close)
 		ctx := t.Context()
-		alice := Principal{ID: "par_a", Account: "acct"}
-		bob := Principal{ID: "par_b", Account: "acct"}
+		alice := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
+		bob := Principal{ID: "par_b", Account: "acct", Via: ViaDirect}
 		owner, err := dial(t, peer, alice)
 		if err != nil {
 			t.Fatal(err)
@@ -1332,7 +1336,7 @@ func (c replacementReplyConn) Send(ctx context.Context, msg []byte) error {
 func TestReplacementRetiresOldGenerationBeforeReply(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
-		owner := Principal{ID: "par_a", Account: "acct"}
+		owner := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		conv := r.conversation(r.dial(owner))
 		recv, send := transport.Pipe()
 		t.Cleanup(func() { _ = recv.Close(); _ = send.Close() })
@@ -1401,7 +1405,7 @@ func TestLiveSubscriptionsReacquireOneFeedAfterItStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := t.Context()
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		owner := r.dial(p)
 		conv := r.conversation(owner)
 		var following []*follower
@@ -1459,7 +1463,7 @@ func TestUnsubscribeReleasesFeedReferenceDuringStartup(t *testing.T) {
 		startup := &feedStartupFault{Store: memstore.New()}
 		r := newFeedRig(t, func(c *Config) { c.Store = startup })
 		ctx := t.Context()
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		conv := r.conversation(r.dial(p))
 		c := r.dial(p)
 		startup.armed.Store(true)
@@ -1511,7 +1515,7 @@ func TestFeedMemberReadDoesNotBlockOtherAcquisitions(t *testing.T) {
 		st := &blockedFeedMembers{Store: memstore.New(), gate: gate}
 		r := newFeedRig(t, func(c *Config) { c.Store = st })
 		defer close(gate)
-		owner := r.dial(Principal{ID: "par_a", Account: "acct"})
+		owner := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 		blocked, other := r.conversation(owner), r.conversation(owner)
 		st.id = blocked
 
@@ -1558,7 +1562,7 @@ func TestPullingSubscriptionReacquiresStoppedFeedWithoutCommit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFeedRig(t, nil)
 		ctx := t.Context()
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		conv := r.conversation(r.dial(p))
 		first, err := r.srv.acquireFeed(ctx, conv)
 		if err != nil {
@@ -1589,7 +1593,7 @@ func TestFeedRetriesTransientStartupError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		st := &feedStartupFault{Store: memstore.New(), err: errors.New("temporary view failure")}
 		r := newFeedRig(t, func(c *Config) { c.Store = st })
-		p := Principal{ID: "par_a", Account: "acct"}
+		p := Principal{ID: "par_a", Account: "acct", Via: ViaDirect}
 		conv := r.conversation(r.dial(p))
 		c := r.dial(p)
 		st.armed.Store(true)

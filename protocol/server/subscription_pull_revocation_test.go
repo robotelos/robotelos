@@ -35,12 +35,12 @@ func (g *afterViewGate) View(ctx context.Context, convID string, fn func(store.R
 
 func TestPullingSubscriptionDoesNotSendBatchAfterFeedRevocation(t *testing.T) {
 	r := newFeedRig(t, nil)
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
 	gate := &afterViewGate{Store: r.srv.store, entered: make(chan struct{}), release: make(chan struct{})}
 	r.srv.store = gate
 	peer, conn := transport.Pipe()
-	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: context.Background(), conn: conn, transport: "test"}
+	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, ctx: context.Background(), conn: conn, transport: "test"}
 	sub := newSubscription(se, conv, 0, false)
 	f := &feed{
 		s:       r.srv,
@@ -91,7 +91,7 @@ func TestPullingSubscriptionDoesNotSendBatchAfterFeedRevocation(t *testing.T) {
 
 func TestPullingSubscriptionRegistersAcrossStaleLeaveRejoinView(t *testing.T) {
 	r := newFeedRig(t, nil)
-	alice := r.dial(Principal{ID: "par_a", Account: "acct"})
+	alice := r.dial(Principal{ID: "par_a", Account: "acct", Via: ViaDirect})
 	conv := r.conversation(alice)
 	participant := "par_a"
 	appendMembership := func(eventID, membership string) {
@@ -112,7 +112,7 @@ func TestPullingSubscriptionRegistersAcrossStaleLeaveRejoinView(t *testing.T) {
 	gate := &afterViewGate{Store: r.srv.store, entered: make(chan struct{}), release: make(chan struct{})}
 	r.srv.store = gate
 	peer, conn := transport.Pipe()
-	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct"}, ctx: context.Background(), conn: conn, transport: "test"}
+	se := &session{s: r.srv, p: Principal{ID: "par_a", Account: "acct", Via: ViaDirect}, ctx: context.Background(), conn: conn, transport: "test"}
 	sub := newSubscription(se, conv, 0, false)
 	f := &feed{
 		s:       r.srv,

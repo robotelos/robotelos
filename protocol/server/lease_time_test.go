@@ -44,7 +44,7 @@ func answer(text string) (protocol.AgentTurn, error) {
 	return protocol.AgentTurn{Parts: []protocol.Part{protocol.TextPart(text)}}, nil
 }
 
-var leasePrincipal = server.Principal{ID: "par_lease", Account: "acct_lease", Display: "Lease"}
+var leasePrincipal = server.Principal{ID: "par_lease", Account: "acct_lease", Display: "Lease", Via: server.ViaDirect}
 
 // leaseLength is the turn lease of every server in these tests.
 const leaseLength = 30 * time.Second

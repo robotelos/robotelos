@@ -7,6 +7,17 @@
 - **Depends on:** ADR 0002, 0005, 0013, 0023, 0029, 0035. Touches ADR 0007, 0025, 0031, 0032.
 - **Detail:** [architecture/authorization/party-access.md](../architecture/authorization/party-access.md) (PROPOSED design: flows, enforcement, threats, slices, tests). Token exchange for gateway end users: [architecture/design-gateway-token-exchange.md](../architecture/design-gateway-token-exchange.md) (TARGET).
 
+## In short
+
+**Problem.** Tenants deploy agents that people who are not account members use, such as customers on a phone line. Only members could get a conversation token.
+
+**Options.**
+
+- Make parties account members
+- Parties as their own principals under one tenant
+
+**Decision.** A party is a person or organization under exactly one tenant, never automatically a member. Its identity comes from the tenant's system by token exchange, it may invoke an agent through the agent's audience, and it sees only its own conversations. This is accepted as direction.
+
 ## Context
 
 Tenants define and deploy agents that others use. Today only account members get a conversation token (`runtime/controlplane/internal/conversationaccess/issuer.go:85-87`; code claim carried over from the [authorization analysis](../architecture/authorization/README.md), gap G16). The [PRD](../PRD.md) (section 2) already names the persona "Customer or represented party".

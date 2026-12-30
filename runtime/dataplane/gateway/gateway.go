@@ -63,11 +63,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	if err != nil {
 		return nil, err
 	}
-	authn, err := cfg.Authenticator()
-	if err != nil {
-		return nil, err
-	}
-	identity, err := cfg.IdentityAuthenticator()
+	admission, err := cfg.Admission()
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +138,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 		Workers:                    cfg.Workers,
 		TurnLease:                  cfg.TurnLease,
 		MaxTurnAttempts:            cfg.MaxTurnAttempts,
-		Reauthenticate:             authn.Authenticate, // refresh_auth checks a new token the way a connect does
+		Reauthenticate:             admission.Reauthenticate, // refresh_auth checks a new token the way a connect does
 		MaxConnectionsPerPrincipal: cfg.MaxConnectionsPerPrincipal, MaxSubscriptionsPerConnection: cfg.MaxSubscriptionsPerConnection,
 		CommandRate: cfg.CommandRate, CommandBurst: cfg.CommandBurst,
 		ProcessQueueBytes: cfg.ProcessQueueBytes,
@@ -158,10 +154,10 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	}
 	var inspect, a2a func(http.Handler) http.Handler
 	if cfg.Inspect {
-		inspect = inspectRoute(appDB, authn, inspectionIDs(cfg))
+		inspect = inspectRoute(appDB, admission.HTTP, inspectionIDs(cfg))
 	}
 	if cfg.A2A {
-		if a2a, err = a2aRoute(cfg, g.dataPool, authn, logger); err != nil {
+		if a2a, err = a2aRoute(cfg, g.dataPool, admission.HTTP, logger); err != nil {
 			g.abort()
 			return nil, err
 		}
@@ -174,7 +170,7 @@ func Start(ctx context.Context, cfg Config, logger *slog.Logger) (*Gateway, erro
 	g.listener, err = serve.Start(g.server, serve.Config{
 		Middleware: middleware,
 		SSERouting: routing,
-		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Auth: authn, Identity: identity, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
+		HTTPAddr:   cfg.HTTPAddr, GRPCAddr: cfg.GRPCAddr, Admission: admission, PublicURL: cfg.PublicURL, PublicGRPCAddr: cfg.PublicGRPCAddr,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Environment:    cfg.Environment, EffectsMode: cfg.EffectsMode,
 		Ready: func(ctx context.Context) error {

@@ -46,6 +46,9 @@ type Config struct {
 	QuestionLimit time.Duration
 	// AdmissionsPerMinute is how many new goals one person may start with the agent within a minute; zero when the release names none.
 	AdmissionsPerMinute int
+	// Capabilities are the capabilities of the product catalog that tools of the release carry out (ADR 0058), as the
+	// release froze them. Only a release of fleet.CapabilitySchemaVersion has any.
+	Capabilities []Capability
 	// Unreadable lists the fields the release holds in a form this runtime does not read, as paths such as
 	// "tools[0].server.forwardUserToken". Such a field has its default or zero value here, which can permit more
 	// than the release meant, so a caller that acts on tools, skills or limits must refuse a non-empty list.
@@ -118,6 +121,8 @@ type artifact struct {
 	Tools    json.RawMessage `json:"tools"`
 	Skills   json.RawMessage `json:"skills"`
 	Settings map[string]any  `json:"settings"`
+	// Capabilities is read strictly (capabilities.go): a pin this runtime cannot read fails the release.
+	Capabilities json.RawMessage `json:"capabilities"`
 }
 
 type textDoc struct {
@@ -126,8 +131,12 @@ type textDoc struct {
 
 // Parse reads the agent out of a release. The digest is verified first, so a parsed Config is always what
 // the digest names; the release metadata and artifact must both use the current schema.
-func Parse(r releasestore.Release) (Config, error) {
-	strategy, err := validateRelease(r)
+func Parse(r releasestore.Release) (Config, error) { return ParseIn("", r) }
+
+// ParseIn is Parse for a release served in an environment: a release that carries capabilities is read only where the
+// runtime serves one (fleet.CapabilityEnvironment), and refused everywhere else.
+func ParseIn(environment string, r releasestore.Release) (Config, error) {
+	strategy, err := validateRelease(environment, r)
 	if err != nil {
 		return Config{}, err
 	}
@@ -151,6 +160,9 @@ func Parse(r releasestore.Release) (Config, error) {
 	cfg.QuestionLimit = read.questionLimit(a.Settings)
 	cfg.AdmissionsPerMinute = read.admissionRate(a.Settings)
 	cfg.Unreadable = read.unreadable
+	if cfg.Capabilities, err = capabilitiesOf(a.SchemaVersion, strategy, a.Capabilities, cfg.Tools); err != nil {
+		return Config{}, fmt.Errorf("read release %s: %w", r.ReleaseID, err)
+	}
 	if a.Instructions.Prompt != nil {
 		cfg.Instructions = a.Instructions.Prompt.Content
 	}
@@ -333,11 +345,11 @@ func (r *reader) admissionRate(settings map[string]any) int {
 	return n
 }
 
-func validateRelease(r releasestore.Release) (string, error) {
+func validateRelease(environment string, r releasestore.Release) (string, error) {
 	if err := fleet.VerifyDigest([]byte(r.Artifact), r.Digest); err != nil {
 		return "", fmt.Errorf("%w: release %s", releasestore.ErrDigestMismatch, r.ReleaseID)
 	}
-	strategy, err := fleet.ReleaseStrategy(r.SchemaVersion, []byte(r.Artifact))
+	strategy, err := fleet.ReleaseStrategyIn(environment, r.SchemaVersion, []byte(r.Artifact))
 	if err != nil {
 		return "", fmt.Errorf("validate release %s: %w", r.ReleaseID, err)
 	}

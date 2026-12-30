@@ -13,7 +13,7 @@ SELECT is_empty(
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced on the effects'
 );
-SELECT policies_are('robotelos_goal_effects', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_goal_effects', ARRAY['account_isolation', 'engine_all', 'retention_read']);
 SELECT table_privs_are('robotelos_goal_effects', 'robotelos_app', ARRAY['SELECT'], 'the application only reads the effects of its own account');
 
 INSERT INTO robotelos_goals (goal_id, account_id, conversation_id, objective, criteria, status, revision, definition_revision)

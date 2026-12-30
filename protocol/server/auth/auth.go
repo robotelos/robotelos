@@ -66,9 +66,18 @@ func Static(tokens map[string]server.Principal) Authenticator {
 // observed counts a provider's decisions (robotelos.auth.requests) by result: ok,
 // denied (the token was refused) or error (the provider itself failed).
 func observed(provider string, a Authenticator) Authenticator {
-	m, _ := telemetry.New(nil) // global meter provider; a nil Metrics records nothing
+	count := counter(provider)
 	return Func(func(ctx context.Context, token string) (server.Principal, error) {
 		p, err := a.Authenticate(ctx, token)
+		count(ctx, err)
+		return p, err
+	})
+}
+
+// counter returns the function that counts the decisions of one provider.
+func counter(provider string) func(ctx context.Context, err error) {
+	m, _ := telemetry.New(nil) // global meter provider; a nil Metrics records nothing
+	return func(ctx context.Context, err error) {
 		result := "ok"
 		switch {
 		case errors.Is(err, ErrUnauthenticated):
@@ -77,8 +86,7 @@ func observed(provider string, a Authenticator) Authenticator {
 			result = "error"
 		}
 		m.Count(ctx, m.AuthRequests, 1, telemetry.KeyProvider.String(provider), telemetry.KeyResult.String(result))
-		return p, err
-	})
+	}
 }
 
 // Chain tries the providers in order and returns the first success. If none
@@ -120,44 +128,12 @@ const (
 )
 
 // IdentityHeader carries the end user's own token when the request comes through a gateway that
-// has taken the Authorization header for its own credential. It is trusted only after it verifies.
+// has taken the Authorization header for its own credential. Admission reads it; HTTP does not.
 const IdentityHeader = "X-Auth-Identity"
 
-// WithIdentity adds the claims of the end user's token to the principal a gateway credential
-// authenticated. An empty token changes nothing. A token that does not verify, or that belongs to
-// another account than the principal's, is an error: the claims would otherwise let a user of one
-// account steer a request of another.
-func WithIdentity(ctx context.Context, base server.Principal, token string, identity Authenticator) (server.Principal, error) {
-	if token == "" {
-		return base, nil
-	}
-	user, err := identity.Authenticate(ctx, token)
-	if err != nil {
-		return server.Principal{}, fmt.Errorf("%w: identity token: %w", ErrUnauthenticated, err)
-	}
-	if user.Account != base.Account {
-		return server.Principal{}, fmt.Errorf("%w: the identity token is for another account", ErrUnauthenticated)
-	}
-	base.Claims = user.Claims
-	base.CallerClass = CallerGateway
-	return base, nil
-}
-
-// HTTPWithIdentity is HTTP for a server that also accepts the end user's token in IdentityHeader.
-func HTTPWithIdentity(a, identity Authenticator) func(r *http.Request) (server.Principal, bool) {
-	base := HTTP(a)
-	return func(r *http.Request) (server.Principal, bool) {
-		p, ok := base(r)
-		if !ok {
-			return server.Principal{}, false
-		}
-		p, err := WithIdentity(r.Context(), p, Bearer(r.Header.Get(IdentityHeader)), identity)
-		return p, err == nil
-	}
-}
-
 // HTTP adapts an Authenticator to the form the HTTP-based bindings take: a
-// function from a request to a principal.
+// function from a request to a principal. It is for a server without gateways that
+// act for end users: it does not read IdentityHeader. Admission does.
 func HTTP(a Authenticator) func(r *http.Request) (server.Principal, bool) {
 	return func(r *http.Request) (server.Principal, bool) {
 		token := Bearer(r.Header.Get("Authorization"))
@@ -165,7 +141,25 @@ func HTTP(a Authenticator) func(r *http.Request) (server.Principal, bool) {
 			return server.Principal{}, false
 		}
 		p, err := a.Authenticate(r.Context(), token)
-		p.Channel, p.CallerClass = "", "" // the server's to say, never the credential's
-		return p, err == nil
+		return Direct(p), err == nil
+	}
+}
+
+// Direct returns the principal of a person who presented their own credential. What an authenticator put into the
+// fields that are the server's to say is dropped.
+func Direct(p server.Principal) server.Principal {
+	p.Channel, p.CallerClass, p.Via = "", "", server.ViaDirect
+	return p
+}
+
+// Reauthenticate adapts an Authenticator to server.Config.Reauthenticate, for a server whose connections are
+// authenticated with HTTP or grpcbind.FromAuth.
+func Reauthenticate(a Authenticator) func(ctx context.Context, token string) (server.Principal, error) {
+	return func(ctx context.Context, token string) (server.Principal, error) {
+		p, err := a.Authenticate(ctx, token)
+		if err != nil {
+			return server.Principal{}, fmt.Errorf("refresh: %w", err)
+		}
+		return Direct(p), nil
 	}
 }

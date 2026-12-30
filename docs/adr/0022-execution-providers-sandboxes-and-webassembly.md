@@ -8,6 +8,18 @@
 - **Records:** ADR-X1 and ADR-X3 to ADR-X8 of the study, section 9. ADR-X2 is ADR 0019.
 - **Evidence:** read on 2026-11-25, nothing executed: `runtime/dataplane/engine/types.go` (`Provider`, `OutcomeProvider`), `runtime/dataplane/internal/execution/hosts/contracts.go` (`ExecutionHost`), `runtime/internal/execution/providers/doc.go` and `runtime/internal/execution/runs/doc.go` (both removed 2026-11-27), `harness/wasmhost/transport.go`, `go.mod` (wazero v1.12.0, Substrate v1.0.1); the study sections 1 to 6. Statements about wazero, Substrate, runwasi, Extism and the Component Model are the study's: wazero and Substrate from their source in the module cache, the others from documentation only.
 
+## In short
+
+**Problem.** The owner's target picture showed five execution columns (native Go, embedded Wasm, remote Wasm, stateful sandbox, remote service). The code had two abstractions, and the question was whether a third layer was needed.
+
+**Options.**
+
+- A sandbox layer every execution passes through
+- A provider-selection package
+- Two abstractions: execution provider and sandbox provider
+
+**Decision.** There are two abstractions and no third. An execution provider runs one Operation. A sandbox provider manages an isolated environment that outlives a call, and only agent runs in a sandbox use it. A native function, a Wasm call or a remote call need no environment and don't pass through it.
+
 ## Context
 
 The owner's target picture shows five execution columns (native Go, embedded Wasm, remote Wasm, stateful sandbox, remote service) under a capability layer. The study compared it with the repository and with the technologies named. Its findings, as far as they were verified in the code: `engine.Provider` (`Invoke`, `Lookup`) runs one Operation; `hosts.ExecutionHost` (`Ensure`, `Resume`, `Suspend`, `Inspect`, `Endpoint`) manages an isolated place that outlives a call; `ExecutionHost.Suspend` has no production caller; two packages (`execution/providers`, `execution/runs`, removed 2026-11-27) contain a doc comment only and describe a selection layer that ADR 0001 withdrew; `harness/wasmhost` runs wazero with the default configuration (no memory cap, no interruption of a running guest, guest stderr to the process's stderr) and is imported only by the conformance test.

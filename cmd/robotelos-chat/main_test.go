@@ -156,7 +156,7 @@ func mockServer(t *testing.T, token string) string {
 		if r.Header.Get("Authorization") != "Bearer "+token {
 			return server.Principal{}, false
 		}
-		return server.Principal{ID: "par_t", Account: "acct_t", Display: "T"}, true
+		return server.Principal{ID: "par_t", Account: "acct_t", Display: "T", Via: server.ViaDirect}, true
 	}
 	hs := httptest.NewServer(websocket.Handler(srv, auth))
 	t.Cleanup(hs.Close)

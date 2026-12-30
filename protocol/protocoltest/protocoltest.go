@@ -117,9 +117,9 @@ func (e *Env) Connect(p server.Principal) *robotelos.Client {
 }
 
 // NewPrincipal makes a principal. id is the participant id (it becomes the
-// sender of its events), account the tenant it belongs to.
+// sender of its events), account the tenant it belongs to. It signed in directly.
 func NewPrincipal(id, account string) server.Principal {
-	return server.Principal{ID: id, Account: account, Display: id}
+	return server.Principal{ID: id, Account: account, Display: id, Via: server.ViaDirect}
 }
 
 // Reply is an agent that answers each message with the next of the given

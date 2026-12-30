@@ -92,7 +92,7 @@ func TestAPlanBecomesAProposalWithDerivedFactsAndCriteria(t *testing.T) {
 
 type allowAllPolicy struct{}
 
-func (allowAllPolicy) Authorize(context.Context, string, string) error { return nil }
+func (allowAllPolicy) Authorize(context.Context, Question) (Ruling, error) { return Ruling{}, nil }
 
 func TestTwoStepsGiveTwoCriteriaAndSeparateFacts(t *testing.T) {
 	cat := answerRegistry(t)

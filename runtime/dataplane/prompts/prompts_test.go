@@ -498,3 +498,16 @@ func TestTheNarratorPromptSaysWhatStaysBesideASecondBooking(t *testing.T) {
 		t.Errorf("the narrator prompt version is %q, want 62 or later", p.Version)
 	}
 }
+
+// When only a part of what was asked for is done again, the rest is said to stand (ADR 0052 decision 4), and the prompt version moved with it.
+func TestTheNarratorPromptSaysWhatStillStands(t *testing.T) {
+	p := Narrator()
+	for _, words := range []string{`A "still_stands" list`, "never say that it was cancelled, that it is done again or that it needs a yes", `With "still_stands", only what the "outputs"`} {
+		if !strings.Contains(p.Text, words) {
+			t.Errorf("the narrator prompt does not say %q", words)
+		}
+	}
+	if v, err := strconv.Atoi(p.Version); err != nil || v < 64 {
+		t.Errorf("the narrator prompt version is %q, want 64 or later", p.Version)
+	}
+}

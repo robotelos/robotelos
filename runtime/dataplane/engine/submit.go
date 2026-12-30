@@ -57,6 +57,9 @@ type Request struct {
 	// Follows is the achieved goal whose effect the world undid, when the request does its work again (effects.go, ADR 0052 decision
 	// 4). The engine makes it from a trusted observation, never from a message.
 	Follows string `json:"follows,omitempty"`
+	// Redo names what is done again by a run that follows a goal (redo.go): the step is taken from the plan of the run that did it, and no model
+	// plans it. A request without it, such as one of a press or one made before the field was there, is planned as it was asked.
+	Redo *RedoRef `json:"redo,omitempty"`
 	// UndoneThing is the thing that effect was about, when what rests on it is to be brought up by this run (affected.go).
 	UndoneThing string `json:"undone_thing,omitempty"`
 	// Press says that the request is a press of a widget's button (press.go, ADR 0054): it is planned from what the button does, without
@@ -67,6 +70,12 @@ type Request struct {
 	AdmissionsPerMinute int `json:"-"`
 	// Cancel says that the run asks whether to cancel a thing that a stop found to stand (leftover.go). The engine makes it, never a message.
 	Cancel *CancelRef `json:"cancel,omitempty"`
+}
+
+// RedoRef names the effect that the world undid, by its key, and the run that had made it.
+type RedoRef struct {
+	RunID  string `json:"run_id"`
+	Effect string `json:"effect"`
 }
 
 // CancelRef names the kept thing that a run offers to cancel.

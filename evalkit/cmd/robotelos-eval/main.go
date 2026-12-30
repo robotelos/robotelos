@@ -82,6 +82,7 @@ Exit codes: 0 no regression, 1 regression against the baseline, 2 wrong usage or
 		newReferCommand(getenv),
 		newTermsCommand(getenv),
 		newGlossaryCommand(getenv),
+		newTellingCommand(getenv),
 		newJourneysCommand(),
 	)
 	return cmd

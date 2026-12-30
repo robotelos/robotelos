@@ -8,6 +8,19 @@
     ([ADR 0065](0065-goals-belong-to-an-owner-conversations-are-streams.md), decision 9), backups and legal holds (ADR 0004).
 - **Depends on:** ADR 0059 (decision 11), ADR 0065 (decision 9).
 
+## In short
+
+**Problem.** Robotelos keeps what it booked, such as a table or a ride, so that a person can cancel it later. Without a rule for how long this data stays, it may be kept only in tests, and a cancel cannot be offered in production.
+
+**Options.**
+
+- Keep a thing for a period after it is over, then delete it (chosen)
+- Delete things together with their conversation
+- Wait until all erasure is built at once
+- Encrypt the values and destroy the key
+
+**Decision.** A thing is deleted 90 days after it is over, with its links and facts, but never while open work still needs it. A command also deletes the things of one person on request. This does not erase the conversation or the record of what was done.
+
 ## Context
 
 ADR 0059 keeps what a capability made, such as a table or a ride, as a thing with an identity. Its decision 11 allows this for simulated

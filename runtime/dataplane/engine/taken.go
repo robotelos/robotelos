@@ -120,6 +120,9 @@ func (e *Engine) adoptProposal(ctx context.Context, st *runState, p taskplanner.
 	if err == nil {
 		plan, err = confirmTaken(plan, taken)
 	}
+	if errors.Is(err, errNoRuling) {
+		return false, err
+	}
 	if err != nil {
 		if errors.Is(err, taskplanner.ErrNotAuthorized) {
 			return e.stop(ctx, st, "not_authorized", "the account may not use a capability of the plan: "+err.Error(), stopNotAllowed)

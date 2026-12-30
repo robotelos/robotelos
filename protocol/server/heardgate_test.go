@@ -77,7 +77,7 @@ func TestMarkHeardRefusesAnUnknownSpokeBeforeEnd(t *testing.T) {
 func TestTheFirstMarkerOfASenderIsJudgedWhole(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
 	r.addMember("par_guest", "member", "member", "join")
-	guest := r.dial(Principal{ID: "par_guest", Account: "acct_t"})
+	guest := r.dial(Principal{ID: "par_guest", Account: "acct_t", Via: ViaDirect})
 	h := func(v string) protocol.HeardContent {
 		return protocol.HeardContent{PlayedMs: 1000, TotalMs: 3000, HeardText: heardMessageText, Method: protocol.HeardMethodEstimate, SpokeBeforeEnd: v}
 	}
@@ -136,7 +136,7 @@ func TestTheFirstMarkerOfASenderIsJudgedWhole(t *testing.T) {
 // The server says at initialize that it takes spoke_before_end.
 func TestTheServerAdvertisesSpokeBeforeEnd(t *testing.T) {
 	r := newHeardRig(t, memstore.New())
-	c := dialKind(t, r.srv, Principal{ID: "par_x", Account: "acct_t"}, "voice")
+	c := dialKind(t, r.srv, Principal{ID: "par_x", Account: "acct_t", Via: ViaDirect}, "voice")
 	if !slices.Contains(c.ServerFeatures(), protocol.FeatureHeardSpokeBeforeEnd) {
 		t.Fatalf("features %q, want %q", c.ServerFeatures(), protocol.FeatureHeardSpokeBeforeEnd)
 	}

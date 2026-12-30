@@ -99,19 +99,14 @@ func authModes(t *testing.T) map[string]struct {
 	}
 }
 
-// A gateway accepts only a token whose audience names its own environment and fleet, in Authorization and in
-// X-Auth-Identity alike.
+// A gateway accepts only a token whose audience names its own environment and fleet, in Authorization.
 func TestTheGatewayAcceptsOnlyTokensForItsEnvironmentAndFleet(t *testing.T) {
 	for mode, m := range authModes(t) {
 		t.Run(mode, func(t *testing.T) {
 			cfg := m.config("dev", gatewayFleet)
-			authenticator, err := cfg.Authenticator()
+			admission, err := cfg.Admission()
 			if err != nil {
 				t.Fatal(err)
-			}
-			identity, err := cfg.IdentityAuthenticator()
-			if err != nil || identity == nil {
-				t.Fatalf("identity authenticator: %v, %v", identity, err)
 			}
 			for audience, accepted := range map[string]bool{
 				"robotelos-gateway:dev:" + gatewayFleet:  true,
@@ -121,11 +116,8 @@ func TestTheGatewayAcceptsOnlyTokensForItsEnvironmentAndFleet(t *testing.T) {
 				"robotelos-gateway:dev:" + otherFleet:    false,
 			} {
 				token := m.sign(claimsFor(audience))
-				if _, err := authenticator.Authenticate(t.Context(), token); (err == nil) != accepted {
+				if _, err := admission.Admit(t.Context(), []string{"Bearer " + token}, nil); (err == nil) != accepted {
 					t.Errorf("Authorization with audience %q: err = %v, want accepted = %v", audience, err, accepted)
-				}
-				if _, err := identity.Authenticate(t.Context(), token); (err == nil) != accepted {
-					t.Errorf("X-Auth-Identity with audience %q: err = %v, want accepted = %v", audience, err, accepted)
 				}
 			}
 		})
@@ -142,11 +134,8 @@ func TestTheJWTVerifierNeedsAnEnvironmentAndAFleet(t *testing.T) {
 			"fleet not an id":   m.config("dev", "nonprod-1"),
 			"fleet with spaces": m.config("dev", " "+gatewayFleet),
 		} {
-			if _, err := cfg.Authenticator(); err == nil {
-				t.Errorf("%s, %s: Authenticator built", mode, name)
-			}
-			if _, err := cfg.IdentityAuthenticator(); err == nil {
-				t.Errorf("%s, %s: IdentityAuthenticator built", mode, name)
+			if _, err := cfg.Admission(); err == nil {
+				t.Errorf("%s, %s: Admission built", mode, name)
 			}
 		}
 	}

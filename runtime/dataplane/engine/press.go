@@ -63,6 +63,9 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 		return true, e.reportPlanless(ctx, st, reportUnsupported, narratorFact("plan.unsupported", map[string]any{"reason": "the button is no longer there"}))
 	}
 	plan, err := e.admitReadingAgain(ctx, st, proposal)
+	if errors.Is(err, errNoRuling) {
+		return false, err
+	}
 	if err != nil {
 		if _, broken := errors.AsType[*taskplanner.ValidationError](err); broken {
 			// What the button would send breaks the contract of its capability: nothing is sent, and the person is told.
@@ -81,7 +84,7 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 // admitted without it, so that the policy of a widget's capability never stops the change the person asked for.
 func (e *Engine) admitReadingAgain(ctx context.Context, st *runState, p taskplanner.Proposal) (taskplanner.Plan, error) {
 	plan, err := e.admit(ctx, st, p)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoRuling) {
 		if asked, had := p.WithoutReadingAgain(); had {
 			return e.admit(ctx, st, asked)
 		}

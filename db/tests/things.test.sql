@@ -2,7 +2,7 @@
 
 BEGIN;
 
-SELECT plan(24);
+SELECT plan(28);
 
 SELECT has_table('robotelos_things');
 SELECT has_table('robotelos_thing_links');
@@ -13,12 +13,15 @@ SELECT is_empty(
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity) $$,
   'row level security is enabled and forced on things and links'
 );
-SELECT policies_are('robotelos_things', ARRAY['account_isolation', 'engine_all']);
-SELECT policies_are('robotelos_thing_links', ARRAY['account_isolation', 'engine_all']);
+SELECT policies_are('robotelos_things', ARRAY['account_isolation', 'engine_all', 'retention_all']);
+SELECT policies_are('robotelos_thing_links', ARRAY['account_isolation', 'engine_all', 'retention_all']);
 SELECT table_privs_are('robotelos_things', 'robotelos_app', ARRAY['SELECT'], 'the application only reads things');
 SELECT table_privs_are('robotelos_things', 'robotelos_engine', ARRAY['SELECT', 'INSERT'], 'the engine changes and deletes no thing');
 SELECT table_privs_are('robotelos_thing_links', 'robotelos_app', ARRAY['SELECT'], 'the application only reads links');
 SELECT table_privs_are('robotelos_thing_links', 'robotelos_engine', ARRAY['SELECT', 'INSERT'], 'the engine deletes no link');
+SELECT table_privs_are('robotelos_things', 'robotelos_retention', ARRAY['SELECT', 'DELETE'], 'the retention command changes no thing');
+SELECT table_privs_are('robotelos_thing_links', 'robotelos_retention', ARRAY['SELECT', 'DELETE'], 'the retention command changes no link');
+SELECT table_privs_are('robotelos_facts', 'robotelos_retention', ARRAY['SELECT', 'DELETE'], 'the retention command changes no fact');
 SELECT column_privs_are('robotelos_thing_links', 'ended_at', 'robotelos_engine', ARRAY['SELECT', 'INSERT', 'UPDATE'], 'the engine ends a link');
 
 CREATE FUNCTION pg_temp.thing(n int, account text, owner text, src text, kind text, ext text) RETURNS void LANGUAGE sql AS $$
@@ -40,6 +43,12 @@ SELECT throws_ok($$ SELECT pg_temp.link(3, 'for', 1, 'alice') $$, '23505', NULL,
 SELECT throws_ok($$ SELECT pg_temp.link(3, 'near', 1, 'alice') $$, '23514', NULL, 'the relations are a closed set');
 SELECT throws_ok($$ SELECT pg_temp.link(1, 'for', 1, 'alice') $$, '23514', NULL, 'nothing rests on itself');
 SELECT throws_ok($$ SELECT pg_temp.link(1, 'for', 4, 'alice') $$, '23503', NULL, 'no link leads to the thing of another person');
+
+INSERT INTO robotelos_facts (account_id, scope_kind, scope_id, key, value, source)
+VALUES ('acct_1', 'resource', 'thing_1', 'name', '1', 's'), ('acct_1', 'goal', 'goal_1', 'name', '1', 's');
+SET LOCAL ROLE robotelos_retention;
+SELECT results_eq($$ SELECT scope_kind FROM robotelos_facts $$, ARRAY['resource'], 'the retention command reaches only the values of things');
+RESET ROLE;
 
 SET LOCAL ROLE robotelos_app;
 SELECT set_config('robotelos.account_id', 'acct_2', true);
