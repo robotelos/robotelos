@@ -12,15 +12,15 @@ hero:
 
 quickstart:
   kicker: "快速开始"
-  title: "大约五分钟，跑起一个实例"
-  lead: "你需要 Go 和 Docker。<code>robotelos dev up</code> 会启动 PostgreSQL、执行数据库迁移，并运行一个带确定性模拟智能体的网关，用来演示审批的实际效果。"
+  title: "在本地运行实例，并与智能体对话"
+  lead: "你需要 Docker。<code>robotelos dev up</code> 会启动 PostgreSQL、执行数据库迁移，并运行一个带确定性模拟智能体的网关，用来演示审批的实际效果。"
   steps_label: "从笔记本到生产"
   steps:
     - { key: install, verb: "本地启动", short: "robotelos dev up 会运行 PostgreSQL、网关和模拟智能体。" }
     - { key: chat, verb: "接入你的应用", short: "通过 SSE、WebSocket 或 gRPC 跟进对话。" }
     - { key: define, verb: "定义智能体", short: "用 YAML 描述它，并应用到控制平面。" }
     - { key: release, verb: "部署", short: "以声明式方式滚动发布新版本。" }
-  note: "第一步和第二步在你的笔记本上即可完成。定义并发布智能体需要 Robotelos 控制平面；{link}介绍了具体做法。"
+  note: "第一步和第二步在你的笔记本上即可完成。<code>robotelos dev up</code> 也会在本机启动用于登录的控制平面。{link}介绍了如何定义并发布智能体。"
   note_link: { label: "发布智能体", url: "docs/operate/ship-an-agent/" }
   primary: { label: "按快速开始操作", url: "docs/getting-started/quickstart/" }
   secondary: { label: "故障排查", url: "docs/troubleshooting/common-problems/" }

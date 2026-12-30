@@ -73,7 +73,7 @@ main:
   - name: "クイックスタート"
     parent: developers
     url: "/docs/getting-started/quickstart/"
-    pre: "約5分で動くインスタンスを用意"
+    pre: "ローカルでインスタンスを起動し、エージェントと会話"
     weight: 1
   - name: "ドキュメント"
     parent: developers
