@@ -4,7 +4,10 @@
 
 # Test of scripts/snapshot-release.sh with a fake `gh` on PATH. The fake keeps the releases and tags of a pretend
 # repository as files, records every call (one file per call, one argument per line) and answers like gh: "release not
-# found" for an absent release, "HTTP 404" for an absent ref. Nothing reaches GitHub. Run: make release-scripts-test
+# found" for an absent release, "HTTP 404" for an absent ref. FAKE_MAIN lists the commits of main, oldest first; FAKE_SIDE
+# lists known commits that are not on main. Compare answers from the two lists, and 404 for any other commit. The answer
+# shapes of compare and commits are written from the GitHub documentation, not recorded. Nothing reaches GitHub. Run:
+# make release-scripts-test
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/release-test-lib.sh
@@ -21,9 +24,18 @@ cat >"$fakebin/gh" <<'FAKE'
 n=$(($(find "$FAKE_CALLS" -type f | wc -l) + 1))
 printf '%s\n' "$@" >"$FAKE_CALLS/$(printf '%03d' "$n")"
 if [ -n "${FAKE_GH_FAIL_ON:-}" ] && [[ "$*" == *"$FAKE_GH_FAIL_ON"* ]]; then
-  echo "HTTP 502: Bad Gateway" >&2
+  echo "${FAKE_GH_FAIL_MSG:-HTTP 502: Bad Gateway}" >&2
   exit 1
 fi
+# index COMMIT: the position of COMMIT on main, 0 for a known commit beside main, nothing for an unknown one.
+index() {
+  local c i=0
+  for c in $FAKE_MAIN; do
+    i=$((i + 1))
+    [ "$c" = "$1" ] && { echo "$i"; return; }
+  done
+  [[ " $FAKE_SIDE " == *" $1 "* ]] && echo 0
+}
 has() {
   local want="$1" a
   shift
@@ -44,7 +56,11 @@ case "$1 $2" in
   "release delete")
     [ -e "$FAKE_STATE/releases/$3" ] || { echo "release not found" >&2; exit 1; }
     rm -f "$FAKE_STATE/releases/$3"
-    if has --cleanup-tag "$@"; then rm -f "$FAKE_STATE/tags/$3"; fi
+    if has --cleanup-tag "$@"; then
+      # Like gh: the release goes first; a missing tag then fails the command.
+      [ -e "$FAKE_STATE/tags/$3" ] || { echo "failed to delete tag \"$3\": HTTP 404: Reference does not exist" >&2; exit 1; }
+      rm -f "$FAKE_STATE/tags/$3"
+    fi
     ;;
   "release create")
     if [ -e "$FAKE_STATE/releases/$3" ]; then
@@ -55,10 +71,36 @@ case "$1 $2" in
     cp "$FAKE_STATE/tags/$3" "$FAKE_STATE/releases/$3"
     ;;
   api*)
-    if [[ "$*" == *"/commits/main"* ]]; then
-      echo "$FAKE_HEAD"
-      exit 0
-    fi
+    head="${FAKE_MAIN##* }"
+    case "$2" in
+      */commits/tags/*)
+        [ -e "$FAKE_STATE/tags/${2##*/tags/}" ] || { echo "gh: No commit found for SHA (HTTP 422)" >&2; exit 1; }
+        cat "$FAKE_STATE/tags/${2##*/tags/}"
+        exit 0
+        ;;
+      */compare/*...*)
+        range="${2##*/compare/}"
+        base="${range%%...*}" to="${range##*...}"
+        # FAKE_STATUS_FOR names a range whose answer is forced to FAKE_STATUS (an unknown status, for example).
+        [ -n "${FAKE_STATUS_FOR:-}" ] && [ "$range" = "$FAKE_STATUS_FOR" ] && { echo "$FAKE_STATUS"; exit 0; }
+        [ "$to" = main ] && to="$head"
+        b="$(index "$base")" t="$(index "$to")"
+        if [ -z "$b" ] || [ -z "$t" ]; then
+          echo "gh: Not Found (HTTP 404)" >&2
+          exit 1
+        fi
+        if [ "$base" = "$to" ]; then
+          echo identical
+        elif [ "$b" = 0 ] || [ "$t" = 0 ]; then
+          echo diverged
+        elif [ "$t" -gt "$b" ]; then
+          echo ahead
+        else
+          echo behind
+        fi
+        exit 0
+        ;;
+    esac
     path="${!#}"
     tag="${path##*/tags/}"
     if has DELETE "$@"; then
@@ -80,7 +122,12 @@ chmod +x "$fakebin/gh"
 
 repo="robotelos/robotelos"
 sha="abc1234def0123456789abcdef0123456789abcd"
-other="0000000def0123456789abcdef0123456789abcd"
+other="0000000def0123456789abcdef0123456789abcd" # on main, older than $sha
+newer="fffffffdef0123456789abcdef0123456789abcd" # on main, newer than $sha
+side="5555555def0123456789abcdef0123456789abcd"  # known, not on main
+unknown="9999999def0123456789abcdef0123456789abcd"
+head_is_sha="$other $sha"
+head_moved="$other $sha $newer"
 snap="0.1.1-dev.12+abc1234"
 dated="0.1.1-dev.12-abc1234"
 
@@ -106,12 +153,21 @@ reset_state() {
   done
 }
 
-# run_rel: the environment comes from V, TS, EV, AD, R, S (defaults: a clean snapshot of a push).
+# published_at COMMIT: a repository whose rolling release and tag are at COMMIT.
+published_at() {
+  reset_state snapshot
+  echo "$1" >"$FAKE_STATE/tags/snapshot"
+  echo "$1" >"$FAKE_STATE/releases/snapshot"
+}
+
+# run_rel: the environment comes from V, TS, EV, AD, R, S, MAIN (defaults: a clean snapshot of a push of the head of
+# main). FAIL_ON makes the gh calls that contain it fail with FAIL_MSG (default HTTP 502).
 run_rel() {
   local -a ghout=()
   [ -z "${GO:-}" ] || ghout=(GITHUB_OUTPUT="$GO")
   out="$(env -i "${ghout[@]}" PATH="$fakebin:$PATH" HOME="$HOME" FAKE_STATE="$FAKE_STATE" FAKE_CALLS="$FAKE_CALLS" \
-    FAKE_GH_FAIL_ON="${FAIL_ON:-}" FAKE_HEAD="${HEAD_SHA-$sha}" GH_TOKEN=not-a-token REPO="${R-$repo}" VERSION="${V-$snap}" SHA="${S-$sha}" \
+    FAKE_GH_FAIL_ON="${FAIL_ON:-}" FAKE_GH_FAIL_MSG="${FAIL_MSG:-}" FAKE_STATUS_FOR="${STATUS_FOR:-}" FAKE_STATUS="${STATUS:-}" \
+    FAKE_MAIN="${MAIN-$head_is_sha}" FAKE_SIDE="$side" GH_TOKEN=not-a-token REPO="${R-$repo}" VERSION="${V-$snap}" SHA="${S-$sha}" \
     TREE_STATE="${TS-clean}" EVENT="${EV-push}" ASSET_DIR="${AD-$assets}" bash "$script" 2>&1)"
   code=$?
   printf '%s\n' "$out" >>"$work/all.out"
@@ -129,6 +185,15 @@ nof() { calls_of "$1" "$2" | grep -c . | tr -d ' '; }
 # arg_after FILE FLAG: the argument that follows FLAG in a call file.
 arg_after() { grep -A1 -x -- "$2" "$1" | sed -n 2p; }
 releases() { find "$FAKE_STATE/releases" -type f -printf '%f\n' | sort | tr '\n' ' '; }
+state() { (cd "$FAKE_STATE" && grep -r . . 2>/dev/null | sort); }
+# assert_untouched NAME BEFORE: no create and no delete was called, and the releases and tags are still BEFORE.
+assert_untouched() {
+  if ! grep -qxE 'create|delete|DELETE' "$FAKE_CALLS"/* 2>/dev/null && [ "$(state)" = "$2" ]; then
+    pass "$1: nothing deleted or created"
+  else
+    bad "$1: something was deleted or created: $(dump)"
+  fi
+}
 dump() { for f in "$FAKE_CALLS"/*; do [ -e "$f" ] && echo "[$(tr '\n' ' ' <"$f")]"; done; }
 # assert_create TAG NAME: the create call of TAG has the flags of a pre-release on $sha, the notes and the assets.
 assert_create() {
@@ -275,19 +340,6 @@ EV=push FAIL_ON="git/ref/tags/snapshot" run_rel
 check "tag read fails with HTTP 502: refused" 1 "$code" "$out"
 [ "$(nof create snapshot)" = 0 ] && [ "$(nof delete snapshot)" = 0 ] && ! grep -qx DELETE "$FAKE_CALLS"/* 2>/dev/null && pass "tag read fails: nothing deleted or created" || bad "tag read fails: $(dump)"
 
-# --- A re-run of an old run: SHA is no longer the head of main, so nothing is touched ---
-for ev in push schedule; do
-  reset_state snapshot
-  EV="$ev" HEAD_SHA="$other" run_rel
-  check "$ev, SHA is not the head of main: exit 0" 0 "$code" "$out" "head of main"
-  [ "$(nof create snapshot)" = 0 ] && [ "$(nof delete snapshot)" = 0 ] && [ "$(nof create "$dated")" = 0 ] && pass "$ev, old SHA: no create, no delete" || bad "$ev, old SHA: $(dump)"
-  [ "$(cat "$FAKE_STATE/releases/snapshot")" = "$other" ] && pass "$ev, old SHA: the release snapshot is untouched" || bad "$ev, old SHA: $(releases)"
-done
-reset_state
-EV=push FAIL_ON="commits/main" run_rel
-check "reading the head of main fails: refused" 1 "$code" "$out"
-[ "$(ncalls)" = 1 ] && pass "head read fails: no other gh call" || bad "head read fails: $(dump)"
-
 # --- The output published=true|false in the file GITHUB_OUTPUT names (the job verify-release runs only on true) ---
 gout="$work/github_output"
 # published_is NAME WANT: the file holds exactly one line published=WANT.
@@ -305,8 +357,8 @@ EV=schedule GO="$gout" run_rel
 published_is "output, schedule of the head" true
 reset_state
 rm -f "$gout"
-EV=push HEAD_SHA="$other" GO="$gout" run_rel
-published_is "output, old SHA" false
+EV=push MAIN="$head_moved" GO="$gout" run_rel
+published_is "output, no release yet and SHA is not the head" false
 for ev in workflow_dispatch pull_request; do
   rm -f "$gout"
   EV="$ev" GO="$gout" run_rel
@@ -323,6 +375,137 @@ rm -f "$gout"
 EV=push run_rel
 check "output unset: succeeds" 0 "$code" "$out"
 [ ! -e "$gout" ] && ! grep -q 'published=' "$work/all.out" && pass "output unset: nothing written" || bad "output unset: a file or line was written"
+
+# --- The rolling release moves forward only: the published commit decides, not the head of main (issue #1137) ---
+# run_case: run_rel with a fresh GITHUB_OUTPUT; $before is the state before the run.
+run_case() {
+  rm -f "$gout"
+  before="$(state)"
+  GO="$gout" run_rel
+}
+# assert_rolling_replaced NAME: the rolling release was deleted, then created at $sha.
+assert_rolling_replaced() {
+  check "$1: succeeds" 0 "$code" "$out"
+  [ "$(nof delete snapshot)" = 1 ] && [ "$(nof create snapshot)" = 1 ] && [ "$(cat "$FAKE_STATE/tags/snapshot")" = "$sha" ] &&
+    pass "$1: snapshot is replaced, now at the commit" || bad "$1: snapshot is not replaced: $(dump) $out"
+  published_is "$1" true
+}
+
+published_at "$other"
+EV=push MAIN="$head_moved" run_case
+assert_rolling_replaced "push, newer than published, the head has moved"
+
+published_at "$sha"
+EV=push MAIN="$head_moved" run_case
+assert_rolling_replaced "push, the published commit again, the head has moved"
+
+published_at "$newer"
+EV=push MAIN="$head_moved" run_case
+check "push, older than published: exit 0" 0 "$code" "$out" "older than the published"
+assert_untouched "push, older than published" "$before"
+published_is "push, older than published" false
+
+published_at "$side"
+EV=push run_case
+check "push, published commit diverged: exit 0 with a warning" 0 "$code" "$out" "::warning::"
+assert_untouched "push, published commit diverged" "$before"
+published_is "push, published commit diverged" false
+
+for ev in push schedule; do
+  published_at "$other"
+  EV="$ev" S="$side" run_case
+  check "$ev, SHA not on main: exit 0" 0 "$code" "$out" "not on main"
+  assert_untouched "$ev, SHA not on main" "$before"
+  published_is "$ev, SHA not on main" false
+done
+
+# --- Without both the release and its tag there is no published commit: only the head of main is published ---
+reset_state
+EV=push MAIN="$head_moved" run_case
+check "neither release nor tag, SHA is not the head: exit 0" 0 "$code" "$out" "head of main"
+assert_untouched "neither release nor tag, SHA is not the head" "$before"
+
+reset_state
+echo "$other" >"$FAKE_STATE/tags/snapshot"
+EV=push MAIN="$head_moved" run_case
+check "orphan tag, SHA is not the head: exit 0" 0 "$code" "$out" "head of main"
+assert_untouched "orphan tag, SHA is not the head" "$before"
+published_is "orphan tag, SHA is not the head" false
+
+published_at "$other"
+rm "$FAKE_STATE/tags/snapshot"
+EV=push MAIN="$head_moved" run_case
+check "release without tag, SHA is not the head: exit 0" 0 "$code" "$out" "head of main"
+assert_untouched "release without tag, SHA is not the head" "$before"
+published_is "release without tag, SHA is not the head" false
+
+published_at "$other"
+rm "$FAKE_STATE/tags/snapshot"
+EV=push run_case
+assert_rolling_replaced "release without tag, SHA is the head"
+
+# --- The nightly run creates its dated release also when the rolling one is skipped; published stays false ---
+# schedule_dated_only NAME: only the dated release is created, and the rolling one is as before.
+schedule_dated_only() {
+  local rolling
+  rolling="$(state | grep '/snapshot:')"
+  EV=schedule MAIN="$head_moved" run_case
+  check "$1: succeeds" 0 "$code" "$out"
+  assert_create "$dated" "$1"
+  [ "$(cat "$FAKE_STATE/tags/$dated" 2>/dev/null)" = "$sha" ] && pass "$1: the dated tag is at the commit" || bad "$1: dated tag: $(dump)"
+  [ "$(nof create snapshot)" = 0 ] && ! grep -qxE 'delete|DELETE' "$FAKE_CALLS"/* && [ "$(state | grep '/snapshot:')" = "$rolling" ] &&
+    pass "$1: the rolling release is untouched" || bad "$1: rolling: $(dump)"
+  published_is "$1" false
+}
+published_at "$newer"
+schedule_dated_only "schedule, older than published"
+before="$(state)"
+rm -f "${FAKE_CALLS:?}"/*
+EV=schedule MAIN="$head_moved" run_case
+check "schedule, older than published, again: succeeds" 0 "$code" "$out"
+assert_untouched "schedule, older than published, again" "$before"
+published_at "$side"
+schedule_dated_only "schedule, published commit diverged"
+reset_state
+schedule_dated_only "schedule, no release yet and SHA is not the head"
+
+published_at "$other"
+EV=schedule MAIN="$head_moved" run_case
+assert_rolling_replaced "schedule, newer than published, the head has moved"
+[ "$(nof create "$dated")" = 1 ] && pass "schedule, newer than published: the dated release is created" || bad "schedule, newer than published: $(dump)"
+
+# --- Every read comes before the first delete; a failing read is an error, never "absent" ---
+# read_fails NAME FAIL_ON MESSAGE
+read_fails() {
+  published_at "$other"
+  EV=schedule FAIL_ON="$2" FAIL_MSG="$3" run_case
+  check "$1 fails with $3: refused" 1 "$code" "$out" "$3"
+  assert_untouched "$1 fails with $3" "$before"
+}
+for msg in "HTTP 502: Bad Gateway" "gh: Not Found (HTTP 404)"; do
+  read_fails "compare of SHA with main" "compare/$sha...main" "$msg"
+  read_fails "read of the published commit" "commits/tags/snapshot" "$msg"
+  read_fails "compare with the published commit" "compare/$other...$sha" "$msg"
+  read_fails "read of the dated release" "release view $dated" "$msg"
+  read_fails "read of the rolling release" "release view snapshot" "$msg"
+done
+read_fails "read of the rolling tag" "git/ref/tags/snapshot" "HTTP 502: Bad Gateway"
+
+published_at "$other"
+EV=push S="$unknown" run_case
+check "SHA unknown to GitHub: refused" 1 "$code" "$out" "HTTP 404"
+assert_untouched "SHA unknown to GitHub" "$before"
+
+# --- An answer that is no known status or no commit is refused ---
+published_at "not-a-commit"
+EV=push run_case
+check "published commit is not a hash: refused" 1 "$code" "$out" "not a commit"
+assert_untouched "published commit is not a hash" "$before"
+
+published_at "$other"
+EV=push STATUS_FOR="$other...$sha" STATUS=rebased run_case
+check "unknown compare status of published...SHA: refused" 1 "$code" "$out" "unknown status 'rebased'"
+assert_untouched "unknown compare status of published...SHA" "$before"
 
 grep -q not-a-token "$work/all.out" && bad "the token appears in an output" || pass "the token is never printed"
 exit "$fail"

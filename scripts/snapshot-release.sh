@@ -4,12 +4,20 @@
 
 # Publishes the archives of a snapshot of main as GitHub pre-releases (ADR 0037 decision 20, plan R5.16, issue #311).
 #
-#   EVENT=push       replaces the rolling pre-release `snapshot`: an existing one is deleted with its tag
-#                    (`gh release delete --cleanup-tag`), then it is created again on the commit SHA.
+#   EVENT=push       replaces the rolling pre-release `snapshot` when the rule below allows it: an existing one is
+#                    deleted with its tag (`gh release delete --cleanup-tag`; without the flag when the tag is missing),
+#                    then it is created again on the commit SHA.
 #   EVENT=schedule   the same, and creates the dated pre-release `<VERSION with + written as ->` (for example
-#                    0.1.1-dev.12-abc1234) once; when it already exists, it is left alone.
-# Push and schedule publish only when SHA is the current head of main (gh api repos/$REPO/commits/main); a re-run of an
-# older run prints a notice and exits 0 without touching anything.
+#                    0.1.1-dev.12-abc1234) once, also when the rolling one is skipped; when it exists, it is left alone.
+#
+# The rule (issue #1137): the rolling pre-release moves forward only. SHA does not have to be the head of main.
+#   - SHA is not on main: nothing is published, not even the dated pre-release.
+#   - The release and the tag `snapshot` both exist: it is replaced when SHA is the published commit or newer. When SHA
+#     is older, it is left alone. When the two commits have diverged, it is left alone and a ::warning:: is printed.
+#   - One of the two or both are missing: there is no published commit to compare with, so it is created only when SHA
+#     is the head of main. A leftover release or tag is removed first.
+# Every read comes before the first delete. A read that fails stops the script with nothing deleted or created; only
+# gh's "release not found" and the HTTP 404 of the tag `snapshot` mean "absent".
 #
 #   EVENT=workflow_dispatch or pull_request
 #                    publishes nothing and exits 0. Any other EVENT fails.
@@ -21,11 +29,13 @@
 # of that shape fails before any gh call. The only tag it deletes is `snapshot`.
 #
 # Inputs (environment): REPO (owner/name), VERSION, SHA (40 hex), TREE_STATE, EVENT, ASSET_DIR. gh authenticates
-# through GH_TOKEN; the script never prints it. When GITHUB_OUTPUT is set, it gets published=true or published=false.
+# through GH_TOKEN; the script never prints it. When GITHUB_OUTPUT is set, it gets published=true when the rolling
+# pre-release was created or replaced, and published=false otherwise, also when only the dated one was created.
 # Tested by scripts/snapshot-release_test.sh (make release-scripts-test).
 #
 # Known window: between the delete and the create the rolling release does not exist (a download gives 404 for a
-# moment), and every create notifies the watchers of the repository. BUILT, NEVER RUN against GitHub.
+# moment), and every create notifies the watchers of the repository. The rule of #1137 is BUILT, NEVER RUN against GitHub: the
+# answers of the compare and commits endpoints are only faked in the test.
 set -euo pipefail
 
 ROLLING=snapshot
@@ -63,6 +73,25 @@ tag_exists() {
   fi
   [[ "$err" == *"HTTP 404"* ]] && return 1
   die "reading the tag $1 failed: $err"
+}
+
+# compare BASE HEAD: prints how HEAD relates to BASE: identical, ahead, behind or diverged. Any error fails, also the 404
+# for a commit GitHub does not know. Call it as x="$(compare ...)" || exit 1.
+compare() {
+  local status
+  status="$(gh api "repos/$REPO/compare/$1...$2" --jq .status)" || die "comparing $1 with $2 failed"
+  case "$status" in
+    identical | ahead | behind | diverged) echo "$status" ;;
+    *) die "comparing $1 with $2 gave the unknown status '$status'" ;;
+  esac
+}
+
+# published_commit: prints the commit of the tag `snapshot`; the commits endpoint also resolves an annotated tag.
+published_commit() {
+  local commit
+  commit="$(gh api "repos/$REPO/commits/tags/$ROLLING" --jq .sha)" || die "reading the commit of the tag $ROLLING failed"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die "the tag $ROLLING gave '$commit', not a commit"
+  echo "$commit"
 }
 
 # create TAG TITLE NOTES: a pre-release on SHA with the assets.
@@ -120,37 +149,64 @@ main() {
   ASSETS+=("$ASSET_DIR/checksums.txt" "$ASSET_DIR/checksums.txt.sigstore.json")
 
   local short="${SHA:0:7}"
-  local rolling_notes="Rolling snapshot of main, version $VERSION, commit $SHA. A pre-release, not a release: it is replaced on every push to main. Check an archive against checksums.txt (sha256)."
+  local rolling_notes="Rolling snapshot of main, version $VERSION, commit $SHA. A pre-release, not a release: it is replaced by newer commits of main. Check an archive against checksums.txt (sha256)."
   local dated_notes="Nightly snapshot of main, version $VERSION, commit $SHA. A pre-release, not a release. Check an archive against checksums.txt (sha256)."
 
-  # A re-run of an old run must not put an old commit back: publish only when SHA is still the head of main.
-  local head
-  head="$(gh api "repos/$REPO/commits/main" --jq .sha)" || die "reading the head of main of $REPO failed"
-  if [ "$head" != "$SHA" ]; then
-    echo "snapshot-release: SHA $SHA is not the head of main ($head), a re-run of an older run; nothing is published."
+  # All reads come first: a failing one must leave everything as it is.
+  local on_main
+  on_main="$(compare "$SHA" main)" || exit 1
+  if [[ "$on_main" != identical && "$on_main" != ahead ]]; then
+    echo "snapshot-release: SHA $SHA is not on main (main is $on_main); nothing is published."
     published false
     return 0
   fi
 
-  if release_exists "$ROLLING"; then
-    gh release delete "$ROLLING" --repo "$REPO" --yes --cleanup-tag
-    echo "deleted the pre-release $ROLLING and its tag"
+  local has_release=false has_tag=false has_dated=false
+  if release_exists "$ROLLING"; then has_release=true; fi
+  if tag_exists "$ROLLING"; then has_tag=true; fi
+  if [ "$EVENT" = schedule ] && release_exists "$dated"; then has_dated=true; fi
+
+  local replace=false current relation
+  if [[ "$has_release" == true && "$has_tag" == true ]]; then
+    current="$(published_commit)" || exit 1
+    relation="$(compare "$current" "$SHA")" || exit 1
+    case "$relation" in
+      identical | ahead) replace=true ;;
+      behind) echo "snapshot-release: SHA $SHA is older than the published $current; $ROLLING is left alone." ;;
+      diverged) echo "::warning::snapshot-release: SHA $SHA and the published $current have diverged; $ROLLING is left alone." ;;
+    esac
+  elif [ "$on_main" = identical ]; then
+    replace=true
+  else
+    echo "snapshot-release: no complete pre-release $ROLLING to compare with, and SHA $SHA is not the head of main; $ROLLING is not published."
   fi
-  # An earlier delete can have removed the release but not its tag; gh would then create the release on the old commit.
-  if tag_exists "$ROLLING"; then
-    gh api -X DELETE "repos/$REPO/git/refs/tags/$ROLLING" >/dev/null
-    echo "deleted the orphan tag $ROLLING"
+
+  if [ "$replace" = true ]; then
+    if [ "$has_release" = true ]; then
+      # --cleanup-tag fails on a missing tag, after the release is already gone, so it is passed only when the tag exists.
+      if [ "$has_tag" = true ]; then
+        gh release delete "$ROLLING" --repo "$REPO" --yes --cleanup-tag
+        echo "deleted the pre-release $ROLLING and its tag"
+      else
+        gh release delete "$ROLLING" --repo "$REPO" --yes
+        echo "deleted the pre-release $ROLLING (it had no tag)"
+      fi
+    elif [ "$has_tag" = true ]; then
+      # An earlier delete can have removed the release but not its tag; gh would then create the release on the old commit.
+      gh api -X DELETE "repos/$REPO/git/refs/tags/$ROLLING" >/dev/null
+      echo "deleted the orphan tag $ROLLING"
+    fi
+    create "$ROLLING" "snapshot $VERSION ($short)" "$rolling_notes"
   fi
-  create "$ROLLING" "snapshot $VERSION ($short)" "$rolling_notes"
 
   if [ "$EVENT" = schedule ]; then
-    if release_exists "$dated"; then
+    if [ "$has_dated" = true ]; then
       echo "the dated pre-release $dated exists; left alone"
     else
       create "$dated" "snapshot $VERSION" "$dated_notes"
     fi
   fi
-  published true
+  published "$replace"
 }
 
 declare -a ASSETS=()
