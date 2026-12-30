@@ -4,6 +4,7 @@
 package proxy_test
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -261,5 +262,63 @@ func TestCutAfterClientBytesFollowingLeavesOtherConnectionsAlone(t *testing.T) {
 	}
 	if err := send(marked, "commit"); err == nil || p.Triggered() != 1 {
 		t.Fatalf("the commit after the key: %v, fired %d times", err, p.Triggered())
+	}
+}
+
+// The connections of the moment go silent in both directions and stay open; a new connection works.
+func TestStallSilencesOnlyTheConnectionsOfTheMoment(t *testing.T) {
+	addr, received := counter(t)
+	p := proxy.New(t, addr)
+	c := dial(t, p.Addr())
+	if _, err := c.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	p.Stall()
+	if _, err := c.Write([]byte("lost")); err != nil {
+		t.Fatal(err)
+	}
+	err := readOK(c, 300*time.Millisecond)
+	if ne, ok := errors.AsType[net.Error](err); !ok || !ne.Timeout() {
+		t.Fatalf("the stalled connection must stay open and silent, got %v", err)
+	}
+	if n := received.Load(); n != 1 {
+		t.Fatalf("the server received %d bytes, want 1: a stall loses the request too", n)
+	}
+	c2 := dial(t, p.Addr())
+	if _, err := c2.Write([]byte("y")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c2, 2*time.Second); err != nil {
+		t.Fatalf("a new connection must work during the stall: %v", err)
+	}
+}
+
+// When the server gives up on a stalled connection, the client must not learn of it.
+func TestStallHidesTheEndOfTheServerSide(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	p := proxy.New(t, ln.Addr().String())
+	c := dial(t, p.Addr())
+	upstream, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upstream.Write([]byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOK(c, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	p.Stall()
+	_ = upstream.Close()
+	err = readOK(c, 300*time.Millisecond)
+	if ne, ok := errors.AsType[net.Error](err); !ok || !ne.Timeout() {
+		t.Fatalf("the client saw the server's close through a stalled path: %v", err)
 	}
 }

@@ -39,9 +39,9 @@ func gatedServer(t *testing.T, srv *server.Server, gate func(n int32) int) (url 
 }
 
 // webSocketDialer opens a connection and initializes a client on it, as an application does.
-func webSocketDialer(url string) client.DialFunc {
+func webSocketDialer(url string, opts ...websocket.DialOption) client.DialFunc {
 	return func(ctx context.Context) (*client.Client, error) {
-		conn, err := websocket.Dial(ctx, url, "tok-alice")
+		conn, err := websocket.Dial(ctx, url, "tok-alice", opts...)
 		if err != nil {
 			return nil, err
 		}

@@ -74,7 +74,7 @@ type options struct {
 	originPatterns            []string
 }
 
-// Defaults for a server that sets no WithKeepAlive.
+// Defaults for a server that sets no WithKeepAlive and a client that sets no WithClientKeepAlive.
 const (
 	DefaultPingInterval = 30 * time.Second
 	DefaultPongTimeout  = 10 * time.Second
@@ -176,13 +176,19 @@ func Handler(srv *server.Server, auth Authenticator, opts ...Option) http.Handle
 
 // noRedirect keeps the bearer token with the address it was given for: a redirect could lead
 // to a plain-text one. The 3xx response then fails the handshake.
-var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Dial connects to a WebSocket endpoint (ws:// or wss://) with a bearer token. It does not
 // follow redirects. When the server answers 401 or 403 the error holds a transport.RefusedError.
-func Dial(ctx context.Context, url, token string) (transport.Conn, error) {
+// The handshake has a time limit of its own, so that an endpoint that says nothing cannot hold a redial.
+//
+// The client pings the server (see WithClientKeepAlive) and drops the connection when no pong comes in time. Only a
+// reader sees a pong, so call Recv continuously: a connection that nobody reads is dropped as if the server were gone.
+func Dial(ctx context.Context, url, token string, opts ...DialOption) (transport.Conn, error) {
+	o := newDialOptions(opts)
 	c, resp, err := ws.Dial(ctx, url, &ws.DialOptions{
-		HTTPClient: noRedirect,
+		// The timeout covers the handshake only: the library takes it off the client before the socket is open.
+		HTTPClient: &http.Client{CheckRedirect: noRedirect, Timeout: o.handshakeTimeout},
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}},
 	})
 	if err != nil {
@@ -192,5 +198,8 @@ func Dial(ctx context.Context, url, token string) (transport.Conn, error) {
 		return nil, fmt.Errorf("dial websocket: %w", err)
 	}
 	c.SetReadLimit(1 << 20)
-	return conn{c}, nil
+	if o.pingInterval <= 0 {
+		return conn{c}, nil
+	}
+	return newDialedConn(ctx, c, o.pingInterval, o.pongTimeout), nil
 }
