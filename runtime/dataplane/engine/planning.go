@@ -600,6 +600,31 @@ func (e *Engine) ownWords(plan *taskplanner.Plan, outputs map[string]any) []stri
 	return out
 }
 
+// telling is what the capabilities whose outputs are told say of how to tell them (taskplanner.Result.Telling), each once, in the order of
+// the plan. Nil when none says anything.
+func (e *Engine) telling(plan *taskplanner.Plan, outputs map[string]any) map[string]any {
+	if plan == nil {
+		return nil
+	}
+	var texts []string
+	for _, s := range plan.Steps {
+		def, _ := e.cfg.Catalog.Lookup(s.Capability)
+		if def.Telling == "" || slices.Contains(texts, def.Telling) {
+			continue
+		}
+		for fact := range s.Produces {
+			if _, told := outputs[fact]; told {
+				texts = append(texts, def.Telling)
+				break
+			}
+		}
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	return map[string]any{"note": strings.Join(texts, " ")}
+}
+
 // needsInput is the data of the fact that tells the narrator what to ask. It lists the values the
 // person is to be asked for, as data: which capability and field, why, what the field means, and
 // the guess when there is one to confirm. The words are the narrator's, in the person's

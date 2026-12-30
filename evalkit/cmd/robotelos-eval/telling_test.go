@@ -14,8 +14,8 @@ import (
 	"github.com/robotelos/robotelos/evalkit"
 )
 
-// The telling target measures every arm and writes what each said.
-func TestTheTellingTargetComparesTheArms(t *testing.T) {
+// The telling target measures both groups and writes what the model said.
+func TestTheTellingTargetMeasuresBothGroups(t *testing.T) {
 	var ans atomic.Value
 	ans.Store(chat)
 	out := filepath.Join(t.TempDir(), "telling.json")
@@ -24,7 +24,7 @@ func TestTheTellingTargetComparesTheArms(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d:\n%s%s", code, stdout, stderr)
 	}
-	for _, want := range []string{"today  unknown right", "own    unknown right", "roles  unknown right", "prompt narrator-telling@", "roles tell an unknown source better than today: " + evalkit.TermsNotJudged} {
+	for _, want := range []string{"unknown right", "known   right", "prompt narrator@"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("the output misses %q:\n%.1500s", want, stdout)
 		}
@@ -33,9 +33,6 @@ func TestTheTellingTargetComparesTheArms(t *testing.T) {
 		t.Errorf("the report: %v", err)
 	}
 	for name, bad := range map[string][]string{
-		"no such arm":    {"--arms", "graph"},
-		"an arm twice":   {"--arms", "own,own"},
-		"no arm":         {"--arms", ""},
 		"no such set":    {"--set", "all"},
 		"no file":        {"--data", out + ".no"},
 		"another file":   {"--data", out},

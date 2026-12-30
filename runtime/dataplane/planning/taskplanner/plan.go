@@ -91,6 +91,10 @@ type Result struct {
 	// compares the spans a goal recorded and tells the person where two take up the same holder at once (spans.go in package engine);
 	// the model does not decide it.
 	Spans map[string]Span `json:"spans,omitempty"`
+	// Telling says how the outputs are told: what they are, and what must be said of them or left out. The owner of the capability writes
+	// it. The narrator gets it with the outputs, so that its prompt knows no capability (ADR 0067). Without it the outputs are told by the
+	// general rules alone.
+	Telling string `json:"telling,omitempty"`
 }
 
 // Rules say what is allowed: when a person has to agree, and when a call may be sent again. They are for the owner of the capability to declare;

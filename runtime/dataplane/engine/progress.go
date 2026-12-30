@@ -98,6 +98,9 @@ func (e *Engine) progress(ctx context.Context, st *runState, goal goals.Goal) (b
 			}
 			milestone = fmt.Sprintf("step%d", i+1)
 			data := map[string]any{"step": planSteps[i].Key, "index": i + 1, "total": n, "outputs": outputs, "next": planSteps[i+1].Key}
+			if telling := e.telling(st.Plan, outputs); telling != nil {
+				data["telling"] = telling
+			}
 			if own := e.ownWords(st.Plan, outputs); len(own) > 0 {
 				data[foreign.OwnWords] = own
 			}

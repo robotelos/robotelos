@@ -39,6 +39,7 @@ func webSearch() taskplanner.CapabilityDef {
 			},
 		},
 		Result: taskplanner.Result{
+			Telling:  webTelling,
 			Outputs:  []string{"results", "count", "left_out", "retrieved_at", "source"},
 			Internal: []string{"source"},
 			Outcome:  somethingFound(),
@@ -80,6 +81,7 @@ func offersCompare() taskplanner.CapabilityDef {
 			Askable: []string{"postal_code", "yearly_usage", "usage_unit", "current_monthly", "current_unit_price"},
 		},
 		Result: taskplanner.Result{
+			Telling:  offersTelling,
 			Outputs:  []string{"offers", "count", "lowest_total", "best_saving", "left_out", "left_out_count", "basis", "current_total", "whole_market", "retrieved_at", "source"},
 			Internal: []string{"source"},
 			Outcome:  somethingFound(),
@@ -124,6 +126,7 @@ func restaurantSearch() taskplanner.CapabilityDef {
 			},
 		},
 		Result: taskplanner.Result{
+			Telling: venuesTelling,
 			Outputs: []string{"options", "count", "left_out", "left_out_count", "basis", "whole_market", "retrieved_at", "source"}, Internal: []string{"source"},
 			Outcome: somethingFound(),
 		},

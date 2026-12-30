@@ -58,6 +58,7 @@ func photosRead() taskplanner.CapabilityDef {
 			},
 		},
 		Result: taskplanner.Result{
+			Telling:  photoTelling,
 			Outputs:  []string{"facts", "lines", "guesses", "count", "unread", "photo", "retrieved_at", "source"},
 			Internal: []string{"source"},
 			// Only what was read as text is a typed fact that a later step can be given: lines holds the facts as "name: value", the form an

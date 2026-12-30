@@ -43,6 +43,7 @@ func documentsDates() taskplanner.CapabilityDef {
 			},
 		},
 		Result: taskplanner.Result{
+			Telling: documentsTelling,
 			// private_count is there only where the owner's private items were counted instead of told: others read along, or a round tells
 			// whoever is there when it ends (ADR 0056 decision 7).
 			Outputs:         []string{"items", "count", "timed", "left_out", "left_out_count", "private_count", "basis", "retrieved_at", "source"},
@@ -102,6 +103,7 @@ func documentsCorrect() taskplanner.CapabilityDef {
 			},
 		},
 		Result: taskplanner.Result{
+			Telling: correctionTelling,
 			Outputs: []string{"status", "correction_id"}, Internal: []string{"correction_id"},
 			Outcome: &taskplanner.Outcome{Field: "status", Op: "equals", Value: json.RawMessage(`"kept"`)},
 		},
