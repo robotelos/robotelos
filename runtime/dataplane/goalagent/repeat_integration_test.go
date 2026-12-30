@@ -239,7 +239,7 @@ func whichAsked(t *testing.T, w *spokenWorld, narr *scenarios.ScriptedNarrator, 
 func TestARepeatWithTwoApprovalsOpenAsksWhich(t *testing.T) {
 	w := approvalWaiting(t)
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b2", Text: "book a table", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b2", Text: "book a table", Origin: engine.Origin{Principal: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -487,7 +487,7 @@ func twoApprovals(t *testing.T) *spokenWorld {
 	t.Helper()
 	w := approvalWaiting(t)
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b2", Text: "book a table", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b2", Text: "book a table", Origin: engine.Origin{Principal: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)

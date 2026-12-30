@@ -39,7 +39,7 @@ func New(pool *pgxpool.Pool, environment string) (*Directory, error) {
 
 // PublicAgent returns the public agent called name that is active in account. Unknown accounts,
 // unknown names, agents of other accounts, internal agents, revoked pointers and personal agents
-// (a release that answers for one subject only) are all ErrAgentNotFound. A canary candidate is
+// (a release that answers for one principal only) are all ErrAgentNotFound. A canary candidate is
 // not served: only the stable release is. An artifact that is not JSON never matches (pg_input_is_valid, PostgreSQL 16 or
 // later) instead of failing the lookup. Should two served releases of the account carry one name, as when an agent was
 // renamed and its old release is still served, the pointer that moved last answers, whatever its visibility: a newer

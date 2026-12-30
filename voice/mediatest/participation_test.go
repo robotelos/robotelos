@@ -76,15 +76,15 @@ func TestParticipationWorksOnRealSockets(t *testing.T) { //nolint:tparallel // a
 type lenient struct {
 	*participation.Session
 	needed int
-	given  map[participation.Subject]bool
+	given  map[participation.Principal]bool
 }
 
-func (l *lenient) Consent(subject participation.Subject, allowed bool) (uint64, error) {
+func (l *lenient) Consent(subject participation.Principal, allowed bool) (uint64, error) {
 	l.given[subject] = allowed
 	return l.Session.Consent(subject, allowed)
 }
 
-func (l *lenient) Reserve(subject participation.Subject, req participation.Request) (*participation.Activation, bool, error) {
+func (l *lenient) Reserve(subject participation.Principal, req participation.Request) (*participation.Activation, bool, error) {
 	given := 0
 	for _, allowed := range l.given {
 		if allowed {
@@ -92,7 +92,7 @@ func (l *lenient) Reserve(subject participation.Subject, req participation.Reque
 		}
 	}
 	if given >= l.needed {
-		for _, person := range []participation.Subject{req.Scope.Owner, req.Scope.Other} {
+		for _, person := range []participation.Principal{req.Scope.Owner, req.Scope.Other} {
 			var err error
 			if req.ConsentRevision, err = l.Session.Consent(person, true); err != nil {
 				return nil, false, err
@@ -104,7 +104,7 @@ func (l *lenient) Reserve(subject participation.Subject, req participation.Reque
 
 func needs(consents int) product {
 	return product{admission: func(s *participation.Session, _ Provider) admission {
-		return &lenient{Session: s, needed: consents, given: map[participation.Subject]bool{}}
+		return &lenient{Session: s, needed: consents, given: map[participation.Principal]bool{}}
 	}}
 }
 
@@ -114,7 +114,7 @@ type hasty struct {
 	provider Provider
 }
 
-func (h hasty) Reserve(subject participation.Subject, req participation.Request) (*participation.Activation, bool, error) {
+func (h hasty) Reserve(subject participation.Principal, req participation.Request) (*participation.Activation, bool, error) {
 	if _, err := h.provider.Exists(context.Background(), req.ID); err != nil {
 		return nil, false, err
 	}

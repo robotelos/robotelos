@@ -355,12 +355,12 @@ func TestWithTheOptionOffAReactReleaseIsStillNotAdmittedAndNotARefusalForGood(t 
 
 func TestAReactReleaseOfAnotherSubjectIsStillRefusedBeforeAnyCheck(t *testing.T) {
 	rel := release(reactDoc(t, nil))
-	rel.AllowedSubject = "someone"
+	rel.AllowedPrincipal = "someone"
 	p := reactProvider(t, &countingRouter{release: rel}, configprovider.Sizes{})
 	var checks atomic.Int64
 	configprovider.SpyOnReactChecks(p, func() { checks.Add(1) }, func() {})
-	if _, err := admitReact(p, "c1"); !errors.Is(err, configprovider.ErrSubjectNotAllowed) || checks.Load() != 0 {
-		t.Fatalf("err = %v, checks %d, want ErrSubjectNotAllowed before the react check", err, checks.Load())
+	if _, err := admitReact(p, "c1"); !errors.Is(err, configprovider.ErrPrincipalNotAllowed) || checks.Load() != 0 {
+		t.Fatalf("err = %v, checks %d, want ErrPrincipalNotAllowed before the react check", err, checks.Load())
 	}
 }
 

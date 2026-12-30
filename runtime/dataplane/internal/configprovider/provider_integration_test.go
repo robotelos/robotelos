@@ -385,13 +385,13 @@ func TestAPersonalReleaseRunsForItsOwnerThroughTheEngineAndForNoOneElse(t *testi
 	r := newRig(t)
 	v := r.release(t, "You are the personal agent.")
 	it := r.item("dev", 1, v)
-	it.AllowedSubject = "par_owner"
+	it.AllowedPrincipal = "par_owner"
 	if err := r.writer.Activate(ctx, it, nil); err != nil {
 		t.Fatal(err)
 	}
 	admitter := r.provider(t, r.reader).ForEngine("dev")
 
-	got, err := admitter.Admit(ctx, r.acct, r.agent, "conv-owner", engine.Origin{Subject: "par_owner"})
+	got, err := admitter.Admit(ctx, r.acct, r.agent, "conv-owner", engine.Origin{Principal: "par_owner"})
 	if err != nil {
 		t.Fatalf("the owner's run: %v", err)
 	}
@@ -399,11 +399,11 @@ func TestAPersonalReleaseRunsForItsOwnerThroughTheEngineAndForNoOneElse(t *testi
 		t.Fatalf("the owner's run admitted %s, want the personal release", got.Digest)
 	}
 	for _, subject := range []string{"par_mallory", ""} {
-		if _, err := admitter.Admit(ctx, r.acct, r.agent, "conv-owner", engine.Origin{Subject: subject}); !errors.Is(err, configprovider.ErrSubjectNotAllowed) {
-			t.Fatalf("subject %q in the owner's pinned conversation: err = %v, want ErrSubjectNotAllowed", subject, err)
+		if _, err := admitter.Admit(ctx, r.acct, r.agent, "conv-owner", engine.Origin{Principal: subject}); !errors.Is(err, configprovider.ErrPrincipalNotAllowed) {
+			t.Fatalf("subject %q in the owner's pinned conversation: err = %v, want ErrPrincipalNotAllowed", subject, err)
 		}
-		if _, err := admitter.Admit(ctx, r.acct, r.agent, "conv-new-"+subject, engine.Origin{Subject: subject}); !errors.Is(err, configprovider.ErrSubjectNotAllowed) {
-			t.Fatalf("subject %q in a new conversation: err = %v, want ErrSubjectNotAllowed", subject, err)
+		if _, err := admitter.Admit(ctx, r.acct, r.agent, "conv-new-"+subject, engine.Origin{Principal: subject}); !errors.Is(err, configprovider.ErrPrincipalNotAllowed) {
+			t.Fatalf("subject %q in a new conversation: err = %v, want ErrPrincipalNotAllowed", subject, err)
 		}
 	}
 }

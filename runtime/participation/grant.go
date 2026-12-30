@@ -41,8 +41,8 @@ func EntryOf(c participationgrant.Claims, key participationstore.Key, permission
 		// Both people belong to the account of the call: a record has one account.
 		Scope: participation.Scope{
 			Call: c.Call, Agent: c.Agent, Audience: c.Audience,
-			Owner: participation.Subject{Tenant: c.Account, Principal: c.Principal},
-			Other: participation.Subject{Tenant: c.Account, Principal: c.Other},
+			Owner: participation.Principal{Account: c.Account, ID: c.Principal},
+			Other: participation.Principal{Account: c.Account, ID: c.Other},
 		},
 	}, nil
 }
@@ -65,7 +65,7 @@ func Holds(c participationgrant.Claims, a participationstore.Activation, key par
 		return fmt.Errorf("holder of a grant: %w", err)
 	}
 	if c.Activation != a.ID || c.Principal != a.Principal || (c.Holder != c.Principal && c.Holder != c.Other) ||
-		!a.InvitedWith(key, otherOf(participation.Subject{Tenant: c.Account, Principal: c.Other})) {
+		!a.InvitedWith(key, otherOf(participation.Principal{Account: c.Account, ID: c.Other})) {
 		return fmt.Errorf("holder of a grant: %w: not of this activation", participationgrant.ErrInvalid)
 	}
 	return nil

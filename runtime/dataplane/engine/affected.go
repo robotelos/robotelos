@@ -136,7 +136,7 @@ func (e *Engine) affectedBy(ctx context.Context, q querier, st *runState, thing 
 	if err != nil {
 		return out, err
 	}
-	by := ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}
+	by := ThingReader{Account: st.Account, Principal: st.Request.Origin.Principal, Agent: st.Request.AgentID}
 	all, err := e.restingOn(ctx, q, by, thing, maxAffectedDepth, "", maxAffected+1)
 	if err != nil {
 		return out, err
@@ -216,10 +216,10 @@ func shortened(values map[string]json.RawMessage) map[string]json.RawMessage {
 
 // readsAlone says whether the person whose things they are is the only one who reads the conversation. Without a way to know, others may.
 func (e *Engine) readsAlone(ctx context.Context, st *runState) (bool, error) {
-	if e.cfg.Alone == nil || st.Request.Origin.Subject == "" {
+	if e.cfg.Alone == nil || st.Request.Origin.Principal == "" {
 		return false, nil
 	}
-	alone, err := e.cfg.Alone(ctx, st.Account, st.Request.ConversationID, st.Request.Origin.Subject)
+	alone, err := e.cfg.Alone(ctx, st.Account, st.Request.ConversationID, st.Request.Origin.Principal)
 	if err != nil {
 		return false, fmt.Errorf("engine: who reads the conversation of %s: %w", st.ID, err)
 	}
@@ -266,7 +266,7 @@ func (e *Engine) closeEffects(ctx context.Context, tx *sql.Tx, st *runState, o o
 	if def.Outcome != nil && (json.Unmarshal(result, &fields) != nil || !promiseHolds(*def.Outcome, fields)) {
 		return nil
 	}
-	id := thingID(st.Account, st.Request.Origin.Subject, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
+	id := thingID(st.Account, st.Request.Origin.Principal, e.sourceOf(def.ID), def.Ends.Type, stringField(o.Input, def.Ends.Input))
 	if err := lockEndings(ctx, tx, st.Account); err != nil { // keepEffect may be keeping such an effect right now
 		return err
 	}

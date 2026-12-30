@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/protocol/server"
 )
 
@@ -19,7 +20,7 @@ import (
 const (
 	endUserTokenType     = "robotelos-identity+jwt"
 	endUserTokenVersion  = 1
-	endUserSubjectPrefix = "par_x"
+	endUserSubjectPrefix = principalid.Prefix + "x"
 )
 
 // EndUser is what a verified identity token says: who the end user is, and which gateway may act for them.

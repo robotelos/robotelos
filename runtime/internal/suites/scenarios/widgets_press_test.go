@@ -49,7 +49,7 @@ func schedulesWorldIn(t *testing.T, group bool, plans ...string) (*world, *robot
 		t.Fatal(err)
 	}
 	mine := func(text string) func(*engine.Standing) {
-		return func(s *engine.Standing) { s.Text, s.Origin.Subject = text, alice.ID }
+		return func(s *engine.Standing) { s.Text, s.Origin.Principal = text, alice.ID }
 	}
 	w.stand("std_price", conv.ID(), time.Hour, 48*time.Hour, mine("Tell me the camera price"))
 	w.stand("std_permit", conv.ID(), time.Hour, 48*time.Hour, mine("Tell me the status of the permit"))
@@ -245,7 +245,7 @@ func (f *hallFleet) Invoke(_ context.Context, c engine.Call) (json.RawMessage, e
 			f.down = map[string]bool{}
 		}
 		f.down[in.Serial] = true
-		f.stopped = append(f.stopped, in.Machine+" "+in.Serial+" by "+c.Subject)
+		f.stopped = append(f.stopped, in.Machine+" "+in.Serial+" by "+c.Principal)
 		return marshalled(map[string]any{"state": "STOPPED"})
 	}
 	return nil, errors.New("fleet: unknown capability")
@@ -376,7 +376,7 @@ func TestWG7_AButtonChangesTheThingOfItsRow(t *testing.T) {
 	for name, other := range map[string]string{"the same task": "Tell me the status of the permit", "a longer task": "Tell me the status of the permit office"} {
 		t.Run(name, func(t *testing.T) {
 			w, conv := schedulesWorld(t, listPlan)
-			w.stand("std_other", conv.ID(), 2*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text, s.Origin.Subject = other, alice.ID })
+			w.stand("std_other", conv.ID(), 2*time.Hour, 48*time.Hour, func(s *engine.Standing) { s.Text, s.Origin.Principal = other, alice.ID })
 			w.exec(`UPDATE robotelos_standing_goals SET status = 'PAUSED', end_reason = 'person' WHERE standing_id = 'std_other'`)
 			id := "srf_list:" + capabilities.ScheduleList
 			first := w.widgetOf(conv, id, w.askIn(conv, whatRuns))

@@ -42,7 +42,7 @@
   `20261219100000_standing_goals.sql` (goals, runs and standing goals carry `account_id` and `conversation_id`, no owner),
   `runtime/dataplane/engine/submit.go` (`MaxOpenGoals = 5`, the count and the lineage lookup by `conversation_id`),
   `engine/standing.go:610` (the same cap for standing goals), `engine/starter.go` (`requireStarter`: only the principal in the request's
-  `Origin.Subject` may steer a run), `engine/goalview.go` (`Others`: goals of other principals in the same conversation),
+  `Origin.Principal` may steer a run), `engine/goalview.go` (`Others`: goals of other principals in the same conversation),
   `db/migrations/20270117100000_assistant_instances.sql` (instance key account, environment, agent, principal).
 
 ## In short
@@ -61,7 +61,7 @@
 ## Context
 
 Today a goal is found through the conversation it started in. The engine counts, lists and resolves work by `conversation_id` (or the
-lineage of its segments). The person who asked appears only inside the run's request (`Origin.Subject`), where `requireStarter` checks
+lineage of its segments). The person who asked appears only inside the run's request (`Origin.Principal`), where `requireStarter` checks
 it. So:
 
 - A goal set on the phone is not found from the app, unless both are the same conversation. For a personal assistant they are (ADR 0063),
@@ -197,7 +197,7 @@ ends one.
 
 - A migration adds the owner columns to runs, goals, standing goals, standing slots, goal events, Operations, waits and commands, and
   an index on account and owner.
-- Runs are filled from their request: account, agent, `Origin.Subject`, and the data plane's environment. Goals through the run that
+- Runs are filled from their request: account, agent, `Origin.Principal`, and the data plane's environment. Goals through the run that
   made them (`runs.goal_id`), standing goals from the run that made them, and the other tables from their run, goal or standing goal.
   The fallback owner `conversation/<id>` that standing goals use today goes.
 - A row with no subject (work started before subjects were recorded) is left without an owner. It finishes under today's

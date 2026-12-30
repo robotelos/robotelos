@@ -25,9 +25,9 @@ type PressRef struct {
 // postedSurface is a widget as a report posted it (widgets.go, surfaceOf), and the person whose run posted it: the widget shows what its
 // capability read for them.
 type postedSurface struct {
-	Reader string `json:"-"`
-	ID     string `json:"id"`
-	Bound  map[string]struct {
+	Principal string `json:"-"`
+	ID        string `json:"id"`
+	Bound     map[string]struct {
 		Capability string          `json:"capability"`
 		Input      json.RawMessage `json:"input"`
 		Title      string          `json:"title"`
@@ -54,7 +54,7 @@ func (e *Engine) pressed(ctx context.Context, st *runState) (bool, error) {
 	if found {
 		b := s.Bound[p.Action]
 		var shown *taskplanner.WidgetSource
-		if s.Reader == st.Request.Origin.Subject {
+		if s.Principal == st.Request.Origin.Principal {
 			shown = &taskplanner.WidgetSource{Capability: s.Source.Capability, Input: s.Source.Input}
 		}
 		proposal, found = taskplanner.ProposePress(e.cfg.Catalog, taskplanner.Press{Capability: b.Capability, Input: b.Input, Title: b.Title}, shown)
@@ -116,18 +116,18 @@ func (e *Engine) withRefresh(ctx context.Context, st *runState, p taskplanner.Pr
 		e.log.Warn("the widgets of the conversation could not be read", "run", st.ID, "error", err)
 		return p
 	}
-	shown := readableBy(surfaces, st.Request.Origin.Subject)
+	shown := readableBy(surfaces, st.Request.Origin.Principal)
 	if st.Plan != nil {
 		return p.ReadingAgainRevised(e.cfg.Catalog, shown, st.PlanRevision+1)
 	}
 	return p.ReadingAgain(e.cfg.Catalog, shown)
 }
 
-// readableBy are the widgets that can be read again for subject, in their order: those that show what was read for that person.
-func readableBy(surfaces []postedSurface, subject string) []taskplanner.WidgetSource {
+// readableBy are the widgets that can be read again for principal, in their order: those that show what was read for that person.
+func readableBy(surfaces []postedSurface, principal string) []taskplanner.WidgetSource {
 	var out []taskplanner.WidgetSource
 	for _, s := range surfaces {
-		if s.Source == nil || s.Reader != subject {
+		if s.Source == nil || s.Principal != principal {
 			continue
 		}
 		w := taskplanner.WidgetSource{Capability: s.Source.Capability, Input: s.Source.Input}
@@ -168,7 +168,7 @@ func (e *Engine) postedSurfaces(ctx context.Context, account, conversation, anch
 			continue
 		}
 		for i := range some {
-			some[i].Reader = reader
+			some[i].Principal = reader
 		}
 		out = append(out, some...)
 	}

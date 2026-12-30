@@ -103,9 +103,9 @@ type Item struct {
 	// pinned when the deployment was made). They are covered by the digest of the snapshot. Empty is omitted, so an
 	// item without them keeps the digest it had.
 	Connections []Connection `json:"connections,omitempty"`
-	// AllowedSubject is the only subject the engine admits a call from: the owner of a personal agent, "par_" and the
+	// AllowedPrincipal is the only principal the engine admits a call from: the owner of a personal agent, "par_" and the
 	// owner's user id. Empty for a team agent, which any caller the selector admits may run. Omitted when empty.
-	AllowedSubject string `json:"allowedSubject,omitempty"`
+	AllowedPrincipal string `json:"allowedSubject,omitempty"` // the name in the digest
 	// EffectiveRevision identifies the stable release with the connections it reaches in this environment (ADR 0049).
 	// The agent recomputes it before it loads the item and refuses the item when it differs. Omitted when empty, so an
 	// item without it keeps the digest it had.

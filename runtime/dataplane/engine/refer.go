@@ -91,7 +91,7 @@ func (c referCall) read(answer json.RawMessage) reference {
 // references asks what the steps of a decision are for. held is true while the engine waits for an answer of the model. which are the entries
 // of the question to the person, when there is one; without one the plan can be adopted.
 func (e *Engine) references(ctx context.Context, st *runState, d taskplanner.Decision, in taskplanner.PlanningInput) (held bool, which []map[string]any, err error) {
-	if !e.cfg.KeepThings || st.Request.unattended() || st.Request.Origin.Subject == "" {
+	if !e.cfg.KeepThings || st.Request.unattended() || st.Request.Origin.Principal == "" {
 		return false, nil, nil
 	}
 	for i, step := range d.Proposal.Steps {
@@ -197,7 +197,7 @@ func (e *Engine) referCallFor(ctx context.Context, st *runState, plan []taskplan
 	if call.Input.Input, err = json.Marshal(fields); err != nil {
 		return call, false, fmt.Errorf("engine: encode the input of %s: %w", step.Key, err)
 	}
-	by := ThingReader{Account: st.Account, Owner: st.Request.Origin.Subject, Agent: st.Request.AgentID}
+	by := ThingReader{Account: st.Account, Principal: st.Request.Origin.Principal, Agent: st.Request.AgentID}
 	before, err := e.askedBefore(ctx, st)
 	if err != nil {
 		return call, false, err

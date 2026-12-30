@@ -429,7 +429,7 @@ func TestS1_CrashDuringPlanningAsksTheModelAgain(t *testing.T) {
 func TestS39_DuplicateSubmissionIsOneRun(t *testing.T) {
 	w := newWorld(t, ReserveProposal)
 	db := pgtest.OpenDB(t, w.sch.App, 2)
-	req := engine.Request{Origin: engine.Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_1", TriggerEventID: "evt_1", AgentID: "concierge", Text: "Book a table"}
+	req := engine.Request{Origin: engine.Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_1", TriggerEventID: "evt_1", AgentID: "concierge", Text: "Book a table"}
 	id1, created1, err := engine.Submit(w.ctx, db, req)
 	if err != nil {
 		t.Fatal(err)

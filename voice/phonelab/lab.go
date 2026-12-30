@@ -427,7 +427,7 @@ func (c *sharedCall) reserve() error {
 		return fmt.Errorf("phonelab: the record of the participation: %w", err)
 	}
 	c.scope = participation.Scope{
-		Call: c.bridge, Owner: participation.Subject{Tenant: "phone-lab", Principal: "user"}, Other: participation.Subject{Tenant: "phone-lab", Principal: "other"},
+		Call: c.bridge, Owner: participation.Principal{Account: "phone-lab", ID: "user"}, Other: participation.Principal{Account: "phone-lab", ID: "other"},
 		Agent: "assistant", Audience: "shared-call",
 	}
 	if c.consents, err = participation.New(c.lab.ctx, c.scope, record, "phonelab", permission, 2); err != nil {

@@ -56,7 +56,7 @@ func events(items ...map[string]any) map[string]any {
 }
 
 func call(on string) engine.Call {
-	return engine.Call{AccountID: "acc", Capability: "calendar.busy", Subject: "person", IdempotencyKey: "run/op", Input: json.RawMessage(`{"on":"` + on + `"}`)}
+	return engine.Call{AccountID: "acc", Capability: "calendar.busy", Principal: "person", IdempotencyKey: "run/op", Input: json.RawMessage(`{"on":"` + on + `"}`)}
 }
 
 func newProvider(t *testing.T, f *fakeCaller) *mcpcapability.Provider {
@@ -105,7 +105,7 @@ func TestProviderRefusesBeforeSendingAnything(t *testing.T) {
 	for name, tc := range map[string]func(*engine.Call){
 		"wrong capability": func(c *engine.Call) { c.Capability = "appointment.record" },
 		"other account":    func(c *engine.Call) { c.AccountID = "other" },
-		"no subject":       func(c *engine.Call) { c.Subject = "" },
+		"no subject":       func(c *engine.Call) { c.Principal = "" },
 		"unreadable input": func(c *engine.Call) { c.Input = json.RawMessage(`[1]`) },
 		"no on":            func(c *engine.Call) { c.Input = json.RawMessage(`{}`) },
 		"bad on":           func(c *engine.Call) { c.Input = json.RawMessage(`{"on":"tomorrow secret-value"}`) },

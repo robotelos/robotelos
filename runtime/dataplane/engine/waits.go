@@ -107,7 +107,7 @@ func OpenInput(ctx context.Context, db *sql.DB, account, conversation, principal
 // transaction, so that an answer is taken once. r.Text is what the person said; the run gets the
 // request of the question as its text and the answer as Answers. A message that is delivered
 // twice names the same run and finds the question closed by the first: that is not an error. Only a responder of the question
-// answers it (r.Origin.Subject, ErrNotYourWork); the question stays open and no run is made for anyone else. A question of another
+// answers it (r.Origin.Principal, ErrNotYourWork); the question stays open and no run is made for anyone else. A question of another
 // conversation is not this one's to answer (ErrWaitClosed).
 //
 // The run carries the words of the request and of the answer, so it says a path (Origin.Via) only when both came by the same one. A request
@@ -138,7 +138,7 @@ func SubmitAnswer(ctx context.Context, db *sql.DB, w Wait, r Request) (runID str
 		if err != nil {
 			return fmt.Errorf("engine: read the question %s: %w", w.ID, err)
 		}
-		if err := requireResponder(responders, r.Origin.Subject); err != nil {
+		if err := requireResponder(responders, r.Origin.Principal); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `
@@ -227,13 +227,13 @@ func requireResponder(responders, by string) error {
 	return nil
 }
 
-// respondersOf is the text[] literal of the responders of a question that a run of subject asks: the subject, or no one when the run
+// respondersOf is the text[] literal of the responders of a question that a run of principal asks: the principal, or no one when the run
 // was started without a principal. A question that names no one is answered by no one (requireResponder, Obligation.admits).
-func respondersOf(subject string) string {
-	if subject == "" {
+func respondersOf(principal string) string {
+	if principal == "" {
 		return "{}"
 	}
-	return "{" + strconv.Quote(subject) + "}" // a principal's id has no quote or comma
+	return "{" + strconv.Quote(principal) + "}" // a principal's id has no quote or comma
 }
 
 // waitID is derived from the run, so that a decision that is taken twice opens one question.
@@ -248,7 +248,7 @@ func waitID(runID string) string {
 // questions of other members and the questions that the steps of goals ask are theirs and stay open.
 func (e *Engine) openInputWait(ctx context.Context, tx *sql.Tx, st *runState, payload json.RawMessage, ttl time.Duration) error {
 	id := waitID(st.ID)
-	responders := respondersOf(st.Request.Origin.Subject)
+	responders := respondersOf(st.Request.Origin.Principal)
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE robotelos_engine_waits SET status = 'CANCELLED', resolution = 'superseded', untold_since = NULL, updated_at = now()
 		 WHERE conversation_id = $1 AND kind = 'INPUT' AND status = 'OPEN' AND task_key = '' AND responders = $3::text[] AND wait_id <> $2`,

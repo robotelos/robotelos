@@ -23,8 +23,8 @@ func fixture(t *testing.T, timing participation.Timing) Fixture {
 	}
 	return Fixture{Record: memory, Timing: timing, Wait: func(d time.Duration) { time.Sleep(d); synctest.Wait() }, Scope: participation.Scope{
 		Call: "call", Agent: "agent", Audience: "both people",
-		Owner: participation.Subject{Tenant: "tenant", Principal: "owner"},
-		Other: participation.Subject{Tenant: "guests", Principal: "other"},
+		Owner: participation.Principal{Account: "tenant", ID: "owner"},
+		Other: participation.Principal{Account: "guests", ID: "other"},
 	}}
 }
 

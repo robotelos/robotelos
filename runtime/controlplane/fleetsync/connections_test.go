@@ -71,18 +71,18 @@ func TestAChangedAddressChangesTheDigest(t *testing.T) {
 // refuses the snapshot.
 func TestTheAllowedSubjectSurvivesTheWireAndIsCoveredByTheDigest(t *testing.T) {
 	snap := connectionsSnapshot(t, false)
-	snap.Items[0].AllowedSubject = "par_owner"
+	snap.Items[0].AllowedPrincipal = "par_owner"
 	snap.Digest = snap.ComputeDigest()
 	got := fleet.SnapshotFromProto(SnapshotToProto(snap))
-	if got.Items[0].AllowedSubject != "par_owner" {
-		t.Fatalf("allowed subject = %q after the wire, want par_owner", got.Items[0].AllowedSubject)
+	if got.Items[0].AllowedPrincipal != "par_owner" {
+		t.Fatalf("allowed subject = %q after the wire, want par_owner", got.Items[0].AllowedPrincipal)
 	}
 	if err := got.Verify(); err != nil {
 		t.Fatalf("the snapshot with an allowed subject does not verify: %v", err)
 	}
 	changed := snap
 	changed.Items = append([]fleet.Item{}, snap.Items...)
-	changed.Items[0].AllowedSubject = "par_someone_else"
+	changed.Items[0].AllowedPrincipal = "par_someone_else"
 	if changed.ComputeDigest() == snap.Digest {
 		t.Fatal("a different allowed subject leaves the digest unchanged")
 	}

@@ -32,8 +32,8 @@ import (
 // engine still holds its run is waited for. A row that a crash left as a lead or a copy is marked anew on its next attempt. An error of
 // the sharing itself falls back to reading the source.
 //
-// The declaration is the owner's promise that the provider's answer ignores the account and the subject of the call (Call.AccountID,
-// Call.Subject): a reading of one account serves another. A provider that answers with per-account credentials must not declare it.
+// The declaration is the owner's promise that the provider's answer ignores the account and the principal of the call (Call.AccountID,
+// Call.Principal): a reading of one account serves another. A provider that answers with per-account credentials must not declare it.
 
 // maxShareWait bounds how long a reading waits for the lead of its window.
 const maxShareWait = 30 * time.Second

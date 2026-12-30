@@ -310,7 +310,7 @@ func (a activation) run(ctx context.Context, tx pgx.Tx) error {
 		       revision_generation = EXCLUDED.revision_generation, revision_epoch = EXCLUDED.revision_epoch
 		 WHERE serving_releases.generation < EXCLUDED.generation
 		    OR (EXCLUDED.control_epoch IS NOT NULL AND EXCLUDED.control_epoch IS DISTINCT FROM serving_releases.control_epoch)`,
-		a.k.account, a.k.agent, a.k.env, a.release, a.it.Digest, a.it.Generation, cID, cDigest, cPercent, cMatch, a.epoch, a.it.AllowedSubject,
+		a.k.account, a.k.agent, a.k.env, a.release, a.it.Digest, a.it.Generation, cID, cDigest, cPercent, cMatch, a.epoch, a.it.AllowedPrincipal,
 		rev, candRev, revGeneration, revEpoch)
 	if err != nil {
 		return fmt.Errorf("move the active pointer: %w", err)
@@ -543,8 +543,8 @@ type Release struct {
 	SchemaVersion int
 	// Artifact is the exact canonical text the digest covers.
 	Artifact string
-	// AllowedSubject is the only subject a call may come from; empty for a release any caller may run.
-	AllowedSubject string
+	// AllowedPrincipal is the only principal a call may come from; empty for a release any caller may run.
+	AllowedPrincipal string
 	// EffectiveRevision is the revision of the release with its connections (ADR 0049); empty when the pointer carries
 	// none that is usable for the position it holds, or when its stored document does not hold (see Active.RevisionError).
 	EffectiveRevision string
@@ -668,7 +668,7 @@ func readSplit(ctx context.Context, pool *pgxpool.Pool, k key, bound bool) (Acti
 			  LEFT JOIN effective_revisions er ON er.account_id = a.account_id AND er.revision = a.effective_revision
 			  LEFT JOIN effective_revisions ec ON ec.account_id = a.account_id AND ec.revision = a.candidate_effective_revision
 			 WHERE a.account_id = $1 AND a.agent_id = $2 AND a.environment = $3`, k.account, k.agent, k.env).
-			Scan(&out.Stable.ReleaseID, &out.Stable.Digest, &out.Stable.Generation, &state, &out.Stable.SchemaVersion, &out.Stable.Artifact, &out.Stable.AllowedSubject,
+			Scan(&out.Stable.ReleaseID, &out.Stable.Digest, &out.Stable.Generation, &state, &out.Stable.SchemaVersion, &out.Stable.Artifact, &out.Stable.AllowedPrincipal,
 				&cID, &cDigest, &cPercent, &cMatch, &cSchema, &cArtifact,
 				&h.controlEpoch, &h.revision, &h.candidateRevision, &h.revGeneration, &h.revEp, &doc, &cDoc)
 		if errors.Is(err, pgx.ErrNoRows) {

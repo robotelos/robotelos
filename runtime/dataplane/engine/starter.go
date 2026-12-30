@@ -24,7 +24,7 @@ func requireStarter(request []byte, by string) error {
 	if err := json.Unmarshal(request, &r); err != nil {
 		return fmt.Errorf("engine: read the request of the run: %w", err)
 	}
-	if r.Origin.Subject == "" || r.Origin.Subject != by {
+	if r.Origin.Principal == "" || r.Origin.Principal != by {
 		return ErrNotYourWork
 	}
 	return nil

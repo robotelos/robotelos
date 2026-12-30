@@ -10,12 +10,12 @@ import (
 )
 
 func TestDecide(t *testing.T) {
-	write := taskplanner.Question{Account: "acct", Person: "ada", Capability: "table.book", Class: taskplanner.KindAction}
-	read := taskplanner.Question{Account: "acct", Person: "ada", Capability: "weather.read", Class: taskplanner.KindQuery}
-	tool := taskplanner.Question{Account: "acct", Person: "ada", Capability: "busy.read", Class: taskplanner.KindQuery, Server: "srv", Tool: "busy"}
-	react := taskplanner.Question{Account: "acct", Person: "ada", Capability: "mcp"}
+	write := taskplanner.Question{Account: "acct", Principal: "ada", Capability: "table.book", Class: taskplanner.KindAction}
+	read := taskplanner.Question{Account: "acct", Principal: "ada", Capability: "weather.read", Class: taskplanner.KindQuery}
+	tool := taskplanner.Question{Account: "acct", Principal: "ada", Capability: "busy.read", Class: taskplanner.KindQuery, Server: "srv", Tool: "busy"}
+	react := taskplanner.Question{Account: "acct", Principal: "ada", Capability: "mcp"}
 	nobody := write
-	nobody.Person = ""
+	nobody.Principal = ""
 	all := Rule{ID: "all"}
 	for name, c := range map[string]struct {
 		rules  []Rule
@@ -27,12 +27,12 @@ func TestDecide(t *testing.T) {
 		"no rules, a tool":                     {nil, tool, RuleDefaultTool, false},
 		"rules and none matches":               {[]Rule{{ID: "r", Class: taskplanner.KindQuery}}, write, RuleNoMatch, false},
 		"the class admits a read":              {[]Rule{{ID: "r", Class: taskplanner.KindQuery}}, read, "r", true},
-		"another person":                       {[]Rule{{ID: "bob", Person: "bob"}}, write, RuleNoMatch, false},
-		"nobody is no person of a rule":        {[]Rule{{ID: "ada", Person: "ada"}}, nobody, RuleNoMatch, false},
-		"a refusal wins over a narrower yes":   {[]Rule{{ID: "yes", Person: "ada", Capability: "table.book"}, {ID: "no", Deny: true}}, write, "no", false},
-		"a refusal of another person is not":   {[]Rule{all, {ID: "no", Deny: true, Person: "bob"}}, write, "all", true},
-		"the narrowest is named":               {[]Rule{all, {ID: "z", Person: "ada", Capability: "table.book"}, {ID: "b", Person: "ada"}}, write, "z", true},
-		"equal ones by id":                     {[]Rule{{ID: "b", Person: "ada"}, {ID: "a", Capability: "table.book"}}, write, "a", true},
+		"another person":                       {[]Rule{{ID: "bob", Principal: "bob"}}, write, RuleNoMatch, false},
+		"nobody is no person of a rule":        {[]Rule{{ID: "ada", Principal: "ada"}}, nobody, RuleNoMatch, false},
+		"a refusal wins over a narrower yes":   {[]Rule{{ID: "yes", Principal: "ada", Capability: "table.book"}, {ID: "no", Deny: true}}, write, "no", false},
+		"a refusal of another person is not":   {[]Rule{all, {ID: "no", Deny: true, Principal: "bob"}}, write, "all", true},
+		"the narrowest is named":               {[]Rule{all, {ID: "z", Principal: "ada", Capability: "table.book"}, {ID: "b", Principal: "ada"}}, write, "z", true},
+		"equal ones by id":                     {[]Rule{{ID: "b", Principal: "ada"}, {ID: "a", Capability: "table.book"}}, write, "a", true},
 		"a yes for all is none for a tool":     {[]Rule{all}, tool, RuleNoMatch, false},
 		"a yes for its capability is none":     {[]Rule{{ID: "r", Capability: "busy.read"}}, tool, RuleNoMatch, false},
 		"a yes for its server is none":         {[]Rule{{ID: "r", Server: "srv"}}, tool, RuleNoMatch, false},

@@ -92,7 +92,7 @@ Checked on 2026-12-02 against the code. Done and removed from the list: the UI h
 servers and Agents, the sign-in page, the removal of `apps/web`, the pinning of binding versions by a deployment
 (`db/control/migrations/20261118380000_deployment_connections.sql`), `DeleteAgent` under `agents.update`
 (`20261119130000_agents_delete_with_update.sql`) and the owner-only rule of a personal deployment
-(`20261119170000_rollout_allowed_subject.sql`, `AllowedSubject` in `runtime/controlplane/deploy`). Work one task
+(`20261119170000_rollout_allowed_subject.sql`, `AllowedPrincipal` in `runtime/controlplane/deploy`). Work one task
 at a time; each follows the rules in `AGENTS.md` (test first and see it red, real PostgreSQL, one lock, no coverage
 exclusion without the owner's yes, design questions to the owner).
 

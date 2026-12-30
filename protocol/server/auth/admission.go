@@ -21,7 +21,7 @@ type AdmissionConfig struct {
 	Credentials Authenticator
 	// Gateways are the credentials that act for end users. The operator names them; nothing in a token does.
 	Gateways []CredentialID
-	// Reserved are further participant IDs that no end user may have, for example those of static tokens.
+	// Reserved are further principal IDs that no end user may have, for example those of static tokens.
 	Reserved []string
 	// EndUsers verifies the token in IdentityHeader. It is required when Gateways is not empty.
 	EndUsers EndUserVerifier
@@ -31,7 +31,7 @@ type AdmissionConfig struct {
 //
 //   - a gateway credential is accepted only with a verified identity token that was issued to it, in its account;
 //   - any other credential is accepted only without an identity token. Ignoring the token would hide a gateway that
-//     nobody marked, whose end users would then all be one participant. Where gateways are named, it may not have the id
+//     nobody marked, whose end users would then all be one principal. Where gateways are named, it may not have the id
 //     of an end user either: conversations belong to an id, and an issuer of credentials could otherwise take one over.
 type Admission struct {
 	credentials Authenticator

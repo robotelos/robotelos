@@ -56,7 +56,7 @@ func (w *world) roundNow(id string) {
 }
 
 func by(subject string) func(*engine.Standing) {
-	return func(s *engine.Standing) { s.Origin = engine.Origin{Subject: subject} }
+	return func(s *engine.Standing) { s.Origin = engine.Origin{Principal: subject} }
 }
 
 func (w *world) roundsDone(n int) {
@@ -167,7 +167,7 @@ func TestLE3_TheScheduleGoesOnOnceThePersonIsBack(t *testing.T) {
 			s := w.schedules()
 			resume := func(conv, subject, key string) error {
 				_, err := s.Invoke(w.ctx, engine.Call{
-					AccountID: alice.Account, ConversationID: conv, Subject: subject,
+					AccountID: alice.Account, ConversationID: conv, Principal: subject,
 					Capability: capabilities.ScheduleResume, Input: []byte(`{"task":"Brief us"}`), IdempotencyKey: key,
 				})
 				return err

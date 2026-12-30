@@ -59,7 +59,7 @@ func world(t *testing.T) (inspect.Reader, func(string, ...any)) {
 
 func TestAConversationIsCountedWithItsGoalsRunsRemindersWaitsAndCommands(t *testing.T) {
 	r, _ := world(t)
-	got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, "conv_a")
+	got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Principal: "par_1"}, "conv_a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +102,12 @@ func TestAnotherAccountsConversationIsNotFound(t *testing.T) {
 	r, exec := world(t)
 	// Even a membership row of the same participant id in the other account does not open it.
 	exec(`INSERT INTO robotelos_conversation_members (conversation_id, participant_id, account_id, kind, role, membership) VALUES ('conv_b', 'par_1', 'acct_2', 'user', 'member', 'join')`)
-	for _, c := range []inspect.Caller{{Account: "acct_2", Participant: "par_b"}, {Account: "acct_2", Participant: "par_1"}} {
+	for _, c := range []inspect.Caller{{Account: "acct_2", Principal: "par_b"}, {Account: "acct_2", Principal: "par_1"}} {
 		if got, err := r.Conversation(context.Background(), c, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
 			t.Errorf("%+v must see nothing of conv_a: %v %v", c, got, err)
 		}
 	}
-	if own, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Participant: "par_b"}, "conv_b"); err != nil || own["runs"] != 1 || own["goals_active"] != 1 || own["reminders"] != 1 {
+	if own, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_2", Principal: "par_b"}, "conv_b"); err != nil || own["runs"] != 1 || own["goals_active"] != 1 || own["reminders"] != 1 {
 		t.Errorf("an account sees its own: %v %v", own, err)
 	}
 }
@@ -118,11 +118,11 @@ func TestAnotherAccountsConversationIsNotFound(t *testing.T) {
 func TestOnlyAJoinedMemberOfTheAccountCountsTheConversation(t *testing.T) {
 	r, _ := world(t)
 	for _, par := range []string{"par_2", "par_3", "par_4", ""} {
-		if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: par}, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+		if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Principal: par}, "conv_a"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
 			t.Errorf("%q: %v %v", par, got, err)
 		}
 	}
-	if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Participant: "par_1"}, "conv_nowhere"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
+	if got, err := r.Conversation(context.Background(), inspect.Caller{Account: "acct_1", Principal: "par_1"}, "conv_nowhere"); !errors.Is(err, inspect.ErrNotFound) || got != nil {
 		t.Errorf("a conversation that does not exist: %v %v", got, err)
 	}
 }
@@ -134,11 +134,11 @@ func TestTheHandlerAnswersTheAuthenticatedAccountWithCountsAndNeverWithContent(t
 	h := inspect.Handler(r, func(req *http.Request) (inspect.Caller, bool) {
 		switch req.Header.Get("Authorization") {
 		case "Bearer one":
-			return inspect.Caller{Account: "acct_1", Participant: "par_1"}, true
+			return inspect.Caller{Account: "acct_1", Principal: "par_1"}, true
 		case "Bearer two":
-			return inspect.Caller{Account: "acct_2", Participant: "par_b"}, true
+			return inspect.Caller{Account: "acct_2", Principal: "par_b"}, true
 		case "Bearer invited":
-			return inspect.Caller{Account: "acct_1", Participant: "par_2"}, true
+			return inspect.Caller{Account: "acct_1", Principal: "par_2"}, true
 		}
 		return inspect.Caller{}, false
 	})

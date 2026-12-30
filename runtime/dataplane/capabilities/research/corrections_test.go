@@ -180,7 +180,7 @@ func TestACorrectionIsKeptForTheOwnerOnceAndOnlyWithTheirWords(t *testing.T) {
 		t.Errorf("lookup %s %v %v", got, found, err)
 	}
 	other := call(capabilities.DocumentsCorrect, in, 1)
-	other.Subject = "p_2"
+	other.Principal = "p_2"
 	if _, found, _ := p.Lookup(context.Background(), other); found {
 		t.Error("somebody else found the owner's correction")
 	}
@@ -197,7 +197,7 @@ func TestACorrectionIsKeptForTheOwnerOnceAndOnlyWithTheirWords(t *testing.T) {
 		}
 	}
 	nobody := call(capabilities.DocumentsCorrect, in, 1)
-	nobody.Subject = ""
+	nobody.Principal = ""
 	if _, err := p.Invoke(context.Background(), nobody); !errors.Is(err, engine.ErrRefused) {
 		t.Errorf("a run no person started: %v", err)
 	}

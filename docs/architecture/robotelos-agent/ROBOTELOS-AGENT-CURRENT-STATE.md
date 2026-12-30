@@ -67,7 +67,7 @@ Two statements of the earlier version of this document were wrong and are withdr
 
 | Component | What is built | Where |
 |---|---|---|
-| Fleet sync | Desired state per fleet with items (release, optional candidate with share and match, connections, `AllowedSubject`) and pools; digest verification | `fleet/`, `fleetlink/`, `runtime/controlplane/fleetsync`; [ADR 0015](../../adr/0015-fleet-sync-watch-manifest-and-observation-streams.md) |
+| Fleet sync | Desired state per fleet with items (release, optional candidate with share and match, connections, `AllowedPrincipal`) and pools; digest verification | `fleet/`, `fleetlink/`, `runtime/controlplane/fleetsync`; [ADR 0015](../../adr/0015-fleet-sync-watch-manifest-and-observation-streams.md) |
 | Fleet agent | Applies a snapshot and writes the release store | `cmd/robotelos-fleet-agent`, `releasestore/` |
 | Release store | `compiled_releases`, `serving_releases`, `conversation_releases` in the data database | `db/data/migrations` (seven files) |
 | Runtime pools | `AgentRuntimePool` custom resource and the pool in the desired state | `operator/api/v1alpha1/types.go`, `fleet/types.go`; [ADR 0014](../../adr/0014-shared-runtime-pools-no-workload-per-agent.md) |

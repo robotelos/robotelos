@@ -169,7 +169,7 @@ func TestAnIdentifierGoesOnlyToItsOwnSource(t *testing.T) {
 	}
 	// The same identifier at both sources: the cancel ends the one it was sent to.
 	w.cancelled("acct_1", "R1", "SUCCEEDED")
-	by := ThingReader{Account: "acct_1", Owner: "alice", Agent: "agent"}
+	by := ThingReader{Account: "acct_1", Principal: "alice", Agent: "agent"}
 	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, by, []string{"reservation"}, nil, nil, w.e.now(), 10)
 	if err != nil || len(left) != 1 || left[0].Source != "other.example" {
 		t.Errorf("after the cancel there are %+v, %v", left, err)
@@ -347,6 +347,6 @@ func TestAReportedRefusalIsNotResolvedAgain(t *testing.T) {
 
 // unasked is a run of work from before owners were recorded: nobody is named as the one who asked (ADR 0065 decision 10).
 func unasked(st *runState) *runState {
-	st.Request.Origin.Subject = ""
+	st.Request.Origin.Principal = ""
 	return st
 }

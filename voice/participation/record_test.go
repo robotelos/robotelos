@@ -820,7 +820,7 @@ func TestNoLogAndNoErrorNamesAPerson(t *testing.T) {
 		_, _, err := s.Reserve(req.Scope.Other, req)
 		said = append(said, err)
 		text := logs.String() + errors.Join(said...).Error()
-		for _, secret := range []string{req.Grant, req.Scope.Owner.Principal, req.Scope.Other.Principal, req.Scope.Other.Tenant} {
+		for _, secret := range []string{req.Grant, req.Scope.Owner.ID, req.Scope.Other.ID, req.Scope.Other.Account} {
 			if strings.Contains(text, secret) {
 				t.Errorf("%q is in %s", secret, text)
 			}

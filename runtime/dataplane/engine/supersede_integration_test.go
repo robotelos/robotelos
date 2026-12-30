@@ -85,7 +85,7 @@ func (w *supersedeWorld) runOf(account, conversation, person string) *runState {
 	w.t.Helper()
 	w.n++
 	id, _, err := Submit(w.ctx, w.app, Request{
-		AgentID: "agent", AdmissionsPerMinute: 1000, AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", Origin: Origin{Subject: person},
+		AgentID: "agent", AdmissionsPerMinute: 1000, AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", Origin: Origin{Principal: person},
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -213,7 +213,7 @@ func TestWhatWasEndedStaysEndedWithoutTheProviderThatEndedIt(t *testing.T) {
 	delete(offered, "table.cancel")
 	w.e.cfg.Known, w.e.cfg.Catalog = w.e.cfg.Catalog, offered
 	delete(w.e.cfg.Providers, "table.cancel")
-	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, ThingReader{Account: "acct_1", Owner: "alice"}, []string{"reservation"}, nil, nil, w.e.now(), 5)
+	left, err := w.e.currentThings(w.ctx, w.e.cfg.DB, ThingReader{Account: "acct_1", Principal: "alice"}, []string{"reservation"}, nil, nil, w.e.now(), 5)
 	if err != nil || len(left) != 0 {
 		t.Errorf("%d things are left, want none: %v", len(left), err)
 	}

@@ -346,10 +346,10 @@ func AnswerObligation(ctx context.Context, db *sql.DB, r ObligationAnswerRequest
 
 // ---- the engine's side -----------------------------------------------------------
 
-// answerCmd is a person's answer that the engine has not decided on yet.
+// answerCmd is a person's answer that the engine has not decided on yet. About is the question it answers (column subject).
 type answerCmd struct {
-	ID, Subject string
-	Payload     []byte
+	ID, About string
+	Payload   []byte
 }
 
 func (e *Engine) loadAnswerCommands(ctx context.Context, st *runState) error {
@@ -363,7 +363,7 @@ func (e *Engine) loadAnswerCommands(ctx context.Context, st *runState) error {
 	for rows.Next() {
 		var c answerCmd
 		var payload string
-		if err := rows.Scan(&c.ID, &c.Subject, &payload); err != nil {
+		if err := rows.Scan(&c.ID, &c.About, &payload); err != nil {
 			return fmt.Errorf("engine: scan an answer: %w", err)
 		}
 		c.Payload = []byte(payload)
@@ -417,7 +417,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 			report := false
 			if outcome == "ANSWER_STALE" {
 				// The question moved on under the answer. If it is still open, the person is asked what is open now.
-				fresh, err := e.openQuestion(ctx, tx, st, cmd.Subject)
+				fresh, err := e.openQuestion(ctx, tx, st, cmd.About)
 				if err != nil {
 					return err
 				}
@@ -436,7 +436,7 @@ func (e *Engine) applyAnswerCommand(ctx context.Context, st *runState, cmd answe
 	}
 	row := e.cfg.DB.QueryRowContext(ctx, `
 		SELECT wait_id, task_key, version, payload::text, array_to_string(responders, ','), expires_at, status
-		  FROM robotelos_engine_waits WHERE wait_id = $1 AND run_id = $2 AND kind = 'INPUT' AND task_key <> ''`, cmd.Subject, st.ID)
+		  FROM robotelos_engine_waits WHERE wait_id = $1 AND run_id = $2 AND kind = 'INPUT' AND task_key <> ''`, cmd.About, st.ID)
 	o, err := scanObligation(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

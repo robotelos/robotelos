@@ -30,7 +30,7 @@ func TestAnAnswerKeepsAPathOnlyWhenTheQuestionCameByTheSame(t *testing.T) {
 		}
 		id, _, err := SubmitAnswer(r.ctx, r.app, w, Request{
 			AccountID: "acct_1", ConversationID: responderConv, TriggerEventID: "evt_answer_" + trigger, AgentID: "concierge", Text: "at 19:00",
-			Origin: Origin{Subject: "par_alice", Via: tc.answered},
+			Origin: Origin{Principal: "par_alice", Via: tc.answered},
 		})
 		if err != nil {
 			t.Fatal(err)

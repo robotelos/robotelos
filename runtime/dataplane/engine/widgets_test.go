@@ -204,7 +204,7 @@ func TestAPressFindsItsWidgetAndButton(t *testing.T) {
 // A widget is read again only for the person it was read for, and only when the call that read it was kept.
 func TestAWidgetIsReadAgainOnlyForItsReader(t *testing.T) {
 	theirs := posted("srf_list:hall.list", "hall.list", map[string]string{"stop-r0": "hall.stop", "stop-r1": "hall.stop"})
-	theirs.Reader = "par_bob"
+	theirs.Principal = "par_bob"
 	surfaces := []postedSurface{posted("srf_list:nosource.list", "", map[string]string{"stop-r0": "hall.stop"}), theirs}
 	if got := readableBy(surfaces, "par_ann"); len(got) != 0 {
 		t.Errorf("another person's widget can be read again: %+v", got)

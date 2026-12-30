@@ -19,6 +19,6 @@ func withRunUsageOrigin(ctx context.Context, st *runState) context.Context {
 	}
 	return usage.WithOrigin(ctx, &usage.Origin{
 		AccountID: st.Account, ConversationID: st.Conversation, TurnID: st.ID, Attempt: int(st.Epoch),
-		AgentID: st.Request.AgentID, MemberID: st.Request.Origin.Subject, TrafficClass: usage.ClassLive,
+		AgentID: st.Request.AgentID, MemberID: st.Request.Origin.Principal, TrafficClass: usage.ClassLive,
 	})
 }

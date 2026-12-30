@@ -25,9 +25,9 @@ const (
 
 // Rule is one rule of an account. An empty field does not restrict it.
 type Rule struct {
-	ID     string
-	Deny   bool
-	Person string
+	ID        string
+	Deny      bool
+	Principal string
 	// Capability is the id of a capability, or the key of the ReAct strategy.
 	Capability string
 	// Class is taskplanner.KindQuery or taskplanner.KindAction.
@@ -38,7 +38,7 @@ type Rule struct {
 
 // covers says whether the rule speaks about the question.
 func (r Rule) covers(q taskplanner.Question) bool {
-	for _, f := range [][2]string{{r.Person, q.Person}, {r.Capability, q.Capability}, {r.Class, q.Class}, {r.Server, q.Server}, {r.Tool, q.Tool}} {
+	for _, f := range [][2]string{{r.Principal, q.Principal}, {r.Capability, q.Capability}, {r.Class, q.Class}, {r.Server, q.Server}, {r.Tool, q.Tool}} {
 		if f[0] != "" && f[0] != f[1] {
 			return false
 		}
@@ -60,7 +60,7 @@ func (r Rule) covers(q taskplanner.Question) bool {
 // narrow is how many fields restrict the rule.
 func (r Rule) narrow() int {
 	n := 0
-	for _, f := range []string{r.Person, r.Capability, r.Class, r.Server, r.Tool} {
+	for _, f := range []string{r.Principal, r.Capability, r.Class, r.Server, r.Tool} {
 		if f != "" {
 			n++
 		}

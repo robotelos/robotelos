@@ -127,8 +127,8 @@ func labRecord(t *testing.T) *participation.Memory {
 func announcedActivation(t *testing.T) (*participation.Session, participation.Request, *participation.Activation) {
 	t.Helper()
 	scope := participation.Scope{
-		Call: "humans", Owner: participation.Subject{Tenant: "acct", Principal: "owner"},
-		Other: participation.Subject{Tenant: "guests", Principal: "other"}, Agent: "mock", Audience: "shared",
+		Call: "humans", Owner: participation.Principal{Account: "acct", ID: "owner"},
+		Other: participation.Principal{Account: "guests", ID: "other"}, Agent: "mock", Audience: "shared",
 	}
 	s, err := participation.New(t.Context(), scope, labRecord(t), "lab", time.Minute, 4)
 	if err != nil {

@@ -123,8 +123,8 @@ type Turn struct {
 	ParticipantID  string // the agent participant
 	AgentID        string
 	TriggerEventID string // the message or the answer that caused the turn
-	// Subject is the principal that sent the message or answer that caused the turn. Empty when no principal did.
-	Subject     string
+	// Principal is the id of the principal that sent the message or answer that caused the turn. Empty when no principal did.
+	Principal   string
 	HistoryUpTo uint64 // messages up to this sequence are the agent's history
 	Resume      *ResumeData
 	// Traceparent is the W3C trace context of the command that caused the turn, so

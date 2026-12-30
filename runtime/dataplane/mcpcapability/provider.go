@@ -111,7 +111,7 @@ func (p *Provider) Invoke(ctx context.Context, c engine.Call) (json.RawMessage, 
 		return nil, refused("the call is of another capability")
 	case c.AccountID == "" || c.AccountID != p.key.AccountID:
 		return nil, refused("the call is of another account")
-	case c.Subject == "":
+	case c.Principal == "":
 		// The connection carries no end user identity yet, so the capability must not be wired or offered until it
 		// does (ADR 0060, proposed, robotelos/robotelos#942). This only refuses a call that names no person.
 		return nil, refused("the call names no person")

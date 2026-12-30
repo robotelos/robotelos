@@ -109,7 +109,7 @@ func TestSubmitWaitingForTheConversationLockTimesOutWithinTheBound(t *testing.T)
 	adm := withBound(t, r, bound)
 	holdTx(t, r.admin, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/conv_stale")
 	within(t, bound, func() error {
-		_, _, err := Submit(r.ctx, adm, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_two", Text: "again"})
+		_, _, err := Submit(r.ctx, adm, Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_two", Text: "again"})
 		return err
 	})
 	if n := r.str(`SELECT count(*)::text FROM robotelos_engine_runs WHERE $1 = $1`); n != "1" {
@@ -123,7 +123,7 @@ func TestSubmitSucceedsWhenTheConversationLockIsReleasedBeforeTheBound(t *testin
 	adm := withBound(t, r, bound)
 	release := holdTx(t, r.admin, `SELECT pg_advisory_xact_lock(hashtext($1))`, "goals/conv_stale")
 	time.AfterFunc(bound-time.Second, release)
-	if _, _, err := Submit(r.ctx, adm, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_two", Text: "again"}); err != nil {
+	if _, _, err := Submit(r.ctx, adm, Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_stale", TriggerEventID: "evt_two", Text: "again"}); err != nil {
 		t.Fatalf("err = %v, want success", err)
 	}
 }

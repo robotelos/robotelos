@@ -44,7 +44,7 @@ func (w *world) stand(id, conv string, every, until time.Duration, tune func(*en
 	w.t.Helper()
 	s := engine.Standing{
 		ID: id, AccountID: alice.Account, ConversationID: conv, AgentID: "concierge", Text: "Brief me on the camera price",
-		Environment: "test", Origin: engine.Origin{Subject: alice.ID}, Every: every, Until: time.Now().Add(until),
+		Environment: "test", Origin: engine.Origin{Principal: alice.ID}, Every: every, Until: time.Now().Add(until),
 	}
 	if tune != nil {
 		tune(&s)

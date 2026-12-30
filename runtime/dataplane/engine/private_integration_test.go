@@ -33,7 +33,7 @@ func (f found) Lookup(context.Context, Call) (json.RawMessage, bool, error) {
 func TestThePrivateEntriesOfAResultAreToldOnlyToThePersonAlone(t *testing.T) {
 	sch := pgtest.NewSchema(t, pgtest.BaseURL(t), pgtest.MigrationsDir(t))
 	ctx := context.Background()
-	if _, err := Stand(ctx, pgtest.OpenDB(t, sch.App, 2), Standing{ID: "std_1", AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_1", Text: "List the photos", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: Origin{Subject: "par_ann"}}); err != nil {
+	if _, err := Stand(ctx, pgtest.OpenDB(t, sch.App, 2), Standing{ID: "std_1", AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_1", Text: "List the photos", Every: time.Hour, Until: time.Now().Add(24 * time.Hour), Origin: Origin{Principal: "par_ann"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pgtest.OpenDB(t, sch.Admin, 1).ExecContext(ctx, `
@@ -79,7 +79,7 @@ func TestThePrivateEntriesOfAResultAreToldOnlyToThePersonAlone(t *testing.T) {
 		{name: "a result that cannot be read", run: "run_1", subject: "par_ann", result: `{"photos":"xray"}`, alone: reads(true, nil), err: ErrUnreadable},
 	} {
 		e := &Engine{cfg: Config{DB: pgtest.OpenDB(t, sch.Engine, 2), Catalog: catalog, Alone: c.alone}}
-		st := &runState{ID: c.run, Account: "acct_1", Request: Request{ConversationID: "conv_1", Origin: Origin{Subject: c.subject}}}
+		st := &runState{ID: c.run, Account: "acct_1", Request: Request{ConversationID: "conv_1", Origin: Origin{Principal: c.subject}}}
 		asked = 0
 		got, err := e.told(ctx, st, "photos.list", json.RawMessage(c.result))
 		if !errors.Is(err, c.err) || (c.err != nil && (got != nil || strings.Contains(err.Error(), "xray"))) {

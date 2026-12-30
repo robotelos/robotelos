@@ -29,7 +29,7 @@ func (w *world) submitWithoutStarter(text string) (conv, run string) {
 	w.exec(forgetStarter)
 	run, created, err := engine.Submit(w.ctx, w.appDB(), engine.Request{
 		AccountID: "acct_1", ConversationID: conv, TriggerEventID: "evt_nobody", AgentID: "concierge", Text: text,
-		Origin: engine.Origin{Subject: "par_before_owners"},
+		Origin: engine.Origin{Principal: "par_before_owners"},
 	})
 	if err != nil || !created {
 		w.t.Fatalf("submit without a starter: %v %v", created, err)

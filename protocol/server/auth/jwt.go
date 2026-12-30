@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/protocol/server"
 )
 
@@ -55,7 +56,7 @@ type JWTConfig struct {
 	// is not a string is left out.
 	LabelClaims []string
 	// IDPrefix is put before the id claim unless it is already there. Default
-	// "par_", the form of a participant id.
+	// principalid.Prefix, the form of the principals of the control plane.
 	IDPrefix string
 
 	Leeway time.Duration // clock skew allowed for exp and nbf; default 30 s
@@ -108,7 +109,7 @@ func newJWT(cfg JWTConfig) (*jwtAuth, error) {
 		cfg.DisplayClaim = "name"
 	}
 	if cfg.IDPrefix == "" {
-		cfg.IDPrefix = "par_"
+		cfg.IDPrefix = principalid.Prefix
 	}
 	if cfg.Leeway == 0 {
 		cfg.Leeway = 30 * time.Second

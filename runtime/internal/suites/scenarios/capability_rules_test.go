@@ -42,7 +42,7 @@ func (w *world) setRules(version int, rules ...capabilityrules.Rule) {
 			effect = "DENY"
 		}
 		w.exec(`INSERT INTO robotelos_capability_rules (account_id, version, rule_id, effect, person_id, capability, class, server_id, tool)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, alice.Account, version, r.ID, effect, r.Person, r.Capability, r.Class, r.Server, r.Tool)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, alice.Account, version, r.ID, effect, r.Principal, r.Capability, r.Class, r.Server, r.Tool)
 	}
 	w.exec(`INSERT INTO robotelos_capability_policies (account_id, version) VALUES ($1, $2)
 		ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, updated_at = now()`, alice.Account, version)
@@ -77,7 +77,7 @@ func (w *world) afterPlan(f func()) engine.Hooks {
 var (
 	mayAll  = capabilityrules.Rule{ID: "everyone"}
 	mayRead = capabilityrules.Rule{ID: "read", Class: taskplanner.KindQuery}
-	noWrite = capabilityrules.Rule{ID: "no-write", Deny: true, Person: alice.ID, Class: taskplanner.KindAction}
+	noWrite = capabilityrules.Rule{ID: "no-write", Deny: true, Principal: alice.ID, Class: taskplanner.KindAction}
 )
 
 // CR1: a person without the right to write is not offered the write, and a plan that holds it all the same is not admitted.
@@ -136,7 +136,7 @@ func TestCR3_AWriteThatIsAllowedRecordsItsRule(t *testing.T) {
 		rules []capabilityrules.Rule
 		want  string
 	}{
-		"a rule for the person": {[]capabilityrules.Rule{mayRead, {ID: "alice-table", Person: alice.ID, Capability: capabilities.RestaurantReserve}}, "SUCCEEDED//alice-table/1"},
+		"a rule for the person": {[]capabilityrules.Rule{mayRead, {ID: "alice-table", Principal: alice.ID, Capability: capabilities.RestaurantReserve}}, "SUCCEEDED//alice-table/1"},
 		"no rules":              {nil, "SUCCEEDED//" + capabilityrules.RuleDefaultCompiled + "/0"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestCR3_AWriteThatIsAllowedRecordsItsRule(t *testing.T) {
 // CR4: two people of one account ask for the same thing, and each gets their own answer.
 func TestCR4_TwoPeopleOfOneAccountGetTheirOwnAnswer(t *testing.T) {
 	w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
-	w.setRules(1, mayRead, capabilityrules.Rule{ID: "alice-writes", Person: alice.ID, Class: taskplanner.KindAction})
+	w.setRules(1, mayRead, capabilityrules.Rule{ID: "alice-writes", Principal: alice.ID, Class: taskplanner.KindAction})
 	w.start(w.engine("engine-1", engine.Hooks{}))
 	w.requireAchieved(w.ask(askDinner, "Done:"))
 
@@ -412,7 +412,7 @@ func TestCR9_ARefusedReadingOfARequestIsNotARefusalOfTheProvider(t *testing.T) {
 func TestCR10_APolicyWithoutARuleAdmitsNothing(t *testing.T) {
 	w := rulesWorld(t, plannerWorld(t, ReserveAnswer))
 	w.setRules(1)
-	ruling, err := w.policy.rules.Authorize(w.ctx, taskplanner.Question{Account: alice.Account, Person: alice.ID, Capability: capabilities.RestaurantReserve, Class: taskplanner.KindAction})
+	ruling, err := w.policy.rules.Authorize(w.ctx, taskplanner.Question{Account: alice.Account, Principal: alice.ID, Capability: capabilities.RestaurantReserve, Class: taskplanner.KindAction})
 	if !errors.Is(err, taskplanner.ErrNotAuthorized) || ruling != (taskplanner.Ruling{Rule: capabilityrules.RuleNoMatch, Version: 1}) {
 		t.Errorf("Authorize = %+v, %v", ruling, err)
 	}

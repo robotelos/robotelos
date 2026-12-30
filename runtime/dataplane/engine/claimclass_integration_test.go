@@ -38,7 +38,7 @@ func newClassRig(t *testing.T) *classRig {
 func (r *classRig) run(name, class string, ago time.Duration) string {
 	r.t.Helper()
 	id, _, err := Submit(r.ctx, r.app, Request{
-		AgentID: "agent", AdmissionsPerMinute: 1000, Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_" + name, TriggerEventID: "evt_" + name, Text: "do " + name, Class: class,
+		AgentID: "agent", AdmissionsPerMinute: 1000, Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "conv_" + name, TriggerEventID: "evt_" + name, Text: "do " + name, Class: class,
 	})
 	if err != nil {
 		r.t.Fatal(err)
@@ -169,7 +169,7 @@ func TestEightWorkersClaimEveryRunOfBothClassesOnce(t *testing.T) {
 // Submit refuses a class outside the closed set.
 func TestSubmitRefusesAnUnknownClass(t *testing.T) {
 	r := newClassRig(t)
-	if _, _, err := Submit(r.ctx, r.app, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "c", TriggerEventID: "e", Text: "x", Class: "batch"}); err == nil {
+	if _, _, err := Submit(r.ctx, r.app, Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: "acct_1", ConversationID: "c", TriggerEventID: "e", Text: "x", Class: "batch"}); err == nil {
 		t.Fatal("a request of an unknown class was accepted")
 	}
 }

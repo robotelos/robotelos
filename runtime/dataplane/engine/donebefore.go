@@ -59,7 +59,7 @@ func (e *Engine) doneBefore(ctx context.Context, tx *sql.Tx, st *runState, capab
 		 WHERE COALESCE(r.lineage_root, r.conversation_id) = $1 AND r.account_id = $2 AND o.account_id = $2
 		   AND o.kind = 'capability' AND o.capability = $4 AND CASE WHEN jsonb_typeof(o.input::jsonb) = 'object' THEN o.input::jsonb - $9::text[] = $5::jsonb - $9::text[] ELSE false END AND starts_with(o.op_key, 'c/')
 		   AND o.state = 'SUCCEEDED' AND o.run_id <> $8 AND `+showsPromise,
-		st.lineage(), st.Account, st.Request.Origin.Subject, capability, string(input), field, value, st.ID, append([]string{}, hidden...))
+		st.lineage(), st.Account, st.Request.Origin.Principal, capability, string(input), field, value, st.ID, append([]string{}, hidden...))
 	if err != nil {
 		return out, fmt.Errorf("engine: read whether %s was done before: %w", capability, pglock.Classify(err))
 	}

@@ -103,7 +103,7 @@ func (e *Engine) thingOf(st *runState, o op, result json.RawMessage) (madeThing,
 
 // madeBy is thingOf whether or not things are kept: the identity of what the Operation made.
 func (e *Engine) madeBy(st *runState, o op, result json.RawMessage) (madeThing, bool) {
-	owner := st.Request.Origin.Subject
+	owner := st.Request.Origin.Principal
 	if st.Plan == nil || o.Kind != "capability" || owner == "" {
 		return madeThing{}, false
 	}
@@ -172,13 +172,13 @@ type KeptThing struct {
 
 // ThingReader names who reads things: the person they belong to and the agent that made them (ADR 0059 decision 8). An empty agent reads
 // what runs without an agent made.
-type ThingReader struct{ Account, Owner, Agent string }
+type ThingReader struct{ Account, Principal, Agent string }
 
 // notUndone says of the thing t that nothing observed since says that it was undone, such as a table that the restaurant cancelled.
 const notUndone = `NOT EXISTS (SELECT 1 FROM robotelos_goal_effects u WHERE u.account_id = t.account_id AND u.thing_id = t.thing_id AND u.undone_at IS NOT NULL)`
 
 // Things lists the things of the reader, the newest first, at most limit of them. Another account, another person of the account and
-// another agent of the same person get none of them, and a reader without an account or an owner gets nothing. db connects as the engine's
+// another agent of the same person get none of them, and a reader without an account or a principal gets nothing. db connects as the engine's
 // role, which row level security does not bind to one account, so the query names the account, the owner and the agent.
 func Things(ctx context.Context, db *sql.DB, by ThingReader, limit int) ([]KeptThing, error) {
 	return readThings(ctx, db, by, limit, `true`)
@@ -243,7 +243,7 @@ func (e *Engine) known() taskplanner.Catalog {
 }
 
 func readThings(ctx context.Context, db querier, by ThingReader, limit int, where string, args ...any) ([]KeptThing, error) {
-	if by.Account == "" || by.Owner == "" {
+	if by.Account == "" || by.Principal == "" {
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `
@@ -252,7 +252,7 @@ func readThings(ctx context.Context, db querier, by ThingReader, limit int, wher
 		         WHERE f.account_id = t.account_id AND f.scope_kind = 'resource' AND f.scope_id = t.thing_id)
 		  FROM robotelos_things t
 		 WHERE t.account_id = $1 AND t.owner_id = $2 AND t.agent_id = $3 AND `+where+`
-		 ORDER BY t.created_at DESC, t.thing_id LIMIT $4`, append([]any{by.Account, by.Owner, by.Agent, limit}, args...)...)
+		 ORDER BY t.created_at DESC, t.thing_id LIMIT $4`, append([]any{by.Account, by.Principal, by.Agent, limit}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the things: %w", pglock.Classify(err))
 	}
@@ -284,14 +284,14 @@ type ThingLink struct{ From, Relation, To, Basis string }
 
 // ThingLinks lists the relations of the reader's things that hold now, the oldest first.
 func ThingLinks(ctx context.Context, db *sql.DB, by ThingReader) ([]ThingLink, error) {
-	if by.Account == "" || by.Owner == "" {
+	if by.Account == "" || by.Principal == "" {
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT l.from_thing_id, l.relation, l.to_thing_id, l.basis
 		  FROM robotelos_thing_links l JOIN robotelos_things t ON t.thing_id = l.from_thing_id
 		 WHERE l.account_id = $1 AND l.owner_id = $2 AND t.agent_id = $3 AND l.ended_at IS NULL
-		 ORDER BY l.began_at, l.from_thing_id, l.to_thing_id`, by.Account, by.Owner, by.Agent)
+		 ORDER BY l.began_at, l.from_thing_id, l.to_thing_id`, by.Account, by.Principal, by.Agent)
 	if err != nil {
 		return nil, fmt.Errorf("engine: read the relations of the things: %w", pglock.Classify(err))
 	}

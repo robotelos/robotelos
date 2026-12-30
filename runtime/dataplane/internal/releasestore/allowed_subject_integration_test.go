@@ -17,7 +17,7 @@ func TestTheAllowedSubjectOfAReleaseIsStoredAndAdmitted(t *testing.T) {
 	r := newRig(t)
 	acct, agent := uuid.NewString(), uuid.NewString()
 	it := item(acct, agent, "dev", 1, `{"agent":"mine","v":1}`)
-	it.AllowedSubject = "par_owner"
+	it.AllowedPrincipal = "par_owner"
 	if err := r.writer.Load(ctx, it); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -28,7 +28,7 @@ func TestTheAllowedSubjectOfAReleaseIsStoredAndAdmitted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Admit: %v", err)
 	}
-	if got.AllowedSubject != "par_owner" {
-		t.Fatalf("admitted release allows %q, want the owner's subject", got.AllowedSubject)
+	if got.AllowedPrincipal != "par_owner" {
+		t.Fatalf("admitted release allows %q, want the owner's subject", got.AllowedPrincipal)
 	}
 }

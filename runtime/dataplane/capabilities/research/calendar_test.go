@@ -63,7 +63,7 @@ func TestTheBusyTimesOfTheDayAreReadInThePersonsZone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.Invoke(context.Background(), engine.Call{Capability: capabilities.CalendarBusy, Input: json.RawMessage(`{"on":"2027-01-12T10:00:00"}`), Subject: "p_1"})
+	out, err := p.Invoke(context.Background(), engine.Call{Capability: capabilities.CalendarBusy, Input: json.RawMessage(`{"on":"2027-01-12T10:00:00"}`), Principal: "p_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestTheBusyTimesOfTheDayAreReadInThePersonsZone(t *testing.T) {
 		t.Errorf("nobody's calendar: %v", err)
 	}
 	cal.fail = ErrRejected
-	if _, err := p.Invoke(context.Background(), engine.Call{Capability: capabilities.CalendarBusy, Input: json.RawMessage(`{"on":"2027-01-12T10:00:00"}`), Subject: "p_1"}); !errors.Is(err, engine.ErrRefused) {
+	if _, err := p.Invoke(context.Background(), engine.Call{Capability: capabilities.CalendarBusy, Input: json.RawMessage(`{"on":"2027-01-12T10:00:00"}`), Principal: "p_1"}); !errors.Is(err, engine.ErrRefused) {
 		t.Errorf("a rejected read: %v", err)
 	}
 }
@@ -100,7 +100,7 @@ func TestAnAppointmentIsEnteredOnceAtTheTimeGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := engine.Call{Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":" Kaltwasser ","at":"2027-07-13T10:00:00"}`), Subject: "p_1", IdempotencyKey: "k1"}
+	call := engine.Call{Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":" Kaltwasser ","at":"2027-07-13T10:00:00"}`), Principal: "p_1", IdempotencyKey: "k1"}
 	if _, found, err := p.Lookup(context.Background(), call); found || err != nil {
 		t.Errorf("before: %v, %v", found, err)
 	}
@@ -124,10 +124,10 @@ func TestAnAppointmentIsEnteredOnceAtTheTimeGiven(t *testing.T) {
 		t.Errorf("entered %+v", a)
 	}
 	for name, c := range map[string]engine.Call{
-		"a time the clocks skip": {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"Kaltwasser","at":"2027-03-28T02:30:00"}`), Subject: "p_1"},
+		"a time the clocks skip": {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"Kaltwasser","at":"2027-03-28T02:30:00"}`), Principal: "p_1"},
 		"nobody's calendar":      {Capability: capabilities.AppointmentRecord, Input: call.Input},
-		"another capability":     {Capability: capabilities.CalendarBusy, Input: call.Input, Subject: "p_1"},
-		"nobody comes":           {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"  ","at":"2027-07-13T10:00:00"}`), Subject: "p_1"},
+		"another capability":     {Capability: capabilities.CalendarBusy, Input: call.Input, Principal: "p_1"},
+		"nobody comes":           {Capability: capabilities.AppointmentRecord, Input: json.RawMessage(`{"quote_id":"quo_1","with":"  ","at":"2027-07-13T10:00:00"}`), Principal: "p_1"},
 	} {
 		if _, err := p.Invoke(context.Background(), c); !errors.Is(err, engine.ErrRefused) {
 			t.Errorf("%s: %v", name, err)

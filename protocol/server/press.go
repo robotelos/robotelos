@@ -72,7 +72,7 @@ func (s *Server) surfaceAction(ctx context.Context, tx store.Tx, p Principal, cm
 	tx.EnqueueTurn(store.Turn{
 		ID: protocol.NewID("trn"), ConversationID: cmd.ConversationID, Kind: store.TurnReply,
 		ParticipantID: cur.Event.Sender, AgentID: maker.AgentID, TriggerEventID: evs[0].Event.EventID, HistoryUpTo: tx.Head(),
-		Subject:     p.ID,
+		Principal:   p.ID,
 		Traceparent: traceparentOf(ctx),
 		RunID:       runIDFrom(ctx),
 	})

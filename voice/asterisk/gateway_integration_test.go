@@ -64,8 +64,8 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 	observe(evidence, func() { b.hears(t, []int{350}, []int{550, 850}) }, telephony.BeforeAToB)
 
 	scope := participation.Scope{
-		Call: lab.bridge, Owner: participation.Subject{Tenant: "acct_lab", Principal: "par_alice"},
-		Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"},
+		Call: lab.bridge, Owner: participation.Principal{Account: "acct_lab", ID: "par_alice"},
+		Other: participation.Principal{Account: "lab-guests", ID: "par_other"},
 		Agent: "mock", Audience: "shared-lab",
 	}
 	controller, err := participation.New(lab.ctx, scope, labRecord(t), "lab", time.Minute, 4)
@@ -144,8 +144,8 @@ func TestNativeGatewayInSIPCall(t *testing.T) {
 
 	const privateResult = "synthetic-private-companion-result"
 	env := protocoltest.Start(t, protocoltest.WithAgent("companion-fixture", protocoltest.Reply(privateResult)))
-	owner := env.Connect(protocoltest.NewPrincipal(scope.Owner.Principal, scope.Owner.Tenant))
-	shared := env.Connect(protocoltest.NewPrincipal("par_lab_mixed", scope.Owner.Tenant))
+	owner := env.Connect(protocoltest.NewPrincipal(scope.Owner.ID, scope.Owner.Account))
+	shared := env.Connect(protocoltest.NewPrincipal("par_lab_mixed", scope.Owner.Account))
 	privateConversation, err := owner.Start(env.Context(), "companion-fixture", "Private companion conversation")
 	if err != nil {
 		t.Fatal(err)
@@ -335,8 +335,8 @@ func TestNoSecondAssistantOnTheMixer(t *testing.T) {
 			enter := func() { addMarker(t, lab.ctx, lab.client, lab.bridge, otherID, lab.host, 850, 3) }
 
 			scope := participation.Scope{
-				Call: lab.bridge, Owner: participation.Subject{Tenant: "acct_lab", Principal: "par_alice"},
-				Other: participation.Subject{Tenant: "lab-guests", Principal: "par_other"}, Agent: "mock", Audience: "shared-lab",
+				Call: lab.bridge, Owner: participation.Principal{Account: "acct_lab", ID: "par_alice"},
+				Other: participation.Principal{Account: "lab-guests", ID: "par_other"}, Agent: "mock", Audience: "shared-lab",
 			}
 			session, err := participation.New(lab.ctx, scope, labRecord(t), "lab", time.Minute, 1)
 			if err != nil {

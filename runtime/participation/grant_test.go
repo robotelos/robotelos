@@ -43,8 +43,8 @@ func TestAGrantMapsToOneEntryAndOneStoreRequest(t *testing.T) {
 		ID: "activation-one", ResourceID: "rbt-test-x", Grant: "grant-one", ConsentRevision: 2, Permission: time.Minute,
 		Scope: participation.Scope{
 			Call: grantKey.Call, Agent: "agent-one", Audience: "both people",
-			Owner: participation.Subject{Tenant: grantAccount, Principal: "person-one"},
-			Other: participation.Subject{Tenant: grantAccount, Principal: "person-two"},
+			Owner: participation.Principal{Account: grantAccount, ID: "person-one"},
+			Other: participation.Principal{Account: grantAccount, ID: "person-two"},
 		},
 	}
 	if e != want {

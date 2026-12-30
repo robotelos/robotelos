@@ -387,7 +387,7 @@ func TestReadingDatesAsksTheOwnersSourceAndAnswersWhatItDeclares(t *testing.T) {
 		}
 	}
 	nobody := call(capabilities.DocumentsDates, `{"from":"2027-01-11","to":"2027-01-17"}`, 1)
-	nobody.Subject = ""
+	nobody.Principal = ""
 	asked = DocumentQuery{}
 	if _, err := p.Invoke(context.Background(), nobody); !errors.Is(err, engine.ErrRefused) || asked.From != "" {
 		t.Errorf("a run no person started: %v, asked %+v", err, asked)

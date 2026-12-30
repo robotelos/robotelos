@@ -35,7 +35,7 @@ func carried() *engine.Carried {
 
 func carriedCall(c *engine.Carried) engine.Call {
 	return engine.Call{
-		AccountID: "11111111-1111-4111-8111-111111111111", Capability: "calendar.busy", Subject: "alice", IdempotencyKey: "k",
+		AccountID: "11111111-1111-4111-8111-111111111111", Capability: "calendar.busy", Principal: "alice", IdempotencyKey: "k",
 		Input: []byte(`{"on":"2026-12-01T10:00:00"}`), Carried: c,
 	}
 }

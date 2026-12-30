@@ -27,6 +27,7 @@ import (
 
 	controlplanev1 "github.com/robotelos/robotelos/api/robotelos/controlplane/v1"
 	"github.com/robotelos/robotelos/internal/netaddr"
+	"github.com/robotelos/robotelos/protocol/principalid"
 	"github.com/robotelos/robotelos/runtime/dataplane/engine"
 	"github.com/robotelos/robotelos/runtime/internal/domain/delegation"
 )
@@ -57,7 +58,7 @@ type Provider struct {
 type Option func(*Provider)
 
 // WithCallOptions gives every call to the Control API its own call options, for example the per-attempt credentials that
-// let the engine act for the subject of the run (ADR-MA-009). An error stops the attempt before it reaches the API.
+// let the engine act for the principal of the run (ADR-MA-009). An error stops the attempt before it reaches the API.
 func WithCallOptions(f func(engine.Call) ([]grpc.CallOption, error)) Option {
 	return func(p *Provider) { p.opts = f }
 }
@@ -212,30 +213,26 @@ func (p *Provider) callOptions(call engine.Call) ([]grpc.CallOption, error) {
 	return p.opts(call)
 }
 
-// ErrNoSubject means the run has no control-plane user to act for. It is a refusal before any effect.
-var ErrNoSubject = errors.New("the run has no control-plane user to act for")
+// ErrNoUser means the run has no control-plane user to act for. It is a refusal before any effect.
+var ErrNoUser = errors.New("the run has no control-plane user to act for")
 
-// UserIDOf returns the control-plane user id of a run's subject. A conversation token issued by the control plane names
-// its participant "par_" plus the user id, so the id travels in the token and no mapping is needed; a subject that is
-// not of that form (another issuer, another kind of caller) names no user and is refused, never guessed at.
-func UserIDOf(subject string) (string, error) {
-	id, ok := strings.CutPrefix(subject, "par_")
+// UserIDOf returns the control-plane user id of a run's principal. The control plane writes the user id into the token it issues, so no
+// mapping is needed; a principal that is not of that form (another issuer, another kind of caller) names no user and is refused, never
+// guessed at.
+func UserIDOf(principal string) (string, error) {
+	id, ok := principalid.User(principal)
 	if !ok {
-		return "", fmt.Errorf("%w: %q is not a control-plane participant", ErrNoSubject, subject)
+		return "", fmt.Errorf("%w: %q names no control-plane user", ErrNoUser, principal)
 	}
-	parsed, err := uuid.Parse(id)
-	if err != nil {
-		return "", fmt.Errorf("%w: %q is not a control-plane user id", ErrNoSubject, id)
-	}
-	return parsed.String(), nil
+	return id, nil
 }
 
-// WithDelegation makes every call to the Control API act for the subject of the run (ADR-MA-009): each attempt signs an
+// WithDelegation makes every call to the Control API act for the principal of the run (ADR-MA-009): each attempt signs an
 // assertion naming the user, the account, the run, the operation, and only the two scopes this capability uses (agents:create and agents:draft:read). A run
 // without a control-plane user is refused before any call.
 func WithDelegation(signer *delegation.Signer, options ...delegation.CredentialsOption) Option {
 	return WithCallOptions(func(call engine.Call) ([]grpc.CallOption, error) {
-		user, err := UserIDOf(call.Subject)
+		user, err := UserIDOf(call.Principal)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", engine.ErrRefused, err)
 		}

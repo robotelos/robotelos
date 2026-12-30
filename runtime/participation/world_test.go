@@ -24,8 +24,8 @@ var testKey = participationstore.Key{Account: "account-secret", Call: "call-0000
 func testScope(key participationstore.Key) participation.Scope {
 	return participation.Scope{
 		Call: key.Call, Agent: "agent", Audience: "both people",
-		Owner: participation.Subject{Tenant: key.Account, Principal: "principal-secret"},
-		Other: participation.Subject{Tenant: "tenant-secret", Principal: "other-secret"},
+		Owner: participation.Principal{Account: key.Account, ID: "principal-secret"},
+		Other: participation.Principal{Account: "tenant-secret", ID: "other-secret"},
 	}
 }
 
@@ -240,7 +240,7 @@ func (p *provider) Exists(ctx context.Context, id string) (bool, error) {
 func consent(t *testing.T, session *participation.Session, scope participation.Scope) uint64 {
 	t.Helper()
 	var revision uint64
-	for _, person := range []participation.Subject{scope.Owner, scope.Other} {
+	for _, person := range []participation.Principal{scope.Owner, scope.Other} {
 		var err error
 		if revision, err = session.Consent(person, true); err != nil {
 			t.Fatal(err)

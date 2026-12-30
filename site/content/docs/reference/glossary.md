@@ -38,6 +38,8 @@ weight: 8
 
 **Participant.** A person or agent taking part in a conversation.
 
+**Principal.** The verified identity that a request or a piece of work acts for, in one account. The gateway makes it from the subject of a checked token.
+
 **Receipt.** The server's answer to a command: its disposition and the positions of the events it produced.
 
 **Surface.** A rendered interface for an obligation, in the A2UI format, with a plain-text fallback.

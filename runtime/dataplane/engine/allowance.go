@@ -112,8 +112,8 @@ type rowQuerier interface {
 // be sent: for a round of a standing goal an allowance that names that goal, for any other run one that names none, and never for a run that follows an undone goal. It reports whether the step was approved. The use, the approval and the wake are one commit, and a use is counted once for a
 // step and its fingerprint, however often this is decided.
 func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskplanner.Step, aw behavior.AwaitRequest) (bool, error) {
-	subject := st.Request.Origin.Subject
-	if subject == "" || st.Request.Follows != "" {
+	principal := st.Request.Origin.Principal
+	if principal == "" || st.Request.Follows != "" {
 		// Work that starts because a source reported an effect undone uses no allowance: nobody checked the report, so a wrong one would
 		// do the work twice (robotelos/robotelos#880).
 		return false, nil
@@ -130,7 +130,7 @@ func (e *Engine) coverByAllowance(ctx context.Context, st *runState, step *taskp
 		SELECT allowance_id, conds FROM robotelos_allowances
 		 WHERE account_id = $1 AND principal_id = $2 AND capability = $3 AND standing_id IS NOT DISTINCT FROM NULLIF($4, '')
 		   AND revoked_at IS NULL AND valid_until > now() ORDER BY created_at, allowance_id`,
-		st.Account, subject, step.Capability, standing)
+		st.Account, principal, step.Capability, standing)
 	if err != nil {
 		return false, fmt.Errorf("engine: look for an allowance: %w", err)
 	}

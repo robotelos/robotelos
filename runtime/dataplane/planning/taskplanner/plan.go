@@ -141,7 +141,7 @@ type Repetition struct {
 	Watchable *Watchable `json:"watchable,omitempty"`
 	// SharedAnswer says that the answer depends on the input alone and not on who asks (a public price, a public page): one reading
 	// may serve every watch of the same input in its window (epic #592, R2). Only a capability that reads (QUERY) is shared. The owner
-	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the subject of a call: a
+	// of the capability sets it; the model cannot. It promises that the provider ignores the account and the principal of a call: a
 	// reading made for one account serves another.
 	SharedAnswer bool `json:"sharedAnswer,omitempty"`
 	// News says which outputs are lists whose entries a standing goal tells once (ADR 0056 decision 5): in a round, an entry that the goal
@@ -265,8 +265,8 @@ type Catalog interface {
 // Question is what a Policy is asked before a capability is offered, planned or sent (ADR 0035 decision 10). None of it comes from a model.
 type Question struct {
 	Account string
-	// Person is the principal the run acts for, empty when nobody started it.
-	Person     string
+	// Principal is the principal the run acts for, empty when nobody started it.
+	Principal  string
 	Capability string
 	// Class is KindQuery or KindAction; empty for the key of the ReAct strategy, which names no single capability.
 	Class string

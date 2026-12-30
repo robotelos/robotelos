@@ -184,7 +184,7 @@ func TestReplyAdmitsWithTheConversationAccountAndOrigin(t *testing.T) {
 			t.Errorf("admit got %+v", g)
 		}
 		at := g.conv.Attributes
-		if at.Channel != "ws" || at.CallerClass != "gateway" || at.Labels["tier"] != "gold" || at.Subject != "alice" || at.Follows {
+		if at.Channel != "ws" || at.CallerClass != "gateway" || at.Labels["tier"] != "gold" || at.Principal != "alice" || at.Follows {
 			t.Errorf("attributes = %+v", at)
 		}
 	}
@@ -220,7 +220,7 @@ func TestAPersonalAgentAdmitsItsConversationInTheCohortOfItsInstance(t *testing.
 		t.Fatal(err)
 	}
 	got := e.ad.got.conv.Attributes
-	if got.Cohort != Cohort("dev", "agent-1", got.Subject) || got.Subject == "" {
+	if got.Cohort != Cohort("dev", "agent-1", got.Principal) || got.Principal == "" {
 		t.Fatalf("attributes = %+v, want the cohort of the instance", got)
 	}
 	distinct := map[string]bool{
@@ -272,7 +272,7 @@ func TestRefusalsAreFailedTurnsWithoutAnErrorOrAModelCall(t *testing.T) {
 		{name: "strategy", account: account, err: fmt.Errorf("%w: x", configprovider.ErrUnsupportedStrategy), wantMsg: "cannot run"},
 		{name: "fleet strategy", account: account, err: fmt.Errorf("%w: x", fleet.ErrUnsupportedStrategy), wantMsg: "cannot run"},
 		{name: "schema through pinned", account: account, err: fmt.Errorf("the pinned release cannot run: %w", fleet.ErrUnsupportedSchema), wantMsg: "cannot run"},
-		{name: "subject", account: account, err: configprovider.ErrSubjectNotAllowed, wantMsg: "not allowed"},
+		{name: "subject", account: account, err: configprovider.ErrPrincipalNotAllowed, wantMsg: "not allowed"},
 		{name: "invalid conversation", account: account, err: fmt.Errorf("x: %w", split.ErrInvalidConversation), wantMsg: "cannot be used"},
 		{name: "digest", account: account, err: fmt.Errorf("x: %w", releasestore.ErrDigestMismatch), wantMsg: "integrity"},
 		{name: "unreadable", account: account, adm: withCfg(func(c *configprovider.Config) { c.Unreadable = []string{"tools[0]"} }), wantMsg: "settings"},

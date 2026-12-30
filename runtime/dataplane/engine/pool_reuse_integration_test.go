@@ -74,7 +74,7 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	// A person of account A starts as many goals as a rate of seeded allows, on another pool, so the one connection under test has
 	// served no request yet.
 	const seeded = 5
-	ada := Origin{Subject: "user:ada"}
+	ada := Origin{Principal: "user:ada"}
 	seed := pgtest.OpenDB(t, sch.App, 2)
 	for i := range seeded {
 		if _, _, err := Submit(ctx, seed, Request{AccountID: poolAccountA, ConversationID: "conv_full", TriggerEventID: fmt.Sprintf("evt_full_%d", i), AgentID: "concierge", Origin: ada, Text: "x", AdmissionsPerMinute: seeded}); err != nil {
@@ -88,7 +88,7 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	p := &poolProbe{t: t, app: app, admin: pgtest.OpenDB(t, sch.Admin, 2)}
 	p.check("before any call", seeded)
 
-	first := Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: poolAccountA, ConversationID: "conv_a", TriggerEventID: "evt_a", Text: "book a table"}
+	first := Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: poolAccountA, ConversationID: "conv_a", TriggerEventID: "evt_a", Text: "book a table"}
 	if _, created, err := Submit(ctx, app, first); err != nil || !created {
 		t.Fatalf("submit: created=%v, %v", created, err)
 	}
@@ -110,7 +110,7 @@ func TestAReusedConnectionDoesNotCarryTheAccountToTheNextSubmit(t *testing.T) {
 	p.check("after a read (LineageRoot)", seeded+1)
 
 	// The next calls on the same connection are account B's.
-	if _, created, err := Submit(ctx, app, Request{AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: poolAccountB, ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "x"}); err != nil || !created {
+	if _, created, err := Submit(ctx, app, Request{AgentID: "agent", Origin: Origin{Principal: "par_test"}, AccountID: poolAccountB, ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "x"}); err != nil || !created {
 		t.Fatalf("submit of account B: created=%v, %v", created, err)
 	}
 	if root, ok, err := LineageRoot(ctx, app, poolAccountB, "conv_a"); err != nil || ok {

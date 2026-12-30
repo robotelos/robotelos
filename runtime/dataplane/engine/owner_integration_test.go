@@ -115,7 +115,7 @@ func TestOpenWorkFromBeforeTheOwnerGetsItsOwnerAndTheEngineGivesItsEnvironment(t
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	g, err := loadSlotGoal(ctx, tx, "std_open", "acct_1", "conv_1", "concierge", OverlapSkip, Request{Origin: Origin{Subject: "user:ada"}}, 0, 0)
+	g, err := loadSlotGoal(ctx, tx, "std_open", "acct_1", "conv_1", "concierge", OverlapSkip, Request{Origin: Origin{Principal: "user:ada"}}, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestASubmittedRequestRecordsItsOwner(t *testing.T) {
 	admin, app := pgtest.OpenDB(t, sch.Admin, 2), pgtest.OpenDB(t, sch.App, 2)
 	owned, _, err := Submit(ctx, app, Request{
 		AccountID: "acct_1", ConversationID: "conv_1", TriggerEventID: "evt_1", AgentID: "concierge", Environment: "stg", Text: "a table",
-		Origin: Origin{Subject: "user:ada"},
+		Origin: Origin{Principal: "user:ada"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestASubmittedRequestRecordsItsOwner(t *testing.T) {
 	// New work that nobody can own is refused, and nothing of it is stored (ADR 0065 decision 2).
 	for name, r := range map[string]Request{
 		"no principal": {AccountID: "acct_1", ConversationID: "conv_2", TriggerEventID: "evt_2", AgentID: "concierge", Text: "a table"},
-		"no agent":     {AccountID: "acct_1", ConversationID: "conv_3", TriggerEventID: "evt_3", Text: "a table", Origin: Origin{Subject: "user:ada"}},
+		"no agent":     {AccountID: "acct_1", ConversationID: "conv_3", TriggerEventID: "evt_3", Text: "a table", Origin: Origin{Principal: "user:ada"}},
 	} {
 		if _, _, err := Submit(ctx, app, r); !errors.Is(err, ErrNoOwner) {
 			t.Errorf("%s: %v, want ErrNoOwner", name, err)
@@ -188,7 +188,7 @@ func TestAnOwnersAdmissionsAreOneAfterTheOther(t *testing.T) {
 		go func() {
 			_, _, err := Submit(ctx, app, Request{
 				AccountID: "acct_1", ConversationID: conversation, TriggerEventID: "evt_" + conversation, AgentID: "concierge", Environment: "stg", Text: "a table",
-				Origin: Origin{Subject: subject},
+				Origin: Origin{Principal: subject},
 			})
 			done <- err
 		}()
