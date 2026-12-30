@@ -57,6 +57,6 @@ architecture:
 next:
   label: "Run the quickstart"
   url: "docs/getting-started/quickstart/"
-  text: "Start a local instance and watch an approval in action in about five minutes."
+  text: "Start a local instance and watch an approval in action."
 related: [customer-service, agentic-automation]
 ---

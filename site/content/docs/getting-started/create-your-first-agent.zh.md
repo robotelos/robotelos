@@ -88,7 +88,7 @@ aliases:
 
 7. **与它对话。** *Agent Playground* 是面向已部署智能体的聊天窗口。在当前的开发安装中，它提供的智能体来自控制台的一项设置（`NEXT_PUBLIC_ROBOTELOS_PLAYGROUND_AGENTS`），而不是来自你的发布，所以新智能体不会自动出现在那里。目前若要与你的智能体对话，请像[快速入门](/docs/getting-started/quickstart/)中那样使用 `robotelos-chat`。
 
-控制台需要一个控制平面、一个身份提供方和一个数据库。完整的本地设置见仓库 `ui/` 目录的 README。目前还不能用一条命令完成。
+控制台需要一个控制平面、一个身份提供方和一个数据库。`robotelos dev up` 会在你的机器上启动这些（见[快速入门](/docs/getting-started/quickstart/)），但不会启动控制台本身。如何从仓库运行控制台，见仓库 `ui/` 目录的 README。目前还不能用一条命令完成。
 
 ## 方式 2：命令行 {#way-2-the-command-line}
 
