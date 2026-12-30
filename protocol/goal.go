@@ -29,7 +29,8 @@ type GoalContent struct {
 	Uncertain int `json:"uncertain,omitempty"`
 	// Questions are the handles of the questions the goal waits for the person to answer.
 	Questions []string `json:"questions,omitempty"`
-	// Next and Until are times in RFC 3339: when the goal looks again or repeats, and when a wait or watch is over.
+	// Next and Until are times in RFC 3339: when a standing goal falls due next, and when a wait or watch is over. When a watch looks
+	// again is not told: it moves with every look.
 	Next  string `json:"next,omitempty"`
 	Until string `json:"until,omitempty"`
 	// Round is the latest round of a standing goal.

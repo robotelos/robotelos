@@ -166,6 +166,9 @@ func (p GoalPublisher) contents(ctx context.Context, mark engine.GoalMark, views
 			Done: len(v.Done), Left: len(v.Left), Uncertain: len(v.Uncertain), Questions: asked(v.Waits),
 			Next: stamp(v.Next), Until: stamp(v.Until),
 		}
+		if v.Schedule == nil {
+			c.Next = "" // when a watch looks again moves with every look: telling it would append an event for each
+		}
 		if r := v.Round; r != nil {
 			c.Round = &protocol.GoalRound{State: string(r.State), Reason: r.Reason, Questions: asked(r.Waits)}
 		}

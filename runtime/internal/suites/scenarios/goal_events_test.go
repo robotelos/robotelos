@@ -164,3 +164,48 @@ func TestEV3_NoGoalIsToldWhereOthersReadAlong(t *testing.T) {
 		t.Errorf("%d goal events where others read along", n)
 	}
 }
+
+// EV4: a request that asks for a missing value before it has a plan is told as waiting for an answer, and the run that takes the answer
+// keeps the handle.
+func TestEV4_TheAnswerToAQuestionKeepsTheHandle(t *testing.T) {
+	w := inputWorld(t, AskForTime, ReserveAnswer)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	c.say("Book a table for two", "Quick question")
+	asked := w.goalEvent(c.conv.ID(), "NEEDS_ANSWER")
+	if len(asked.content.Questions) != 1 {
+		t.Errorf("told %+v", asked.content)
+	}
+	c.say("at 19:00", "Done:")
+	done := w.goalEvent(c.conv.ID(), "ACHIEVED")
+	if done.key != asked.key || len(w.goalEvents(c.conv.ID())) != 1 {
+		t.Errorf("asked under %s, done under %s, %d goals", asked.key, done.key, len(w.goalEvents(c.conv.ID())))
+	}
+}
+
+// EV5: completing one goal does not change what is told of another that waits for a yes (robotelos/robotelos#594 acceptance).
+func TestEV5_CompletingOneGoalLeavesTheOtherWaiting(t *testing.T) {
+	w, _ := approvalWorld(t, RideAfterTable)
+	w.model = NewScriptedModel(RideAfterTable, strings.ReplaceAll(ReserveAnswer, "2030-06-15", "2030-07-01"))
+	const second = "Book a table for two on 2030-07-01 at 19:00"
+	w.interp.On(second, InterpretWork)
+	w.start(w.engine("engine-1", engine.Hooks{}))
+	c := w.converse()
+	if err := c.conv.Send(w.ctx, askRide); err != nil {
+		t.Fatal(err)
+	}
+	waiting := w.goalEvent(c.conv.ID(), "NEEDS_APPROVAL")
+	if err := c.conv.Send(w.ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	done := w.goalEvent(c.conv.ID(), "ACHIEVED")
+	w.goalsTold()
+	for _, e := range w.goalEvents(c.conv.ID()) {
+		if e.key == waiting.key && (e.content.State != "NEEDS_APPROVAL" || e.id != waiting.id) {
+			t.Errorf("the waiting goal changed: %+v", e.content)
+		}
+	}
+	if done.key == waiting.key {
+		t.Error("two goals under one handle")
+	}
+}

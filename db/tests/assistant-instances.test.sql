@@ -17,7 +17,7 @@ SELECT is_empty(
 );
 SELECT table_privs_are('robotelos_assistant_instances', 'robotelos_app', ARRAY['SELECT', 'INSERT', 'UPDATE'], 'the application finds and records assistants');
 SELECT table_privs_are('robotelos_assistant_instances', 'robotelos_retention', ARRAY['SELECT', 'UPDATE', 'DELETE'], 'retention moves or forgets an assistant');
-SELECT policies_are('robotelos_assistant_instances', ARRAY['account_isolation', 'retention_all']);
+SELECT policies_are('robotelos_assistant_instances', ARRAY['account_isolation', 'retention_all', 'engine_read']);
 
 INSERT INTO robotelos_assistant_instances (account_id, environment, agent_id, principal, conversation_id) VALUES
   ('acct_a', 'prod', 'assistant', 'alice', 'conv_a'),

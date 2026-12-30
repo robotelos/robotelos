@@ -541,6 +541,17 @@ func (r *goalRun) waits(v *GoalView) bool {
 		if s.Watch == nil {
 			continue
 		}
+		// While a reading is under way no timer is open: a watch whose turn it is and that has not held yet is watched all the same.
+		if until, err := s.Watch.Horizon(); err == nil && !s.Watch.PureWait() && !slices.Contains(v.Done, s.Key) &&
+			!slices.ContainsFunc(s.DependsOn, func(d string) bool { return !slices.Contains(v.Done, d) }) {
+			v.State, v.Until = GoalWatching, until
+			for id, due := range r.timers {
+				if baseKey(id) == r.id+"/timer/cap:"+s.Key {
+					v.Next = due
+				}
+			}
+			return true
+		}
 		for id, due := range r.timers {
 			if baseKey(id) != r.id+"/timer/cap:"+s.Key {
 				continue
