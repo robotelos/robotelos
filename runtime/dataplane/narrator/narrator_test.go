@@ -290,6 +290,23 @@ func TestTheFallbackNamesAKeptThingWithoutValuesByWhatMadeIt(t *testing.T) {
 	}
 }
 
+// A question about what went with something that is gone says why it is asked, and never that the step was wished for.
+func TestTheFallbackAsksAboutWhatWentWithWhatIsGone(t *testing.T) {
+	text, ok := Fallback(Fact{ID: "f1", Kind: KindApprovalRequested, Data: map[string]any{
+		"what": "Cancels a taxi that was booked earlier.", "booking": true,
+		"details":               map[string]any{"type": "ride", "starts": "2030-06-15T18:30", "cancel": map[string]any{"fee": "unknown"}},
+		"no_longer_takes_place": map[string]any{"type": "reservation", "starts": "2030-06-15T19:00"},
+	}})
+	for _, want := range []string{"This no longer takes place: reservation 2030-06-15T19:00.", "Shall I cancel that too?", "ride", "2030-06-15T18:30", "What cancelling costs is not known.", "yes or no"} {
+		if !ok || !strings.Contains(text, want) {
+			t.Errorf("%q does not say %q", text, want)
+		}
+	}
+	if strings.Contains(text, "May I go ahead?") {
+		t.Errorf("the question sounds as if the person had asked for it: %q", text)
+	}
+}
+
 // A person who already got what they ask for hears it before they say yes, in the fixed words too (robotelos/robotelos#56).
 func TestTheFallbackSaysThatItWasDoneBefore(t *testing.T) {
 	data := map[string]any{"what": "Reserves a table."}
