@@ -28,6 +28,13 @@ func (reactAdmitter) Admit(context.Context, string, string, string, Origin) (Age
 	return Agent{Digest: spec.ReleaseDigest, Strategy: steps.StrategyReact, React: spec}, nil
 }
 
+// goalAdmitter admits every conversation to one release of the goal path, which refuses a react release (admitForPlanner).
+type goalAdmitter struct{}
+
+func (goalAdmitter) Admit(context.Context, string, string, string, Origin) (Agent, error) {
+	return Agent{Digest: "sha256:rel"}, nil
+}
+
 // pauseRig is a run whose model calls fail with fail, driven one claim at a time by RunOnce.
 type pauseRig struct {
 	*staleRig
@@ -41,9 +48,9 @@ func newPauseRig(t *testing.T, strategy string, fail error) *pauseRig {
 		r.asked.Add(1)
 		return fail
 	})
-	r.e.cfg.Model, r.e.cfg.StepModel = m, m
+	r.e.cfg.Model, r.e.cfg.StepModel, r.e.cfg.Agents = m, m, goalAdmitter{}
 	if strategy == steps.StrategyReact {
-		r.e.cfg.Agents = reactAdmitter{} // the goal path refuses a react release
+		r.e.cfg.Agents = reactAdmitter{}
 		r.exec(`UPDATE robotelos_engine_runs SET request = jsonb_set(request::jsonb, '{strategy}', to_jsonb($2::text))::json WHERE run_id = $1`, r.runID, strategy)
 	}
 	return r

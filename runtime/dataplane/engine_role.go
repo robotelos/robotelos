@@ -662,10 +662,16 @@ func assembleWith(cfg EngineConfig, engineDB, appDB *sql.DB, ms *models.Models, 
 	if notifier != nil {
 		afterReport = notifier.Plan
 	}
+	allowed, err := knownCapabilities(cfg)
+	if err != nil {
+		_ = bus.Close()
+		_ = store.Close()
+		return nil, nil, fmt.Errorf("the capabilities of the engine: %w", err)
+	}
 	built, err := compose.Engine(compose.EngineConfig{
 		DB: engineDB, Owner: cfg.Owner, Lease: cfg.Lease, Poll: cfg.Poll, Zone: cfg.Zone,
 		Conversations: store, Models: compose.Models{Narrator: ms.Narrator(), Contacts: ms.Contacts(), Planner: ms.Planner()},
-		Catalog: catalog, Known: knownCapabilities(cfg), Policy: capabilityrules.New(engineDB),
+		Catalog: catalog, Known: allowed, Policy: capabilityrules.New(engineDB),
 		Providers: providers,
 		Presence:  presence, Bus: bus, Origin: "engine:" + cfg.Owner, AfterReport: afterReport,
 		Logger: logger, InputTTL: cfg.InputTTL, MaxModelCalls: cfg.MaxModelCalls, Workers: cfg.Workers,
@@ -767,11 +773,12 @@ func startNotifier(n *notify.Notifications, interval time.Duration, logger *slog
 }
 
 // knownCapabilities are the capabilities that the operator allows, whether they can be run now or not.
-func knownCapabilities(cfg EngineConfig) *taskplanner.Registry {
+func knownCapabilities(cfg EngineConfig) (*taskplanner.Registry, error) {
+	known := capabilities.Registry()
 	if cfg.TestCapabilities {
-		return capabilities.RegistryWithTest()
+		known = capabilities.RegistryWithTest()
 	}
-	return capabilities.Registry()
+	return taskplanner.NewRegistry(append(known.List(), capabilities.TaxiCancelDef())...)
 }
 
 // catalogAndProviders is what the engine can plan with and run: the product's capabilities, and the
@@ -802,6 +809,10 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		// for tests only: the product catalog does not offer it.
 		remotes = append(remotes, struct{ capability, url, what string }{capabilities.RestaurantCancel, cfg.RestaurantURL, "restaurant cancel"})
 	}
+	if cfg.KeepThings {
+		// The taxi service cancels a ride it booked, which it can find only when the engine keeps things.
+		remotes = append(remotes, struct{ capability, url, what string }{capabilities.TaxiCancel, cfg.TaxiURL, "taxi cancel"})
+	}
 	for _, remote := range remotes {
 		if remote.url == "" {
 			continue
@@ -818,7 +829,10 @@ func catalogAndProviders(cfg EngineConfig, reminders, schedules engine.Provider,
 		providers[capabilities.TestWalk] = capabilities.Trip{}
 	}
 	// What is offered is what can be run: a capability without a provider is left out of the catalog.
-	full := knownCapabilities(cfg)
+	full, err := knownCapabilities(cfg)
+	if err != nil {
+		return nil, nil, closer, fmt.Errorf("the capabilities of the engine: %w", err)
+	}
 	var offered []taskplanner.CapabilityDef
 	for _, d := range full.List() {
 		if _, has := providers[d.ID]; has {
