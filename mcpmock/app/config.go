@@ -72,7 +72,7 @@ type config struct {
 	tls      *tls.Config
 	fixtures string
 	tools    []mock.ToolSpec
-	table    *mock.MemoryFixtures
+	table    mock.Fixtures
 }
 
 // Format implements fmt.Formatter. fmt does not call the methods of an unexported field, so without this a config

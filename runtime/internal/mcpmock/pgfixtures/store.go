@@ -264,6 +264,9 @@ const maxClaimRounds = 3
 // waits as Lookup does. When the row it found is deleted (a test reset) before it was read, it inserts again. An
 // error after the insert was sent is ambiguous: the key may be claimed without an owner, and the lease recovers it.
 func (s *Store) Claim(ctx context.Context, c mcpmock.Call, canonicalInput string, a mcpmock.StoredAnswer) (mcpmock.StoredAnswer, mcpmock.ClaimResult, error) {
+	if a.StructuredContent != nil {
+		return mcpmock.StoredAnswer{}, 0, errors.New("pgfixtures: the database keeps no structured content of a lost answer")
+	}
 	for range maxClaimRounds {
 		var inserted bool
 		err := s.db.QueryRow(ctx, `INSERT INTO mcp_mock_lost_answers (account_id, idempotency_key, tool, input, result_text, is_error)
