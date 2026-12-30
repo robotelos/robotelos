@@ -1,12 +1,12 @@
 -- SPDX-FileCopyrightText: 2026 Robotelos contributors
 -- SPDX-License-Identifier: Apache-2.0
 
--- pgTAP: goals are marked for publication at the commit of their change, and clients know them by handles (migration 20270122100000,
+-- pgTAP: goals are marked for publication at the commit of their change, and clients know them by handles (migration 20270122110000,
 -- ADR 0064).
 
 BEGIN;
 
-SELECT plan(11);
+SELECT plan(12);
 
 SELECT has_table('robotelos_goal_marks');
 SELECT has_table('robotelos_goal_handles');
@@ -36,6 +36,20 @@ SET LOCAL ROLE robotelos_app;
 SELECT set_config('robotelos.account_id', 'acct_b', true);
 SELECT is_empty('SELECT 1 FROM robotelos_goal_marks', 'an account sees no mark of another');
 RESET ROLE;
+
+-- A role that can change what marks an owner can mark: otherwise the trigger fails its transaction.
+SELECT is_empty(
+  $$ SELECT r.rolname, t.name FROM pg_roles r
+      CROSS JOIN (VALUES ('robotelos_engine_runs'), ('robotelos_goals'), ('robotelos_standing_goals'), ('robotelos_engine_operations'),
+        ('robotelos_engine_waits'), ('robotelos_engine_commands'), ('robotelos_standing_slots'), ('robotelos_assistant_instances')) AS t (name)
+     WHERE r.rolname LIKE 'robotelos\_%' AND NOT r.rolsuper
+       AND (has_any_column_privilege(r.rolname, t.name, 'INSERT') OR has_any_column_privilege(r.rolname, t.name, 'UPDATE'))
+       AND NOT (has_table_privilege(r.rolname, 'robotelos_goal_marks', 'INSERT') AND has_table_privilege(r.rolname, 'robotelos_goal_marks', 'UPDATE')
+         AND (t.name NOT IN ('robotelos_engine_operations', 'robotelos_engine_waits', 'robotelos_engine_commands')
+           OR has_column_privilege(r.rolname, 'robotelos_engine_runs', 'owner_principal', 'SELECT'))
+         AND (t.name <> 'robotelos_standing_slots' OR has_column_privilege(r.rolname, 'robotelos_standing_goals', 'owner_principal', 'SELECT'))) $$,
+  'every writer of a marked table can mark'
+);
 
 SELECT * FROM finish();
 ROLLBACK;

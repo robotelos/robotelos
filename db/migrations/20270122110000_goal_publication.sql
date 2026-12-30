@@ -59,10 +59,12 @@ CREATE POLICY account_isolation ON robotelos_goal_marks FOR ALL TO robotelos_app
 DROP POLICY IF EXISTS engine_read ON robotelos_assistant_instances;
 CREATE POLICY engine_read ON robotelos_assistant_instances FOR SELECT TO robotelos_engine USING (true);
 
--- The retention role moves a primary conversation to its successor segment, and so marks too.
+-- The retention role moves a primary conversation to its successor segment and records stops for an erasure (20270122100000), and so
+-- marks too: for a command the trigger reads the run's owner as that role.
 GRANT SELECT, INSERT, UPDATE ON robotelos_goal_marks TO robotelos_retention;
 DROP POLICY IF EXISTS retention_all ON robotelos_goal_marks;
 CREATE POLICY retention_all ON robotelos_goal_marks FOR ALL TO robotelos_retention USING (true) WITH CHECK (true);
+GRANT SELECT (run_id, account_id, owner_environment, owner_agent, owner_principal) ON robotelos_engine_runs TO robotelos_retention;
 
 -- The argument names where the owner is: on the instance row ('instance'), on the row ('row'), on the row's run ('run') or on its standing goal ('standing').
 CREATE OR REPLACE FUNCTION robotelos_mark_goals() RETURNS trigger
