@@ -23,12 +23,16 @@ const devUsage = `robotelos dev runs a complete Robotelos instance on this machi
 Usage:
   robotelos dev up [flags]     start PostgreSQL in Docker, run robotelos-migrate, supervise robotelos-data-plane and, with
                                --issuer-url, robotelos-control-plane (Ctrl-C stops them)
-  robotelos dev down [--volumes]  stop the processes (works from another terminal), remove the PostgreSQL container; --volumes also deletes its data
+  robotelos dev down [--volumes]  stop the processes (works from another terminal), remove the containers; --volumes also deletes the volumes that
+                               this installation created (an adopted one stays)
   robotelos dev status         show the container state, the processes and the addresses
   robotelos dev doctor         check Docker, the ports, the identity provider and the config before starting; exits 1 on a failure
 
 Flags for up:
   --postgres-port N   host port for PostgreSQL on 127.0.0.1 (default 5433)
+  --adopt-database    take over, once, an existing container robotelos-dev-postgres and volume robotelos-dev-pgdata that this
+                      installation did not create, for example of an earlier version. up refuses them without the flag. An
+                      adopted volume is never deleted by dev down --volumes, which prints the command for it.
   --http ADDR         gateway HTTP with SSE and WebSocket (default 127.0.0.1:8787)
   --grpc ADDR         gateway gRPC (default 127.0.0.1:8788; "off" disables it)
   --context-name NAME context to register and make current (default dev)
@@ -64,6 +68,10 @@ With --issuer-url, up checks that <issuer>/.well-known/openid-configuration answ
 The control plane has its own PostgreSQL (container robotelos-dev-control-postgres, volume robotelos-dev-control-pgdata,
 database robotelos_control) with its own logins, a credential key in credentials/credential-key (made once, kept) and a file
 secret store in secret-store/ (never deleted, also not by dev down --volumes).
+
+up and down touch only containers and volumes that this installation created or adopted. What up creates carries the label
+dev.robotelos.installation with the random id in state.json. up refuses any other container or volume of these names and changes
+nothing; down removes nothing when one that state.json records is not the recorded one, and leaves an unrecorded database alone.
 
 up writes the context into the config file and makes it current, and keeps the token in
 the state directory next to the config file (~/.robotelos/dev).
@@ -113,7 +121,10 @@ func devCommand(cmd *cobra.Command, sub string, getenv func(string) string) comm
 	controlURLFile := flags.String("control-database-url-file", "", "file holding the owner URL of an existing PostgreSQL for the control plane (or set ROBOTELOS_DEV_CONTROL_DATABASE_URL)")
 	flags.BoolVar(&o.NoControlPlane, "no-control-plane", false, "run the data plane alone: no control plane, no identity provider")
 	flags.IntVar(&o.KeycloakPort, "keycloak-port", 0, "host port of the built-in Keycloak on 127.0.0.1 (default 8081); not with --issuer-url")
-	volumes := flags.Bool("volumes", false, "down: also delete the database volume")
+	volumes := flags.Bool("volumes", false, "down: also delete the database volumes that this installation created")
+	if sub == "up" {
+		flags.BoolVar(&o.AdoptDatabase, "adopt-database", false, "take over, once, an existing data database container and volume that this installation did not create; down never deletes that volume")
+	}
 	var format *string
 	if sub == "status" {
 		format = outputFlag(flags)

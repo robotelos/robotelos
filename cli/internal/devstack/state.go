@@ -29,6 +29,13 @@ const (
 // State holds the generated secrets of a local stack. It is created once and reused,
 // so that restarting the stack keeps the same passwords and the same token.
 type State struct {
+	// InstallationID is random and made once. Every container and volume that the stack creates carries it as a label. It is also in a
+	// file of its own (installationIDPath), because a version before the id drops it from the state.
+	InstallationID string `json:"installation_id,omitempty"`
+	// recovering is true while the state file has no installation id: the origins of the records are not known yet (recoverRecords), and
+	// saveState leaves the id and the origins out.
+	recovering bool
+
 	PostgresPassword string `json:"postgres_password"`
 	AppPassword      string `json:"app_password"`
 	WorkerPassword   string `json:"worker_password"`
@@ -40,8 +47,9 @@ type State struct {
 	FleetPassword   string `json:"fleet_password,omitempty"`
 	// ControlPostgresPassword is the owner password of the control plane's own PostgreSQL container.
 	ControlPostgresPassword string `json:"control_postgres_password,omitempty"`
-	// ControlContainer records that dev up uses a container for the control database, with its names. It is written before the
-	// container is created, and dev down calls Docker for the control database only for what it names.
+	// DataContainer and ControlContainer record that dev up uses a container for the data and for the control database. They are written
+	// before Docker is touched, and dev down removes only what they name.
+	DataContainer    ContainerRecord `json:"data_container,omitzero"`
 	ControlContainer ContainerRecord `json:"control_container,omitzero"`
 	// KeycloakClientSecret and DevUserPassword are the web client's secret and the dev user's password in the built-in Keycloak.
 	KeycloakClientSecret string `json:"keycloak_client_secret,omitempty"`
@@ -51,18 +59,34 @@ type State struct {
 	DevUserID      string `json:"dev_user_id,omitempty"`
 	// KeycloakContainer records the built-in Keycloak's container, written before it is created; dev down removes only it.
 	KeycloakContainer string `json:"keycloak_container,omitempty"`
+	// KeycloakFrom and KeycloakContainerID are the provenance and, for a legacy container, the id, as in ContainerRecord.
+	KeycloakFrom        provenance `json:"keycloak_origin,omitempty"`
+	KeycloakContainerID string     `json:"keycloak_container_id,omitempty"`
 	// KeycloakPort is the host port the built-in Keycloak publishes, saved before its container is created; status prints it. A state
 	// from before it was recorded has 0, and status then prints no URL.
 	KeycloakPort int `json:"keycloak_port,omitempty"`
 }
 
-// ContainerRecord names a Docker container and its volume that the stack created.
+// ContainerRecord names a Docker container and its volume that the stack uses, and says for each how it came to the stack.
 type ContainerRecord struct {
 	Container string `json:"container"`
 	Volume    string `json:"volume"`
+	// ContainerID pins an adopted or legacy container, which has no label: another container of the same name is not it.
+	ContainerID   string     `json:"container_id,omitempty"`
+	ContainerFrom provenance `json:"container_origin,omitempty"`
+	VolumeFrom    provenance `json:"volume_origin,omitempty"`
+	// VolumeCreatedAt is Docker's creation time of an adopted or legacy volume, which has no label: another volume of the same name has
+	// another one. Docker takes it from a directory and it can change, so it is renewed while a container of ours holds the volume.
+	VolumeCreatedAt string `json:"volume_created_at,omitempty"`
 }
 
 func (r ContainerRecord) zero() bool { return r == ContainerRecord{} }
+
+func (s *State) clearKeycloak() {
+	s.KeycloakContainer, s.KeycloakFrom, s.KeycloakContainerID, s.KeycloakPort = "", "", "", 0
+}
+
+var installationIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 var hexRe = regexp.MustCompile(`^[0-9a-f]+$`)
 
@@ -71,12 +95,17 @@ var dockerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]+$`)
 
 func statePath(dir string) string { return filepath.Join(dir, "state.json") }
 
-// readState reads and validates the state in dir without creating or changing it. ok is false when there is none.
+// readState reads and validates the state in dir, and the file of the installation id, without creating or changing them. ok is false when
+// there is no state; then the id is the only field that can be set.
 func readState(dir string) (st State, ok bool, err error) {
+	id, err := readInstallationID(dir)
+	if err != nil {
+		return State{}, false, err
+	}
 	path := statePath(dir)
-	raw, err := os.ReadFile(path)
+	raw, err := readFileRetry(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return State{}, false, nil
+		return State{InstallationID: id}, false, nil
 	}
 	if err != nil {
 		return State{}, false, fmt.Errorf("read %s: %w", path, err)
@@ -87,42 +116,51 @@ func readState(dir string) (st State, ok bool, err error) {
 	if err := st.validate(); err != nil {
 		return State{}, false, fmt.Errorf("%s: %w", path, err)
 	}
+	switch {
+	case st.InstallationID == "":
+		st.InstallationID, st.recovering = id, true
+	case id != "" && id != st.InstallationID:
+		return State{}, false, fmt.Errorf("%s holds the installation id %s, but %s holds %s: one of them is from another installation; put the right one back, it is the label %s of your containers and volumes",
+			path, st.InstallationID, installationIDPath(dir), id, installationLabel)
+	}
 	return st, true, nil
 }
 
-// saveState writes the state owner-only.
+// saveState replaces the state, owner-only and in one step: a crash leaves the old or the new state, never half of one.
 func saveState(dir string, st State) error {
+	if st.recovering {
+		st = st.withoutOrigins()
+	}
 	out, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode state: %w", err)
 	}
-	return writeSecret(statePath(dir), out)
+	return replaceSecret(statePath(dir), out)
 }
 
-// LoadOrCreateState returns the state in dir, creating it with new random secrets on first use.
+// LoadOrCreateState returns the state in dir, creating it with new random secrets on first use. The installation id gets its own file
+// first. In a state file without an id nothing says so yet: the caller finishes the records and saves them.
 func LoadOrCreateState(dir string) (State, error) {
 	st, ok, err := readState(dir)
 	if err != nil {
 		return State{}, err
 	}
-	if ok {
-		added, err := st.addMissingPasswords()
-		if err != nil {
-			return State{}, err
-		}
-		if added {
-			if err := saveState(dir, st); err != nil {
-				return State{}, err
-			}
-		}
-		return st, nil
+	if err := st.identify(dir); err != nil {
+		return State{}, err
 	}
-	st, err = newState()
+	changed := !ok
+	if ok {
+		changed, err = st.addMissingPasswords()
+	} else {
+		st, err = newState(st.InstallationID)
+	}
 	if err != nil {
 		return State{}, err
 	}
-	if err := saveState(dir, st); err != nil {
-		return State{}, err
+	if changed {
+		if err := saveState(dir, st); err != nil {
+			return State{}, err
+		}
 	}
 	return st, nil
 }
@@ -201,11 +239,8 @@ func (s State) validate() error {
 			return fmt.Errorf("%s must be lowercase hexadecimal", name)
 		}
 	}
-	if r := s.ControlContainer; !r.zero() && (!dockerNameRe.MatchString(r.Container) || !dockerNameRe.MatchString(r.Volume)) {
-		return errors.New("control_container must name a Docker container and volume")
-	}
-	if s.KeycloakContainer != "" && !dockerNameRe.MatchString(s.KeycloakContainer) {
-		return errors.New("keycloak_container must name a Docker container")
+	if err := s.validateRecords(); err != nil {
+		return err
 	}
 	if s.KeycloakPort < 0 || s.KeycloakPort > 65535 {
 		return errors.New("keycloak_port must be a port")
@@ -218,8 +253,40 @@ func (s State) validate() error {
 	return nil
 }
 
-func newState() (State, error) {
-	var st State
+// validateRecords checks the names and, once the state has an installation id, that every record says where its resources come from: a
+// record that does not is damaged, and nothing may be started or deleted on its word.
+func (s State) validateRecords() error {
+	if s.InstallationID != "" && !installationIDRe.MatchString(s.InstallationID) {
+		return errors.New("installation_id must be 32 lowercase hexadecimal digits")
+	}
+	for _, e := range []struct {
+		name string
+		rec  ContainerRecord
+	}{{"data_container", s.DataContainer}, {"control_container", s.ControlContainer}} {
+		r := e.rec
+		if r.zero() {
+			continue
+		}
+		if !dockerNameRe.MatchString(r.Container) || !dockerNameRe.MatchString(r.Volume) {
+			return fmt.Errorf("%s must name a Docker container and volume", e.name)
+		}
+		if s.InstallationID != "" && (!r.ContainerFrom.valid() || !r.VolumeFrom.valid() || (r.ContainerFrom == provenanceAdopted && r.ContainerID == "")) {
+			return fmt.Errorf("%s does not say where its container and volume come from; the state is damaged", e.name)
+		}
+	}
+	if s.KeycloakContainer != "" {
+		if !dockerNameRe.MatchString(s.KeycloakContainer) {
+			return errors.New("keycloak_container must name a Docker container")
+		}
+		if s.InstallationID != "" && !s.KeycloakFrom.valid() {
+			return errors.New("keycloak_container has no origin; the state is damaged")
+		}
+	}
+	return nil
+}
+
+func newState(installation string) (State, error) {
+	st := State{InstallationID: installation}
 	for _, f := range []struct {
 		dst *string
 		n   int
@@ -256,6 +323,36 @@ func writeSecret(path string, data []byte) error {
 	}
 	if werr != nil {
 		return fmt.Errorf("write %s: %w", path, werr)
+	}
+	return nil
+}
+
+// replaceSecret is writeSecret in one step: the content goes to a new file next to path, restricted before the first byte, which then takes
+// the name.
+func replaceSecret(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*") // mode 0600
+	if err != nil {
+		return fmt.Errorf("create a temporary file for %s: %w", path, err)
+	}
+	err = restrictFile(f.Name())
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync() // a record must be on disk before Docker acts on it
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = retryFS(func() error { return os.Rename(f.Name(), path) })
+	}
+	if err != nil {
+		_ = removeFile(f.Name())
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
 }

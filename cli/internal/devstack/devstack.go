@@ -55,6 +55,8 @@ type Options struct {
 	ExeDir string
 	// LookPath finds a binary on PATH; default exec.LookPath.
 	LookPath func(string) (string, error)
+	// runVersion returns what a server binary prints for --version; a test that is not about the binaries replaces it.
+	runVersion func(ctx context.Context, path string) ([]byte, error)
 	// Own is the version of this CLI that the server binaries must match; default version.Get().
 	Own version.Info
 	// Grace is how long a child gets to stop after the stop signal before it is killed; default 10s.
@@ -86,6 +88,10 @@ type Options struct {
 	KeycloakContainerName string        // default robotelos-dev-keycloak
 	KeycloakImage         string        // default the pinned Keycloak release
 	KeycloakReadyTimeout  time.Duration // how long up waits for its discovery document; default 3 minutes
+
+	// AdoptDatabase takes over, once, an existing data database container and volume that this installation did not create (dev up
+	// --adopt-database). An adopted volume is never deleted by dev down --volumes.
+	AdoptDatabase bool
 
 	// waitDatabase waits until PostgreSQL accepts connections at addr; a test replaces it.
 	waitDatabase func(ctx context.Context, addr string) error
@@ -120,6 +126,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.LookPath == nil {
 		o.LookPath = exec.LookPath
+	}
+	if o.runVersion == nil {
+		o.runVersion = runVersion
 	}
 	if o.Own.Version == "" {
 		o.Own = version.Get()
@@ -259,6 +268,9 @@ func Up(ctx context.Context, o Options, logger *slog.Logger, stdout io.Writer) e
 	if err := refuseControlWithoutIssuer(o); err != nil {
 		return err
 	}
+	if o.AdoptDatabase && o.DatabaseURL != "" {
+		return errors.New("--adopt-database takes over the data database's container; with an external database (" + dataURLSource + ") there is none; nothing was started")
+	}
 	o = o.withDefaults()
 	if err := requireSandboxBuild(); err != nil {
 		return err
@@ -308,27 +320,12 @@ func upClaimed(ctx context.Context, o Options, bins map[string]string, sup *supe
 			return err
 		}
 	}
-	st, err := LoadOrCreateState(o.StateDir)
+	// Every container, also Keycloak: it starts while the migrations run.
+	st, data, control, err := startResources(ctx, o, logger)
 	if err != nil {
 		return err
 	}
-	owner, dbAddr, err := ensureDatabase(ctx, o, st, logger)
-	if err != nil {
-		return err
-	}
-	var controlOwner, controlAddr string
-	if o.controlPlane() {
-		// Before any migration: a foreign container or volume of the control name is refused before the record is written.
-		if controlOwner, controlAddr, err = ensureControlDatabase(ctx, o, &st, logger); err != nil {
-			return err
-		}
-	}
-	if o.builtinKeycloak() {
-		// Early, so that Keycloak starts while the migrations run.
-		if err := startKeycloak(ctx, o, &st, logger); err != nil {
-			return err
-		}
-	}
+	owner, dbAddr, controlOwner, controlAddr := data.owner, data.addr, control.owner, control.addr
 	logger.Info("waiting for PostgreSQL", "address", dbAddr)
 	if err := o.waitDatabase(ctx, dbAddr); err != nil {
 		return err
@@ -496,73 +493,6 @@ const (
 	controlURLSource = "--control-database-url-file or ROBOTELOS_DEV_CONTROL_DATABASE_URL"
 )
 
-// ensureDatabase returns the owner's URL and the address to wait for: the given database, or the container's.
-func ensureDatabase(ctx context.Context, o Options, st State, logger *slog.Logger) (owner, addr string, err error) {
-	if o.DatabaseURL != "" {
-		addr, err := externalURL(o.DatabaseURL, dataURLSource)
-		if err != nil {
-			return "", "", err
-		}
-		return o.DatabaseURL, addr, nil
-	}
-	c := o.dataContainer()
-	if err := writeEnvFile(c, st); err != nil {
-		return "", "", err
-	}
-	if err := ensureContainer(ctx, c, "--postgres-port"); err != nil {
-		return "", "", err
-	}
-	logger.Info("PostgreSQL container ready", "container", c.name)
-	return c.ownerURL(st), c.addr(), nil
-}
-
-// ensureControlDatabase returns the owner's URL and address of the control plane's own PostgreSQL. With an external one it writes no
-// record (an earlier record stays for dev down). With the container it refuses a container or volume of that name that the state does not
-// record, then records the names in the state, and only then creates the container.
-func ensureControlDatabase(ctx context.Context, o Options, st *State, logger *slog.Logger) (owner, addr string, err error) {
-	if o.ControlDatabaseURL != "" {
-		addr, err := externalURL(o.ControlDatabaseURL, controlURLSource)
-		if err != nil {
-			return "", "", err
-		}
-		return o.ControlDatabaseURL, addr, nil
-	}
-	c := o.controlContainer()
-	want := ContainerRecord{Container: c.name, Volume: c.volume}
-	if st.ControlContainer != want {
-		if !st.ControlContainer.zero() {
-			return "", "", fmt.Errorf("the state records the control database container %s (volume %s) of an earlier start; remove them with robotelos dev down --volumes first",
-				st.ControlContainer.Container, st.ControlContainer.Volume)
-		}
-		status, err := containerStatus(ctx, c.name)
-		if err != nil {
-			return "", "", err
-		}
-		if status != "" {
-			return "", "", fmt.Errorf("a container named %s exists that this stack did not create; remove or rename it, or give the control plane another PostgreSQL with %s", c.name, controlURLSource)
-		}
-		exists, err := volumeExists(ctx, c.volume)
-		if err != nil {
-			return "", "", err
-		}
-		if exists {
-			return "", "", fmt.Errorf("a volume named %s exists that this stack did not create; dev down --volumes would delete it, so it is not used", c.volume)
-		}
-		st.ControlContainer = want
-		if err := saveState(o.StateDir, *st); err != nil {
-			return "", "", err
-		}
-	}
-	if err := writeEnvFile(c, *st); err != nil {
-		return "", "", err
-	}
-	if err := ensureContainer(ctx, c, "--control-postgres-port"); err != nil {
-		return "", "", err
-	}
-	logger.Info("PostgreSQL container of the control plane ready", "container", c.name)
-	return c.ownerURL(*st), c.addr(), nil
-}
-
 type loginRole struct{ login, group, password string }
 
 func dataLogins(st State) []loginRole {
@@ -682,134 +612,55 @@ func StopProcesses(ctx context.Context, o Options, stdout io.Writer) error {
 	return stopFromPidFile(ctx, o, stdout)
 }
 
-// Down stops the processes and then stops and removes the PostgreSQL containers. With removeData their volumes are removed too. For
-// the control plane's container it uses only the names the state records (it needs no issuer, so it works from a second terminal), and
-// it reads the state without creating it. The state directory and the context stay, so the next Up reuses them.
-func Down(ctx context.Context, o Options, removeData bool, stdout io.Writer) error {
-	o = o.withDefaults()
-	external := o.externalDatabase()
-	if err := stopFromPidFile(ctx, o, stdout); err != nil {
-		return err
-	}
-	st, hasState, err := readState(o.StateDir)
-	if err != nil {
-		return fmt.Errorf("read the state to find the control database container: %w", err)
-	}
-	rec := st.ControlContainer
-	if hasState && st.KeycloakContainer != "" {
-		// The built-in Keycloak is removed whatever the databases are; without a record no Docker call is made for it.
-		if err := requireDocker(ctx); err != nil {
-			return err
-		}
-		removed, err := removeIfExists(ctx, st.KeycloakContainer)
-		if err != nil {
-			return err
-		}
-		if removed {
-			_, _ = fmt.Fprintf(stdout, "removed container %s\n", st.KeycloakContainer)
-		} else {
-			_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", st.KeycloakContainer)
-		}
-		st.KeycloakContainer, st.KeycloakPort = "", 0
-		if err := saveState(o.StateDir, st); err != nil {
-			return err
-		}
-	}
-	if external {
-		// An external data database implies an external control database, so nothing here is ours to remove: no Docker at all.
-		_, _ = fmt.Fprintln(stdout, "the database is external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL): nothing to remove")
-		if !rec.zero() {
-			_, _ = fmt.Fprintf(stdout, "the control database container %s and volume %s of an earlier start remain; remove them with docker rm -f %s and docker volume rm %s\n",
-				rec.Container, rec.Volume, rec.Container, rec.Volume)
-		}
-		return nil
-	}
-	if err := requireDocker(ctx); err != nil {
-		return err
-	}
-	if err := removeContainer(ctx, o.ContainerName, o.VolumeName, removeData, stdout); err != nil {
-		return err
-	}
-	if !hasState || rec.zero() {
-		return nil
-	}
-	if err := removeContainer(ctx, rec.Container, rec.Volume, removeData, stdout); err != nil {
-		return err
-	}
-	if removeData {
-		st.ControlContainer = ContainerRecord{}
-		return saveState(o.StateDir, st)
-	}
-	return nil
-}
-
-// removeContainer removes a container and, with removeData, its volume.
-func removeContainer(ctx context.Context, name, volume string, removeData bool, stdout io.Writer) error {
-	status, err := containerStatus(ctx, name)
-	if err != nil {
-		return err
-	}
-	if status != "" {
-		if _, err := docker(ctx, "rm", "-f", name); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(stdout, "removed container %s\n", name)
-	} else {
-		_, _ = fmt.Fprintf(stdout, "container %s does not exist\n", name)
-	}
-	if removeData {
-		if _, err := docker(ctx, "volume", "rm", "-f", volume); err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(stdout, "removed volume %s\n", volume)
-	}
-	return nil
-}
-
-// Status reports the container states, the processes and the addresses of the stack.
+// Status reports the container states, the processes and the addresses of the stack. It changes nothing, and a container that is not this
+// installation's is named as such, whatever its state is.
 func Status(ctx context.Context, o Options, stdout io.Writer) error {
 	o = o.withDefaults()
 	st, _, err := readState(o.StateDir)
 	if err != nil {
 		return err
 	}
+	if !o.externalDatabase() || st.KeycloakContainer != "" {
+		if err := requireDocker(ctx); err != nil {
+			return err
+		}
+		if err := recoverRecords(ctx, o, &st, dockerInspector()); err != nil {
+			return err
+		}
+	}
 	if o.externalDatabase() {
 		_, _ = fmt.Fprintln(stdout, "PostgreSQL: external (--database-url-file or ROBOTELOS_DEV_DATABASE_URL), not managed by dev")
 	} else {
-		if err := requireDocker(ctx); err != nil {
-			return err
-		}
-		for _, c := range []struct{ label, name string }{{"PostgreSQL container", o.ContainerName}, {"control plane PostgreSQL container", st.ControlContainer.Container}} {
-			if c.name == "" {
-				continue
-			}
-			status, err := containerStatus(ctx, c.name)
-			if err != nil {
-				return err
-			}
-			if status == "" {
-				status = "not created (run robotelos dev up)"
-			}
-			_, _ = fmt.Fprintf(stdout, "%s %s: %s\n", c.label, c.name, status)
-		}
-	}
-	if st.KeycloakContainer != "" {
-		if err := requireDocker(ctx); err != nil {
-			return err
-		}
-		status, err := containerStatus(ctx, st.KeycloakContainer)
+		lines, err := databaseStatus(ctx, o.dataContainer(), st.DataContainer, st.InstallationID, "PostgreSQL")
 		if err != nil {
 			return err
 		}
-		if status == "" {
-			status = "not created"
+		if !st.ControlContainer.zero() {
+			control, err := databaseStatus(ctx, o.controlContainer(), st.ControlContainer, st.InstallationID, "control plane PostgreSQL")
+			if err != nil {
+				return err
+			}
+			lines = append(lines, control...)
 		}
+		for _, l := range lines {
+			_, _ = fmt.Fprintln(stdout, l)
+		}
+	}
+	if st.KeycloakContainer != "" {
+		c, err := inspectContainer(ctx, st.KeycloakContainer)
+		if err != nil {
+			return err
+		}
+		var problem error
+		if c != nil {
+			problem = keycloakClaim(o, st.KeycloakContainer, st.KeycloakFrom, st.KeycloakContainerID, c).check(st.InstallationID)
+		}
+		status := describe(c, problem, "not created")
 		// The port is the one up published, from the state; a state from before it was recorded has none, and no URL is guessed.
-		if st.KeycloakPort != 0 {
-			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s (http://127.0.0.1:%d/realms/%s)\n", st.KeycloakContainer, status, st.KeycloakPort, keycloakRealm)
-		} else {
-			_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s\n", st.KeycloakContainer, status)
+		if st.KeycloakPort != 0 && problem == nil {
+			status += fmt.Sprintf(" (http://127.0.0.1:%d/realms/%s)", st.KeycloakPort, keycloakRealm)
 		}
+		_, _ = fmt.Fprintf(stdout, "Keycloak container %s: %s\n", st.KeycloakContainer, status)
 	}
 	lines := processLines(o)
 	for _, line := range lines {
@@ -830,79 +681,27 @@ func requireDocker(ctx context.Context) error {
 	return nil
 }
 
-// containerStatus returns the Docker state of the container, or "" when it does not exist.
-func containerStatus(ctx context.Context, name string) (string, error) {
-	out, err := docker(ctx, "inspect", "-f", "{{.State.Status}}", name)
-	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such") {
-			return "", nil
-		}
-		return "", err
-	}
-	return out, nil
-}
-
-// volumeExists reports whether a Docker volume of this name exists.
-func volumeExists(ctx context.Context, name string) (bool, error) {
-	if _, err := docker(ctx, "volume", "inspect", "--format", "{{.Name}}", name); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such") {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
-}
-
-// ensureContainer makes sure the PostgreSQL container runs on the requested port.
-func ensureContainer(ctx context.Context, c pgContainer, portFlag string) error {
-	status, err := containerStatus(ctx, c.name)
-	if err != nil {
-		return err
-	}
-	switch status {
-	case "":
-		_, err := docker(ctx, dockerRunArgs(c)...)
-		return err
-	case "running":
-		port, err := publishedPort(ctx, c.name)
-		if err != nil {
-			return err
-		}
-		if port != c.port {
-			return fmt.Errorf("container %s already publishes port %d, not %d; run robotelos dev down, or pass %s %d",
-				c.name, port, c.port, portFlag, port)
-		}
-		return nil
-	default: // exited, created, paused: start it again
-		_, err := docker(ctx, "start", c.name)
-		return err
-	}
-}
-
 // dockerRunArgs builds the command that creates the container. The password is read from
 // the env file, so it does not appear in the process list or in the Docker command history.
-func dockerRunArgs(c pgContainer) []string {
+func dockerRunArgs(c pgContainer, installation string) []string {
 	return []string{
 		"run", "-d",
 		"--name", c.name,
+		"--label", installationLabel + "=" + installation,
 		"--env-file", c.envFile,
 		"-p", fmt.Sprintf("127.0.0.1:%d:5432", c.port),
-		"-v", c.volume + ":/var/lib/postgresql/data",
+		"-v", c.volume + ":" + pgDataDir,
 		c.image,
 	}
 }
 
 // publishedPort returns the host port a running container publishes for PostgreSQL.
-func publishedPort(ctx context.Context, name string) (int, error) {
-	out, err := docker(ctx, "port", name, "5432")
+func publishedPort(ctx context.Context, id string) (int, error) {
+	out, err := docker(ctx, "port", id, "5432")
 	if err != nil {
 		return 0, err
 	}
-	port, err := parsePublishedPort(out)
-	if err != nil {
-		return 0, fmt.Errorf("container %s: %w", name, err)
-	}
-	return port, nil
+	return parsePublishedPort(out)
 }
 
 // parsePublishedPort reads the host port from the output of "docker port", such as "127.0.0.1:5433" or "[::1]:5433".
@@ -1002,12 +801,4 @@ func runDocker(ctx context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("docker %s: %w", args[0], err)
 	}
 	return strings.TrimSpace(out.String()), nil
-}
-
-// ContainerState returns the Docker state of the PostgreSQL container, or "" when it does not exist.
-func ContainerState(ctx context.Context, o Options) (string, error) {
-	if err := requireDocker(ctx); err != nil {
-		return "", err
-	}
-	return containerStatus(ctx, o.withDefaults().ContainerName)
 }

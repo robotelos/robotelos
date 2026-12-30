@@ -24,12 +24,11 @@ type CheckResult struct {
 
 // Probes are the side effects the checks need. Tests replace them; DefaultProbes uses the real machine.
 type Probes struct {
-	DockerVersion   func(ctx context.Context) (string, error)
-	PortFree        func(addr string) error
-	ContainerStatus func(ctx context.Context, name string) (string, error)
-	ContainerPort   func(ctx context.Context, name string) (int, error)
-	Writable        func(dir string) error
-	Issuer          func(ctx context.Context, issuer string) error
+	DockerVersion func(ctx context.Context) (string, error)
+	PortFree      func(addr string) error
+	Writable      func(dir string) error
+	Issuer        func(ctx context.Context, issuer string) error
+	look          inspector // reads the containers and volumes
 }
 
 // DefaultProbes checks the real machine.
@@ -38,11 +37,10 @@ func DefaultProbes() Probes {
 		DockerVersion: func(ctx context.Context) (string, error) {
 			return docker(ctx, "version", "--format", "{{.Server.Version}}")
 		},
-		PortFree:        PortFree,
-		ContainerStatus: containerStatus,
-		ContainerPort:   publishedPort,
-		Writable:        dirWritable,
-		Issuer:          fetchIssuer,
+		PortFree: PortFree,
+		Writable: dirWritable,
+		Issuer:   fetchIssuer,
+		look:     dockerInspector(),
 	}
 }
 
@@ -59,17 +57,28 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 		out = append(out, CheckResult{Name: name, OK: true, Detail: okDetail})
 	}
 
+	var found stackResources
 	version, err := p.DockerVersion(ctx)
 	if err != nil {
 		add("docker", fmt.Errorf("the Docker daemon is not reachable: %w", err), "")
 	} else {
 		add("docker", nil, "server "+version)
+		if o.usesDocker() {
+			var problems []error
+			found, problems = inspectRecorded(ctx, o, p.look)
+			for _, err := range problems {
+				add("docker resources", err, "")
+			}
+			if len(problems) == 0 {
+				add("docker resources", nil, "no container or volume of another origin is in the way")
+			}
+		}
 	}
 
 	add("config file", checkConfigFile(o.ConfigPath), "readable")
 	add("state directory", p.Writable(o.StateDir), "writable: "+o.StateDir)
 
-	add("postgres port", checkPostgresPort(ctx, o.ContainerName, o.PostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.PostgresPort))
+	add("postgres port", checkPostgresPort(found.data, o.PostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.PostgresPort))
 	add("gateway http port", p.PortFree(o.HTTPAddr), o.HTTPAddr+" is free")
 	if o.GRPCAddr != "" && !strings.EqualFold(o.GRPCAddr, "off") {
 		add("gateway grpc port", p.PortFree(o.GRPCAddr), o.GRPCAddr+" is free")
@@ -78,7 +87,7 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 		return out
 	}
 	if o.DatabaseURL == "" && o.ControlDatabaseURL == "" {
-		add("control postgres port", checkPostgresPort(ctx, o.ControlContainerName, o.ControlPostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.ControlPostgresPort))
+		add("control postgres port", checkPostgresPort(found.control, o.ControlPostgresPort, p), fmt.Sprintf("127.0.0.1:%d is free", o.ControlPostgresPort))
 	}
 	add("control plane web port", p.PortFree(o.WebAddr), o.WebAddr+" is free")
 	add("fleet grpc port", p.PortFree(o.FleetGRPCAddr), o.FleetGRPCAddr+" is free")
@@ -89,7 +98,7 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 		var err error
 		if version == "" {
 			err = errNoDockerForKeycloak(errors.New("the Docker daemon is not reachable"))
-		} else if status, serr := p.ContainerStatus(ctx, o.KeycloakContainerName); serr != nil || status == "" {
+		} else if found.keycloak == nil || found.keycloak.current == nil {
 			err = p.PortFree(fmt.Sprintf("127.0.0.1:%d", o.KeycloakPort)) // a container of ours is removed and made again by up
 		}
 		add("identity provider", err, fmt.Sprintf("built-in Keycloak on 127.0.0.1:%d (container %s)", o.KeycloakPort, o.KeycloakContainerName))
@@ -103,13 +112,22 @@ func Doctor(ctx context.Context, o Options, p Probes) []CheckResult {
 	return out
 }
 
+// inspectRecorded is the check of dev up without its writes: the state is read, not made, and nothing is locked.
+func inspectRecorded(ctx context.Context, o Options, look inspector) (stackResources, []error) {
+	st, _, err := readState(o.StateDir)
+	if err != nil {
+		return stackResources{}, []error{err}
+	}
+	if err := recoverRecords(ctx, o, &st, look); err != nil {
+		return stackResources{}, []error{err}
+	}
+	return inspectStack(ctx, o, st, look)
+}
+
 // checkPostgresPort accepts the port when our own running container publishes it: that is a restart.
-func checkPostgresPort(ctx context.Context, container string, port int, p Probes) error {
-	status, err := p.ContainerStatus(ctx, container)
-	if err == nil && status == "running" {
-		if got, err := p.ContainerPort(ctx, container); err == nil && got == port {
-			return nil
-		}
+func checkPostgresPort(found *pgResources, port int, p Probes) error {
+	if found != nil && found.publishes == port {
+		return nil
 	}
 	return p.PortFree(fmt.Sprintf("127.0.0.1:%d", port))
 }
