@@ -38,7 +38,7 @@ func newManageRig(t *testing.T) *manageRig {
 
 func (r *manageRig) stand(id, text string, tune func(*Standing)) {
 	r.t.Helper()
-	s := Standing{ID: id, AccountID: "acct_1", ConversationID: "conv_1", Text: text, Every: time.Hour, Until: time.Now().Add(24 * time.Hour)}
+	s := Standing{ID: id, AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_1", Text: text, Every: time.Hour, Until: time.Now().Add(24 * time.Hour)}
 	if tune != nil {
 		tune(&s)
 	}
@@ -48,7 +48,7 @@ func (r *manageRig) stand(id, text string, tune func(*Standing)) {
 }
 
 func (r *manageRig) change(words, action string, more int, key string) (string, error) {
-	return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_1", Words: words, Action: action, More: more, Key: key})
+	return ChangeStanding(r.ctx, r.eng, StandingChange{Account: "acct_1", Conversation: "conv_1", Subject: "par_test", Words: words, Action: action, More: more, Key: key})
 }
 
 func TestChangeStandingRefusesWhatItCannotDo(t *testing.T) {

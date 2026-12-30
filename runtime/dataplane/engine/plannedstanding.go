@@ -68,7 +68,7 @@ func refusedStanding(err error, zone string) string {
 		}
 		return reason
 	}
-	for _, refusal := range []error{ErrStandingNoRound, ErrStandingFull} {
+	for _, refusal := range []error{ErrStandingNoRound, ErrStandingFull, ErrNoOwner} {
 		if errors.Is(err, refusal) {
 			return refusal.Error()
 		}

@@ -55,7 +55,7 @@ const (
 	KindWorkPaused  = "work.paused"
 	KindWorkResumed = "work.resumed"
 	// KindWorkLimit says that the new request was not started because the person started as many goals as the rate allows within a
-	// minute (reason RATE): they may ask again in a moment.
+	// minute (reason RATE): they may ask again in a moment. Or that no verified person asked for it (reason NOT_SIGNED_IN, ADR 0065).
 	KindWorkLimit = "work.limit"
 	// KindWhichWork says that the wish could be about more than one piece of work and the person is asked which: data {"works": [the
 	// objectives of the open work, in order]}.

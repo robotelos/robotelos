@@ -85,7 +85,7 @@ func (w *supersedeWorld) runOf(account, conversation, person string) *runState {
 	w.t.Helper()
 	w.n++
 	id, _, err := Submit(w.ctx, w.app, Request{
-		AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", Origin: Origin{Subject: person},
+		AgentID: "agent", AdmissionsPerMinute: 1000, AccountID: account, ConversationID: conversation, TriggerEventID: fmt.Sprintf("evt_%d", w.n), Text: "x", Origin: Origin{Subject: person},
 	})
 	if err != nil {
 		w.t.Fatal(err)

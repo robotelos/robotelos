@@ -39,13 +39,15 @@ func (a *Agent) Press(ctx context.Context, history []protocol.Event, press proto
 		LineageRoot: root, Press: &engine.PressRef{Surface: pc.SurfaceID, Action: pc.ActionID, Anchor: pc.AnchorEventID},
 	}
 	switch _, _, err := engine.Submit(ctx, a.DB, req); {
-	case errors.Is(err, engine.ErrAdmissionRate):
+	case errors.Is(err, engine.ErrAdmissionRate), errors.Is(err, engine.ErrNoOwner):
+		refused := workLimit("w1")
+		if errors.Is(err, engine.ErrNoOwner) {
+			refused = workNoOwner("w1")
+		}
 		if a.Narrator == nil {
 			return protocol.AgentTurn{}, errors.New("goalagent: a narrator is required")
 		}
-		msg, err := a.Narrator.Compose(ctx, narrator.Input{History: narratorHistory(history), Facts: []narrator.Fact{
-			workLimit("w1"),
-		}})
+		msg, err := a.Narrator.Compose(ctx, narrator.Input{History: narratorHistory(history), Facts: []narrator.Fact{refused}})
 		if err != nil {
 			return protocol.AgentTurn{}, fmt.Errorf("goalagent: write the reply: %w", err)
 		}
