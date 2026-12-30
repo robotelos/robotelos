@@ -29,7 +29,7 @@ func guessWaiting(t *testing.T) (*spokenWorld, string) {
 	w := &spokenWorld{lineageWorld: newLineageWorld(t)}
 	w.seed(t, "conv_b", "")
 	runID, _, err := engine.Submit(t.Context(), w.app, engine.Request{
-		AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a taxi", Origin: engine.Origin{Subject: "par_owner"},
+		AgentID: "agent", AccountID: "acct_1", ConversationID: "conv_b", TriggerEventID: "evt_b", Text: "book a taxi", Origin: engine.Origin{Subject: "par_owner"},
 	})
 	if err != nil {
 		t.Fatal(err)

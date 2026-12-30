@@ -6,7 +6,7 @@
 - **Implemented:** in part. Runs, goals and standing goals record their owner (robotelos/robotelos#594 slice 0a, plan section
   3.73). Words find, tell and steer the owner's work in every conversation where the person is alone with the agent, and admission
   takes the owner's lock (slice 0b, plan section 3.74). New goals are admitted at a rate per owner, and any number may be open (plan
-  section 3.75). The supersede ledger still has the scope of the idempotency key: the two move
+  section 3.75). New work without a verified principal is refused (slice 0b, plan section 3.76). The supersede ledger still has the scope of the idempotency key: the two move
   to the owner together, in the issue of the key, because a ledger wider than the key would give a live booking a new key.
 - **Date:** 2026-12-29
 - **Scope:** Who a goal, a run, a standing goal and an Operation belong to, who may steer them, where their reports go, who sees them,

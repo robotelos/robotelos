@@ -41,7 +41,7 @@ func TestOnlyAKnownSettlementReasonIsRecorded(t *testing.T) {
 		{"made_up_reason", ""},
 	} {
 		runID, _, err := Submit(ctx, pgtest.OpenDB(t, sch.App, 2), Request{
-			AccountID: "acct_1", ConversationID: "conv_" + tc.reason, TriggerEventID: "evt_" + tc.reason, Text: "call the tool",
+			AgentID: "agent", Origin: Origin{Subject: "par_test"}, AccountID: "acct_1", ConversationID: "conv_" + tc.reason, TriggerEventID: "evt_" + tc.reason, Text: "call the tool",
 		})
 		if err != nil {
 			t.Fatal(err)

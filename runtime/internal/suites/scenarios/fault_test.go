@@ -88,7 +88,7 @@ func newFaultRig(t *testing.T, catalog Catalog) *faultRig {
 		policy: &AllowAll{}, catalog: catalog, lease: 300 * time.Millisecond,
 	}
 	id, _, err := engine.Submit(ctx, pgtest.OpenDB(t, sch.App, 2), engine.Request{
-		AccountID: faultAccount, ConversationID: "conv_fault", TriggerEventID: "evt_fault", AgentID: "concierge", Text: faultText,
+		Origin: engine.Origin{Subject: "par_test"}, AccountID: faultAccount, ConversationID: "conv_fault", TriggerEventID: "evt_fault", AgentID: "concierge", Text: faultText,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -855,7 +855,7 @@ func TestTwoEnginesPollingTheSameRuns(t *testing.T) {
 	app := pgtest.OpenDB(t, r.sch.App, 2)
 	for i := 1; i < runs; i++ {
 		if _, _, err := engine.Submit(r.ctx, app, engine.Request{
-			AccountID: faultAccount, ConversationID: fmt.Sprintf("conv_fault_%d", i), TriggerEventID: fmt.Sprintf("evt_fault_%d", i),
+			Origin: engine.Origin{Subject: "par_test"}, AccountID: faultAccount, ConversationID: fmt.Sprintf("conv_fault_%d", i), TriggerEventID: fmt.Sprintf("evt_fault_%d", i),
 			AgentID: "concierge", Text: faultText,
 		}); err != nil {
 			t.Fatal(err)
