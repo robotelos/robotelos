@@ -85,6 +85,8 @@ The goal agent (ROBOTELOS_GATEWAY_AGENT=goal, with the models of ROBOTELOS_MODEL
 development tools: they need a binary built with "go build -tags devtools ./cmd/robotelos". A release build refuses the goal agent
 and serves the mock agent only. With the goal agent, up runs the engine in the data plane and the sandbox in this process; every booking can be
 read back at <sandbox>/v1/effects (robotelos-e2e --effects-url), and the gateway serves the inspection at the --http address (--inspect-url).
+ROBOTELOS_GATEWAY_PERSONAL_AGENTS=concierge makes the goal agent personal: one conversation per person, whatever the connection. It is
+refused unless ROBOTELOS_GATEWAY_AGENT=goal, and no other id is accepted; a refusal starts nothing.
 `
 
 const (
