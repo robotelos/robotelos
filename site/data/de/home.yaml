@@ -266,10 +266,15 @@ demo:
     - { label: "Wie die Wiederherstellung funktioniert", url: "docs/concepts/execution-model/" }
 
 developers:
-  kicker: "Developer Experience"
-  title: "Ihr erster dauerhafter Agent beginnt hier."
-  lead: "Starten Sie lokal. Verbinden Sie Ihre Anwendung. Definieren und liefern Sie Ihren Agent aus, wenn Sie bereit sind."
-  note: "Schritt eins läuft auf Ihrem Laptop, und `robotelos dev up` startet dort auch eine Control Plane für die Anmeldung. Schritt zwei, einen Agent definieren und ausliefern, zeigt [Agent ausliefern](/docs/operate/ship-an-agent/)."
+  title: "Robotelos lokal starten"
+  lead: "Installieren Sie Robotelos nach dem Quickstart und starten Sie Docker."
+  start: "Starten Sie Robotelos und lassen Sie das Terminal offen."
+  ready: "Robotelos startet den Demo-Agenten und den Chat-Server. Dazu kommen die lokale Anmeldung und die Verwaltungs-API für Projekte, Modelle und Agenten."
+  chat: "Öffnen Sie ein zweites Terminal und starten Sie den Chat."
+  result: "Tippen Sie „Hallo“. Der Demo-Agent antwortet mit „You said: Hallo“."
+  copy: "Kopieren"
+  copied: "Kopiert"
+  copy_error: "Kopieren fehlgeschlagen"
   cta: { label: "Dem Quickstart folgen", url: "docs/getting-started/quickstart/" }
 
 closing:

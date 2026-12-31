@@ -7,26 +7,15 @@ aliases:
 no_list: true
 ---
 
-Robotelos は初めてですか。次の 4 つのステップに沿って進めてください。各ステップは、前のステップの上に積み上がります。
+Robotelos は初めてですか。次の 4 つのステップに沿って進めてください。各ステップは数分で終わり、前のステップの上に積み上がります。
 
 ## 1. Robotelos が何かを理解する
 
 まず [Robotelos とは](/docs/overview/what-is-robotelos/)で概要をつかみ、次に [なぜ Robotelos か](/docs/overview/why-robotelos/)で解決する課題を読みます。お使いのマシンに必要なものは[要件とサポート](/docs/getting-started/requirements/)で確認してください。
 
-## 2. `robotelos` ツールで動かす
+## 2. ローカルで Robotelos を動かす
 
-[クイックスタート](/docs/getting-started/quickstart/)では、コマンドラインツールの使い方を順に説明します。マシンを確認し、1 つのコマンドで完全なローカルインスタンスを起動し、2 つ目のターミナルからエージェントと会話します。必要なのは Docker です。
-
-最もよく使うコマンドは次のとおりです。
-
-```bash
-./robotelos dev doctor        # check your machine
-./robotelos dev up            # start a local instance
-./robotelos-chat              # chat with it
-./robotelos dev down          # stop the database when you are done
-```
-
-すべてのコマンドは[コマンドラインツールのリファレンス](/docs/reference/cli/)で説明しています。
+[クイックスタート](/docs/getting-started/quickstart/)に沿って公開済みの Robotelos をインストールし、ローカルでデモエージェントと会話します。
 
 ## 3. 自分のエージェントを作る
 

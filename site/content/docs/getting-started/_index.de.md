@@ -1,37 +1,22 @@
 ---
 title: "Erste Schritte"
-description: "Ein geführter Weg für neue Nutzer: Robotelos verstehen, mit dem Kommandozeilentool robotelos betreiben, etwas bauen und das Modell kennenlernen."
+description: "Die Console ansehen, den ersten Chat ausprobieren und einen eigenen Agenten erstellen."
 weight: 2
 aliases:
   - /docs/get-started/
 no_list: true
 ---
 
-Neu bei Robotelos? Folgen Sie diesen vier Schritten. Jeder baut auf dem vorherigen auf.
+## Auf dem eigenen Rechner ausprobieren
 
-## 1. Verstehen, was Robotelos ist
+Im [Quickstart](/docs/getting-started/quickstart/) schicken Sie Ihre erste Nachricht an einen Demo-Agenten. Unter [Anforderungen und Support](/docs/getting-started/requirements/) steht, was Ihr Rechner dafür braucht.
 
-Lesen Sie [Was ist Robotelos?](/docs/overview/what-is-robotelos/) für die Kurzfassung und danach [Warum Robotelos](/docs/overview/why-robotelos/) für das Problem, das es löst. Prüfen Sie [Anforderungen und Support](/docs/getting-started/requirements/), damit Sie wissen, was Ihr Rechner braucht.
+## Einen eigenen Agenten erstellen
 
-## 2. Mit dem Tool `robotelos` betreiben
+[Erstellen Sie Ihren ersten Agenten](/docs/getting-started/create-your-first-agent/) für eine eigene Aufgabe. Die Anleitung beginnt mit der Web-Console und zeigt Ihnen auch die anderen Wege.
 
-Der [Quickstart](/docs/getting-started/quickstart/) führt Sie durch das Kommandozeilentool. Sie prüfen Ihren Rechner, starten mit einem Befehl eine vollständige lokale Instanz und chatten in einem zweiten Terminal mit einem Agent. Sie brauchen dafür Docker.
+## Robotelos in Aktion sehen
 
-Die Befehle, die Sie am häufigsten verwenden:
+[Öffnen Sie die interaktive Console-Tour](/tour/#tour-console) und schauen Sie sich im Browser um. Dafür brauchen Sie nichts zu installieren.
 
-```bash
-./robotelos dev doctor        # check your machine
-./robotelos dev up            # start a local instance
-./robotelos-chat              # chat with it
-./robotelos dev down          # stop the database when you are done
-```
-
-Jeder Befehl ist in der [Referenz der Kommandozeilentools](/docs/reference/cli/) beschrieben.
-
-## 3. Eigenen Agent erstellen
-
-[Ersten Agent erstellen](/docs/getting-started/create-your-first-agent/) zeigt die drei Wege: in der Web-Console, auf der Kommandozeile mit `robotelos apply -f` oder indem Sie Claude über den Robotelos-MCP-Server darum bitten. Sie schreiben kein Programm, um einen Agent zu erstellen. Danach [bringen Sie ihn in Produktion](/docs/operate/ship-an-agent/).
-
-## 4. Das Modell kennenlernen
-
-Lesen Sie die [Konzepte](/docs/concepts/) in der Reihenfolge, in der sie dort aufgeführt sind. Beginnen Sie mit der [Architektur](/docs/concepts/architecture/), dann mit den [Unterhaltungen](/docs/concepts/conversations/). Für genaue Regeln nutzen Sie die [Spezifikation](/docs/specification/). Bevor Sie eine Instanz mit anderen teilen, arbeiten Sie die [Hinweise für den Produktivbetrieb](/docs/getting-started/production-notes/) durch.
+Wenn Sie mehr erfahren möchten, lesen Sie [Was ist Robotelos?](/docs/overview/what-is-robotelos/) oder stöbern Sie in den [Konzepten](/docs/concepts/).

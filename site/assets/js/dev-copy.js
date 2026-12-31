@@ -10,16 +10,21 @@
     var code = panel && panel.querySelector("code");
     if (!code) return;
     var text = code.textContent;
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      copyBtn.textContent = copyBtn.dataset.copyError || "Copy failed";
+      return;
+    }
+    var originalLabel = copyBtn.dataset.copyLabel || copyBtn.textContent;
+    copyBtn.dataset.copyLabel = originalLabel;
     navigator.clipboard.writeText(text).then(
       function () {
-        var prev = copyBtn.textContent;
-        copyBtn.textContent = "Copied";
+        copyBtn.textContent = copyBtn.dataset.copySuccess || "Copied";
         setTimeout(function () {
-          copyBtn.textContent = prev;
+          copyBtn.textContent = originalLabel;
         }, 1600);
       },
       function () {
-        copyBtn.textContent = "Copy failed";
+        copyBtn.textContent = copyBtn.dataset.copyError || "Copy failed";
       }
     );
   });

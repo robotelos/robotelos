@@ -7,26 +7,15 @@ aliases:
 no_list: true
 ---
 
-初次接触 Robotelos？请按这四步进行。后一步建立在前一步之上。
+初次接触 Robotelos？请按这四步进行。每一步只需几分钟，且后一步建立在前一步之上。
 
 ## 1. 了解 Robotelos 是什么
 
 先读[什么是 Robotelos？](/docs/overview/what-is-robotelos/)了解概要，再读[为什么选择 Robotelos](/docs/overview/why-robotelos/)了解它要解决的问题。查看[要求与支持](/docs/getting-started/requirements/)，确认你的机器需要满足什么条件。
 
-## 2. 用 `robotelos` 工具运行它
+## 2. 在本地运行 Robotelos
 
-[快速入门](/docs/getting-started/quickstart/)会带你使用命令行工具：检查机器，用一条命令启动完整的本地实例，并在第二个终端里与智能体对话。需要已安装 Docker。
-
-最常用的命令：
-
-```bash
-./robotelos dev doctor        # check your machine
-./robotelos dev up            # start a local instance
-./robotelos-chat              # chat with it
-./robotelos dev down          # stop the database when you are done
-```
-
-每条命令的说明见[命令行工具参考](/docs/reference/cli/)。
+按照[快速开始](/docs/getting-started/quickstart/)安装已发布的 Robotelos，并在本地与演示智能体聊天。
 
 ## 3. 创建你自己的智能体
 

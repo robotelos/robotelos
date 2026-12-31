@@ -18,7 +18,7 @@ This page installs Robotelos from the files the project publishes, so you do not
 
 Not tested: Linux, macOS, typing a line at the chat prompt, restarting the kind cluster, the console in a browser, a manual browser sign-in (the browser step was automated by a script), and sign-in or chat on the Helm install. The charts and the container images were not signature-checked. Only `checksums.txt` was.
 
-The scripts `install.ps1` and `install.sh` accept only signatures of the release workflow and refuse snapshots, so use the manual steps below.
+On Linux and macOS, the [Quickstart](/docs/getting-started/quickstart/) uses `install.sh --snapshot` to install the verified preview binaries. The Windows preview uses the manual download below.
 
 ## Part A: run the binaries on Windows
 

@@ -627,4 +627,42 @@ link_rollback "dangling symlink target rolled back" "$work/no-such-file"
 run --tools=yes
 check "tools: --tools takes no value" 1 "$code" "$out" "unknown argument"
 
+# Snapshot installs bind all three archives to the signed snapshot version.
+snapshot_version="0.0.0-dev.42+abcdef0"
+snapshot_identity="https://github.com/robotelos/robotelos/.github/workflows/snapshot.yml@refs/heads/main"
+mkrelease "$snapshot_version" linux amd64
+snapshot_dir="$rel/download/snapshot"
+mv "$rel/download/v$snapshot_version" "$snapshot_dir"
+snapshot_server="robotelos-server_${snapshot_version}_linux_amd64.tar.gz"
+snapshot_stage="$work/snapshot-server"
+mkdir -p "$snapshot_stage"
+server_programs=(robotelos-control-plane robotelos-data-plane robotelos-migrate robotelos-fleet-agent robotelos-mcp-server)
+for program in "${server_programs[@]}"; do
+  fake_tool "$snapshot_stage/$program" "$program" "$snapshot_version"
+done
+tar -czf "$snapshot_dir/$snapshot_server" -C "$snapshot_stage" "${server_programs[@]}"
+printf '%s  %s\n' "$(sum_of "$snapshot_dir/$snapshot_server")" "$snapshot_server" >>"$snapshot_dir/checksums.txt"
+reset
+if ! command -v cosign >/dev/null 2>&1; then
+  run --snapshot --dir "$bindir"
+  check "snapshot requires cosign" 1 "$code" "$out" "--snapshot needs cosign"
+fi
+WITH_COSIGN=1 run --snapshot --dir "$bindir"
+check "snapshot rejects release signer" 1 "$code" "$out" "signature verification"
+[ ! -e "$bindir" ] || bad "snapshot touched the install dir before verification"
+WITH_COSIGN=1 FAKE_COSIGN_IDENTITY="$snapshot_identity" run --snapshot --dir "$bindir"
+check "snapshot installs matching binaries" 0 "$code" "$out" "$snapshot_version"
+for program in robotelos robotelos-chat "${server_programs[@]}"; do
+  [ -x "$bindir/$program" ] && pass "snapshot installed $program" || bad "snapshot missing $program"
+done
+reset
+WITH_COSIGN=1 FAKE_COSIGN_IDENTITY="$snapshot_identity" run --snapshot --version 1.2.3 --dir "$bindir"
+check "snapshot rejects combined selectors" 1 "$code" "$out" "cannot be combined"
+WITH_COSIGN=1 FAKE_COSIGN_IDENTITY="$snapshot_identity" run --version 1.2.3 --dir "$bindir"
+check "stable release rejects snapshot signer" 1 "$code" "$out" "signature verification"
+printf '\nchanged\n' >>"$snapshot_dir/$snapshot_server"
+WITH_COSIGN=1 FAKE_COSIGN_IDENTITY="$snapshot_identity" run --snapshot --dir "$bindir"
+check "snapshot rejects changed server archive" 1 "$code" "$out" "checksum mismatch"
+[ ! -e "$bindir" ] || bad "snapshot touched the install dir before archive verification"
+
 exit "$fail"

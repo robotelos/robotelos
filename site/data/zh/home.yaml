@@ -266,10 +266,15 @@ demo:
     - { label: "恢复是如何工作的", url: "docs/concepts/execution-model/" }
 
 developers:
-  kicker: "开发者体验"
-  title: "你的第一个持久智能体从这里开始。"
-  lead: "先在本地开始，再接入你的应用，准备好后再定义并发布智能体。"
-  note: "第一步在你的笔记本电脑上运行，`robotelos dev up` 也会在本机启动用于登录的控制平面。第二步，即定义并发布智能体，参见[发布智能体](/docs/operate/ship-an-agent/)。"
+  title: "在本地运行 Robotelos"
+  lead: "按照快速开始指南安装 Robotelos，并启动 Docker。"
+  start: "启动 Robotelos，并保持终端打开。"
+  ready: "Robotelos 会启动演示智能体和聊天服务器，同时提供本地登录和管理项目、模型与智能体的 API。"
+  chat: "打开第二个终端，启动聊天。"
+  result: "输入「Hello」，演示智能体会回复「You said: Hello」。"
+  copy: "复制"
+  copied: "已复制"
+  copy_error: "复制失败"
   cta: { label: "跟随快速开始", url: "docs/getting-started/quickstart/" }
 
 closing:

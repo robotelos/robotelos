@@ -201,7 +201,7 @@ curl -fsSL -o "$name" "$base/${name//+/%2B}"
 grep "  $name$" checksums.txt | sha256sum -c -
 ```
 
-The signature bundle `checksums.txt.sigstore.json` is signed by `snapshot.yml`, not by the release workflow, so the installers do not accept it. `scripts/k8s-install.sh down` removes everything.
+The signature bundle `checksums.txt.sigstore.json` is signed by `snapshot.yml`. On Linux and macOS, the [Quickstart](https://robotelos.dev/docs/getting-started/quickstart/) uses the explicit `install.sh --snapshot` mode to verify that signer and install the matching CLI, tools and server binaries. `scripts/k8s-install.sh down` removes everything.
 
 ## Try the web application locally
 
