@@ -1,37 +1,22 @@
 ---
 title: "Getting started"
-description: "A guided path for new users: understand Robotelos, run it with the robotelos command-line tool, build something, and learn the model."
+description: "Explore the console, try your first chat, and create an agent for a task of your own."
 weight: 2
 aliases:
   - /docs/get-started/
 no_list: true
 ---
 
-New to Robotelos? Follow these four steps. Each builds on the one before.
+## Try it on your computer
 
-## 1. Understand what Robotelos is
+Follow the [Quickstart](/docs/getting-started/quickstart/) to send your first message to a demo agent. If you need help setting up your computer, see [Requirements and support](/docs/getting-started/requirements/).
 
-Read [What is Robotelos?](/docs/overview/what-is-robotelos/) for the short version, then [Why Robotelos](/docs/overview/why-robotelos/) for the problem it solves. Check [Requirements and support](/docs/getting-started/requirements/) so you know what your machine needs.
+## Create your first agent
 
-## 2. Run it with the `robotelos` tool
+[Create your first agent](/docs/getting-started/create-your-first-agent/) for a task of your own. The guide starts with the web console and also covers the other ways to create an agent.
 
-The [Quickstart](/docs/getting-started/quickstart/) walks you through the command-line tool. You check your machine, start a complete local instance with one command, and chat with an agent from a second terminal. You need Docker.
+## See Robotelos in action
 
-The commands you will use most:
+[Open the interactive console tour](/tour/#tour-console) to look around in your browser without installing anything.
 
-```bash
-./robotelos dev doctor        # check your machine
-./robotelos dev up            # start a local instance
-./robotelos-chat              # chat with it
-./robotelos dev down          # stop the database when you are done
-```
-
-Every command is described in the [Command-line tools reference](/docs/reference/cli/).
-
-## 3. Create your own agent
-
-[Create your first agent](/docs/getting-started/create-your-first-agent/) shows the three ways to do it: in the web console, on the command line with `robotelos apply -f`, or by asking Claude through the Robotelos MCP server. You do not write a program to create an agent. Then [ship it to production](/docs/operate/ship-an-agent/).
-
-## 4. Learn the model
-
-Read the [Concepts](/docs/concepts/) in the order they are listed there. Start with [Architecture](/docs/concepts/architecture/), then [Conversations](/docs/concepts/conversations/). When you need exact rules, use the [Specification](/docs/specification/). Before you share an instance with other people, work through the [Production notes](/docs/getting-started/production-notes/).
+Want to learn more? Start with [What is Robotelos?](/docs/overview/what-is-robotelos/) or browse the [Concepts](/docs/concepts/).

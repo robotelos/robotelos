@@ -294,13 +294,21 @@
 <span class="section-scroll-target" id="developers-home" aria-hidden="true"></span>
 <section class="band" aria-labelledby="developers-home-title">
   <div class="band__inner">
-    <p class="section-kicker">{{ $h.developers.kicker }}</p>
     <h2 id="developers-home-title">{{ $h.developers.title }}</h2>
     <p class="band__lead band__lead--center">{{ $h.developers.lead }}</p>
-    <div class="dev-home-code dev-home-code--mascot">
-      {{ partial "marketing/robotelos-gopher.html" (dict "pose" "laptop" "class" "gopher--lean" "alt" "") }}
-      {{ partial "marketing/dev-snippets.html" "home" }}
-      <p class="fineprint">{{ $.RenderString $h.developers.note }}</p>
+    <div class="dev-home-code">
+      <p>{{ $h.developers.start }}</p>
+      <div class="dev-tabs" data-dev-tabs>
+        <div class="dev-tabs__toolbar"><button type="button" class="dev-tabs__copy" data-dev-copy data-copy-success="{{ $h.developers.copied }}" data-copy-error="{{ $h.developers.copy_error }}" aria-label="{{ $h.developers.copy }}: robotelos dev up" aria-live="polite">{{ $h.developers.copy }}</button></div>
+        <pre class="dev-tabs__panel" data-dev-panel><code>robotelos dev up</code></pre>
+      </div>
+      <p>{{ $h.developers.ready }}</p>
+      <p>{{ $h.developers.chat }}</p>
+      <div class="dev-tabs" data-dev-tabs>
+        <div class="dev-tabs__toolbar"><button type="button" class="dev-tabs__copy" data-dev-copy data-copy-success="{{ $h.developers.copied }}" data-copy-error="{{ $h.developers.copy_error }}" aria-label="{{ $h.developers.copy }}: robotelos-chat" aria-live="polite">{{ $h.developers.copy }}</button></div>
+        <pre class="dev-tabs__panel" data-dev-panel><code>robotelos-chat</code></pre>
+      </div>
+      <p>{{ $h.developers.result }}</p>
     </div>
     <p class="band__more band__more--center">
       <a class="btn btn--primary" href="{{ partial "lang-url.html" $h.developers.cta.url }}">{{ $h.developers.cta.label }}</a>

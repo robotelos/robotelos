@@ -266,10 +266,15 @@ demo:
     - { label: "復旧のしくみ", url: "docs/concepts/execution-model/" }
 
 developers:
-  kicker: "開発者体験"
-  title: "最初の永続的なエージェントは、ここから。"
-  lead: "まずはローカルで始めます。アプリケーションをつなぎます。準備ができたら、エージェントを定義して公開します。"
-  note: "ステップ 1 はお使いのノート PC で動き、`robotelos dev up` はそこでサインイン用のコントロールプレーンも起動します。ステップ 2、エージェントの定義と公開の手順は[エージェントを公開する](/docs/operate/ship-an-agent/)を参照してください。"
+  title: "Robotelos をローカルで起動"
+  lead: "クイックスタートに沿って Robotelos をインストールし、Docker を起動します。"
+  start: "Robotelos を起動し、ターミナルを開いたままにします。"
+  ready: "デモエージェントとチャットサーバーが起動します。ローカルのサインインと管理 API も起動し、プロジェクトやモデル、エージェントを管理できます。"
+  chat: "別のターミナルを開いてチャットを起動します。"
+  result: "「Hello」と入力すると、デモエージェントが「You said: Hello」と返します。"
+  copy: "コピー"
+  copied: "コピーしました"
+  copy_error: "コピーに失敗しました"
   cta: { label: "クイックスタートに進む", url: "docs/getting-started/quickstart/" }
 
 closing:
